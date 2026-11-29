@@ -177,6 +177,18 @@ function dubButton(r, d) {
     <span>${esc(d.translation?.title || "?")}</span>${d.last_episode ? `<i>${d.last_episode} эп.</i>` : ""}</button>`;
 }
 
+// Kodik updates hourly, so recent changes read in minutes/hours; older ones as days or a date.
+function updatedAgo(ms) {
+  if (!ms) return "";
+  const min = Math.floor((Date.now() - ms) / 60e3);
+  if (min < 60) return min < 1 ? "только что" : `${min} мин. назад`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} ч. назад`;
+  const days = Math.floor(min / 1440);
+  if (days < 2) return "вчера";
+  if (days < 31) return `${days} дн. назад`;
+  return new Date(ms).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
 function cardHtml(g, index) {
   const r = g.main, m = r.material_data || {};
   const dubs = sortedDubs(g);
@@ -184,6 +196,7 @@ function cardHtml(g, index) {
   const about = m.anime_description || m.description || "";
   const eps = epsText(r, m);
   const ours = dubs.some(d => isOurs(d.translation));
+  const upd = updatedAgo(Math.max(...dubs.map(d => Date.parse(d.updated_at) || 0)));
   return `<article class="kc-card" tabindex="0" data-kc-key="${esc(String(g.key))}" style="--i:${Math.min(index, 24)}" aria-label="${esc(r.title)}">
     <div class="kc-poster">
       ${posterImg(r)}
@@ -198,6 +211,7 @@ function cardHtml(g, index) {
     <div class="kc-info">
       <b class="kk-clamp2">${esc(r.title)}</b>
       <span class="kc-meta kk-clamp1">${esc([r.year, r.title_orig].filter(Boolean).join(" · "))}</span>
+      ${upd ? `<span class="kc-upd">обновлено ${upd}</span>` : ""}
       <span class="kc-dubn">${dubs.length} ${dubs.length % 10 === 1 && dubs.length % 100 !== 11 ? "озвучка" : [2, 3, 4].includes(dubs.length % 10) && ![12, 13, 14].includes(dubs.length % 100) ? "озвучки" : "озвучек"}${ours ? `<em>наша</em>` : ""}</span>
     </div>
   </article>`;
