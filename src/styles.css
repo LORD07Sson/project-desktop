@@ -3821,7 +3821,7 @@ body.watch-open #app-screen { pointer-events: none; }
 .pf-edit { flex: none; margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; }
 .pf-edit svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
 
-.pf-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.pf-kpis { display: grid; grid-template-columns: repeat(var(--kpi-n, 4), 1fr); gap: 12px; }
 .pf-kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
 .pf-kpi .l { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
 .pf-kpi b { font-size: 26px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }

@@ -3713,6 +3713,7 @@ body:has(.tab-panel[data-panel="nyaa"].active) .tb-banner { opacity: 0; }
   .pf-folio > .pff-duo .ac-inline .ac-lb, .pf-folio > .pff-duo .ac-inline .ac-foot { display: none; }
 }
 .pff-pill [data-pff-go="pff-about"], .pff-pill [data-pff-go="pff-work"], .pff-pill [data-pff-go="pff-activity"], .pff-pill [data-pff-go="pff-awards"] { display: none; }
+.pf-folio:not(.pf-folio-other) > .pff-pill { display: none; }
 .note-item .meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 6px; font-size: 12px; }
 .note-av { width: 22px; height: 22px; font-size: 9.5px; flex: none; }
 .note-author { color: var(--ink); font-weight: 650; font-size: 12.5px; }

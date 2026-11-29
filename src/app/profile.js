@@ -339,7 +339,6 @@ export async function loadProfile() {
   ` : `
     <div class="bcell wide goal-card" id="goal-card">
       <h3>Цель месяца</h3>
-      <div class="goal-hint">Цель на месяц не задана — поставьте себе план, и здесь появится кольцо прогресса.</div>
       <div class="goal-hint" id="goal-pace" hidden></div>
       <span class="pff-goal-set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Поставить цель</span>
     </div>
@@ -356,22 +355,24 @@ export async function loadProfile() {
   const onTimeRing = me.on_time_pct != null
     ? `<svg class="pff-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"></circle><circle class="f" cx="18" cy="18" r="15" pathLength="100" style="--v:${Math.max(0, Math.min(100, me.on_time_pct))};"></circle></svg>`
     : "";
+  // Only tiles that carry data; an empty row (new member, nothing assigned or closed) is skipped.
+  const kpis = [
+    me.assigned ? kpi("Сейчас на мне", me.assigned, me.overdue ? `<span class="warn">${me.overdue} просрочено</span>` : "всё в сроках", { count: me.assigned }) : "",
+    me.completed_total ? kpi("Закрыто", me.completed_total, `${me.completed_week ?? 0} за неделю · ${me.completed_month ?? 0} за месяц`, { count: me.completed_total, extra: `${monthDelta}<span class="pff-spark" data-pff-spark hidden></span>` }) : "",
+    me.on_time_pct != null ? kpi("Вовремя", `${me.on_time_pct}%`, "не позже срока", { count: me.on_time_pct, suffix: "%", extra: onTimeRing }) : "",
+    me.avg_days != null ? kpi("Средний срок", `${me.avg_days.toFixed(1)} дн.`, "на серию", { count: me.avg_days, dec: 1, suffix: " дн." }) : "",
+  ].filter(Boolean);
+  const kpiRow = kpis.length ? `<div class="pf-kpis pff-stats pff-rv" style="--kpi-n:${kpis.length};">${kpis.join("")}</div>` : "";
 
   root.innerHTML = `
     <div class="pf pf-folio">
       <nav class="pff-pill" aria-label="Разделы профиля">
         <span class="pff-pill-ic" aria-hidden="true">${avatarHtml(me.telegram_id, me.display_name || me.name, "sm")}</span>
         ${[["pff-about", "Обо мне"], ["pff-work", "Работа"], ["pff-activity", "Активность"], ["pff-awards", "Награды"]].map(([id, t]) => `<button type="button" data-pff-go="${id}">${t}</button>`).join("")}
-        ${pillDaysHtml(me, true)}
         <span class="pff-pct" aria-hidden="true" title="Сколько страницы пролистано" style="visibility:hidden">0%</span>
       </nav>
       <section class="pff-sec" id="pff-about">${folioHeroHtml(me)}</section>
-      <div class="pf-kpis pff-stats pff-rv">
-        ${kpi("Сейчас на мне", me.assigned ?? 0, me.overdue ? `<span class="warn">${me.overdue} просрочено</span>` : "всё в сроках", { count: me.assigned ?? 0 })}
-        ${kpi("Закрыто", me.completed_total ?? 0, `${me.completed_week ?? 0} за неделю · ${me.completed_month ?? 0} за месяц`, { count: me.completed_total ?? 0, extra: `${monthDelta}<span class="pff-spark" data-pff-spark hidden></span>` })}
-        ${kpi("Вовремя", `${me.on_time_pct}%`, me.on_time_pct != null ? "закрыто не позже срока" : "появится после первого отчёта со сроком", { empty: me.on_time_pct == null, count: me.on_time_pct, suffix: "%", extra: onTimeRing })}
-        ${kpi("Средний срок", `${me.avg_days != null ? me.avg_days.toFixed(1) : ""} дн.`, me.avg_days != null ? "на один отчёт" : "появится после первой закрытой серии", { empty: me.avg_days == null, count: me.avg_days, dec: 1, suffix: " дн." })}
-      </div>
+      ${kpiRow}
       <section class="pff-sec pff-rv" id="pff-work">
         <h2 class="pff-h">Работа</h2>
         ${prepHtml(me)}
@@ -404,7 +405,7 @@ export async function loadProfile() {
       </section>
       <section class="pff-sec pff-rv" id="pff-awards">
         <h2 class="pff-h">Награды</h2>
-        ${myBadgesHtml(me) || `<div class="pf-quiet">Наград пока нет — они появятся за закрытые серии и стаж.</div>`}
+        ${myBadgesHtml(me) || `<div class="pf-quiet">Наград пока нет.</div>`}
       </section>
       </div>
       ${folioFooterHtml(me)}
@@ -440,8 +441,6 @@ function folioRoles(d) {
   return list.length ? list : ["Участник Project"];
 }
 
-const WEEKDAYS_RU = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
-
 function greeting(h) {
   if (h < 5) return "Доброй ночи";
   if (h < 12) return "Доброе утро";
@@ -454,28 +453,19 @@ function folioHeroHtml(d, isSelf = true) {
   const name = d.display_name || d.name || "";
   const first = name.split(/\s+/)[0] || name;
   const roles = folioRoles(d);
-  let joined = "";
-  if (d.created_at) {
-    const jd = new Date(d.created_at.replace(" ", "T") + "Z");
-    if (!isNaN(jd.getTime())) joined = `с ${jd.getUTCDate()} ${MONTHS_RU[jd.getUTCMonth() + 1]}. ${jd.getUTCFullYear()}`;
-  }
   const meta = [
     d.username ? `@${esc(d.username)}` : "",
     d.internal_id != null ? `<span class="id-chip" title="Порядковый номер в команде">№${d.internal_id}</span>` : "",
-    joined ? `в команде ${joined}` : "",
   ].filter(Boolean).join(`<i class="dot"></i>`);
   const bio = d.status_text || d.bio
     ? `${d.status_text ? `<p class="pff-status">${esc(d.status_text)}</p>` : ""}${d.bio ? `<p class="pff-bio">${esc(d.bio)}</p>` : ""}`
-    : !isSelf ? "" : `<button type="button" class="pff-bio-add" data-edit-profile><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Добавить статус и пару слов о себе — их видят коллеги</button>`;
+    : !isSelf ? "" : `<button type="button" class="pff-bio-add" data-edit-profile><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Добавить статус</button>`;
   const now = new Date();
   const dev = !!(d.is_developer || d.is_owner);
   const devPill = `<span class="dev-pill pff-dev-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>DEV</span>`;
-  const eyebrow = isSelf
-    ? `<div class="pff-eyebrow"><span>${WEEKDAYS_RU[now.getDay()]}, ${now.getDate()} ${MONTHS_RU[now.getMonth() + 1]}</span><i class="dot"></i><span class="pff-clock" data-pff-clock></span></div>`
-    : `<div class="pff-eyebrow"><span>${d.is_online ? "в сети" : "профиль коллеги"}</span></div>`;
+  const eyebrow = !isSelf && d.is_online ? `<div class="pff-eyebrow"><span>в сети</span></div>` : "";
   return `
     <div class="pf-hero pff-hero${dev ? " is-dev" : ""}">
-      ${dev ? `<div class="pff-dev-fx" aria-hidden="true"></div>` : ""}
       <div class="pf-banner pff-banner" data-role="profile-banner" data-pos="${Number(d.banner_pos_y ?? 50)}"${isSelf ? ' data-editable="1"' : ""}></div>
       <div class="pff-hero-row">
         <div class="pff-intro">
@@ -497,16 +487,9 @@ function folioHeroHtml(d, isSelf = true) {
     </div>`;
 }
 
-function pillDaysHtml(d, isSelf) {
-  const days = d && d.member_since_days;
-  if (days == null) return "";
-  return `<span class="pff-days">${isSelf ? "Вы" : esc((d.display_name || d.name || "").split(/\s+/)[0])} в команде <b>${days}</b> ${pluralDays(days)}</span>`;
-}
-
 function folioFooterHtml(d, isSelf = true) {
   return `
     <footer class="pff-foot">
-      ${isSelf ? `<p class="pff-cta">Возьмём следующую серию?</p>` : ""}
     </footer>`;
 }
 
@@ -694,9 +677,7 @@ function pulseHtml(m) {
         ${stat(m.activeDays, pluralRu(m.activeDays, "активный день", "активных дня", "активных дней"))}
         ${stat(m.streak, `${pluralRu(m.streak, "день", "дня", "дней")} подряд`)}
         ${stat(m.best ? m.best.n : 0, m.best ? `рекорд за день · ${dayLabel(m.best.ts)}` : "рекорд за день")}
-        ${stat(m.closedTotal, pluralRu(m.closedTotal, "серия закрыта", "серии закрыто", "серий закрыто"))}
       </div>
-      <div class="pff-heat-leg">меньше<i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i>больше</div>
     </div>`;
 }
 
@@ -710,12 +691,11 @@ async function fillPulse(root, base = "/me") {
   const m = pulseModel(d);
   const body = card.querySelector("#pulse-body");
   if (!m.total) {
-    body.innerHTML = `<div class="pf-quiet">За полгода действий по отчётам не было — календарь заполнится, как только появится работа.</div>`;
+    body.innerHTML = `<div class="pf-quiet">За полгода действий не было.</div>`;
     return;
   }
   body.innerHTML = pulseHtml(m);
-  const delta = m.prev30 > 0 ? deltaPillHtml(Math.round(((m.last30 - m.prev30) / m.prev30) * 100)) : "";
-  card.querySelector("#pulse-sum").innerHTML = `<b>${m.last30}</b> ${pluralRu(m.last30, "действие", "действия", "действий")} за 30 дней ${delta}`;
+  card.querySelector("#pulse-sum").innerHTML = `<b>${m.last30}</b> ${pluralRu(m.last30, "действие", "действия", "действий")} за 30 дней`;
   requestAnimationFrame(() => requestAnimationFrame(() => body.classList.add("in")));
   setTimeout(() => body.classList.add("done"), 200 * 16 + 1200); // DevSkim: ignore DS172411
 
@@ -917,7 +897,7 @@ async function fillIdleSlot(root) {
   const free = d.reports || [];
   const total = d.total || free.length;
   if (!total) {
-    slot.querySelector(".d").textContent = "свободных серий тоже нет — всё разобрано";
+    slot.querySelector(".d").textContent = "свободных серий нет";
     return;
   }
   const hot = free.filter(isOverdue).length;
@@ -1131,7 +1111,6 @@ export async function openUserProfile(telegramId) {
         <button class="pff-back" type="button" data-close title="Назад"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H6M11 6l-6 6 6 6"/></svg></button>
         <span class="pff-pill-ic" aria-hidden="true">${avatarHtml(telegramId, d.display_name || d.name, "sm")}</span>
         ${[["pff-about", "О человеке"], ["pff-work", "Работа"], ["pff-activity", "Активность"], ["pff-awards", "Награды"]].map(([id, t]) => `<button type="button" data-pff-go="${id}">${t}</button>`).join("")}
-        ${pillDaysHtml(d, false)}
         <span class="pff-pct" aria-hidden="true" title="Сколько страницы пролистано" style="visibility:hidden">0%</span>
       </nav>
       <section class="pff-sec" id="pff-about">${folioHeroHtml(d, false)}</section>
