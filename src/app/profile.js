@@ -1,4 +1,5 @@
 
+import { seriesParts } from "./reports.js";
 import { voiceSlotHtml, hydrateVoice } from "./voice-sample.js";
 import { state } from "./state.js";
 import { fillRemindersCard } from "./reminders.js";
@@ -747,7 +748,7 @@ function myWorkHtml(me, other = false) {
     return `
       <button class="pf-rep" data-open-report="${esc(r.public_id)}">
         <i class="pf-rep-dot" style="background:var(${c});"></i>
-        <span class="t">${esc(r.title || r.public_id)}</span>
+        <span class="t">${(p => esc(p.ep ? `${p.name} · ${p.ep}` : p.sub ? `${p.name} · ${p.sub}` : p.name))(seriesParts(r))}</span>
         <span class="id">${esc(r.public_id)}</span>
         <span class="st" style="--c:var(${c});">${esc(r.status_label || label(r.status))}</span>
         <span class="dl${late ? " late" : ""}">${r.deadline ? `${late ? "просрочено · " : "до "}${esc(r.deadline.slice(8, 10))}.${esc(r.deadline.slice(5, 7))}` : "без срока"}</span>
