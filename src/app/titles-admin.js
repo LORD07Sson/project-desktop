@@ -744,7 +744,7 @@ function tallyDiffHtml(r, tally, text) {
     const d = p.lines - was;
     const best = (rankOf.get(p.telegram_id) || []).filter(c => c.score >= 1).slice(0, Math.max(3, d));
     // "Скорее всего" when the top d candidates clearly stand out from the rest.
-    const sure = best.length >= d && (best.length === d || best[d - 1].score >= 1.5 * best[d].score);
+    const sure = d > 0 && best.length >= d && (best.length === d || best[d - 1].score >= 1.5 * best[d].score);
     const picked = new Set(best.map(c => c.line));
     const guess = best.length ? `<div class="dl-diff-guess">${sure ? "Скорее всего пропущено" : "Возможно, пропущено"}:${best.map((c, k) => `<div class="dl-guess-row${sure && k < d ? " top" : ""}"><b>${esc(c.line.start)}</b> «${esc(c.line.text)}» <small>${esc(c.why.join(", "))}</small></div>`).join("")}</div>` : "";
     return `<details class="dl-diff-p"${best.length ? " open" : ""}>
