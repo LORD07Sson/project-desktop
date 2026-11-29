@@ -890,7 +890,7 @@ async function suggestGoal(root) {
     const avg = Math.max(1, Math.round(done.reduce((a, b) => a + b, 0) / done.length));
     if (!el.isConnected) return avg;
     el.hidden = false;
-    el.textContent = `Темп команды за месяц — ${avg} ${avg === 1 ? "серия" : "серий"} на человека.`;
+    el.textContent = `Темп команды за месяц — ${avg} ${avg % 10 === 1 && avg % 100 !== 11 ? "серия" : avg % 10 >= 2 && avg % 10 <= 4 && (avg % 100 < 12 || avg % 100 > 14) ? "серии" : "серий"} на человека.`;
     return avg;
   } catch (_) {
     return null;
