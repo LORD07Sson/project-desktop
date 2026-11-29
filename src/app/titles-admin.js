@@ -725,11 +725,19 @@ function tallyDiffHtml(r, tally, text) {
     diffs.push({ p, was });
   }
   const missing = tally.rows.filter(row => row.telegram_id && !r.people.some(p => p.telegram_id === String(row.telegram_id)));
-  const unmatched = tally.rows.filter(row => !row.telegram_id);
+  const groupKey = ids => [...new Set(ids.map(String))].sort().join(",");
+  const fileGroups = new Map(r.groups.map(g => [groupKey(g.members.map(m => m.telegram_id)), g]));
+  const groupDiffs = [];
+  for (const row of tally.rows.filter(x => x.group)) {
+    const g = fileGroups.get(groupKey(row.group));
+    const inFile = g ? g.lines : 0;
+    if (inFile !== row.n) groupDiffs.push({ name: g ? g.members.map(m => m.name).join(", ") : row.name, was: row.n, now: inFile });
+  }
+  const unmatched = tally.rows.filter(row => !row.telegram_id && !row.group);
   const noteSum = tally.rows.reduce((a, row) => a + row.n, 0);
   const fileSum = r.people.reduce((a, p) => a + p.lines, 0) + r.groups.reduce((a, g) => a + g.lines, 0);
   const head = `Сверка с заметкой${tally.author ? ` ${esc(tally.author)}` : ""}${tally.when ? ` · ${esc(tally.when)}` : ""}`;
-  if (!diffs.length && !missing.length) {
+  if (!diffs.length && !missing.length && !groupDiffs.length) {
     return `<div class="dl-diff ok">${head}: совпадает${noteSum !== fileSum && unmatched.length ? ` (кроме не узнанных: ${unmatched.map(x => esc(x.name)).join(", ")})` : ""}</div>`;
   }
   // Rank each short person's lines by how easily a hand count loses them; signs that the people whose
@@ -756,6 +764,7 @@ function tallyDiffHtml(r, tally, text) {
   return `<div class="detail-section dl-diff">
     <div class="dl-diff-h">${head}: в заметке ${noteSum}, по файлу ${fileSum}${fileSum !== noteSum ? ` (${fileSum > noteSum ? "+" : ""}${fileSum - noteSum})` : ""}</div>
     ${diffs.map(person).join("")}
+    ${groupDiffs.map(x => `<div class="dl-diff-miss"><b>${esc(x.name)}</b> вместе: в заметке ${x.was} → по файлу ${x.now}</div>`).join("")}
     ${missing.map(row => `<div class="dl-diff-miss">${esc(row.name)}: в заметке ${row.n}, в файле реплик нет</div>`).join("")}
     <div class="dl-diff-hint">Номера идут по порядку реплик человека в файле — по ним видно, где ручной счёт разошёлся.</div>
   </div>`;

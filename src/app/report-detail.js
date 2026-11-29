@@ -1268,6 +1268,12 @@ function latestTally(list, roster) {
   if (!note) return null;
   const rows = [...String(note.text).matchAll(TALLY_RE)].map(m => {
     const name = m[1].trim();
+    const parts = name.split(TALLY_JOIN_RE).map(x => x.replace(TALLY_FILLER_RE, "").trim()).filter(Boolean);
+    const bound = roster && roster.aliases && roster.aliases[rosterKey(name)] != null;
+    if (parts.length > 1 && !bound) {
+      const ids = parts.map(part => rosterMatch(part, roster)).map(w => (w && w.id ? String(w.id) : ""));
+      return { name, n: Number(m[2]), telegram_id: "", group: ids.every(Boolean) ? [...new Set(ids)].sort() : null };
+    }
     const who = rosterMatch(name, roster);
     return { name, n: Number(m[2]), telegram_id: who && who.id ? who.id : "" };
   });
