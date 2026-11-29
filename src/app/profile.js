@@ -7,8 +7,6 @@ import { loadPeopleNames, personName } from "./people-names.js";
 import { iconHtml } from "./icons.js";
 import { apiGet, apiPost, apiDelete, openSheet, toast, dialogSkeletonHtml, mediaUrl, forceMediaToken, tabSkeleton, askConfirm, avatarUrl } from "./api.js";
 import { $, esc, isOverdue, relTime, formatWhen, MONTHS_RU, STATUS_COLOR_VAR, BADGE_RARITY_ORDER, pluralColleagues, showContextMenu } from "./utils.js";
-import { setQuickFilter, loadReports } from "./reports.js";
-import { switchTab } from "./tabs.js";
 import { playDonutIntro, deltaPillHtml } from "./charts.js";
 import { rollText } from "./roll-digits.js";
 import { devModeActive, devPanelHtml, wireDevPanel } from "./devmode.js";
@@ -415,7 +413,6 @@ export async function loadProfile() {
   wireFolio(root);
   wireGraffiti(root, me.telegram_id);
   wireProfileCommon(root, me.telegram_id, () => loadProfile());
-  if (state.isAdmin) fillIdleSlot(root);
   fillPauseCard(root, me.telegram_id);
   fillRemindersCard(root);
   fillRecentActivity(root);
@@ -734,7 +731,7 @@ function myWorkHtml(me, other = false) {
         <div class="pf-card-head"><h3>Моя работа</h3></div>
         <div class="idle-card" id="idle-slot">
           <img class="idle-mascot" src="${mascotUrl}" alt="">
-          <div class="idle-text"><div class="t">На руках пусто</div><div class="d">${state.isAdmin ? "смотрю, есть ли свободные серии…" : "когда назначат серию, она появится здесь"}</div></div>
+          <div class="idle-text"><div class="t">На руках пусто</div><div class="d">когда назначат серию, она появится здесь</div></div>
         </div>
       </section>`;
   }
@@ -881,39 +878,6 @@ async function fillRecentActivity(root, base = "/me") {
   box.querySelectorAll("[data-open-report]").forEach(row => {
     row.addEventListener("click", () => openReportDetail(row.dataset.openReport));
   });
-}
-
-async function fillIdleSlot(root) {
-  const slot = root.querySelector("#idle-slot");
-  if (!slot) return;
-  let d;
-  try {
-    d = await apiGet("/reports", { unassigned: 1, page_size: 100 });
-  } catch (_) {
-    slot.querySelector(".d").textContent = "свободные серии сейчас не посмотреть — нет связи";
-    return;
-  }
-  if (!slot.isConnected) return;
-  const free = d.reports || [];
-  const total = d.total || free.length;
-  if (!total) {
-    slot.querySelector(".d").textContent = "свободных серий нет";
-    return;
-  }
-  const hot = free.filter(isOverdue).length;
-  slot.querySelector(".d").innerHTML =
-    `${total} ${total === 1 ? "серия" : "серий"} без исполнителя` +
-    (hot ? ` · <span style="color:var(--s-stop);">${hot} просрочено</span>` : "");
-  const btn = document.createElement("button");
-  btn.className = "btn primary idle-go";
-  btn.textContent = "Посмотреть";
-  btn.addEventListener("click", () => {
-    const wasLoaded = state.loadedTabs.has("list");
-    setQuickFilter("unassigned");
-    switchTab("list");
-    if (wasLoaded) loadReports();
-  });
-  slot.appendChild(btn);
 }
 
 async function suggestGoal(root) {
