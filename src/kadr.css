@@ -3659,7 +3659,7 @@ body:has(.tab-panel[data-panel="nyaa"].active) .tb-banner { opacity: 0; }
   .pf-folio .pff-banner { transform: none; }
   .pff-ring .f, .pf-folio .pf-tenure .tenure-track i, .pf-folio .goal-card, .pf-folio .team-teaser { transition: none; }
 }
-.pf-folio { position: relative; }
+.pf-folio { position: relative; overflow-y: clip; }
 .pf-folio .pf-graffiti { position: absolute; top: 0; left: 50%; transform: translateX(-50%); max-width: none; z-index: 4; pointer-events: none; user-select: none; }
 .pf-folio .gf-canvas { position: absolute; top: 0; left: 50%; transform: translateX(-50%); max-width: none; z-index: 6; touch-action: none; }
 .pf-folio .gf-stroke { z-index: 7; cursor: crosshair; }
