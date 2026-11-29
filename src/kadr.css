@@ -618,6 +618,7 @@ button.kd-sb-sm:hover { border-color: rgba(255, 255, 255, .14); }
 .rd-side-foot { gap: 4px; }
 .rd-side-foot .btn { justify-content: flex-start; background: transparent; border-color: transparent; color: var(--ink-dim); }
 .rd-side-foot .btn:hover { background: rgba(255, 255, 255, .04); color: var(--ink-soft); transform: none; }
+.rd-side-foot .btn.danger { color: color-mix(in srgb, #ff8a80 70%, var(--ink-dim)); }
 .rd-side-foot .btn.danger:hover { background: rgba(255, 90, 80, .08); color: #ff8a80; }
 :root[data-theme="light"] .rd-meta-row, :root[data-theme="light"] .file-item, :root[data-theme="light"] #checklist-list { background: rgba(255, 255, 255, .6); }
 :root[data-theme="light"] .rd-side { background: rgba(80, 40, 20, .015); }
@@ -2250,8 +2251,6 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .rd-tl-undo { opacity: .7; }
 .rd-tl-undo:hover { opacity: 1; }
 .rd-tl-par { align-self: flex-start; margin: 8px 0 0 42px; }
-.rd-more summary { cursor: pointer; list-style: none; padding: 8px 12px; color: var(--ink-dim); font-size: 13px; border-radius: 10px; } .rd-more summary:hover { background: rgba(255, 255, 255, .04); color: var(--ink-soft); }
-.rd-more[open] { display: grid; gap: 4px; }
 @media (max-width: 860px) { .rd-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rd-fs::after { display: none; } }
 .rd-files { min-width: 0; overflow: hidden; }
 .file-item { flex-wrap: wrap; gap: 8px 10px; }
@@ -3184,9 +3183,7 @@ td.row-actions { opacity: 1; transition: none; }
 .rd-tl-ent, .rd-tl-ents.many .rd-tl-ent { grid-template-columns: 30px minmax(0, 180px) max-content minmax(0, 1fr); }
 .rd-tl-t, .rd-tl-ents.many .rd-tl-t { justify-self: start; }
 .rd-tl-ok { justify-content: space-between; min-width: min(196px, 100%); }
-.rd-side-foot .btn, .rd-more summary { min-height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
-.rd-more summary { display: flex; align-items: center; border: 1px solid transparent; }
-.rd-side-foot .rd-more .btn { display: flex; width: 100%; }
+.rd-side-foot .btn { min-height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
 
 .rd-details, .rd-recent { padding: 6px 16px 10px; border-radius: 16px; border: 1px solid var(--line); background: rgba(255, 255, 255, .035); }
 .rd-details > h4, .rd-recent > h4 { margin: 10px 0 6px; font-size: 10px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-dim); }

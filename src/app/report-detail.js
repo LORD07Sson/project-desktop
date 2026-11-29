@@ -529,7 +529,7 @@ export async function openReportDetail(publicId) {
           </div>
           <div class="rd-side-foot">
             <button class="btn ghost" id="btn-pin-window">Открепить в окне</button>
-            ${can("reports.delete") ? `<details class="rd-more"><summary>⋯ Ещё</summary><button class="btn danger" id="btn-delete-report">Удалить отчёт</button></details>` : ""}
+            ${can("reports.delete") ? `<button class="btn danger" id="btn-delete-report">Удалить отчёт</button>` : ""}
           </div>
         </aside>
       </div>
