@@ -718,14 +718,29 @@ function tallyDiffHtml(r, tally, text) {
   const noted = new Map();
   for (const row of tally.rows) if (row.telegram_id) noted.set(String(row.telegram_id), (noted.get(String(row.telegram_id)) || 0) + row.n);
   const timed = assTimedLines(text);
-  const diffs = [];
+  // Someone who left the team is a by-name guest in the file but their account in the note: same person.
+  const nameKey = s => String(s || "").toLowerCase().replace(/^@/, "").trim();
+  const idOfName = new Map(tally.rows.filter(x => x.telegram_id).map(x => [nameKey(x.name), String(x.telegram_id)]));
+  const canon = id => {
+    if (!String(id).startsWith("name:")) return String(id);
+    const g = r.people.find(q => q.telegram_id === id);
+    return (g && idOfName.get(nameKey(g.name))) || String(id);
+  };
+  const byId = new Map();
   for (const p of r.people) {
+    const id = canon(p.telegram_id);
+    const cur = byId.get(id);
+    if (cur) { cur.lines += p.lines; cur.actors = [...cur.actors, ...(p.actors || [])]; } else byId.set(id, { ...p, telegram_id: id, actors: [...(p.actors || [])] });
+  }
+  const people = [...byId.values()];
+  const diffs = [];
+  for (const p of people) {
     const was = noted.get(p.telegram_id);
     if (was == null || was === p.lines) continue;
     diffs.push({ p, was });
   }
-  const missing = tally.rows.filter(row => row.telegram_id && !r.people.some(p => p.telegram_id === String(row.telegram_id)));
-  const groupKey = ids => [...new Set(ids.map(String))].sort().join(",");
+  const missing = tally.rows.filter(row => row.telegram_id && !people.some(p => p.telegram_id === String(row.telegram_id)));
+  const groupKey = ids => [...new Set(ids.map(id => canon(id)))].sort().join(",");
   const fileGroups = new Map(r.groups.map(g => [groupKey(g.members.map(m => m.telegram_id)), g]));
   const groupDiffs = [];
   for (const row of tally.rows.filter(x => x.group)) {
@@ -733,8 +748,9 @@ function tallyDiffHtml(r, tally, text) {
     const inFile = g ? g.lines : 0;
     if (inFile !== row.n) groupDiffs.push({ name: g ? g.members.map(m => m.name).join(", ") : row.name, was: row.n, now: inFile });
   }
-  const unmatched = tally.rows.filter(row => !row.telegram_id && !row.group);
-  const noteSum = tally.rows.reduce((a, row) => a + row.n, 0);
+  const isSigns = row => /^(надпис|sign)/i.test(String(row.name).trim());
+  const unmatched = tally.rows.filter(row => !row.telegram_id && !row.group && !isSigns(row));
+  const noteSum = tally.rows.filter(row => !isSigns(row)).reduce((a, row) => a + row.n, 0);
   const fileSum = r.people.reduce((a, p) => a + p.lines, 0) + r.groups.reduce((a, g) => a + g.lines, 0);
   const head = `Сверка с заметкой${tally.author ? ` ${esc(tally.author)}` : ""}${tally.when ? ` · ${esc(tally.when)}` : ""}`;
   if (!diffs.length && !missing.length && !groupDiffs.length) {
@@ -743,7 +759,7 @@ function tallyDiffHtml(r, tally, text) {
   // Rank each short person's lines by how easily a hand count loses them; signs that the people whose
   // count matched also have are weighted down (missCandidates).
   const shorts = diffs.filter(x => x.p.lines > x.was);
-  const okPeople = r.people.filter(p => noted.get(p.telegram_id) === p.lines).map(p => ({ actors: p.actors || [] }));
+  const okPeople = people.filter(p => noted.get(p.telegram_id) === p.lines).map(p => ({ actors: p.actors || [] }));
   const ranked = missCandidates(timed, shorts.map(x => ({ actors: x.p.actors || [], d: x.p.lines - x.was })), okPeople);
   const rankOf = new Map(shorts.map((x, k) => [x.p.telegram_id, ranked[k]]));
   const person = ({ p, was }) => {

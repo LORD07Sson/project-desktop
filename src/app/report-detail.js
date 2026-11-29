@@ -1238,7 +1238,7 @@ function rollFilePath(publicId, raws, files) {
   for (const f of (files && files.files) || []) {
     if (ASS_NAME_RE.test(f.file_name || "")) cands.push({ name: f.file_name, path: `/report/{id}/files/${f.id}/download` });
   }
-  const ok = cands.filter(c => !/надпис|sign/i.test(c.name));
+  const ok = cands.filter(c => !SIGNS_NAME_RE.test(c.name));
   const best = ok.find(c => /рол|роспис|role|cast/i.test(c.name)) || ok[0];
   return best ? best.path.replace("{id}", publicId) : null;
 }
@@ -1551,6 +1551,7 @@ function productionHtml(detail, fileList, pipeInner = "") {
 }
 
 const ASS_NAME_RE = /\.(ass|ssa)$/i;
+const SIGNS_NAME_RE = /надпис|sign/i;
 const rawFilePath = (kind, f) => f.id != null && !f.legacy
   ? `/report/{id}/raws/files/${f.id}/file`
   : `/report/{id}/raws/legacy/${kind}/${Number(f.character_id || 0)}/file`;
@@ -1561,7 +1562,7 @@ function rawKindsHtml(kinds, { canAdd, addAttr, dlAttr }) {
   const row = (k, f) => dlAttr === "raw"
     ? `<div class="raw-row on">
         <span class="raw-name">${esc(f.name || "файл")}${f.character_name ? ` · ${esc(f.character_name)}` : (f.character_id ? ` · персонаж #${Number(f.character_id)}` : "")}</span>
-        ${ASS_NAME_RE.test(f.name || "") ? `<button class="icon-btn" data-count-lines="${esc(rawFilePath(k.kind, f))}" data-file-name="${esc(f.name || k.kind)}" title="Посчитать реплики по дабберам" aria-label="Посчитать реплики">${FILE_ACT_ICONS.lines}</button>` : ""}
+        ${ASS_NAME_RE.test(f.name || "") && !SIGNS_NAME_RE.test(f.name || "") ? `<button class="icon-btn" data-count-lines="${esc(rawFilePath(k.kind, f))}" data-file-name="${esc(f.name || k.kind)}" title="Посчитать реплики по дабберам" aria-label="Посчитать реплики">${FILE_ACT_ICONS.lines}</button>` : ""}
         <button class="icon-btn" data-raw-dl="${esc(k.kind)}" data-raw-id="${f.id == null ? "" : esc(f.id)}" data-raw-legacy="${f.legacy || f.id == null ? "1" : "0"}" data-raw-character="${Number(f.character_id || 0)}" data-raw-name="${esc(f.name || k.kind)}" title="Скачать">${FILE_ACT_ICONS.download}</button>
         <button class="icon-btn" data-media-send="${f.id == null ? (f.legacy || f.id == null ? `raws/legacy/${esc(k.kind)}/${Number(f.character_id || 0)}` : `raws/${esc(k.kind)}`) : `raws/files/${esc(f.id)}`}" data-file-name="${esc(f.name || k.kind)}" title="Прислать кому-то">${FILE_ACT_ICONS.send}</button>
         ${f.can_delete ? `<button class="icon-btn danger-zone" data-raw-delete data-raw-id="${f.id == null ? "" : esc(f.id)}" data-raw-kind="${esc(k.kind)}" data-raw-character="${Number(f.character_id || 0)}" data-file-name="${esc(f.name || k.kind)}" title="Удалить файл" aria-label="Удалить ${esc(f.name || k.kind)}">${FILE_ACT_ICONS.trash}</button>` : ""}
@@ -1598,7 +1599,7 @@ function fileHtml(f, canEdit = true, sub = null, shownName = "") {
     <div class="fi-acts">
     ${isAudio ? `<button class="icon-btn fi-act" data-play-file="${f.id}" title="Слушать" aria-label="Слушать">${FILE_ACT_ICONS.play}</button>` : ""}
     ${isAudio && canEdit ? `<button class="icon-btn fi-act" data-qc-file="${f.id}" title="AI-проверка звука" aria-label="AI-проверка">${FILE_ACT_ICONS.qc}</button>` : ""}
-    ${ASS_NAME_RE.test(f.file_name || "") ? `<button class="icon-btn fi-act" data-count-lines="/report/{id}/files/${f.id}/download" data-file-name="${name}" title="Посчитать реплики по дабберам" aria-label="Посчитать реплики">${FILE_ACT_ICONS.lines}</button>` : ""}
+    ${ASS_NAME_RE.test(f.file_name || "") && !SIGNS_NAME_RE.test(f.file_name || "") ? `<button class="icon-btn fi-act" data-count-lines="/report/{id}/files/${f.id}/download" data-file-name="${name}" title="Посчитать реплики по дабберам" aria-label="Посчитать реплики">${FILE_ACT_ICONS.lines}</button>` : ""}
     ${/\.(ass|ssa)$/i.test(f.file_name || "") ? `<button class="icon-btn fi-act" data-mark-dubbers="${f.id}" data-file-name="${name}" title="Разметить дабберами: допишет к каждой реплике, кто озвучивает персонажа" aria-label="Разметить дабберами">${FILE_ACT_ICONS.dubbers}</button>` : ""}
     <button class="icon-btn fi-act" data-send-file="${f.id}" data-file-name="${name}" title="Прислать кому-то" aria-label="Прислать кому-то">${FILE_ACT_ICONS.send}</button>
     <button class="icon-btn fi-act" data-download-file="${f.id}" data-file-name="${esc(f.file_name || "")}" title="Скачать" aria-label="Скачать">${FILE_ACT_ICONS.download}</button>
