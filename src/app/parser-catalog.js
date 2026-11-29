@@ -50,6 +50,17 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const cssUrl = u => `url("${String(u || "").replace(/["\\\n\r]/g, encodeURIComponent)}")`;
 const SORTS = [["favorited", "Популярные"], ["updated", "Недавние"], ["name", "По имени"]];
 const fmtNum = n => Number(n || 0).toLocaleString("ru-RU");
+// Author "updated" comes as unix seconds or an ISO string depending on the source.
+const fmtAgo = v => {
+  if (v == null || v === "") return "";
+  const ms = typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v);
+  if (!Number.isFinite(ms)) return "";
+  const days = Math.floor((Date.now() - ms) / 86400e3);
+  if (days < 1) return "сегодня";
+  if (days < 2) return "вчера";
+  if (days < 31) return `${days} дн. назад`;
+  return new Date(ms).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
+};
 const fmtDate = s => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" }); };
 
 function pager(page, pages, attr) {
@@ -676,7 +687,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         <button type="button" class="pc-card" data-pc-author="${esc(a.service)}/${esc(a.id)}" style="--pc-banner:${esc(cssUrl(a.banner))}">
           <img class="pc-ava" src="${esc(a.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">
           <span class="pc-meta"><span class="pc-badge" data-svc="${esc(a.service)}">${esc(a.service_name)}</span>
-            <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}</small></span>
+            <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}${fmtAgo(a.updated) ? `<span class="pc-upd">· обновлено ${fmtAgo(a.updated)}</span>` : ""}</small></span>
         </button>`).join("") || `<div class="pc-empty">Никого не нашлось.</div>`}</div>
       ${pager(d.page, d.pages, "data-pc-page")}
     </div>`;

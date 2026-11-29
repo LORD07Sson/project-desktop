@@ -5321,6 +5321,7 @@ button.pr-engine.on small { color: rgba(26, 15, 46, .68); }
 .pc-card .pc-ava { width: 60px; height: 60px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .85); box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
 .pc-card .pc-name { font-size: 17px; font-weight: 800; }
 .pc-card .pc-meta small { color: #ff8fb8; opacity: 1; font-weight: 600; }
+.pc-card .pc-meta small .pc-upd { margin-left: 6px; color: rgba(255, 255, 255, .75); font-weight: 500; }
 .pc-head { border-radius: 16px; min-height: 170px; background: linear-gradient(90deg, rgba(10, 8, 18, .92), rgba(10, 8, 18, .45)), var(--pc-banner) center / cover no-repeat, linear-gradient(135deg, #2a1846, #1a1029); }
 .pc-head .pc-ava { border-radius: 50%; border: 3px solid rgba(255, 255, 255, .85); }
 .pc-badge[data-svc="fanbox"] { background: #0096fa; }
