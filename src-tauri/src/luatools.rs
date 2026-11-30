@@ -984,6 +984,17 @@ fn remove_unlocker_dlls(steam: &str) {
         let p = sp.join(name);
         if p.exists() { let _ = std::fs::remove_file(&p); }
     }
+    // LumaCore leftovers. These are created at runtime (by our LumaCore mode or by an
+    // external LumaCore-based tool) and are not all tracked in mode.json, so purge them
+    // by name on every switch — CloudRedirect refuses to deploy while any remain.
+    for name in ["LumaCore.dll", "LumaCorePayload.dll", ".steamidra_gl_cleaned"] {
+        let p = steam_pb.join(name);
+        if p.exists() { let _ = std::fs::remove_file(&p); }
+    }
+    let lumacore_dir = steam_pb.join("lumacore");
+    if lumacore_dir.is_dir() { let _ = std::fs::remove_dir_all(&lumacore_dir); }
+    let override_lua = sp.join("00_LetUpdate_override.lua");
+    if override_lua.exists() { let _ = std::fs::remove_file(&override_lua); }
 }
 
 #[tauri::command]
