@@ -1209,11 +1209,15 @@ pub fn lt_cloud_redirect_toggle(enable: bool) -> Result<(), String> {
 
 fn is_toml_key(line: &str, key: &str) -> bool {
     line.trim_start().strip_prefix(key)
-        .map(|rest| rest.trim_start().starts_with('='))
+        .map(|rest| match rest.chars().next() {
+            None | Some('=') | Some(' ') | Some('\t') => rest.contains('='),
+            _ => false,
+        })
         .unwrap_or(false)
 }
 
 fn set_top_level_bool(content: &str, key: &str, value: bool) -> String {
+    let eol = if content.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = content.lines().map(String::from).collect();
     let top_end = lines.iter().position(|l| l.trim_start().starts_with('[')).unwrap_or(lines.len());
     let assign = format!("{key} = {value}");
@@ -1222,8 +1226,8 @@ fn set_top_level_bool(content: &str, key: &str, value: bool) -> String {
     } else {
         lines.insert(top_end, assign);
     }
-    let mut out = lines.join("\n");
-    out.push('\n');
+    let mut out = lines.join(eol);
+    out.push_str(eol);
     out
 }
 
@@ -2744,7 +2748,7 @@ pub async fn lt_set_launch_options(app_id: u64, value: String) -> Result<(), Str
 struct ExtTool { key: &'static str, repo: &'static str, exe: &'static str, files: &'static [&'static str], zip: Option<&'static str> }
 
 const EXT_TOOLS: &[ExtTool] = &[
-    ExtTool { key: "cloudredirect", repo: "madoiscool/CloudRedirect", exe: "CloudRedirect.exe", files: &["CloudRedirect.exe", "cloud_redirect.dll"], zip: None },
+    ExtTool { key: "cloudredirect", repo: "huanyuejue/CloudRedirect", exe: "CloudRedirect.exe", files: &["CloudRedirect.exe", "cloud_redirect.dll"], zip: None },
     ExtTool { key: "steamautocrack", repo: "SteamAutoCracks/Steam-auto-crack", exe: "SteamAutoCrack.exe", files: &[], zip: Some("SteamAutoCrack.zip") },
 ];
 

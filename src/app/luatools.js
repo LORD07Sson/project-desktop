@@ -1425,7 +1425,7 @@ async function renderMode(el) {
     box.innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
         <div class="lt-mcard-title lt-cr-title">${UI_ICONS.cloud}<strong>CloudRedirect</strong>${crVer ? `<span class="lt-muted">${esc(crVer)}</span>` : ""}</div>
-        <p class="lt-mcard-desc">Возвращает Steam Cloud для разблокированных игр через сторонние хранилища — Google Drive, OneDrive, Cloudflare R2 и другие. Работает только с BetterSteamTools; после включения перезапустите Steam.</p>
+        <p class="lt-mcard-desc">Возвращает Steam Cloud для разблокированных игр через сторонние хранилища — Google Drive, OneDrive, Cloudflare R2, S3, WebDAV и локальную папку. Работает только с BetterSteamTools; после включения перезапустите Steam.</p>
         <div class="lt-mcard-status">${crStatus}</div>
       </div>
       <div class="lt-row-gap">
@@ -1433,7 +1433,13 @@ async function renderMode(el) {
         <button class="lt-btn lt-btn-ghost" id="lt-cr-toggle" ${crCanToggle ? "" : "disabled"}>${cr.enabled ? "Выключить" : "Включить"}</button>
       </div>
     </div>`;
-    box.querySelector("#lt-cr-manage").addEventListener("click", e => withBusy(e.currentTarget, () => launchTool("cloudredirect", "CloudRedirect")));
+    box.querySelector("#lt-cr-manage").addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      await launchTool("cloudredirect", "CloudRedirect");
+      // CloudRedirect.exe deploys the DLL after the user clicks Deploy inside it;
+      // refresh the card when our window regains focus so the state reflects it.
+      const onFocus = () => { window.removeEventListener("focus", onFocus); if (currentPage === "mode") renderMode(el); };
+      window.addEventListener("focus", onFocus);
+    }));
     box.querySelector("#lt-cr-toggle").addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
         await invoke("lt_cloud_redirect_toggle", { enable: !cr.enabled });
