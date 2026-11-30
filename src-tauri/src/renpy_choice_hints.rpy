@@ -76,6 +76,16 @@ init 999 python hide:
         return lang.startswith("ru") or u"рус" in lang
 
     def tr(text):
+        # The game's own `translate <lang> strings` table first: it holds
+        # translated character names and notify lines.
+        try:
+            lang = store._preferences.language
+            if lang:
+                found = script.translator.strings[lang].translations.get(text)
+                if found:
+                    return found
+        except Exception:
+            pass
         f = getattr(renpy, "translate_string", None)
         if f is None:
             return text
@@ -122,7 +132,7 @@ init 999 python hide:
         if all(known):
             text = u" ".join(known)
         elif len(words) == 1:
-            text = words[0].capitalize()  # probably a character's name
+            text = tr(words[0].capitalize())  # probably a character's name
         else:
             text = u" ".join(k or w for k, w in zip(known, words))
         return text + (u" ГГ" if mc else u"")
