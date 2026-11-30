@@ -1159,14 +1159,24 @@ pub struct CloudRedirectState {
     pub supported: bool,
     pub enabled: bool,
     pub installed: bool,
+    // CloudRedirect.dll is actually present (not just the BST/OST payload).
+    pub dll_deployed: bool,
+    // A blocker that prevents CloudRedirect from working: "lumacore" (leftover
+    // LumaCore/SteaMidra files Steam refuses to deploy alongside) or "no_bst"
+    // (no BetterSteamTools/OpenSteamTool loader). None when all is in order.
+    pub conflict: Option<String>,
 }
 
 #[tauri::command]
 pub fn lt_cloud_redirect_state() -> CloudRedirectState {
-    let steam = match steam_path_from_registry() { Some(p) => p, None => return CloudRedirectState { supported: false, enabled: false, installed: false } };
-    let toml_path = PathBuf::from(&steam).join("opensteamtool.toml");
+    let steam = match steam_path_from_registry() {
+        Some(p) => p,
+        None => return CloudRedirectState { supported: false, enabled: false, installed: false, dll_deployed: false, conflict: None },
+    };
     let root = PathBuf::from(&steam);
-    let installed = root.join("CloudRedirect.dll").exists() || root.join("OpenSteamTool.dll").exists();
+    let toml_path = root.join("opensteamtool.toml");
+    let dll_deployed = root.join("CloudRedirect.dll").exists();
+    let installed = dll_deployed || root.join("OpenSteamTool.dll").exists();
     let mut enabled = false;
     if toml_path.exists() {
         if let Ok(content) = std::fs::read_to_string(&toml_path) {
@@ -1177,7 +1187,13 @@ pub fn lt_cloud_redirect_state() -> CloudRedirectState {
         }
     }
     let supported = ["BetterSteamTools.dll", "OpenSteamTool.dll", "dwmapi.dll"].iter().any(|n| root.join(n).exists());
-    CloudRedirectState { supported, enabled, installed }
+    let lumacore_present = root.join("LumaCore.dll").exists()
+        || root.join("lumacore").is_dir()
+        || root.join(".steamidra_gl_cleaned").exists();
+    let conflict = if lumacore_present { Some("lumacore".into()) }
+        else if !supported { Some("no_bst".into()) }
+        else { None };
+    CloudRedirectState { supported, enabled, installed, dll_deployed, conflict }
 }
 
 #[tauri::command]

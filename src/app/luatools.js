@@ -1330,7 +1330,7 @@ async function renderTools(el) {
 
 const MODES = [
   { key: "bst", mode: "BetterSteamTools", title: "BetterSteamTools", badges: ["rec", "cloud"],
-    desc: "Форк OpenSteamTool с открытым исходным кодом, который активно поддерживается: исправления и новые функции!" },
+    desc: "Форк OpenSteamTool с открытым кодом, активно поддерживается — исправления и новые функции." },
   { key: "ost", mode: "stplug-in", title: "OpenSteamTool (Nightly)", badges: ["exp"],
     desc: "Nightly-сборки upstream OpenSteamTool. Свежие изменения раньше всех, но может быть нестабильным." },
   { key: "ltsp", mode: "LTSP", title: "LTSP", badges: [],
@@ -1374,7 +1374,7 @@ async function renderMode(el) {
     <div class="lt-mcard">
       <div class="lt-mcard-main">
         <div class="lt-mcard-title">${UI_ICONS.wrench}<strong>Свой анлокер</strong>${current && !anyKnown ? BADGE.active : ""}</div>
-        <p class="lt-mcard-desc">Используй своё решение для разблокировки — мы в него не лезем. Плагины, установленные этим приложением, будут удалены.</p>
+        <p class="lt-mcard-desc">Используйте своё решение для разблокировки — мы в него не вмешиваемся. Плагины, установленные этим приложением, будут удалены.</p>
         <div class="lt-mcard-status">${current && !anyKnown ? `Активен · ${esc(current)}` : "Неактивен"}</div>
       </div>
       <button class="lt-btn lt-btn-ghost" data-install-mode="custom">Переключиться на этот</button>
@@ -1407,15 +1407,28 @@ async function renderMode(el) {
     const cr = await invoke("lt_cloud_redirect_state");
     const box = el.querySelector("#lt-cr-card");
     if (!box) return;
+    let crStatus;
+    if (cr.conflict === "lumacore") {
+      crStatus = '<span class="lt-warn">Конфликт: в папке Steam остались файлы LumaCore — CloudRedirect не развернётся, пока они там. Переключитесь на BetterSteamTools выше, он их уберёт.</span>';
+    } else if (cr.conflict === "no_bst" || !cr.supported) {
+      crStatus = '<span class="lt-warn">Нужен BetterSteamTools — выберите его в списке режимов выше.</span>';
+    } else if (!cr.dll_deployed) {
+      crStatus = 'Готов к установке — откройте «Управление» и нажмите Deploy DLL.';
+    } else if (cr.enabled) {
+      crStatus = '<span class="lt-ok">Включён</span> — не забудьте перезапустить Steam после изменений.';
+    } else {
+      crStatus = 'Установлен, но выключен.';
+    }
+    const crCanToggle = cr.supported && !cr.conflict;
     box.innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
         <div class="lt-mcard-title lt-cr-title">${UI_ICONS.cloud}<strong>CloudRedirect</strong></div>
-        <p class="lt-mcard-desc">Возвращает встроенную поддержку Steam Cloud через сторонние хранилища, такие как Google Drive / OneDrive / Cloudflare R2 и другие. Пока совместимо только с BetterSteamTools. После включения перезапустите Steam.</p>
-        <div class="lt-mcard-status">${!cr.supported ? "Нужен BetterSteamTools" : !cr.installed ? "Ещё не установлено." : cr.enabled ? '<span class="lt-ok">Включено</span>' : "Выключено"}</div>
+        <p class="lt-mcard-desc">Возвращает Steam Cloud для разблокированных игр через сторонние хранилища — Google Drive, OneDrive, Cloudflare R2 и другие. Работает только с BetterSteamTools; после включения перезапустите Steam.</p>
+        <div class="lt-mcard-status">${crStatus}</div>
       </div>
       <div class="lt-row-gap">
         <button class="lt-btn lt-btn-ghost" id="lt-cr-manage" title="Настройка облачных хранилищ (CloudRedirect.exe)">Управление</button>
-        <button class="lt-btn lt-btn-ghost" id="lt-cr-toggle" ${cr.supported ? "" : "disabled"}>${cr.enabled ? "Выключить" : "Включить"}</button>
+        <button class="lt-btn lt-btn-ghost" id="lt-cr-toggle" ${crCanToggle ? "" : "disabled"}>${cr.enabled ? "Выключить" : "Включить"}</button>
       </div>
     </div>`;
     box.querySelector("#lt-cr-manage").addEventListener("click", e => withBusy(e.currentTarget, () => launchTool("cloudredirect", "CloudRedirect")));
