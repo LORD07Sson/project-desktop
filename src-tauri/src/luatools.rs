@@ -797,6 +797,121 @@ pub struct RenpyHintsAll {
     pub changed: u32,
 }
 
+// ── Manually added Ren'Py folders (non-Steam games) ─────────────────
+// The folder is picked in a native dialog on the Rust side and kept in a
+// list; later toggles only accept paths from that list.
+
+fn renpy_manual_store(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri::Manager;
+    app.path().app_data_dir().ok().map(|d| d.join("renpy_manual_folders.json"))
+}
+
+fn renpy_manual_load(app: &tauri::AppHandle) -> Vec<String> {
+    renpy_manual_store(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn renpy_manual_save(app: &tauri::AppHandle, list: &[String]) -> Result<(), String> {
+    let p = renpy_manual_store(app).ok_or("Нет папки данных приложения")?;
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    std::fs::write(p, serde_json::to_string_pretty(list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+/// Accept the game root, its game/ folder, or a folder one level above the root.
+fn renpy_find_root(picked: &Path) -> Option<PathBuf> {
+    if renpy_root_game(picked).is_some() {
+        return Some(picked.to_path_buf());
+    }
+    if picked.file_name().map(|n| n.eq_ignore_ascii_case("game")).unwrap_or(false) {
+        if let Some(parent) = picked.parent() {
+            if renpy_root_game(parent).is_some() {
+                return Some(parent.to_path_buf());
+            }
+        }
+    }
+    std::fs::read_dir(picked).ok()?.flatten().map(|e| e.path()).find(|p| p.is_dir() && renpy_root_game(p).is_some())
+}
+
+#[derive(Serialize)]
+pub struct RenpyManualGame {
+    pub path: String,
+    pub name: String,
+    pub exists: bool,
+    pub enabled: bool,
+    pub version: Option<String>,
+}
+
+fn renpy_manual_entry(app: &tauri::AppHandle, path: &str) -> RenpyManualGame {
+    let root = PathBuf::from(path);
+    let game = renpy_root_game(&root);
+    let enabled = game.as_ref().map(|g| g.join(RENPY_HINTS_FILE).exists()).unwrap_or(false);
+    if let (Some(g), true) = (&game, enabled) {
+        renpy_sync(app, g);
+    }
+    RenpyManualGame {
+        path: path.to_string(),
+        name: root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string()),
+        exists: game.is_some(),
+        enabled,
+        version: renpy_engine_version(&root).map(|(a, b, c)| format!("{a}.{b}.{c}")),
+    }
+}
+
+#[tauri::command]
+pub fn lt_renpy_manual_list(app: tauri::AppHandle) -> Vec<RenpyManualGame> {
+    renpy_manual_load(&app).iter().map(|p| renpy_manual_entry(&app, p)).collect()
+}
+
+/// Pick a folder, check it is a Ren'Py game, install the mod there and remember it.
+#[tauri::command(async)]
+pub fn lt_renpy_manual_add(app: tauri::AppHandle) -> Result<Option<RenpyManualGame>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(picked) = app.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    let root = renpy_find_root(&picked)
+        .ok_or("В этой папке нет Ren'Py-игры: нужны папки renpy и game рядом с .exe игры")?;
+    let game = renpy_root_game(&root).ok_or("Это не Ren'Py-игра")?;
+    renpy_enable(&app, &game, true)?;
+    let path = root.to_string_lossy().into_owned();
+    let mut list = renpy_manual_load(&app);
+    if !list.iter().any(|p| p.eq_ignore_ascii_case(&path)) {
+        list.push(path.clone());
+        renpy_manual_save(&app, &list)?;
+    }
+    Ok(Some(renpy_manual_entry(&app, &path)))
+}
+
+fn renpy_manual_known(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
+    renpy_manual_load(app)
+        .into_iter()
+        .find(|p| p.eq_ignore_ascii_case(path))
+        .map(PathBuf::from)
+        .ok_or_else(|| "Этой папки нет в списке".to_string())
+}
+
+#[tauri::command]
+pub fn lt_renpy_manual_set(app: tauri::AppHandle, path: String, enable: bool) -> Result<(), String> {
+    let root = renpy_manual_known(&app, &path)?;
+    let game = renpy_root_game(&root).ok_or("Папка игры не найдена — возможно, её переместили или удалили")?;
+    renpy_enable(&app, &game, enable)
+}
+
+/// Forget a folder; the mod is removed from it first when the game is still there.
+#[tauri::command]
+pub fn lt_renpy_manual_remove(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let root = renpy_manual_known(&app, &path)?;
+    if let Some(game) = renpy_root_game(&root) {
+        renpy_enable(&app, &game, false)?;
+    }
+    let list: Vec<String> = renpy_manual_load(&app).into_iter().filter(|p| !p.eq_ignore_ascii_case(&path)).collect();
+    renpy_manual_save(&app, &list)
+}
+
 /// Turn the hints on or off in every installed Ren'Py game at once.
 #[tauri::command]
 pub fn lt_renpy_hints_all(app: tauri::AppHandle, enable: bool) -> Result<RenpyHintsAll, String> {

@@ -1875,6 +1875,50 @@ async function renderLibrary(el) {
   if (currentPage !== "library") return;
   let filter = "";
   let onlyLua = false;
+  let manual = [];
+  try { manual = await invoke("lt_renpy_manual_list"); } catch { }
+  const reloadManual = async () => {
+    try { manual = await invoke("lt_renpy_manual_list"); } catch { }
+    if (currentPage === "library") draw();
+  };
+  const manualHtml = () => `<section class="lt-gd-sec" id="lt-lib-manual">
+      <div class="lt-builds-bar">
+        <h3 class="lt-strip-title">Ren'Py-игры вне Steam</h3>
+        <button class="lt-btn lt-btn-sm" id="lt-manual-add" title="Выберите папку игры, где лежат папки renpy и game">Добавить папку…</button>
+      </div>
+      <p class="lt-muted">Подсказки к выборам для игр из архивов, itch.io и других мест: выберите папку игры, и мод поставится туда сам.</p>
+      ${manual.length ? `<div class="lt-dl-block">${manual.map((m, i) => `<div class="lt-dl-card">
+          <div class="lt-dl-main">
+            <div class="lt-dl-title">${esc(m.name)}</div>
+            <div class="lt-dl-sub lt-muted" title="${esc(m.path)}">${esc(m.path)}${m.version ? ` · Ren'Py ${esc(m.version)}` : ""} · ${!m.exists ? '<span class="lt-err">папка не найдена</span>' : m.enabled ? '<span class="lt-ok">подсказки включены</span>' : "выключены"}</div>
+          </div>
+          ${m.exists ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="toggle" data-i="${i}">${m.enabled ? "Выключить" : "Включить"}</button>` : ""}
+          <button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="remove" data-i="${i}" title="Убрать из списка (мод из игры удалится)">${UI_ICONS.trash}</button>
+        </div>`).join("")}</div>` : ""}
+    </section>`;
+  const bindManual = () => {
+    el.querySelector("#lt-manual-add")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        const added = await invoke("lt_renpy_manual_add");
+        if (added) { toast(`Подсказки поставлены в «${added.name}» — перезапустите игру`, "ok"); await reloadManual(); }
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    el.querySelectorAll("[data-manual]").forEach(b => b.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      const m = manual[Number(b.dataset.i)];
+      if (!m) return;
+      try {
+        if (b.dataset.manual === "remove") {
+          if (!await confirmAction(`Убрать «${m.name}» из списка? Мод подсказок из игры удалится.`)) return;
+          await invoke("lt_renpy_manual_remove", { path: m.path });
+          toast("Папка убрана", "ok");
+        } else {
+          await invoke("lt_renpy_manual_set", { path: m.path, enable: !m.enabled });
+          toast(m.enabled ? "Подсказки выключены" : "Подсказки включены — перезапустите игру", "ok");
+        }
+        await reloadManual();
+      } catch (err) { toast(errMsg(err), "error"); }
+    })));
+  };
   const draw = () => {
     const q = filter.toLowerCase();
     const list = games.filter(g => (!onlyLua || g.has_lua) && (!q || String(g.app_id).includes(q) || String(g.name).toLowerCase().includes(q)));
@@ -1896,7 +1940,9 @@ async function renderLibrary(el) {
             <span class="lt-build-name">${esc(g.name || gameName(g.app_id))}</span>
             <span class="lt-build-meta">${g.app_id} · ${fmtSize(g.size_on_disk || 0)}${g.has_lua ? ' · <span class="lt-ok">lua</span>' : ""}${g.needs_manifest ? ' · <span class="lt-error">нужен манифест</span>' : ""}${g.renpy === 2 ? ' · <span class="lt-ok" title="Мод подсказок к выборам включён">подсказки</span>' : g.renpy === 1 ? ' · <span class="lt-muted" title="Можно включить подсказки к выборам">Ren\'Py</span>' : ""}</span>
           </div>
-        </div>`).join("")}</div>` : '<div class="lt-empty">Ничего не найдено</div>'}`;
+        </div>`).join("")}</div>` : '<div class="lt-empty">Ничего не найдено</div>'}
+      ${manualHtml()}`;
+    bindManual();
     const search = el.querySelector("#lt-lib-search");
     search.addEventListener("input", e => { filter = e.target.value.trim(); draw(); el.querySelector("#lt-lib-search")?.focus(); });
     search.setSelectionRange(filter.length, filter.length);
