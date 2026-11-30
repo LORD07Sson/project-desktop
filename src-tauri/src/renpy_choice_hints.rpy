@@ -22,14 +22,23 @@ init 999 python hide:
     STR_LIT = re.compile(r'^(["\']).*\1$')
     BAD = re.compile(r'(?:^|_)(dead|death|game_?over|bad_?end|lose)(?:_|$)', re.I)
     MONEY = re.compile(r'\b(give|add|gain|take|spend|remove|pay)_?(money|gold|coins?)\s*\(\s*(\d+)', re.I)
-    SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest|^v\d+s\d+|^ep?\d+|^ch\d+|progress|once$|^profit)', re.I)
+    SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest|^v\d+s\d+|^ep?\d+|^ch\d+|progress|once$|^profit|\d|count|visited|^days?$|meter_?value|amount$|^temp)', re.I)
     # points["alexa"] += 1 / stats.love -= 2
     KEYED = re.compile(r'^\s*\$?\s*[A-Za-z_][\w\.]*\[\s*["\']([^"\']+)["\']\s*\]\s*([-+])=\s*(.+?)\s*$')
     # x = x + 1
     SELF = re.compile(r'^\s*\$?\s*([A-Za-z_][\w\.]*)\s*=\s*\1\s*([-+])\s*(.+?)\s*$')
     ACHIEVE = re.compile(r'achievement\.grant\(|renpy\.achievement\.grant\(')
-    NOTIFY = re.compile(r'renpy\.notify\(\s*_?\(?\s*(["\'])(.+?)\1')
-    NOTIFY_KEEP = re.compile(r'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|unlock', re.I)
+    # renpy.notify("..."), plus games' own popups: notif(t__("Романтика +1")).
+    NOTIFY = re.compile(r'\b(?:renpy\.)?(?:notif\w*|notify\w*|popup\w*|toast\w*|show_\w*notif\w*)\(\s*(?:\w+\(\s*)?(["\'])(.+?)\1', re.I)
+    NOTIFY_KEEP = re.compile(u'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|unlock|[+\\-−]\\s*\\d', re.I)
+    # rel_add("kelly", 1), lust_sub('mira', 2), change_love("anna", -1)
+    CALL_DELTA = re.compile(r'\b([A-Za-z_]\w*)\(\s*["\'](\w+)["\']\s*,\s*([+-]?)\s*(\d+)\s*\)')
+    CALL_VERB = re.compile(r'(add|inc|change|mod|give|raise|up|plus|gain|sub|dec|lower|remove|take|minus|down|lose|reduce)', re.I)
+    CALL_NEG = re.compile(r'(sub|dec|lower|remove|take|minus|down|lose|reduce)', re.I)
+    CALL_STEM_SKIP = ("", "rel", "relation", "relationship", "stat", "stats", "points", "point", "var", "value", "set")
+    # mq_z_1.advance(), sq_f_1.go_to_step(3), quest.complete()
+    QUEST = re.compile(r'\b(?:mq|sq|quest|mission|task)\w*\.(?:advance|go_to_step|complete|finish|next)\(', re.I)
+    QUEST_WORD = u"квест ▸"
     SUFFIX = re.compile(r'(_?(relation(ship)?|rel|affection|aff))$', re.I)
     ACHIEVE_WORD = u"достижение"
     PRETTY = {
@@ -63,6 +72,9 @@ init 999 python hide:
         "xp": u"опыт", "level": u"уровень", "drag": u"драг", "driver": u"водитель",
         "sex": u"секс", "arousal": u"возбуждение", "obedience": u"послушание",
         "money": u"деньги", "gold": u"золота", "cash": u"деньги", "coins": u"монеты",
+        "morality": u"мораль", "moral": u"мораль", "help": u"помощь", "settlement": u"поселение",
+        "self": u"самооценка", "rudeness": u"грубость", "rude": u"грубость", "kind": u"доброта",
+        "kindness": u"доброта", "evil": u"зло", "good": u"добро", "slaps": u"пощёчины",
         "max": u"макс.", "hp": u"HP", "stamina": u"выносливость", "luck": u"удача",
         "leafs": u"листья", "leaves": u"листья", "sticks": u"палки", "strings": u"нитки",
         "poison": u"яд", "potion": u"зелье", "potions": u"зелья", "wood": u"дерево",
@@ -135,8 +147,15 @@ init 999 python hide:
             words = words[1:]
         # Dictionary word, else the game's own translation, else transliterate.
         single = len(words) == 1
-        parts = [RU_WORDS.get(w.lower()) or ru_name(w, single) for w in words]
-        if not single and any(re.search(u'[A-Za-z]', p) for p in parts):
+        # The first word of "fairy_b" / "emilia_love" is usually a character.
+        head_is_char = not single and (words[0].lower() in char_names or bool(learned_name(
+            words[0].capitalize(), translit(words[0].capitalize()))))
+        parts = []
+        for i, w in enumerate(words):
+            p = RU_WORDS.get(w.lower()) or ru_name(w, single or (i == 0 and head_is_char))
+            parts.append(p if i == 0 else p.lower())
+        latin = [p for p in parts if re.search(u'[A-Za-z]', p)]
+        if not single and latin and not head_is_char:
             # A technical variable like map_buttons_2: leave it readable as is.
             return u" ".join(words) + (u" (ГГ)" if mc else u"")
         return u" ".join(parts) + (u" ГГ" if mc else u"")
@@ -395,7 +414,26 @@ init 999 python hide:
                 text = mn.group(2)
                 if NOTIFY_KEEP.search(text):
                     text = tr(text)
-                    add(out, (text if len(text) <= 48 else text[:46] + u"…", u"#c9a8f0"))
+                    if re.search(u'[-−]\\s*\\d', text):
+                        color = BADC
+                    elif re.search(u'\\+\\s*\\d', text):
+                        color = GOOD
+                    else:
+                        color = u"#c9a8f0"
+                    add(out, (text if len(text) <= 48 else text[:46] + u"…", color))
+                continue
+            if QUEST.search(s):
+                add(out, (QUEST_WORD, u"#7ab8f0"))
+                continue
+            mc = CALL_DELTA.search(s)
+            if mc and CALL_VERB.search(mc.group(1)) and not SKIP_NAME.search(mc.group(2)):
+                func, who, sign, num = mc.groups()
+                neg = (sign == "-") != bool(CALL_NEG.search(func))
+                stem = CALL_VERB.sub("", func).strip("_").lower()
+                label = pretty(who)
+                if stem not in CALL_STEM_SKIP:
+                    label = label + u" " + pretty(stem).lower()
+                add(out, ((MINUS if neg else u"+") + num + u" " + label, BADC if neg else GOOD))
                 continue
             m = DELTA.match(s) or KEYED.match(s) or SELF.match(s)
             if not m:
@@ -404,8 +442,10 @@ init 999 python hide:
             leaf = name.split(".")[-1]
             if SKIP_NAME.search(leaf) or "time" in rhs:
                 continue
-            label = pretty(leaf)
             amount = rhs if NUM.match(rhs) else u""
+            if not amount and not re.search(r'money|gold|cash|hp|food', leaf, re.I):
+                continue  # "x += amount" says nothing useful
+            label = pretty(leaf)
             sign = u"+" if op == "+" else MINUS
             add(out, (sign + amount + u" " + label, GOOD if op == "+" else BADC))
 
@@ -457,7 +497,7 @@ init 999 python hide:
 
     def fmt(hints):
         if not russian():
-            en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold",
+            en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", QUEST_WORD: u"quest ▸",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
             def to_en(t):
                 if t in en:
