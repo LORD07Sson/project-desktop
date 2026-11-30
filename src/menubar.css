@@ -37,6 +37,20 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
   transition: transform .2s cubic-bezier(.2, .9, .3, 1), opacity .1s ease;
 }
 #tabstrip .fan-btn:hover { transform: scale(1.06); }
+/* Hides in the corner like a bunny: only a quarter peeks out, jumps out on hover/focus. */
+#tabstrip.fan:not(.fan-open, .fan-closing, .fan-picking) .fan-btn:not(:hover, :focus-visible) {
+  transform: translate(44px, 44px) rotate(-35deg); opacity: .7;
+  transition: transform .45s cubic-bezier(.5, 0, .3, 1) .6s, opacity .3s ease .6s;
+  animation: fan-peek 7s ease-in-out 2s infinite;
+}
+#tabstrip.fan:not(.fan-open, .fan-closing, .fan-picking) .fan-btn.has-badge:not(:hover, :focus-visible) { transform: translate(34px, 34px) rotate(-20deg); opacity: 1; }
+#tabstrip.fan .fan-btn:is(:hover, :focus-visible) { transition: transform .35s var(--fan-spring), opacity .1s ease; }
+@keyframes fan-peek {
+  0%, 86%, 100% { translate: 0 0; }
+  90% { translate: -9px -9px; }
+  94% { translate: -4px -4px; }
+}
+@media (prefers-reduced-motion: reduce) { #tabstrip.fan .fan-btn { animation: none !important; } }
 #tabstrip .fan-btn:focus-visible { outline: 2px solid var(--fan-c); outline-offset: 3px; }
 #tabstrip .fan-btn-ic { display: grid; place-items: center; width: 22px; height: 22px; }
 #tabstrip .fan-btn-ic svg {
