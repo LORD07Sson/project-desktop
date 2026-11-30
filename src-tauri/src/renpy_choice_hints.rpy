@@ -984,6 +984,111 @@ init 999 python hide:
         setattr(store.persistent, name, not opt(name))
         renpy.restart_interaction()
 
+    # ── Cheats (F9) ──────────────────────────────────────────────────────
+    # Everything numeric the story changes: the choice stats first, then
+    # the rest of the script's counters (pc.gold, skill_points, ...).
+    cheat_names = []
+    CHEAT_WORTH = re.compile(r'money|gold|cash|coin|dollar|hp|health|skill|point|exp|xp|level|energy|stamina|love|lust|corrupt|trust|affection|relation|karma|moral|personality|alignment|valor|fame|rep', re.I)
+
+    def resolve(name):
+        # "pc.gold" / "rel[kelly]" / "money" -> (holder, key, value)
+        try:
+            if "[" in name:
+                var, key = name[:-1].split("[", 1)
+                d = store_ns.get(var)
+                return d, key, d.get(key)
+            parts = name.split(".")
+            holder = store
+            for p in parts[:-1]:
+                holder = getattr(holder, p)
+            return holder, parts[-1], getattr(holder, parts[-1])
+        except Exception:
+            return None, None, None
+
+    def collect_cheats():
+        if not stat_names:
+            collect_stats()
+        names = list(stat_names)
+        counts = {}
+        try:
+            for node in script.all_stmts:
+                if not isinstance(node, ast.Python):
+                    continue
+                for line in node.code.source.splitlines():
+                    m = DELTA.match(line) or SELF.match(line)
+                    if not m:
+                        continue
+                    n = m.group(1)
+                    leaf = n.split(".")[-1]
+                    if SKIP_NAME.search(leaf) or PANEL_SKIP.search(leaf) or n.count(".") > 1:
+                        continue
+                    counts[n] = counts.get(n, 0) + 1
+        except Exception:
+            pass
+        for n in sorted(counts, key=lambda k: -counts[k]):
+            if n not in names and (CHEAT_WORTH.search(n) or counts[n] >= 3):
+                names.append(n)
+        cheat_names.extend(names[:40])
+
+    def cheat_rows():
+        if not cheat_names:
+            collect_cheats()
+        rows = []
+        for name in cheat_names:
+            holder, key, val = resolve(name)
+            if holder is None or isinstance(val, bool) or not isinstance(val, (int, float)):
+                continue
+            leaf = key if "[" in name else name.split(".")[-1]
+            rows.append((name, pretty(leaf), u"%g" % val))
+        # Same label twice (pc.hp and pc.max_hp both read "HP"): add the variable.
+        seen = {}
+        for _, label, _ in rows:
+            seen[label] = seen.get(label, 0) + 1
+        return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v) for n, l, v in rows]
+
+    def cheat_add(name, delta):
+        holder, key, val = resolve(name)
+        if holder is None or not isinstance(val, (int, float)):
+            return
+        if isinstance(holder, dict):
+            holder[key] = val + delta
+        else:
+            setattr(holder, key, val + delta)
+        renpy.restart_interaction()
+
+    def cheat_console():
+        config.console = True
+        renpy.notify(ui_text(u"Консоль включена: Shift+O", u"Console on: Shift+O"))
+
+    def cheat_skip():
+        _preferences.skip_unseen = True
+        renpy.notify(ui_text(u"Пропуск непрочитанного включён (Tab / Ctrl)", u"Skip unseen text on (Tab / Ctrl)"))
+
+    def cheat_gallery():
+        # Galleries and replay rooms check "image seen" and "label seen".
+        n = 0
+        try:
+            for img in renpy.list_images():
+                renpy.mark_image_seen(img)
+                n += 1
+        except Exception:
+            pass
+        try:
+            seen = renpy.game.persistent._seen_ever
+            for name in list(script.namemap.keys()):
+                if isinstance(name, (text_type, str)) and not name.startswith("_"):
+                    seen[name] = True
+        except Exception:
+            pass
+        renpy.save_persistent()
+        renpy.notify(ui_text(u"Галерея и повторы сцен открыты", u"Gallery and replays unlocked"))
+
+    store._pd_cheat_rows = cheat_rows
+    store._pd_cheat_add = cheat_add
+    store._pd_cheat_console = cheat_console
+    store._pd_cheat_skip = cheat_skip
+    store._pd_cheat_gallery = cheat_gallery
+
     store._pd_stats_rows = stats_rows
     store._pd_ui = ui_text
     store._pd_opt = opt
@@ -996,6 +1101,7 @@ init 999 python hide:
     config.underlay.append(renpy.Keymap(
         K_F7=store.Function(toggle, "pd_stats_panel"),
         K_F8=store.ToggleScreen("pd_hints_settings"),
+        K_F9=store.ToggleScreen("pd_cheats"),
     ))
 
     # Report to project-desktop that the mod loaded and on which engine.
@@ -1041,7 +1147,7 @@ screen pd_hints_settings():
         vbox:
             spacing 10
             text _pd_ui("Подсказки к выборам", "Choice hints") size 28 color "#c9a8f0"
-            text _pd_ui("Мод от project-desktop. F8 — это окно, F7 — панель параметров.", "Mod by project-desktop. F8 opens this window, F7 the stats panel.") size 15 color "#a0a0a0"
+            text _pd_ui("Мод от project-desktop. F8 — это окно, F7 — панель параметров, F9 — читы.", "Mod by project-desktop. F8 opens this window, F7 the stats panel, F9 cheats.") size 15 color "#a0a0a0"
             null height 6
             for pd_key, pd_ru, pd_en, pd_inverted in [
                     ("pd_choice_hints_off", "Подсказки у вариантов", "Hints on choices", True),
@@ -1058,5 +1164,54 @@ screen pd_hints_settings():
             null height 6
             textbutton _pd_ui("Закрыть", "Close"):
                 action Hide("pd_hints_settings")
+                text_size 20
+                text_color "#c9a8f0"
+
+screen pd_cheats():
+    zorder 200
+    modal True
+    key "K_ESCAPE" action Hide("pd_cheats")
+    key "mouseup_3" action Hide("pd_cheats")
+    $ pd_rows = _pd_cheat_rows()
+    frame:
+        xalign 0.5
+        yalign 0.5
+        xmaximum 900
+        ymaximum 0.9
+        padding (26, 20)
+        background "#14101cee"
+        vbox:
+            spacing 8
+            text _pd_ui("Читы (F9)", "Cheats (F9)") size 28 color "#f0c75e"
+            text _pd_ui("Меняет значения прямо в текущей игре. Сохранитесь перед этим.", "Changes values in the current game. Save first.") size 15 color "#a0a0a0"
+            hbox:
+                spacing 18
+                textbutton _pd_ui("Консоль (Shift+O)", "Console (Shift+O)") action Function(_pd_cheat_console) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
+                textbutton _pd_ui("Пропуск непрочитанного", "Skip unseen") action Function(_pd_cheat_skip) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
+                textbutton _pd_ui("Открыть галерею", "Unlock gallery") action Function(_pd_cheat_gallery) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
+            null height 4
+            if pd_rows:
+                viewport:
+                    scrollbars "vertical"
+                    mousewheel True
+                    ymaximum 520
+                    vbox:
+                        spacing 4
+                        for pd_name, pd_label, pd_val in pd_rows:
+                            hbox:
+                                spacing 10
+                                text pd_label size 18 color "#ffffff" xminimum 280 yalign 0.5
+                                text pd_val size 18 color "#8fd46a" xminimum 90 yalign 0.5
+                                for pd_d in (-10, -1, 1, 10):
+                                    textbutton ("%+d" % pd_d):
+                                        action Function(_pd_cheat_add, pd_name, pd_d)
+                                        text_size 18
+                                        text_color ("#ef7a7a" if pd_d < 0 else "#8fd46a")
+                                        text_hover_color "#ffffff"
+            else:
+                text _pd_ui("Параметров не нашлось — используйте консоль.", "No stats found, use the console.") size 16 color "#9a9a9a"
+            null height 4
+            textbutton _pd_ui("Закрыть", "Close"):
+                action Hide("pd_cheats")
                 text_size 20
                 text_color "#c9a8f0"
