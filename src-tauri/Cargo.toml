@@ -31,7 +31,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 base64 = "0.22"
 sha2 = "0.10"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
-notify = "8"
+notify = "9"
 reqwest = { version = "0.12", default-features = false, features = ["multipart", "json", "rustls-tls", "stream"] }
 futures-util = "0.3"
 tokio = { version = "1", features = ["net", "io-util", "time", "sync"] }
