@@ -1175,8 +1175,10 @@ pub fn lt_cloud_redirect_state() -> CloudRedirectState {
     };
     let root = PathBuf::from(&steam);
     let toml_path = root.join("opensteamtool.toml");
-    let dll_deployed = root.join("CloudRedirect.dll").exists();
-    let installed = dll_deployed || root.join("OpenSteamTool.dll").exists();
+    // CloudRedirect.exe deploys the payload as "cloud_redirect.dll" (lowercase) into
+    // the Steam root; accept the CamelCase name too in case a build changes it.
+    let dll_deployed = root.join("cloud_redirect.dll").exists() || root.join("CloudRedirect.dll").exists();
+    let installed = dll_deployed;
     let mut enabled = false;
     if toml_path.exists() {
         if let Ok(content) = std::fs::read_to_string(&toml_path) {

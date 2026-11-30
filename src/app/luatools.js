@@ -1407,6 +1407,8 @@ async function renderMode(el) {
     const cr = await invoke("lt_cloud_redirect_state");
     const box = el.querySelector("#lt-cr-card");
     if (!box) return;
+    let crVer = "";
+    try { const info = await invoke("lt_tool_info", { tool: "cloudredirect" }); if (info?.version) crVer = info.version; } catch { /* not installed */ }
     let crStatus;
     if (cr.conflict === "lumacore") {
       crStatus = '<span class="lt-warn">Конфликт: в папке Steam остались файлы LumaCore — CloudRedirect не развернётся, пока они там. Переключитесь на BetterSteamTools выше, он их уберёт.</span>';
@@ -1422,7 +1424,7 @@ async function renderMode(el) {
     const crCanToggle = cr.supported && !cr.conflict;
     box.innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
-        <div class="lt-mcard-title lt-cr-title">${UI_ICONS.cloud}<strong>CloudRedirect</strong></div>
+        <div class="lt-mcard-title lt-cr-title">${UI_ICONS.cloud}<strong>CloudRedirect</strong>${crVer ? `<span class="lt-muted">${esc(crVer)}</span>` : ""}</div>
         <p class="lt-mcard-desc">Возвращает Steam Cloud для разблокированных игр через сторонние хранилища — Google Drive, OneDrive, Cloudflare R2 и другие. Работает только с BetterSteamTools; после включения перезапустите Steam.</p>
         <div class="lt-mcard-status">${crStatus}</div>
       </div>
