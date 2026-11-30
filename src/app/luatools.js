@@ -2343,6 +2343,8 @@ async function openDetail(appId) {
           </div>
         </div>
 
+        <section class="lt-gd-sec" id="lt-renpy-sec" hidden><h3 class="lt-strip-title">Подсказки в игре</h3><div id="lt-renpy-card"></div></section>
+
         <section class="lt-gd-sec"><h3 class="lt-strip-title">Источники</h3>
           <div class="lt-src-grid">
             ${sourceList.map(s => srcCard(`data-dl-source="${esc(s)}"`, s, "lua.tools", `lt-src-lt-${esc(s)}`, true)).join("")}
@@ -2433,6 +2435,7 @@ async function openDetail(appId) {
       pill.addEventListener("click", () => { currentPage = "fixes"; openFixDetail(appId); });
     })();
     if (luaInfo) runDiagnostics(el.querySelector("#lt-diag"), appId, luaInfo);
+    if (gameInfo.installed) renderRenpyHints(el.querySelector("#lt-renpy-sec"), appId);
     el.querySelector("#lt-d-copy")?.addEventListener("click", () => {
       navigator.clipboard.writeText(String(appId)).then(() => toast("AppID скопирован", "ok"), () => toast("Буфер обмена недоступен", "error"));
     });
@@ -2806,6 +2809,30 @@ function promptName(title, value = "") {
   cancel.addEventListener("click", () => done(null));
   inp.addEventListener("keydown", e => { if (e.key === "Enter") done(inp.value.trim() || null); if (e.key === "Escape") done(null); });
 });
+}
+
+async function renderRenpyHints(sec, appId) {
+  if (!sec) return;
+  let st;
+  try { st = await invoke("lt_renpy_hints_state", { appId }); } catch { return; }
+  if (!st?.renpy || !sec.isConnected) return;
+  sec.hidden = false;
+  sec.querySelector("#lt-renpy-card").innerHTML = `<div class="lt-mcard">
+      <div class="lt-mcard-main">
+        <p class="lt-mcard-desc">Показывает у вариантов выбора, к чему они ведут: урон, золото, очки навыка, опасные исходы. Мод ставится в папку игры и подхватывается при следующем запуске.</p>
+        <div class="lt-mcard-status">${st.enabled ? '<span class="lt-ok">Включено</span>' : "Выключено"}</div>
+      </div>
+      <div class="lt-row-gap">
+        <button class="lt-btn lt-btn-ghost" id="lt-renpy-toggle">${st.enabled ? "Выключить" : "Включить"}</button>
+      </div>
+    </div>`;
+  sec.querySelector("#lt-renpy-toggle").addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    try {
+      await invoke("lt_renpy_hints_set", { appId, enable: !st.enabled });
+      toast(st.enabled ? "Подсказки выключены" : "Подсказки включены — перезапустите игру", "ok");
+      renderRenpyHints(sec, appId);
+    } catch (err) { toast(errMsg(err), "error"); }
+  }));
 }
 
 async function launchTool(tool, label) {

@@ -594,6 +594,51 @@ pub fn lt_game_install_path(app_id: u64) -> GameInstallInfo {
     GameInstallInfo { installed: false, path: None, size_on_disk: 0 }
 }
 
+const RENPY_HINTS_MOD: &str = include_str!("renpy_choice_hints.rpy");
+const RENPY_HINTS_FILE: &str = "zz_pd_choice_hints.rpy";
+
+fn renpy_game_dir(app_id: u64) -> Option<PathBuf> {
+    let root = PathBuf::from(lt_game_install_path(app_id).path?);
+    let game = root.join("game");
+    (root.join("renpy").is_dir() && game.is_dir()).then_some(game)
+}
+
+#[derive(Serialize)]
+pub struct RenpyHintsState {
+    pub renpy: bool,
+    pub enabled: bool,
+}
+
+#[tauri::command]
+pub fn lt_renpy_hints_state(app_id: u64) -> RenpyHintsState {
+    let Some(game) = renpy_game_dir(app_id) else {
+        return RenpyHintsState { renpy: false, enabled: false };
+    };
+    let mod_path = game.join(RENPY_HINTS_FILE);
+    let enabled = mod_path.exists();
+    // Keep an installed mod in sync with the version bundled in this build.
+    if enabled && std::fs::read_to_string(&mod_path).map(|c| c != RENPY_HINTS_MOD).unwrap_or(true) {
+        let _ = std::fs::write(&mod_path, RENPY_HINTS_MOD);
+    }
+    RenpyHintsState { renpy: true, enabled }
+}
+
+#[tauri::command]
+pub fn lt_renpy_hints_set(app_id: u64, enable: bool) -> Result<(), String> {
+    let game = renpy_game_dir(app_id).ok_or("Это не Ren'Py-игра или она не установлена")?;
+    let mod_path = game.join(RENPY_HINTS_FILE);
+    if enable {
+        return std::fs::write(&mod_path, RENPY_HINTS_MOD).map_err(|e| e.to_string());
+    }
+    // Ren'Py still loads a leftover .rpyc without its .rpy, so remove both.
+    for p in [mod_path.with_extension("rpyc"), mod_path] {
+        if p.exists() {
+            std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 fn fix_backup_dir(steam: &str, app_id: u64) -> PathBuf {
     PathBuf::from(steam).join("config").join("stplug-in").join("fix_backups").join(app_id.to_string())
 }

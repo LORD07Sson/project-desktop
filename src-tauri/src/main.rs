@@ -1655,6 +1655,8 @@ fn main() {
             luatools::lt_install_mode,
             luatools::lt_cloud_redirect_state,
             luatools::lt_cloud_redirect_toggle,
+            luatools::lt_renpy_hints_state,
+            luatools::lt_renpy_hints_set,
             luatools::lt_ost_config_read,
             luatools::lt_ost_config_write,
             luatools::lt_check_mode_update,
