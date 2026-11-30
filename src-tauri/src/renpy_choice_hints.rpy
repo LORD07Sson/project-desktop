@@ -152,13 +152,85 @@ init 999 python hide:
         # Transliterate only what looks like a person's name.
         is_char = word.lower() in char_names
         if (guess or is_char) and word.isalpha() and 2 < len(word) <= 10:
-            return translit(cap)
+            guess_ru = translit(cap)
+            return learned_name(cap, guess_ru) or guess_ru
         return word
+
+    # Learn how the game's own translator wrote a name, from translated text:
+    # every English line mentioning "Deborah" is paired with its Russian line,
+    # and the Russian capitalized word that co-occurs most and sounds closest
+    # to the transliteration wins ("Дебора", not "Деборой" or "Привет").
+    learned = {}
+    pairs_cache = {}
+    EN_WORD = re.compile(r'[A-Za-z]+')
+    RU_CAP = re.compile(u'[А-ЯЁ][а-яё]+')
+    TAGS = re.compile(r'\{[^}]*\}|\[[^\]]*\]')
+
+    def text_pairs(lang):
+        if lang in pairs_cache:
+            return pairs_cache[lang]
+        pairs = []
+        tor = script.translator
+        try:
+            for old, new in tor.strings[lang].translations.items():
+                pairs.append((old, new))
+        except Exception:
+            pass
+        # Translated dialogue: tl block Say nodes vs the original Say nodes.
+        try:
+            for (ident, l), node in list(tor.language_translates.items()):
+                if l != lang or len(pairs) > 60000:
+                    continue
+                orig = tor.default_translates.get(ident)
+                a = [n.what for n in getattr(orig, "block", ()) if isinstance(n, ast.Say)]
+                b = [n.what for n in getattr(node, "block", ()) if isinstance(n, ast.Say)]
+                for x, y in zip(a, b):
+                    pairs.append((x, y))
+        except Exception:
+            pass
+        pairs = [(TAGS.sub(u" ", o), TAGS.sub(u" ", n)) for o, n in pairs
+                 if isinstance(o, (text_type, str)) and isinstance(n, (text_type, str))]
+        pairs_cache[lang] = pairs
+        return pairs
+
+    def similar(a, b):
+        import difflib
+        a = a.lower().replace(u"ё", u"е")
+        b = b.lower().replace(u"ё", u"е")
+        return difflib.SequenceMatcher(None, a, b).ratio()
+
+    def learned_name(cap, guess_ru):
+        try:
+            lang = store._preferences.language
+        except Exception:
+            return None
+        if not lang:
+            return None
+        key = (lang, cap)
+        if key in learned:
+            return learned[key]
+        counts = {}
+        for old, new in text_pairs(lang):
+            if cap not in old or cap not in EN_WORD.findall(old):
+                continue
+            for w in set(RU_CAP.findall(new)):
+                counts[w] = counts.get(w, 0) + 1
+        best, best_score = None, 0.0
+        for w, c in counts.items():
+            sim = similar(guess_ru, w)
+            # Must share the opening sound: rules out unrelated frequent words.
+            if sim < 0.5 or w[:1].lower() != guess_ru[:1].lower() and sim < 0.75:
+                continue
+            score = sim * (1 + min(c, 30) / 10.0)
+            if score > best_score:
+                best, best_score = w, score
+        learned[key] = best
+        return best
 
     # English -> Russian by sound. Longest rules first; position matters for
     # e/y/c, which change their reading at word start, end or before e/i/y.
     TR_MULTI = [
-        ("tch", u"ч"), ("sch", u"ш"), ("shch", u"щ"), ("ough", u"о"),
+        ("chr", u"кр"), ("tch", u"ч"), ("sch", u"ш"), ("shch", u"щ"), ("ough", u"о"),
         ("sh", u"ш"), ("ch", u"ч"), ("zh", u"ж"), ("kh", u"х"), ("ph", u"ф"),
         ("th", u"т"), ("ck", u"к"), ("qu", u"кв"), ("ts", u"ц"), ("tz", u"ц"),
         ("ya", u"я"), ("yu", u"ю"), ("yo", u"ё"), ("ye", u"е"), ("ia", u"ия"),
@@ -187,7 +259,7 @@ init 999 python hide:
         "lucy": u"Люси", "luke": u"Люк", "hugh": u"Хью", "leigh": u"Ли",
         "mia": u"Мия", "noah": u"Ной", "ryan": u"Райан", "brian": u"Брайан",
         "diane": u"Диана", "anne": u"Энн", "paige": u"Пейдж", "sean": u"Шон",
-        "maggie": u"Мэгги", "jack": u"Джек", "mike": u"Майк", "william": u"Уильям",
+        "ian": u"Иэн", "maggie": u"Мэгги", "jack": u"Джек", "mike": u"Майк", "william": u"Уильям",
     }
     CONS = "bcdfghjklmnpqrstvwxz"
 
