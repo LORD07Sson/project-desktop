@@ -168,6 +168,15 @@ init 999 python hide:
                         if label and valid and 0 <= idx < len(node.items):
                             h = hints_for(node, idx)
                             if h:
+                                # Translate first: Ren'Py looks the caption up by its
+                                # exact source text, so an appended hint would
+                                # otherwise drop the game back to its original language.
+                                tr = getattr(renpy, "translate_string", None)
+                                if tr is not None:
+                                    try:
+                                        label = tr(label)
+                                    except Exception:
+                                        pass
                                 label = label + fmt(h)
                         new.append((label, value))
                     items = new
