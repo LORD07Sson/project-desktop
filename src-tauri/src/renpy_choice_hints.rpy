@@ -22,12 +22,21 @@ init 999 python hide:
     STR_LIT = re.compile(r'^(["\']).*\1$')
     BAD = re.compile(r'(?:^|_)(dead|death|game_?over|bad_?end|lose)(?:_|$)', re.I)
     MONEY = re.compile(r'\b(give|add|gain|take|spend|remove|pay)_?(money|gold|coins?)\s*\(\s*(\d+)', re.I)
-    SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest)', re.I)
+    SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest|^v\d+s\d+|^ep?\d+|^ch\d+|progress|once$|^profit)', re.I)
+    # points["alexa"] += 1 / stats.love -= 2
+    KEYED = re.compile(r'^\s*\$?\s*[A-Za-z_][\w\.]*\[\s*["\']([^"\']+)["\']\s*\]\s*([-+])=\s*(.+?)\s*$')
+    # x = x + 1
+    SELF = re.compile(r'^\s*\$?\s*([A-Za-z_][\w\.]*)\s*=\s*\1\s*([-+])\s*(.+?)\s*$')
+    ACHIEVE = re.compile(r'achievement\.grant\(|renpy\.achievement\.grant\(')
+    NOTIFY = re.compile(r'renpy\.notify\(\s*_?\(?\s*(["\'])(.+?)\1')
+    NOTIFY_KEEP = re.compile(r'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|unlock', re.I)
+    SUFFIX = re.compile(r'(_?(relation(ship)?|rel|affection|aff))$', re.I)
+    ACHIEVE_WORD = u"достижение"
     PRETTY = {
         "hp": u"HP",
         "max_hp": u"макс. HP",
         "skill_points": u"очк. навыка",
-        "gold": u"золото",
+        "gold": u"золота",
         "money": u"деньги",
     }
     GOOD = u"#8fd46a"
@@ -36,6 +45,19 @@ init 999 python hide:
     GOLD_WORD = u"золота"
     MINUS = u"−"
     store_ns = vars(store)
+
+    def pretty(leaf):
+        low = leaf.lower()
+        if low in PRETTY:
+            return PRETTY[low]
+        if "money" in low or "cash" in low:
+            return PRETTY["money"]
+        base = SUFFIX.sub("", leaf) or leaf
+        base = re.sub(r'([a-z])([A-Z])', r'\1 \2', base).replace("_", " ").strip()
+        # A lone name like "deborah" reads as a character: capitalize it.
+        if " " not in base and base.islower():
+            base = base.capitalize()
+        return base
 
     def add(out, hint):
         if hint not in out:
@@ -92,14 +114,23 @@ init 999 python hide:
                 add(out, ((u"+" if gain else MINUS) + mm.group(3) + u" " + GOLD_WORD,
                           GOOD if gain else BADC))
                 continue
-            m = DELTA.match(s)
+            if ACHIEVE.search(s):
+                add(out, (ACHIEVE_WORD, u"#f0c75e"))
+                continue
+            mn = NOTIFY.search(s)
+            if mn:
+                text = mn.group(2)
+                if NOTIFY_KEEP.search(text):
+                    add(out, (text if len(text) <= 48 else text[:46] + u"…", u"#c9a8f0"))
+                continue
+            m = DELTA.match(s) or KEYED.match(s) or SELF.match(s)
             if not m:
                 continue
             name, op, rhs = m.group(1), m.group(2), m.group(3).split("#")[0].strip()
             leaf = name.split(".")[-1]
             if SKIP_NAME.search(leaf) or "time" in rhs:
                 continue
-            label = PRETTY.get(leaf, leaf.replace("_", " "))
+            label = pretty(leaf)
             amount = rhs if NUM.match(rhs) else u""
             sign = u"+" if op == "+" else MINUS
             add(out, (sign + amount + u" " + label, GOOD if op == "+" else BADC))
@@ -148,7 +179,7 @@ init 999 python hide:
             walk(node.items[idx][2], 2, set(), out, [400], {})
         except Exception:
             return []
-        return out[:4]
+        return out[:5]
 
     def fmt(hints):
         parts = [u"{color=%s}%s{/color}" % (c, t) for t, c in hints]
