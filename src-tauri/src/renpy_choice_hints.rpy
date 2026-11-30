@@ -512,6 +512,20 @@ init 999 python hide:
         res = u"".join(out)
         return res[:1].upper() + res[1:]
 
+    LATER_COLOR = u"#c9a8f1"
+
+    def later_text(flag):
+        # v3s10e_lana_flirt -> "Лана запомнит": name the character when the
+        # flag mentions one, otherwise the plain "запомнится".
+        for w in flag.split("_"):
+            if not w.isalpha() or len(w) < 3:
+                continue
+            cap = w[:1].upper() + w[1:].lower()
+            if character_name(w) or learned_name(cap, translit(cap)):
+                who = pretty(w)
+                return who + (u" запомнит" if russian() else u" will remember")
+        return LATER_WORD if russian() else u"remembered"
+
     def add(out, hint):
         if hint not in out:
             out.append(hint)
@@ -589,7 +603,7 @@ init 999 python hide:
             ml = LATER.match(s)
             if ml:
                 if LATER_KEY.search(ml.group(1)) and not LATER_SKIP.search(ml.group(1)):
-                    add(out, (LATER_WORD, u"#c9a8f0"))
+                    add(out, (later_text(ml.group(1)), LATER_COLOR))
                 continue
             mc = CALL_DELTA.search(s)
             if mc and CALL_VERB.search(mc.group(1)) and not SKIP_NAME.search(mc.group(2)):
@@ -666,8 +680,8 @@ init 999 python hide:
         # Stat changes first, then flags and tags; the "remember" note only
         # when nothing more concrete was found.
         nums = [h for h in out if h[0][:1] in (u"+", MINUS)]
-        rest = [h for h in out if h not in nums and h[0] != LATER_WORD]
-        later = [h for h in out if h[0] == LATER_WORD and not nums]
+        rest = [h for h in out if h not in nums and h[1] != LATER_COLOR]
+        later = [h for h in out if h[1] == LATER_COLOR and not nums][:1]
         return (nums + rest + later)[:5]
 
     def opt(name, default=False):
