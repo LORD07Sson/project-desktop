@@ -2841,7 +2841,7 @@ async function renderRenpyHints(sec, appId) {
   sec.querySelector("#lt-renpy-card").innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
         <p class="lt-mcard-desc">Перед каждым выбором в диалоге показывает, к чему ведёт вариант:
-          <span class="lt-ok">+1 отношения</span>, <span class="lt-err">−1</span>, золото, урон, квесты, 18+ сцены, концовки и опасные исходы.
+          <span class="lt-ok">+1 отношения</span>, <span class="lt-err">−1</span>, золото, урон, квесты, сцены, концовки и опасные исходы.
           Закрытые варианты видны серым с тем, что для них нужно. В игре: <b>F7</b> — панель параметров, <b>F8</b> — настройки мода.
           Имена и слова берутся из перевода игры и запоминаются для других игр. Сейвы и достижения не меняются, выключение удаляет мод полностью.</p>
         <div class="lt-mcard-status">${compat}</div>

@@ -45,7 +45,7 @@ init 999 python hide:
     LEWD = re.compile(r'(?:^|_)(lewd|sex|nsfw|h_?scene|xxx|bj|blowjob|fuck)(?:_|\d|$)', re.I)
     # Game endings only: "harem_ending" or "visit_igor_ending" just close a scene.
     ENDING = re.compile(r'^(ending|end_?game|game_?end)|(?:^|_)(good|bad|true|secret|normal|best|worst)_?end(ing)?(?:_|\d|$)|(?:^|_)(finale|epilogue)(?:_|\d|$)', re.I)
-    LEWD_WORD = u"18+ сцена"
+    LEWD_WORD = u"сцена"
     END_WORD = u"концовка"
     # A flag set now that the story checks later: jasmine_disappointed = True
     LATER = re.compile(r'^\s*\$?\s*([A-Za-z_]\w*)\s*=\s*(True|False|1)\s*$')
@@ -683,7 +683,7 @@ init 999 python hide:
             hints = list(hints) + [(locked, u"#9a9a9a")]
         if not russian():
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", QUEST_WORD: u"quest ▸",
-                  LEWD_WORD: u"18+ scene", END_WORD: u"ending", LATER_WORD: u"remembered",
+                  LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered",
                   LOCK_WORD: u"needs", LOCK_ANY: u"locked",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
             def to_en(t):
