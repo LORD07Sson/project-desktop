@@ -64,6 +64,11 @@ init 999 python hide:
         "sex": u"секс", "arousal": u"возбуждение", "obedience": u"послушание",
         "money": u"деньги", "gold": u"золота", "cash": u"деньги", "coins": u"монеты",
         "max": u"макс.", "hp": u"HP", "stamina": u"выносливость", "luck": u"удача",
+        "leafs": u"листья", "leaves": u"листья", "sticks": u"палки", "strings": u"нитки",
+        "poison": u"яд", "potion": u"зелье", "potions": u"зелья", "wood": u"дерево",
+        "stone": u"камень", "iron": u"железо", "keys": u"ключи", "key": u"ключ",
+        "ammo": u"патроны", "beer": u"пиво", "wine": u"вино", "kiss": u"поцелуй",
+        "costume": u"костюм", "date": u"свидание", "receptionist": u"администратор",
     }
     MC_TOKENS = ("mc", "player", "pc", "hero", "my")
     char_names = {}
@@ -120,7 +125,7 @@ init 999 python hide:
             return leaf
         if len(words) == 1:
             name = character_name(words[0])
-            if name:
+            if name and (not ru or not re.search(u'[A-Za-z]', name)):
                 return name
         if not ru:
             out = u" ".join(words)
@@ -128,14 +133,132 @@ init 999 python hide:
         mc = words[0].lower() in MC_TOKENS and len(words) > 1
         if mc:
             words = words[1:]
-        known = [RU_WORDS.get(w.lower()) for w in words]
-        if all(known):
-            text = u" ".join(known)
-        elif len(words) == 1:
-            text = tr(words[0].capitalize())  # probably a character's name
-        else:
-            text = u" ".join(k or w for k, w in zip(known, words))
-        return text + (u" ГГ" if mc else u"")
+        # Dictionary word, else the game's own translation, else transliterate.
+        single = len(words) == 1
+        parts = [RU_WORDS.get(w.lower()) or ru_name(w, single) for w in words]
+        if not single and any(re.search(u'[A-Za-z]', p) for p in parts):
+            # A technical variable like map_buttons_2: leave it readable as is.
+            return u" ".join(words) + (u" (ГГ)" if mc else u"")
+        return u" ".join(parts) + (u" ГГ" if mc else u"")
+
+    def ru_name(word, guess):
+        cap = word[:1].upper() + word[1:].lower()
+        found = tr(cap)
+        if found != cap and not re.search(u'[A-Za-z]', found):
+            return found
+        name = character_name(word)
+        if name and not re.search(u'[A-Za-z]', name):
+            return name
+        # Transliterate only what looks like a person's name.
+        is_char = word.lower() in char_names
+        if (guess or is_char) and word.isalpha() and 2 < len(word) <= 10:
+            return translit(cap)
+        return word
+
+    # English -> Russian by sound. Longest rules first; position matters for
+    # e/y/c, which change their reading at word start, end or before e/i/y.
+    TR_MULTI = [
+        ("tch", u"ч"), ("sch", u"ш"), ("shch", u"щ"), ("ough", u"о"),
+        ("sh", u"ш"), ("ch", u"ч"), ("zh", u"ж"), ("kh", u"х"), ("ph", u"ф"),
+        ("th", u"т"), ("ck", u"к"), ("qu", u"кв"), ("ts", u"ц"), ("tz", u"ц"),
+        ("ya", u"я"), ("yu", u"ю"), ("yo", u"ё"), ("ye", u"е"), ("ia", u"ия"),
+        ("ee", u"и"), ("ea", u"и"), ("oo", u"у"), ("ou", u"у"), ("ay", u"ей"),
+        ("ey", u"и"), ("ai", u"ей"), ("ei", u"ей"), ("au", u"о"), ("aw", u"о"),
+        ("ie", u"и"), ("oe", u"о"), ("ue", u"ю"),
+        ("ll", u"лл"), ("ss", u"сс"), ("nn", u"нн"), ("mm", u"мм"), ("tt", u"тт"),
+        ("gg", u"гг"), ("rr", u"рр"), ("ff", u"фф"), ("pp", u"пп"),
+    ]
+    TR_ONE = {
+        "a": u"а", "b": u"б", "d": u"д", "e": u"е", "f": u"ф", "g": u"г",
+        "h": u"х", "i": u"и", "j": u"дж", "k": u"к", "l": u"л", "m": u"м",
+        "n": u"н", "o": u"о", "p": u"п", "q": u"к", "r": u"р", "s": u"с",
+        "t": u"т", "u": u"у", "v": u"в", "w": u"у", "x": u"кс", "z": u"з",
+    }
+    VOWELS = "aeiouy"
+
+    # Names whose English spelling is too far from how they sound.
+    TR_EXCEPT = {
+        "george": u"Джордж", "michael": u"Майкл", "charlotte": u"Шарлотта",
+        "chloe": u"Хлоя", "zoe": u"Зои", "sophie": u"Софи", "sophia": u"София",
+        "steve": u"Стив", "steven": u"Стивен", "stephanie": u"Стефани",
+        "joe": u"Джо", "james": u"Джеймс", "jane": u"Джейн", "kate": u"Кейт",
+        "grace": u"Грейс", "claire": u"Клэр", "julia": u"Джулия", "eve": u"Ева",
+        "eva": u"Ева", "isabelle": u"Изабель", "nicole": u"Николь", "rose": u"Роуз",
+        "lucy": u"Люси", "luke": u"Люк", "hugh": u"Хью", "leigh": u"Ли",
+        "mia": u"Мия", "noah": u"Ной", "ryan": u"Райан", "brian": u"Брайан",
+        "diane": u"Диана", "anne": u"Энн", "paige": u"Пейдж", "sean": u"Шон",
+        "maggie": u"Мэгги", "jack": u"Джек", "mike": u"Майк", "william": u"Уильям",
+    }
+    CONS = "bcdfghjklmnpqrstvwxz"
+
+    def translit(word):
+        w = word.lower()
+        if not re.match(r'^[a-z]+$', w):
+            return word
+        if w in TR_EXCEPT:
+            return TR_EXCEPT[w]
+        n = len(w)
+        # Magic e: Kyle, Mike -> "ай"; Kate, Dave -> "ей".
+        magic = None
+        if 4 <= n <= 5 and w[-1] == "e" and w[-2] in CONS and w[-3] in "aiy" and w[-4] in CONS:
+            magic = n - 3
+        out = []
+        i = 0
+        while i < n:
+            if i == magic:
+                out.append(u"ей" if w[i] == "a" else u"ай")
+                i += 1
+                continue
+            prev = w[i - 1] if i else ""
+            # Consonant + ya/yu: Natalya -> Наталья, but Ryan -> Райан.
+            if w.startswith(("ya", "yu"), i) and prev and prev in CONS:
+                soft = u"я" if prev == "n" else u"ья"  # Tanya -> Таня, Natalya -> Наталья
+                out.append(u"ай" if i == 1 else (soft if w[i + 1] == "a" else u"ью"))
+                i += 1 if i == 1 else 2
+                continue
+            if w.startswith("oe", i) and i + 2 == n:
+                out.append(u"ои")
+                i += 2
+                continue
+            for src, dst in TR_MULTI:
+                if w.startswith(src, i):
+                    out.append(dst)
+                    i += len(src)
+                    break
+            else:
+                ch = w[i]
+                nxt = w[i + 1] if i + 1 < n else ""
+                if ch == "l" and nxt and nxt in CONS and nxt != "l":
+                    out.append(u"ль")  # Esmeralda -> Эсмеральда
+                elif ch == "s" and prev and prev in VOWELS and nxt in ("a", "e"):
+                    out.append(u"з")  # Theresa, Lisa, Rosa
+                elif ch == "a" and w.startswith("ck", i + 1):
+                    out.append(u"э")  # Zack -> Зэк
+                elif ch == "c":
+                    out.append(u"с" if nxt in "eiy" and nxt else u"к")
+                elif ch == "y":
+                    if i == 1 and nxt and nxt in CONS:
+                        out.append(u"ай")  # Tyler, Myra
+                    elif i == 0 or (prev in VOWELS):
+                        out.append(u"й")
+                    else:
+                        out.append(u"и")
+                elif ch == "e":
+                    if i == n - 1 and n > 3 and prev not in VOWELS:
+                        pass  # silent final e: Jasmine -> Джасмин
+                    elif i == 0 or prev in VOWELS:
+                        out.append(u"э")
+                    else:
+                        out.append(u"е")
+                elif ch == "g" and nxt in ("e", "i", "y") and nxt and i > 0:
+                    out.append(u"дж")
+                elif ch == "h" and i > 0:
+                    pass  # mostly silent inside names: Sarah -> Сара
+                else:
+                    out.append(TR_ONE.get(ch, ch))
+                i += 1
+        res = u"".join(out)
+        return res[:1].upper() + res[1:]
 
     def add(out, hint):
         if hint not in out:
