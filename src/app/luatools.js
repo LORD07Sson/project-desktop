@@ -1957,7 +1957,27 @@ async function renderLibrary(el) {
     }));
   };
   draw();
+  // Games removed or installed in Steam meanwhile: rescan when the window
+  // regains focus, while this page is open.
+  if (libraryFocusHandler) window.removeEventListener("focus", libraryFocusHandler);
+  libraryFocusHandler = async () => {
+    if (currentPage !== "library" || !el.isConnected) {
+      window.removeEventListener("focus", libraryFocusHandler);
+      libraryFocusHandler = null;
+      return;
+    }
+    try {
+      const fresh = await invoke("lt_scan_library");
+      try { manual = await invoke("lt_renpy_manual_list"); } catch { }
+      const sig = l => l.map(g => `${g.app_id}:${g.renpy}:${g.has_lua}`).join(",");
+      if (sig(fresh) === sig(games)) return;
+      games = fresh;
+      if (currentPage === "library") draw();
+    } catch { }
+  };
+  window.addEventListener("focus", libraryFocusHandler);
 }
+let libraryFocusHandler = null;
 
 async function renderProfiles(el) {
   let profiles;

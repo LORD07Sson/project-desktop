@@ -3661,6 +3661,14 @@ pub fn lt_scan_library(app: tauri::AppHandle) -> Result<Vec<ScannedGame>, String
             if !name.starts_with("appmanifest_") || !name.ends_with(".acf") { continue; }
             let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
             let Some(app_id) = parse_acf_field(&text, "appid").and_then(|s| s.parse::<u64>().ok()) else { continue };
+            // Steam's own packages (redistributables, runtimes) are not games.
+            if matches!(app_id, 228980 | 1070560 | 1391110 | 1628350 | 1493710 | 1826330 | 1887720 | 2180100 | 2348590) {
+                continue;
+            }
+            // StateFlags bit 4 = fully installed. A game being uninstalled (or
+            // left half-removed) keeps its manifest for a while without it.
+            let installed = parse_acf_field(&text, "StateFlags").and_then(|s| s.parse::<u32>().ok()).map(|f| f & 4 != 0).unwrap_or(true);
+            if !installed { continue; }
             if !seen.insert(app_id) { continue; }
             let game_name = parse_acf_field(&text, "name").unwrap_or_default();
             let install_dir = parse_acf_field(&text, "installdir").unwrap_or_default();
