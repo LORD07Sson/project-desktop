@@ -1879,25 +1879,36 @@ async function renderLibrary(el) {
     const q = filter.toLowerCase();
     const list = games.filter(g => (!onlyLua || g.has_lua) && (!q || String(g.app_id).includes(q) || String(g.name).toLowerCase().includes(q)));
     const total = games.reduce((s, g) => s + (g.size_on_disk || 0), 0);
+    const renpyGames = games.filter(g => g.renpy);
+    const renpyAllOn = renpyGames.length > 0 && renpyGames.every(g => g.renpy === 2);
     el.innerHTML = `<div class="lt-builds-header">
         <h2 class="lt-page-title">Библиотека</h2>
         <div class="lt-builds-bar">
           <input type="text" class="lt-input" id="lt-lib-search" placeholder="Поиск по названию или AppID…" value="${esc(filter)}">
           <label class="lt-muted"><input type="checkbox" id="lt-lib-lua" ${onlyLua ? "checked" : ""}> только с lua</label>
           <span class="lt-muted">${list.length} из ${games.length} · ${fmtSize(total)}</span>
+          ${renpyGames.length ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-lib-renpy" title="Мод подсказок к выборам для всех установленных Ren'Py-игр (${renpyGames.length})">${renpyAllOn ? "Выключить подсказки во всех Ren'Py" : `Подсказки во всех Ren'Py (${renpyGames.length})`}</button>` : ""}
         </div>
       </div>
       ${list.length ? `<div class="lt-builds-grid">${list.map(g => `<div class="lt-build-tile" data-appid="${g.app_id}" title="${esc(g.install_dir)}">
           <img data-lt-img="${g.app_id}" src="${esc(steamHeader(g.app_id))}" alt="" loading="lazy">
           <div class="lt-build-info">
             <span class="lt-build-name">${esc(g.name || gameName(g.app_id))}</span>
-            <span class="lt-build-meta">${g.app_id} · ${fmtSize(g.size_on_disk || 0)}${g.has_lua ? ' · <span class="lt-ok">lua</span>' : ""}${g.needs_manifest ? ' · <span class="lt-error">нужен манифест</span>' : ""}</span>
+            <span class="lt-build-meta">${g.app_id} · ${fmtSize(g.size_on_disk || 0)}${g.has_lua ? ' · <span class="lt-ok">lua</span>' : ""}${g.needs_manifest ? ' · <span class="lt-error">нужен манифест</span>' : ""}${g.renpy === 2 ? ' · <span class="lt-ok" title="Мод подсказок к выборам включён">подсказки</span>' : g.renpy === 1 ? ' · <span class="lt-muted" title="Можно включить подсказки к выборам">Ren\'Py</span>' : ""}</span>
           </div>
         </div>`).join("")}</div>` : '<div class="lt-empty">Ничего не найдено</div>'}`;
     const search = el.querySelector("#lt-lib-search");
     search.addEventListener("input", e => { filter = e.target.value.trim(); draw(); el.querySelector("#lt-lib-search")?.focus(); });
     search.setSelectionRange(filter.length, filter.length);
     el.querySelector("#lt-lib-lua").addEventListener("change", e => { onlyLua = e.target.checked; draw(); });
+    el.querySelector("#lt-lib-renpy")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        const r = await invoke("lt_renpy_hints_all", { enable: !renpyAllOn });
+        toast(renpyAllOn ? `Подсказки выключены в ${r.changed} играх` : `Подсказки включены в ${r.changed} из ${r.games} Ren'Py-игр`, "ok");
+        games = await invoke("lt_scan_library");
+        if (currentPage === "library") draw();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
   };
   draw();
 }
@@ -2830,8 +2841,9 @@ async function renderRenpyHints(sec, appId) {
   sec.querySelector("#lt-renpy-card").innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
         <p class="lt-mcard-desc">Перед каждым выбором в диалоге показывает, к чему ведёт вариант:
-          <span class="lt-ok">+1 отношения</span>, <span class="lt-err">−1</span>, золото, очки навыка, урон и опасные концовки.
-          Подсказки берутся из сценария самой игры. Сейвы и достижения не меняются, а выключение удаляет мод полностью.</p>
+          <span class="lt-ok">+1 отношения</span>, <span class="lt-err">−1</span>, золото, урон, квесты, 18+ сцены, концовки и опасные исходы.
+          Закрытые варианты видны серым с тем, что для них нужно. В игре: <b>F7</b> — панель параметров, <b>F8</b> — настройки мода.
+          Имена и слова берутся из перевода игры и запоминаются для других игр. Сейвы и достижения не меняются, выключение удаляет мод полностью.</p>
         <div class="lt-mcard-status">${compat}</div>
         <div class="lt-mcard-status">${status}</div>
       </div>

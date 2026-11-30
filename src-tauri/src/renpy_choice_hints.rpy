@@ -1,7 +1,9 @@
 # Choice hints, installed by project-desktop.
-# Appends the effects of each menu option (stat changes, rewards, danger) to
-# its caption. Computed from the game's own script at runtime, nothing is
-# saved into save files. To remove: delete this file and its .rpyc.
+# Appends the effects of each menu option (stat changes, rewards, danger,
+# where the branch leads) to its caption and shows locked options with what
+# they need. F7 toggles a stats panel, F8 opens the settings. Computed from
+# the game's own script at runtime, nothing is saved into save files.
+# To remove: delete the zz_pd_choice_hints.* files.
 
 init 999 python hide:
     import re
@@ -39,6 +41,23 @@ init 999 python hide:
     # mq_z_1.advance(), sq_f_1.go_to_step(3), quest.complete()
     QUEST = re.compile(r'\b(?:mq|sq|quest|mission|task)\w*\.(?:advance|go_to_step|complete|finish|next)\(', re.I)
     QUEST_WORD = u"квест ▸"
+    # Where a branch leads, judged by the label names the author used.
+    LEWD = re.compile(r'(?:^|_)(lewd|sex|nsfw|h_?scene|xxx|bj|blowjob|fuck)(?:_|\d|$)', re.I)
+    # Game endings only: "harem_ending" or "visit_igor_ending" just close a scene.
+    ENDING = re.compile(r'^(ending|end_?game|game_?end)|(?:^|_)(good|bad|true|secret|normal|best|worst)_?end(ing)?(?:_|\d|$)|(?:^|_)(finale|epilogue)(?:_|\d|$)', re.I)
+    LEWD_WORD = u"18+ сцена"
+    END_WORD = u"концовка"
+    # A flag set now that the story checks later: jasmine_disappointed = True
+    LATER = re.compile(r'^\s*\$?\s*([A-Za-z_]\w*)\s*=\s*(True|False|1)\s*$')
+    LATER_KEY = re.compile(r'(?:^|_)(?:disappoint|angry|upset|remember|path|route|love|like|trust|hate|kiss|date|refus|accept|betray|saved|rescued|helped|lied|cheat|jealous|mad|forgiv|insult|flirt)', re.I)
+    LATER_SKIP = re.compile(r'once|seen|explored|asked|done|daily|visited|shown|unlock|gallery|replay|tutorial|_\d+$', re.I)
+    LATER_WORD = u"запомнится"
+    # Option conditions, for locked choices: anna_rel >= 5 and not met_bob
+    COND_CMP = re.compile(r'([A-Za-z_][\w\.]*)\s*(>=|<=|==|!=|>|<)\s*(-?\d+)')
+    COND_OPS = {">=": u"≥", "<=": u"≤", "==": u"=", "!=": u"≠", ">": u">", "<": u"<"}
+    LOCK_WORD = u"нужно"
+    LOCK_ANY = u"недоступно"
+    SETTINGS_FILE = "zz_pd_choice_hints"
     SUFFIX = re.compile(r'(_?(relation(ship)?|rel|affection|aff))$', re.I)
     ACHIEVE_WORD = u"достижение"
     PRETTY = {
@@ -85,12 +104,30 @@ init 999 python hide:
     MC_TOKENS = ("mc", "player", "pc", "hero", "my")
     char_names = {}
 
+    native_ru = []
+
     def russian():
         try:
             lang = (store._preferences.language or "").lower()
         except Exception:
             return False
-        return lang.startswith("ru") or u"рус" in lang
+        if lang:
+            return lang.startswith("ru") or u"рус" in lang
+        # Default language: is the game itself written in Russian?
+        if not native_ru:
+            cyr = total = 0
+            try:
+                for node in script.all_stmts:
+                    if isinstance(node, ast.Say) and isinstance(node.what, (text_type, str)):
+                        total += 1
+                        if re.search(u'[а-яА-ЯёЁ]', node.what):
+                            cyr += 1
+                        if total >= 400:
+                            break
+            except Exception:
+                pass
+            native_ru.append(total > 0 and cyr * 2 > total)
+        return native_ru[0]
 
     def tr(text):
         # The game's own `translate <lang> strings` table first: it holds
@@ -117,9 +154,15 @@ init 999 python hide:
         if not char_names:
             char_names[None] = True
             for v in list(store_ns.values()):
-                n = getattr(v, "name", None)
-                is_char = isinstance(v, renpy.character.ADVCharacter)
-                if is_char and isinstance(n, (text_type, str)) and n and "[" not in n:
+                # Check the type first: some store objects (styles) raise on
+                # any unknown attribute.
+                if not isinstance(v, renpy.character.ADVCharacter):
+                    continue
+                try:
+                    n = v.name
+                except Exception:
+                    continue
+                if isinstance(n, (text_type, str)) and n and "[" not in n:
                     char_names.setdefault(re.sub(r'\{[^}]*\}', '', n).lower(), n)
         n = char_names.get(word.lower())
         return tr(n) if n else None
@@ -173,7 +216,7 @@ init 999 python hide:
         if (guess or is_char) and word.isalpha() and 2 < len(word) <= 10:
             guess_ru = translit(cap)
             return learned_name(cap, guess_ru) or guess_ru
-        return word
+        return ru_word(word) or word
 
     # Learn how the game's own translator wrote a name, from translated text:
     # every English line mentioning "Deborah" is paired with its Russian line,
@@ -228,6 +271,10 @@ init 999 python hide:
         key = (lang, cap)
         if key in learned:
             return learned[key]
+        shared = SHARED.get(lang, {}).get(cap)
+        if shared:
+            learned[key] = shared
+            return shared
         counts = {}
         for old, new in text_pairs(lang):
             if cap not in old or cap not in EN_WORD.findall(old):
@@ -244,6 +291,120 @@ init 999 python hide:
             if score > best_score:
                 best, best_score = w, score
         learned[key] = best
+        if best:
+            remember(lang, cap, best)
+        return best
+
+    # ── Shared base ──────────────────────────────────────────────────────
+    # What the plugin learns is written next to the mod; project-desktop
+    # merges it across games and hands it back as .shared.json, so a name
+    # learned in one game is known in the next one.
+    import io, os, json
+    SHARED = {}
+    LEARNED_OUT = {}
+
+    def mod_path(ext):
+        return os.path.join(config.gamedir, SETTINGS_FILE + ext)
+
+    try:
+        with io.open(mod_path(".shared.json"), encoding="utf-8") as f:
+            SHARED.update(json.load(f))
+    except Exception:
+        pass
+    try:
+        with io.open(mod_path(".learned.json"), encoding="utf-8") as f:
+            LEARNED_OUT.update(json.load(f))
+    except Exception:
+        pass
+
+    def remember(lang, src, dst):
+        bucket = LEARNED_OUT.setdefault(lang, {})
+        if bucket.get(src) == dst:
+            return
+        bucket[src] = dst
+        try:
+            data = json.dumps(LEARNED_OUT, ensure_ascii=False, indent=1, sort_keys=True)
+            with io.open(mod_path(".learned.json"), "w", encoding="utf-8") as f:
+                f.write(text_type(data))
+        except Exception:
+            pass
+
+    # ── Learning words ───────────────────────────────────────────────────
+    # Variables are often Russian written in Latin letters (skolko_butilok)
+    # or English words. Rebuild the Cyrillic spelling and confirm it against
+    # the words the game itself uses in its Russian text.
+    LAT_MULTI = [("shch", u"щ"), ("sch", u"щ"), ("zh", u"ж"), ("kh", u"х"), ("ch", u"ч"),
+                 ("sh", u"ш"), ("ts", u"ц"), ("yu", u"ю"), ("ya", u"я"), ("yo", u"ё"),
+                 ("ye", u"е"), ("iy", u"ий"), ("yi", u"ый")]
+    LAT_ONE = {"a": u"а", "b": u"б", "v": u"в", "g": u"г", "d": u"д", "e": u"е", "z": u"з",
+               "i": u"и", "j": u"й", "k": u"к", "l": u"л", "m": u"м", "n": u"н", "o": u"о",
+               "p": u"п", "r": u"р", "s": u"с", "t": u"т", "u": u"у", "f": u"ф", "h": u"х",
+               "c": u"ц", "y": u"ы", "w": u"в", "x": u"кс", "q": u"к"}
+    RU_WORD = re.compile(u'[а-яё]{3,}')
+    corpus_cache = {}
+
+    def ru_corpus(lang):
+        # Lowercase Russian words of the game, bucketed by their first two letters.
+        if lang in corpus_cache:
+            return corpus_cache[lang]
+        words = {}
+        texts = [n for o, n in text_pairs(lang)] if lang else []
+        try:
+            for node in script.all_stmts:
+                if isinstance(node, ast.Say) and isinstance(node.what, (text_type, str)):
+                    texts.append(node.what)
+                if len(texts) > 120000:
+                    break
+        except Exception:
+            pass
+        for t in texts:
+            for w in RU_WORD.findall(t.lower()):
+                words.setdefault(w[:2], {})
+                words[w[:2]][w] = words[w[:2]].get(w, 0) + 1
+        corpus_cache[lang] = words
+        return words
+
+    def lat_to_ru(word):
+        w = word.lower()
+        out = []
+        i = 0
+        while i < len(w):
+            for src, dst in LAT_MULTI:
+                if w.startswith(src, i):
+                    out.append(dst)
+                    i += len(src)
+                    break
+            else:
+                out.append(LAT_ONE.get(w[i], w[i]))
+                i += 1
+        return u"".join(out)
+
+    def ru_word(word):
+        if not word.isalpha() or len(word) < 3:
+            return None
+        try:
+            lang = store._preferences.language
+        except Exception:
+            lang = None
+        key = lang or u"-"
+        hit = SHARED.get(key, {}).get(u"~" + word.lower()) or LEARNED_OUT.get(key, {}).get(u"~" + word.lower())
+        if hit:
+            return hit
+        guess = lat_to_ru(word)
+        bucket = ru_corpus(lang).get(guess[:2], {})
+        best, best_score = None, 0.0
+        for w, c in bucket.items():
+            # Strict: a wrong word is worse than the raw variable name.
+            if abs(len(w) - len(guess)) > 2:
+                continue
+            sim = similar(guess, w)
+            if sim < 0.85:
+                continue
+            score = sim + min(c, 50) / 500.0
+            if score > best_score:
+                best, best_score = w, score
+        if best:
+            remember(key, u"~" + word.lower(), best)
         return best
 
     # English -> Russian by sound. Longest rules first; position matters for
@@ -425,6 +586,11 @@ init 999 python hide:
             if QUEST.search(s):
                 add(out, (QUEST_WORD, u"#7ab8f0"))
                 continue
+            ml = LATER.match(s)
+            if ml:
+                if LATER_KEY.search(ml.group(1)) and not LATER_SKIP.search(ml.group(1)):
+                    add(out, (LATER_WORD, u"#c9a8f0"))
+                continue
             mc = CALL_DELTA.search(s)
             if mc and CALL_VERB.search(mc.group(1)) and not SKIP_NAME.search(mc.group(2)):
                 func, who, sign, num = mc.groups()
@@ -473,6 +639,10 @@ init 999 python hide:
                     continue
                 if BAD.search(target):
                     add(out, (DANGER, BADC))
+                elif ENDING.search(target):
+                    add(out, (END_WORD, u"#f0c75e"))
+                if LEWD.search(target):
+                    add(out, (LEWD_WORD, u"#f08ac0"))
                 if depth > 0 and target not in seen:
                     seen.add(target)
                     try:
@@ -493,11 +663,28 @@ init 999 python hide:
             walk(node.items[idx][2], 2, set(), out, [400], {})
         except Exception:
             return []
-        return out[:5]
+        # Stat changes first, then flags and tags; the "remember" note only
+        # when nothing more concrete was found.
+        nums = [h for h in out if h[0][:1] in (u"+", MINUS)]
+        rest = [h for h in out if h not in nums and h[0] != LATER_WORD]
+        later = [h for h in out if h[0] == LATER_WORD and not nums]
+        return (nums + rest + later)[:5]
 
-    def fmt(hints):
+    def opt(name, default=False):
+        return bool(getattr(store.persistent, name, None)) if getattr(store.persistent, name, None) is not None else default
+
+    def fmt(hints, locked=None):
+        if opt("pd_hints_compact"):
+            hints = [h for h in hints if h[0][:1] in (u"+", MINUS) or h[0] in (DANGER, END_WORD)]
+        if opt("pd_hints_bright"):
+            swap = {GOOD: u"#3dff7a", BADC: u"#ff4d4d"}
+            hints = [(t, swap.get(c, c)) for t, c in hints]
+        if locked:
+            hints = list(hints) + [(locked, u"#9a9a9a")]
         if not russian():
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", QUEST_WORD: u"quest ▸",
+                  LEWD_WORD: u"18+ scene", END_WORD: u"ending", LATER_WORD: u"remembered",
+                  LOCK_WORD: u"needs", LOCK_ANY: u"locked",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
             def to_en(t):
                 if t in en:
@@ -510,9 +697,30 @@ init 999 python hide:
 
     orig = store.menu
 
+    def lock_text(cond):
+        # "anna_rel >= 5 and money > 100" -> "нужно: Анна ≥ 5, деньги > 100"
+        ru = russian()
+        parts = []
+        for name, op, num in COND_CMP.findall(cond or ""):
+            leaf = name.split(".")[-1]
+            if SKIP_NAME.search(leaf) or re.search(r'idx|page|stage|step|flag|state', leaf, re.I):
+                continue  # quest stages and counters mean nothing to the player
+            parts.append(u"%s %s %s" % (pretty(leaf), COND_OPS[op], num))
+            if len(parts) == 2:
+                break
+        if not parts:
+            return LOCK_ANY if ru else u"locked"
+        return (LOCK_WORD if ru else u"needs") + u": " + u", ".join(parts)
+
+    game_disabled = [bool(getattr(config, "menu_include_disabled", False))]
+
     def hinted_menu(items, *args, **kwargs):
         try:
-            if not getattr(store.persistent, "pd_choice_hints_off", False):
+            if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
+                # Ren'Py hides options whose condition is false; with this on it
+                # shows them greyed out so the hint can say what they need.
+                config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
+            if not opt("pd_choice_hints_off"):
                 node = script.lookup(renpy.game.context().current)
                 if isinstance(node, ast.Menu):
                     new = []
@@ -520,18 +728,21 @@ init 999 python hide:
                         idx = getattr(value, "value", value)
                         valid = isinstance(idx, int) and not isinstance(idx, bool)
                         if label and valid and 0 <= idx < len(node.items):
+                            locked = None
+                            if getattr(value, "sensitive", True) is False:
+                                locked = lock_text(node.items[idx][1])
                             h = hints_for(node, idx)
-                            if h:
+                            if h or locked:
                                 # Translate first: Ren'Py looks the caption up by its
                                 # exact source text, so an appended hint would
                                 # otherwise drop the game back to its original language.
-                                tr = getattr(renpy, "translate_string", None)
-                                if tr is not None:
+                                translate = getattr(renpy, "translate_string", None)
+                                if translate is not None:
                                     try:
-                                        label = tr(label)
+                                        label = translate(label)
                                     except Exception:
                                         pass
-                                label = label + fmt(h)
+                                label = label + fmt(h, locked)
                         new.append((label, value))
                     items = new
         except Exception:
@@ -540,11 +751,158 @@ init 999 python hide:
 
     store.menu = hinted_menu
     store._pd_choice_hints_for = hints_for
+    if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
+        config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
+
+    # ── Stats panel (F7) ─────────────────────────────────────────────────
+    # The variables the story changes most often in choices, with their
+    # current values: relationship meters, morality, money and the like.
+    stat_names = []
+
+    PANEL_SKIP = re.compile(r'idx|page|level|size|clothes|hit|win|fail|minigame|slider|button|buton|log|reduction|score|cups?', re.I)
+
+    def collect_stats():
+        # Only what choices change: walk each option's own block (and the
+        # branches inside it), not minigames or UI code elsewhere.
+        counts = {}
+        call_keys = {}
+
+        def scan(block, depth):
+            for node in block or ():
+                if isinstance(node, ast.Python):
+                    for line in node.code.source.splitlines():
+                        mc = CALL_DELTA.search(line)
+                        if mc and CALL_VERB.search(mc.group(1)):
+                            call_keys[mc.group(2)] = call_keys.get(mc.group(2), 0) + 1
+                        m = DELTA.match(line) or SELF.match(line)
+                        if not m or "." in m.group(1) or SKIP_NAME.search(m.group(1)):
+                            continue
+                        if PANEL_SKIP.search(m.group(1)):
+                            continue
+                        if not NUM.match(m.group(3).split("#")[0].strip()):
+                            continue
+                        counts[m.group(1)] = counts.get(m.group(1), 0) + 1
+                elif isinstance(node, ast.If) and depth < 3:
+                    for cond, sub in node.entries:
+                        scan(sub, depth + 1)
+
+        try:
+            for node in script.all_stmts:
+                if isinstance(node, ast.Menu):
+                    for item in node.items:
+                        scan(item[2], 0)
+        except Exception:
+            pass
+        ranked = sorted(counts, key=lambda n: -counts[n])
+        del stat_names[:]
+        stat_names.extend(ranked)
+        # rel_add("kelly", 1) keeps values in a dict: find the store dict whose
+        # keys are those names and show its entries.
+        if call_keys:
+            for var, val in list(store_ns.items()):
+                if not isinstance(val, dict) or var.startswith("_"):
+                    continue
+                if sum(1 for k in call_keys if k in val) * 2 >= len(call_keys):
+                    stat_names.extend(u"%s[%s]" % (var, k) for k in sorted(call_keys, key=lambda k: -call_keys[k]))
+                    break
+
+    def stats_rows():
+        if not stat_names:
+            collect_stats()
+        rows = []
+        for name in stat_names:
+            if "[" in name:
+                var, key = name[:-1].split("[", 1)
+                val = (store_ns.get(var) or {}).get(key)
+                name = key
+            else:
+                val = store_ns.get(name)
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                continue
+            rows.append((pretty(name), (u"%g" % val)))
+            if len(rows) >= 14:
+                break
+        return rows
+
+    def ui_text(ru, en):
+        return ru if russian() else en
+
+    def toggle(name):
+        setattr(store.persistent, name, not opt(name))
+        renpy.restart_interaction()
+
+    store._pd_stats_rows = stats_rows
+    store._pd_ui = ui_text
+    store._pd_opt = opt
+    store._pd_toggle = toggle
+    store._pd_lock_text = lock_text
+
+    if "pd_stats_panel" not in config.overlay_screens:
+        config.overlay_screens.append("pd_stats_panel")
+    config.underlay.append(renpy.Keymap(
+        K_F7=store.Function(toggle, "pd_stats_panel"),
+        K_F8=store.ToggleScreen("pd_hints_settings"),
+    ))
 
     # Report to project-desktop that the mod loaded and on which engine.
     try:
-        import io, os
-        with io.open(os.path.join(config.gamedir, "zz_pd_choice_hints.status"), "w", encoding="utf-8") as f:
+        with io.open(mod_path(".status"), "w", encoding="utf-8") as f:
             f.write(u"ok %s" % getattr(renpy, "version_only", ""))
     except Exception:
         pass
+
+screen pd_stats_panel():
+    zorder 190
+    if _pd_opt("pd_stats_panel") and not _pd_opt("pd_choice_hints_off"):
+        $ pd_rows = _pd_stats_rows()
+        frame:
+            xalign 1.0
+            yalign 0.0
+            xoffset -12
+            yoffset 12
+            padding (14, 10)
+            background "#000000b0"
+            vbox:
+                spacing 2
+                text _pd_ui("Параметры (F7)", "Stats (F7)") size 16 color "#c9a8f0"
+                if pd_rows:
+                    for pd_label, pd_val in pd_rows:
+                        hbox:
+                            spacing 12
+                            text pd_label size 16 color "#ffffff" xminimum 160
+                            text pd_val size 16 color "#8fd46a"
+                else:
+                    text _pd_ui("Нет параметров", "No stats found") size 15 color "#9a9a9a"
+
+screen pd_hints_settings():
+    zorder 200
+    modal True
+    key "K_ESCAPE" action Hide("pd_hints_settings")
+    key "mouseup_3" action Hide("pd_hints_settings")
+    frame:
+        xalign 0.5
+        yalign 0.5
+        padding (28, 22)
+        background "#14101cee"
+        vbox:
+            spacing 10
+            text _pd_ui("Подсказки к выборам", "Choice hints") size 28 color "#c9a8f0"
+            text _pd_ui("Мод от project-desktop. F8 — это окно, F7 — панель параметров.", "Mod by project-desktop. F8 opens this window, F7 the stats panel.") size 15 color "#a0a0a0"
+            null height 6
+            for pd_key, pd_ru, pd_en, pd_inverted in [
+                    ("pd_choice_hints_off", "Подсказки у вариантов", "Hints on choices", True),
+                    ("pd_hints_compact", "Компактно: только цифры", "Compact: numbers only", False),
+                    ("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True),
+                    ("pd_stats_panel", "Панель параметров", "Stats panel", False),
+                    ("pd_hints_bright", "Яркие цвета", "Bright colors", False)]:
+                $ pd_on = _pd_opt(pd_key) != pd_inverted
+                textbutton ("[[x] " if pd_on else "[[ ] ") + _pd_ui(pd_ru, pd_en):
+                    action Function(_pd_toggle, pd_key)
+                    text_size 20
+                    text_color ("#8fd46a" if pd_on else "#d0d0d0")
+                    text_hover_color "#ffffff"
+            null height 6
+            textbutton _pd_ui("Закрыть", "Close"):
+                action Hide("pd_hints_settings")
+                text_size 20
+                text_color "#c9a8f0"

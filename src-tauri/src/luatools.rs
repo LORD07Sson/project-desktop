@@ -650,8 +650,102 @@ pub struct RenpyHintsState {
     pub status: String,
 }
 
+const RENPY_HINTS_PREFIX: &str = "zz_pd_choice_hints.";
+const RENPY_LEARNED: &str = "zz_pd_choice_hints.learned.json";
+const RENPY_SHARED: &str = "zz_pd_choice_hints.shared.json";
+
+type LearnedBase = std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>;
+
+fn renpy_shared_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri::Manager;
+    app.path().app_data_dir().ok().map(|d| d.join("renpy_hints_shared.json"))
+}
+
+fn read_base(p: &Path) -> LearnedBase {
+    std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// Fold what the mod learned in this game (names, words) into the client's
+/// shared base, then hand the merged base back to the game, so knowledge
+/// from one game helps the next.
+fn renpy_share_learned(app: &tauri::AppHandle, game: &Path) {
+    let Some(shared_path) = renpy_shared_path(app) else { return };
+    let mut base = read_base(&shared_path);
+    let mut changed = false;
+    for (lang, items) in read_base(&game.join(RENPY_LEARNED)) {
+        let bucket = base.entry(lang).or_default();
+        for (k, v) in items {
+            if !bucket.contains_key(&k) {
+                bucket.insert(k, v);
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        if let Some(dir) = shared_path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(&base) {
+            let _ = std::fs::write(&shared_path, json);
+        }
+    }
+    if base.is_empty() {
+        return;
+    }
+    if let Ok(json) = serde_json::to_string(&base) {
+        let target = game.join(RENPY_SHARED);
+        if std::fs::read_to_string(&target).map(|c| c != json).unwrap_or(true) {
+            let _ = std::fs::write(target, json);
+        }
+    }
+}
+
+/// Root of a Ren'Py game: has both renpy/ and game/.
+fn renpy_root_game(root: &Path) -> Option<PathBuf> {
+    let game = root.join("game");
+    (root.join("renpy").is_dir() && game.is_dir()).then_some(game)
+}
+
+/// Bring an enabled game's mod up to date with this build and swap learned data.
+fn renpy_sync(app: &tauri::AppHandle, game: &Path) {
+    let mod_path = game.join(RENPY_HINTS_FILE);
+    if !mod_path.exists() {
+        return;
+    }
+    let body = renpy_hints_mod();
+    if std::fs::read_to_string(&mod_path).map(|c| c != body).unwrap_or(true) {
+        let _ = std::fs::remove_file(mod_path.with_extension("rpyc"));
+        let _ = std::fs::write(&mod_path, &body);
+        let _ = std::fs::remove_file(game.join(RENPY_HINTS_STATUS));
+    }
+    renpy_share_learned(app, game);
+}
+
+fn renpy_enable(app: &tauri::AppHandle, game: &Path, enable: bool) -> Result<(), String> {
+    let mod_path = game.join(RENPY_HINTS_FILE);
+    let _ = std::fs::remove_file(game.join(RENPY_HINTS_STATUS));
+    if enable {
+        // Drop a stale compiled copy so the fresh source is the one loaded.
+        let _ = std::fs::remove_file(mod_path.with_extension("rpyc"));
+        std::fs::write(&mod_path, renpy_hints_mod()).map_err(|e| e.to_string())?;
+        renpy_share_learned(app, game);
+        return Ok(());
+    }
+    // Keep what it learned, then remove every file of the mod. Ren'Py still
+    // loads a leftover .rpyc without its .rpy, so that goes too.
+    renpy_share_learned(app, game);
+    if let Ok(rd) = std::fs::read_dir(game) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with(RENPY_HINTS_PREFIX) {
+                std::fs::remove_file(e.path()).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
-pub fn lt_renpy_hints_state(app_id: u64) -> RenpyHintsState {
+pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsState {
     let Some(game) = renpy_game_dir(app_id) else {
         return RenpyHintsState { renpy: false, enabled: false, version: None, supported: false, status: "off".into() };
     };
@@ -661,12 +755,7 @@ pub fn lt_renpy_hints_state(app_id: u64) -> RenpyHintsState {
     let supported = ver.map(|(a, b, _)| a > 6 || (a == 6 && b >= 99)).unwrap_or(true);
     let mod_path = game.join(RENPY_HINTS_FILE);
     let enabled = mod_path.exists();
-    let body = renpy_hints_mod();
-    // Keep an installed mod in sync with the version bundled in this build.
-    if enabled && std::fs::read_to_string(&mod_path).map(|c| c != body).unwrap_or(true) {
-        let _ = std::fs::write(&mod_path, &body);
-        let _ = std::fs::remove_file(game.join(RENPY_HINTS_STATUS));
-    }
+    renpy_sync(&app, &game);
     let status = if !enabled {
         "off"
     } else {
@@ -697,22 +786,29 @@ pub fn lt_renpy_hints_state(app_id: u64) -> RenpyHintsState {
 }
 
 #[tauri::command]
-pub fn lt_renpy_hints_set(app_id: u64, enable: bool) -> Result<(), String> {
+pub fn lt_renpy_hints_set(app: tauri::AppHandle, app_id: u64, enable: bool) -> Result<(), String> {
     let game = renpy_game_dir(app_id).ok_or("Это не Ren'Py-игра или она не установлена")?;
-    let mod_path = game.join(RENPY_HINTS_FILE);
-    let _ = std::fs::remove_file(game.join(RENPY_HINTS_STATUS));
-    if enable {
-        // Drop a stale compiled copy so the fresh source is the one loaded.
-        let _ = std::fs::remove_file(mod_path.with_extension("rpyc"));
-        return std::fs::write(&mod_path, renpy_hints_mod()).map_err(|e| e.to_string());
-    }
-    // Ren'Py still loads a leftover .rpyc without its .rpy, so remove both.
-    for p in [mod_path.with_extension("rpyc"), mod_path] {
-        if p.exists() {
-            std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+    renpy_enable(&app, &game, enable)
+}
+
+#[derive(Serialize)]
+pub struct RenpyHintsAll {
+    pub games: u32,
+    pub changed: u32,
+}
+
+/// Turn the hints on or off in every installed Ren'Py game at once.
+#[tauri::command]
+pub fn lt_renpy_hints_all(app: tauri::AppHandle, enable: bool) -> Result<RenpyHintsAll, String> {
+    let mut res = RenpyHintsAll { games: 0, changed: 0 };
+    for g in lt_scan_library(app.clone())? {
+        let Some(game) = renpy_root_game(Path::new(&g.install_dir)) else { continue };
+        res.games += 1;
+        if game.join(RENPY_HINTS_FILE).exists() != enable && renpy_enable(&app, &game, enable).is_ok() {
+            res.changed += 1;
         }
     }
-    Ok(())
+    Ok(res)
 }
 
 fn fix_backup_dir(steam: &str, app_id: u64) -> PathBuf {
@@ -3408,6 +3504,8 @@ pub struct ScannedGame {
     pub size_on_disk: u64,
     pub has_lua: bool,
     pub needs_manifest: bool,
+    /// 0 = not Ren'Py, 1 = Ren'Py without hints, 2 = hints installed.
+    pub renpy: u8,
 }
 
 fn parse_acf_field(text: &str, key: &str) -> Option<String> {
@@ -3422,7 +3520,7 @@ fn parse_acf_field(text: &str, key: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub fn lt_scan_library() -> Result<Vec<ScannedGame>, String> {
+pub fn lt_scan_library(app: tauri::AppHandle) -> Result<Vec<ScannedGame>, String> {
     let steam = steam_path_from_registry().ok_or("Steam не найден")?;
     let mut lib_paths = vec![PathBuf::from(&steam)];
     let vdf = PathBuf::from(&steam).join("steamapps").join("libraryfolders.vdf");
@@ -3456,6 +3554,15 @@ pub fn lt_scan_library() -> Result<Vec<ScannedGame>, String> {
             if game_name.is_empty() || !full_path.exists() { continue; }
             let has_lua = sp_dir.join(format!("{app_id}.lua")).exists();
             let needs_manifest = !has_lua;
+            // Ren'Py games: keep installed hint mods current on every scan.
+            let renpy = match renpy_root_game(&full_path) {
+                None => 0,
+                Some(game) if game.join(RENPY_HINTS_FILE).exists() => {
+                    renpy_sync(&app, &game);
+                    2
+                }
+                Some(_) => 1,
+            };
             games.push(ScannedGame {
                 app_id,
                 name: game_name,
@@ -3463,6 +3570,7 @@ pub fn lt_scan_library() -> Result<Vec<ScannedGame>, String> {
                 size_on_disk,
                 has_lua,
                 needs_manifest,
+                renpy,
             });
         }
     }
