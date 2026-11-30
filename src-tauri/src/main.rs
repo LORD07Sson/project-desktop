@@ -1685,6 +1685,7 @@ fn main() {
             luatools::lt_http,
             luatools::lt_rename_variant,
             luatools::lt_game_stats,
+            luatools::lt_game_stats_web,
             luatools::lt_get_playtime,
             luatools::lt_set_playtime,
             luatools::lt_cef_targets,

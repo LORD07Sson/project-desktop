@@ -2469,6 +2469,77 @@ pub fn lt_game_stats(app_id: u64) -> Result<GameStatsData, String> {
     Ok(GameStatsData { account_id: account, schema, user })
 }
 
+#[derive(Serialize)]
+pub struct WebAchievement {
+    pub name: String,
+    pub desc: String,
+    pub icon: String,
+    pub got: bool,
+    pub hidden: bool,
+    pub time: u64,
+}
+
+// Fallback used when Steam has not cached UserGameStatsSchema locally (common for
+// lua-manifest games): read the public achievements list from the owner's Steam
+// community profile XML. View-only; needs the profile to be public.
+#[tauri::command]
+pub async fn lt_game_stats_web(app_id: u64, lang: Option<String>) -> Result<Vec<WebAchievement>, String> {
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let account = steam_user_dir(&steam).map(|(id, _)| id).ok_or("Нет профиля Steam")?;
+    let acc_id: u64 = account.parse().map_err(|_| "Некорректный ID профиля")?;
+    let steam_id64 = 76561197960265728u64 + acc_id;
+    let lang = lang.unwrap_or_else(|| "russian".into());
+    let lang: String = lang.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+    let url = format!(
+        "https://steamcommunity.com/profiles/{steam_id64}/stats/{app_id}/?tab=achievements&xml=1&l={lang}"
+    );
+    let client = lt_client_builder().timeout(std::time::Duration::from_secs(15))
+        .build().map_err(|e| e.to_string())?;
+    let resp = client.get(&url)
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+        .send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Steam Community HTTP {}", resp.status()));
+    }
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    if body.contains("<privacyState>") && !body.contains("<privacyState>public</privacyState>") {
+        return Err("Профиль Steam закрыт — достижения недоступны".into());
+    }
+    Ok(parse_community_achievements(&body))
+}
+
+fn cdata_tag(block: &str, tag: &str) -> String {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let Some(s) = block.find(&open) else { return String::new() };
+    let s = s + open.len();
+    let Some(e) = block[s..].find(&close) else { return String::new() };
+    let mut inner = block[s..s + e].trim();
+    inner = inner.strip_prefix("<![CDATA[").unwrap_or(inner);
+    inner = inner.strip_suffix("]]>").unwrap_or(inner);
+    inner.trim().to_string()
+}
+
+fn parse_community_achievements(xml: &str) -> Vec<WebAchievement> {
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<achievement ") {
+        rest = &rest[start..];
+        let Some(end) = rest.find("</achievement>") else { break };
+        let block = &rest[..end];
+        rest = &rest[end + "</achievement>".len()..];
+        let open_tag = &block[..block.find('>').unwrap_or(block.len())];
+        let got = open_tag.contains("closed=\"1\"") || block.contains("<unlockTimestamp>");
+        let time = cdata_tag(block, "unlockTimestamp").parse::<u64>().unwrap_or(0);
+        let icon = if got { cdata_tag(block, "iconClosed") } else { cdata_tag(block, "iconOpen") };
+        let name = cdata_tag(block, "name");
+        let desc = cdata_tag(block, "description");
+        let hidden = open_tag.contains("protected=\"1\"") || (name.is_empty() && desc.is_empty());
+        out.push(WebAchievement { name, desc, icon, got, hidden, time });
+    }
+    out
+}
+
 enum VdfTok {
     Str { start: usize, end: usize, text: String },
     Open(usize),

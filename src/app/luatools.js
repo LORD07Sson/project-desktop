@@ -1018,9 +1018,42 @@ async function renderTools(el) {
       let data = null;
       try { data = await invoke("lt_game_stats", { appId }); } catch (e) { body.innerHTML = `<div class="lt-error">${esc(errMsg(e))}</div>`; return; }
       if (appId !== toolsState.appId) return;
+      const iconUrl = f => f ? (/^https?:/i.test(f) ? f : `https://shared.akamai.steamstatic.com/community_assets/images/apps/${appId}/${encodeURIComponent(f)}`) : "";
+      const renderAch = (list) => {
+        const total = list.length, done = list.filter(a => a.got).length;
+        if (!total) { body.innerHTML = '<div class="lt-empty">У этой игры нет достижений.</div>'; return; }
+        body.innerHTML = `<div class="lt-ach-head">
+            <div class="lt-ach-sum"><strong>${done}</strong> из ${total} получено
+              <div class="lt-usage-bar"><div class="lt-usage-fill" style="width:${Math.round(done / total * 100)}%"></div></div></div>
+            <span class="lt-muted lt-ach-note">Только просмотр — данные из кэша Steam</span>
+          </div>
+          <label class="lt-search">${UI_ICONS.search}<input type="text" id="lt-ach-search" placeholder="Поиск достижений"></label>
+          <div id="lt-ach-list"></div>`;
+        const draw = q => {
+          q = (q || "").toLowerCase();
+          const rows = list.filter(a => !q || a.name.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
+          body.querySelector("#lt-ach-list").innerHTML = rows.length ? rows.map(a => `<div class="lt-ach ${a.got ? "is-got" : ""}">
+              <img class="lt-ach-icon" src="${esc(iconUrl(a.icon))}" alt="" loading="lazy">
+              <div class="lt-ach-main">
+                <div class="lt-ach-name">${esc(a.name)}</div>
+                ${a.desc ? `<div class="lt-ach-desc">${esc(a.desc)}</div>` : ""}
+                <div class="lt-ach-meta">${a.hidden ? '<span class="lt-ach-hidden">Скрытое достижение</span>' : ""}${a.got ? `<span>Получено ${a.time ? esc(new Date(a.time * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })) : ""}</span>` : ""}</div>
+              </div>
+              <span class="lt-switch ${a.got ? "is-on" : ""} is-static" aria-label="${a.got ? "Получено" : "Не получено"}"></span>
+            </div>`).join("") : '<div class="lt-empty">Ни одно достижение не подходит под поиск.</div>';
+        };
+        draw("");
+        body.querySelector("#lt-ach-search").addEventListener("input", e => draw(e.target.value.trim()));
+      };
+
       const root = data.schema ? Object.values(data.schema)[0] : null;
       const stats = root?.stats || null;
       if (!stats) {
+        if (toolsState.tab === "achievements") {
+          let web = null;
+          try { web = await invoke("lt_game_stats_web", { appId, lang: "russian" }); } catch (_) { /* profile private / offline */ }
+          if (Array.isArray(web) && web.length) { renderAch(web); return; }
+        }
         body.innerHTML = `<div class="lt-empty">Steam ещё не скачал список достижений этой игры. Откройте игру в Steam (или запустите её) и нажмите «Обновить».</div>`;
         return;
       }
@@ -1044,31 +1077,7 @@ async function renderTools(el) {
             });
           }
         }
-        const total = list.length, done = list.filter(a => a.got).length;
-        if (!total) { body.innerHTML = '<div class="lt-empty">У этой игры нет достижений.</div>'; return; }
-        body.innerHTML = `<div class="lt-ach-head">
-            <div class="lt-ach-sum"><strong>${done}</strong> из ${total} получено
-              <div class="lt-usage-bar"><div class="lt-usage-fill" style="width:${Math.round(done / total * 100)}%"></div></div></div>
-            <span class="lt-muted lt-ach-note">Только просмотр — данные из кэша Steam</span>
-          </div>
-          <label class="lt-search">${UI_ICONS.search}<input type="text" id="lt-ach-search" placeholder="Поиск достижений"></label>
-          <div id="lt-ach-list"></div>`;
-        const iconUrl = f => f ? `https://shared.akamai.steamstatic.com/community_assets/images/apps/${appId}/${encodeURIComponent(f)}` : "";
-        const draw = q => {
-          q = (q || "").toLowerCase();
-          const rows = list.filter(a => !q || a.name.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
-          body.querySelector("#lt-ach-list").innerHTML = rows.length ? rows.map(a => `<div class="lt-ach ${a.got ? "is-got" : ""}">
-              <img class="lt-ach-icon" src="${esc(iconUrl(a.icon))}" alt="" loading="lazy">
-              <div class="lt-ach-main">
-                <div class="lt-ach-name">${esc(a.name)}</div>
-                ${a.desc ? `<div class="lt-ach-desc">${esc(a.desc)}</div>` : ""}
-                <div class="lt-ach-meta">${a.hidden ? '<span class="lt-ach-hidden">Скрытое достижение</span>' : ""}${a.got ? `<span>Получено ${a.time ? esc(new Date(a.time * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })) : ""}</span>` : ""}</div>
-              </div>
-              <span class="lt-switch ${a.got ? "is-on" : ""} is-static" aria-label="${a.got ? "Получено" : "Не получено"}"></span>
-            </div>`).join("") : '<div class="lt-empty">Ни одно достижение не подходит под поиск.</div>';
-        };
-        draw("");
-        body.querySelector("#lt-ach-search").addEventListener("input", e => draw(e.target.value.trim()));
+        renderAch(list);
         return;
       }
 
