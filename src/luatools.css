@@ -123,6 +123,9 @@
 
 .lt-ok { color: #4ef08f; }
 .lt-err { color: #ef7a7a; }
+.lt-hint-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 4px; font-size: 13px; color: var(--text-2, #b8b8c4); }
+.lt-hint-keys kbd { display: inline-block; min-width: 26px; padding: 1px 6px; margin-right: 5px; border-radius: 5px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); font-family: inherit; font-weight: 600; font-size: 12px; line-height: 18px; text-align: center; color: #e8e8f0; }
+.lt-hint-note { font-size: 12px; margin: 2px 0 6px; }
 .lt-warn { color: #ffb23e; }
 .lt-error { color: #ff5c5c; }
 .lt-muted { opacity: .5; }

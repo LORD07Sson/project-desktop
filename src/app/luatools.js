@@ -2886,10 +2886,15 @@ async function renderRenpyHints(sec, appId) {
   }[st.status] || "Выключено";
   sec.querySelector("#lt-renpy-card").innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
-        <p class="lt-mcard-desc">Перед каждым выбором в диалоге показывает, к чему ведёт вариант:
-          <span class="lt-ok">+1 отношения</span>, <span class="lt-err">−1</span>, золото, урон, квесты, сцены, концовки и опасные исходы.
-          Закрытые варианты видны серым с тем, что для них нужно. В игре: <b>F7</b> — панель параметров, <b>F8</b> — настройки мода, <b>F9</b> — читы (параметры ±, консоль, галерея).
-          Имена и слова берутся из перевода игры и запоминаются для других игр. Сейвы и достижения не меняются, выключение удаляет мод полностью.</p>
+        <p class="lt-mcard-desc">Рядом с вариантами ответа видно, к чему они ведут:
+          <span class="lt-ok">+1 Алекса</span>, <span class="lt-err">−1 мораль</span>, деньги, достижения, сцены и концовки.
+          Закрытые варианты показываются серым — с тем, чего не хватает.</p>
+        <div class="lt-hint-keys">
+          <span><kbd>F7</kbd> параметры</span>
+          <span><kbd>F8</kbd> настройки</span>
+          <span><kbd>F9</kbd> читы</span>
+        </div>
+        <p class="lt-muted lt-hint-note">Сейвы не меняются. Выключение полностью убирает мод из игры.</p>
         <div class="lt-mcard-status">${compat}</div>
         <div class="lt-mcard-status">${status}</div>
       </div>
