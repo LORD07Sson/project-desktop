@@ -29,7 +29,11 @@ init 999 python hide:
     KEYED = re.compile(r'^\s*\$?\s*[A-Za-z_][\w\.]*\[\s*["\']([^"\']+)["\']\s*\]\s*([-+])=\s*(.+?)\s*$')
     # x = x + 1
     SELF = re.compile(r'^\s*\$?\s*([A-Za-z_][\w\.]*)\s*=\s*\1\s*([-+])\s*(.+?)\s*$')
-    ACHIEVE = re.compile(r'achievement\.grant\(|renpy\.achievement\.grant\(')
+    # achievement.grant("ID"), achievement.progress("ID", ...), and games' own
+    # wrappers: steam_achievement("ach_12"), GrantAchievement("X")
+    ACHIEVE = re.compile(r'\b((?:renpy\.)?achievement\.(?:grant|progress)|[A-Za-z_]*achiev\w*)\(\s*["\']([^"\']+)["\']', re.I)
+    ACHIEVE_NOT = re.compile(r'^(get|has|check|is|was|show|count|clear|sync|register)', re.I)
+    ACH_COLOR = u"#f0c75e"
     # renpy.notify("..."), plus games' own popups: notif(t__("Романтика +1")).
     NOTIFY = re.compile(r'\b(?:renpy\.)?(?:notif\w*|notify\w*|popup\w*|toast\w*|show_\w*notif\w*)\(\s*(?:\w+\(\s*)?(["\'])(.+?)\1', re.I)
     NOTIFY_KEEP = re.compile(u'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|unlock|[+\\-−]\\s*\\d', re.I)
@@ -581,8 +585,11 @@ init 999 python hide:
                 add(out, ((u"+" if gain else MINUS) + mm.group(3) + u" " + GOLD_WORD,
                           GOOD if gain else BADC))
                 continue
-            if ACHIEVE.search(s):
-                add(out, (ACHIEVE_WORD, u"#f0c75e"))
+            ma = ACHIEVE.search(s)
+            if ma and not ACHIEVE_NOT.match(ma.group(1).split(".")[-1]):
+                h = ach_hint(ma.group(2), "progress" in ma.group(1).lower())
+                if h:
+                    add(out, h)
                 continue
             mn = NOTIFY.search(s)
             if mn:
@@ -670,6 +677,133 @@ init 999 python hide:
                     return True
         return False
 
+    # ── Achievements ─────────────────────────────────────────────────────
+    def ach_earned(name):
+        try:
+            if renpy.achievement.has(name):
+                return True
+        except Exception:
+            pass
+        try:
+            return bool((getattr(store.persistent, "achievements", None) or {}).get(name))
+        except Exception:
+            return False
+
+    def ach_title(name):
+        # A readable title from the game's own achievement list, else from the
+        # ID: "V2_VERONICA_NIGHT_1" -> "Veronica night". IDs like "ach_12" say
+        # nothing, so those stay a plain "достижение".
+        for a in ach_objects():
+            if a[2] == name and a[1]:
+                return tr(a[1])
+        t = re.sub(r'^(ach(ievement)?|img|v\d+|ep?\d+|s\d+)_', '', name, flags=re.I)
+        t = re.sub(r'(_\d+)+$', '', t).replace("_", " ").strip()
+        if not re.search(r'[A-Za-z]{3}', t):
+            return None
+        return t[:1].upper() + t[1:].lower()
+
+    def ach_hint(name, progress=False):
+        if ach_earned(name):
+            return None  # already have it: point only at new ones
+        title = ach_title(name)
+        ru = russian()
+        word = ACHIEVE_WORD if ru else u"achievement"
+        text = word + (u": " + title if title else u"")
+        if progress:
+            text += u" (прогресс)" if ru else u" (progress)"
+        return (text, ACH_COLOR)
+
+    ach_cache = []
+
+    def ach_objects():
+        # Achievement lists with conditions, e.g. Desert Stalker's
+        # SteamAchievement(name, title, description, condition).
+        if not ach_cache:
+            found = []
+            try:
+                for v in list(store_ns.values()):
+                    if not isinstance(v, (list, tuple)) or not v:
+                        continue
+                    first = v[0]
+                    if isinstance(first, (text_type, str, int, float, list, tuple, dict)):
+                        continue
+                    try:
+                        if not hasattr(first, "condition"):
+                            continue
+                    except Exception:
+                        continue
+                    for a in v:
+                        try:
+                            found.append((a.condition, getattr(a, "title", None), getattr(a, "name", None)))
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            ach_cache.append(found)
+        return ach_cache[0]
+
+    def ach_walk(block, depth, seen, out, budget, env):
+        # Achievements are often granted scenes after the choice, so follow
+        # the branch further than for stats, but stop at the next menu.
+        for node in block or ():
+            if budget[0] <= 0:
+                return True
+            budget[0] -= 1
+            if isinstance(node, ast.Python):
+                for line in node.code.source.splitlines():
+                    s = line.strip()
+                    track(s, env)
+                    ma = ACHIEVE.search(s)
+                    if ma and not ACHIEVE_NOT.match(ma.group(1).split(".")[-1]):
+                        h = ach_hint(ma.group(2), "progress" in ma.group(1).lower())
+                        if h and h not in out:
+                            out.append(h)
+            elif isinstance(node, ast.If):
+                sub = pick_branch(node.entries, env)
+                if sub is not None and ach_walk(sub, depth, seen, out, budget, env):
+                    return True
+            elif isinstance(node, (ast.Menu, ast.Return)):
+                return True
+            elif isinstance(node, (ast.Jump, ast.Call)):
+                target = node.target if isinstance(node, ast.Jump) else node.label
+                if node.expression or not isinstance(target, (text_type, str)):
+                    if isinstance(node, ast.Jump):
+                        return True
+                    continue
+                if depth > 0 and target not in seen:
+                    seen.add(target)
+                    try:
+                        sub = getattr(script.lookup(target), "block", None)
+                    except Exception:
+                        sub = None
+                    if sub and ach_walk(sub, depth - 1, seen, out, budget, env) and isinstance(node, ast.Jump):
+                        return True
+                if isinstance(node, ast.Jump):
+                    return True
+        return False
+
+    def ach_for(block):
+        out = []
+        env = {}
+        try:
+            ach_walk(block, 6, set(), out, [3000], env)
+        except Exception:
+            pass
+        # Condition-based lists: the choice makes a locked achievement's
+        # condition true.
+        for cond, title, name in ach_objects():
+            if not cond or (name and ach_earned(name)):
+                continue
+            try:
+                code = renpy.python.py_compile(cond, "eval")
+                if eval(code, store_ns, env) and not eval(code, store_ns, {}):
+                    h = ach_hint(name or title)
+                    if h and h not in out:
+                        out.append(h)
+            except Exception:
+                pass
+        return out
+
     def hints_for(node, idx):
         # Not cached: the branch taken depends on the current game state.
         out = []
@@ -677,10 +811,15 @@ init 999 python hide:
             walk(node.items[idx][2], 2, set(), out, [400], {})
         except Exception:
             return []
+        for h in ach_for(node.items[idx][2]):
+            if not any(h[0] == o[0] for o in out):
+                out.append(h)
         # Stat changes first, then flags and tags; the "remember" note only
         # when nothing more concrete was found.
         nums = [h for h in out if h[0][:1] in (u"+", MINUS)]
-        rest = [h for h in out if h not in nums and h[1] != LATER_COLOR]
+        # Achievements right after the numbers, so the 5-hint cap never drops them.
+        rest = [h for h in out if h not in nums and h[1] == ACH_COLOR]
+        rest += [h for h in out if h not in nums and h[1] not in (ACH_COLOR, LATER_COLOR)]
         later = [h for h in out if h[1] == LATER_COLOR and not nums][:1]
         return (nums + rest + later)[:5]
 
@@ -850,6 +989,7 @@ init 999 python hide:
     store._pd_opt = opt
     store._pd_toggle = toggle
     store._pd_lock_text = lock_text
+    store._pd_ach_objs = ach_objects
 
     if "pd_stats_panel" not in config.overlay_screens:
         config.overlay_screens.append("pd_stats_panel")
