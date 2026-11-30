@@ -58,8 +58,8 @@ init 999 python hide:
             ok, val = literal(m.group(3))
             name = m.group(1)
             base = env.get(name, store_ns.get(name))
-            if ok and isinstance(val, (int, float)) and isinstance(base, (int, float)) \
-                    and not isinstance(base, bool):
+            numeric = isinstance(base, (int, float)) and not isinstance(base, bool)
+            if ok and isinstance(val, (int, float)) and numeric:
                 env[name] = base + val if m.group(2) == "+" else base - val
             return
         m = ASSIGN.match(s)
@@ -164,8 +164,8 @@ init 999 python hide:
                     new = []
                     for label, value in items:
                         idx = getattr(value, "value", value)
-                        if label and isinstance(idx, int) and not isinstance(idx, bool) \
-                                and 0 <= idx < len(node.items):
+                        valid = isinstance(idx, int) and not isinstance(idx, bool)
+                        if label and valid and 0 <= idx < len(node.items):
                             h = hints_for(node, idx)
                             if h:
                                 label = label + fmt(h)
@@ -177,3 +177,11 @@ init 999 python hide:
 
     store.menu = hinted_menu
     store._pd_choice_hints_for = hints_for
+
+    # Report to project-desktop that the mod loaded and on which engine.
+    try:
+        import io, os
+        with io.open(os.path.join(config.gamedir, "zz_pd_choice_hints.status"), "w", encoding="utf-8") as f:
+            f.write(u"ok %s" % getattr(renpy, "version_only", ""))
+    except Exception:
+        pass

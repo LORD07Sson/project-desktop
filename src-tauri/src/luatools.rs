@@ -603,32 +603,108 @@ fn renpy_game_dir(app_id: u64) -> Option<PathBuf> {
     (root.join("renpy").is_dir() && game.is_dir()).then_some(game)
 }
 
+const RENPY_HINTS_STATUS: &str = "zz_pd_choice_hints.status";
+
+// Ren'Py's lexer chokes on CRLF in some spots, so always ship LF.
+fn renpy_hints_mod() -> String {
+    RENPY_HINTS_MOD.replace("\r\n", "\n")
+}
+
+// Engine version from the game's bundled renpy package, e.g. (7, 6, 3).
+fn renpy_engine_version(root: &std::path::Path) -> Option<(u32, u32, u32)> {
+    let nums = |s: &str| -> Option<(u32, u32, u32)> {
+        let v: Vec<u32> = s
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|p| !p.is_empty())
+            .take(3)
+            .filter_map(|p| p.parse().ok())
+            .collect();
+        (v.len() >= 2).then(|| (v[0], v[1], v.get(2).copied().unwrap_or(0)))
+    };
+    let dir = root.join("renpy");
+    for (file, key) in [("vc_version.py", "version ="), ("__init__.py", "version_tuple =")] {
+        if let Ok(src) = std::fs::read_to_string(dir.join(file)) {
+            if let Some(line) = src.lines().find(|l| l.trim_start().starts_with(key)) {
+                if let Some(v) = nums(line.split_once('=').map(|x| x.1).unwrap_or("")) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn mtime(p: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
 #[derive(Serialize)]
 pub struct RenpyHintsState {
     pub renpy: bool,
     pub enabled: bool,
+    /// Engine version like "7.6.3", if detected.
+    pub version: Option<String>,
+    /// false when the engine is too old for the mod.
+    pub supported: bool,
+    /// "off" | "pending" (not launched since install) | "working" | "error"
+    pub status: String,
 }
 
 #[tauri::command]
 pub fn lt_renpy_hints_state(app_id: u64) -> RenpyHintsState {
     let Some(game) = renpy_game_dir(app_id) else {
-        return RenpyHintsState { renpy: false, enabled: false };
+        return RenpyHintsState { renpy: false, enabled: false, version: None, supported: false, status: "off".into() };
     };
+    let root = game.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let ver = renpy_engine_version(&root);
+    // The mod relies on store.menu + context().current: Ren'Py 6.99 and newer.
+    let supported = ver.map(|(a, b, _)| a > 6 || (a == 6 && b >= 99)).unwrap_or(true);
     let mod_path = game.join(RENPY_HINTS_FILE);
     let enabled = mod_path.exists();
+    let body = renpy_hints_mod();
     // Keep an installed mod in sync with the version bundled in this build.
-    if enabled && std::fs::read_to_string(&mod_path).map(|c| c != RENPY_HINTS_MOD).unwrap_or(true) {
-        let _ = std::fs::write(&mod_path, RENPY_HINTS_MOD);
+    if enabled && std::fs::read_to_string(&mod_path).map(|c| c != body).unwrap_or(true) {
+        let _ = std::fs::write(&mod_path, &body);
+        let _ = std::fs::remove_file(game.join(RENPY_HINTS_STATUS));
     }
-    RenpyHintsState { renpy: true, enabled }
+    let status = if !enabled {
+        "off"
+    } else {
+        let installed = mtime(&mod_path);
+        let newer = |p: std::path::PathBuf| match (mtime(&p), installed) {
+            (Some(a), Some(b)) => a >= b,
+            _ => false,
+        };
+        let crashed = ["traceback.txt", "errors.txt"].iter().any(|f| {
+            let p = root.join(f);
+            newer(p.clone()) && std::fs::read_to_string(&p).map(|t| t.contains(RENPY_HINTS_FILE)).unwrap_or(false)
+        });
+        if crashed {
+            "error"
+        } else if newer(game.join(RENPY_HINTS_STATUS)) {
+            "working"
+        } else {
+            "pending"
+        }
+    };
+    RenpyHintsState {
+        renpy: true,
+        enabled,
+        version: ver.map(|(a, b, c)| format!("{a}.{b}.{c}")),
+        supported,
+        status: status.into(),
+    }
 }
 
 #[tauri::command]
 pub fn lt_renpy_hints_set(app_id: u64, enable: bool) -> Result<(), String> {
     let game = renpy_game_dir(app_id).ok_or("Это не Ren'Py-игра или она не установлена")?;
     let mod_path = game.join(RENPY_HINTS_FILE);
+    let _ = std::fs::remove_file(game.join(RENPY_HINTS_STATUS));
     if enable {
-        return std::fs::write(&mod_path, RENPY_HINTS_MOD).map_err(|e| e.to_string());
+        // Drop a stale compiled copy so the fresh source is the one loaded.
+        let _ = std::fs::remove_file(mod_path.with_extension("rpyc"));
+        return std::fs::write(&mod_path, renpy_hints_mod()).map_err(|e| e.to_string());
     }
     // Ren'Py still loads a leftover .rpyc without its .rpy, so remove both.
     for p in [mod_path.with_extension("rpyc"), mod_path] {

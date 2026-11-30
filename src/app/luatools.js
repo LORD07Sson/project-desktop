@@ -2817,13 +2817,26 @@ async function renderRenpyHints(sec, appId) {
   try { st = await invoke("lt_renpy_hints_state", { appId }); } catch { return; }
   if (!st?.renpy || !sec.isConnected) return;
   sec.hidden = false;
+  const engine = st.version ? `Ren'Py ${st.version}` : "Ren'Py (версия не определена)";
+  const compat = !st.supported
+    ? `<span class="lt-err">${engine}: движок слишком старый, нужен 6.99 или новее</span>`
+    : st.version ? `<span class="lt-ok">${engine}: совместимо</span>` : `${engine}: должно работать, проверится при запуске`;
+  const status = {
+    off: "Выключено",
+    pending: "Включено. Запустите игру, чтобы мод подхватился",
+    working: '<span class="lt-ok">Включено и работает в игре</span>',
+    error: '<span class="lt-err">Игра упала на моде. Выключите подсказки и сообщите разработчику</span>',
+  }[st.status] || "Выключено";
   sec.querySelector("#lt-renpy-card").innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
-        <p class="lt-mcard-desc">Показывает у вариантов выбора, к чему они ведут: урон, золото, очки навыка, опасные исходы. Мод ставится в папку игры и подхватывается при следующем запуске.</p>
-        <div class="lt-mcard-status">${st.enabled ? '<span class="lt-ok">Включено</span>' : "Выключено"}</div>
+        <p class="lt-mcard-desc">Перед каждым выбором в диалоге показывает, к чему ведёт вариант:
+          <span class="lt-ok">+1 отношения</span>, <span class="lt-err">−1</span>, золото, очки навыка, урон и опасные концовки.
+          Подсказки берутся из сценария самой игры. Сейвы и достижения не меняются, а выключение удаляет мод полностью.</p>
+        <div class="lt-mcard-status">${compat}</div>
+        <div class="lt-mcard-status">${status}</div>
       </div>
       <div class="lt-row-gap">
-        <button class="lt-btn lt-btn-ghost" id="lt-renpy-toggle">${st.enabled ? "Выключить" : "Включить"}</button>
+        <button class="lt-btn lt-btn-ghost" id="lt-renpy-toggle"${!st.supported && !st.enabled ? " disabled" : ""}>${st.enabled ? "Выключить" : "Включить"}</button>
       </div>
     </div>`;
   sec.querySelector("#lt-renpy-toggle").addEventListener("click", e => withBusy(e.currentTarget, async () => {

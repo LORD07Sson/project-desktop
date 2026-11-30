@@ -122,6 +122,7 @@
 .lt-btn-sm { padding: 4px 10px; font-size: .8rem; }
 
 .lt-ok { color: #4ef08f; }
+.lt-err { color: #ef7a7a; }
 .lt-warn { color: #ffb23e; }
 .lt-error { color: #ff5c5c; }
 .lt-muted { opacity: .5; }
