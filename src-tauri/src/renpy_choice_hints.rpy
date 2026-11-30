@@ -36,7 +36,7 @@ init 999 python hide:
     ACH_COLOR = u"#f0c75e"
     # renpy.notify("..."), plus games' own popups: notif(t__("Романтика +1")).
     NOTIFY = re.compile(r'\b(?:renpy\.)?(?:notif\w*|notify\w*|popup\w*|toast\w*|show_\w*notif\w*)\(\s*(?:\w+\(\s*)?(["\'])(.+?)\1', re.I)
-    NOTIFY_KEEP = re.compile(u'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|unlock|[+\\-−]\\s*\\d', re.I)
+    NOTIFY_KEEP = re.compile(u'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|[+\\-−]\\s*\\d', re.I)
     # rel_add("kelly", 1), lust_sub('mira', 2), change_love("anna", -1)
     CALL_DELTA = re.compile(r'\b([A-Za-z_]\w*)\(\s*["\'](\w+)["\']\s*,\s*([+-]?)\s*(\d+)\s*\)')
     CALL_VERB = re.compile(r'(add|inc|change|mod|give|raise|up|plus|gain|sub|dec|lower|remove|take|minus|down|lose|reduce)', re.I)
@@ -63,6 +63,8 @@ init 999 python hide:
     LOCK_ANY = u"недоступно"
     SETTINGS_FILE = "zz_pd_choice_hints"
     SUFFIX = re.compile(r'(_?(relation(ship)?|rel|affection|aff))$', re.I)
+    # The same, written in front: aff_mia, rel_anna, rp_sarah
+    PREFIX = re.compile(r'^(relation(ship)?|rel|affection|aff|rp|lp|stat|pts|points)_(?=[A-Za-z])', re.I)
     ACHIEVE_WORD = u"достижение"
     PRETTY = {
         "hp": u"HP",
@@ -87,6 +89,9 @@ init 999 python hide:
         "submission": u"покорность", "sub": u"покорность", "confidence": u"уверенность",
         "charisma": u"харизма", "strength": u"сила", "str": u"сила", "intelligence": u"интеллект",
         "int": u"интеллект", "energy": u"энергия", "stress": u"стресс", "mood": u"настроение",
+        "grades": u"оценки", "grade": u"оценки", "study": u"учёба", "fitness": u"форма",
+        "popularity": u"популярность", "submissive": u"покорность", "dominant": u"доминирование",
+        "attraction": u"влечение", "desire": u"желание", "naughty": u"озорство", "pervert": u"извращённость",
         "food": u"еда", "points": u"очки", "point": u"очко", "skill": u"навык",
         "relationship": u"отношения", "relation": u"отношения", "affection": u"симпатия",
         "friendship": u"дружба", "romance": u"романтика", "jealousy": u"ревность",
@@ -178,10 +183,14 @@ init 999 python hide:
             return PRETTY[low]
         if "money" in low or "cash" in low:
             return PRETTY["money"] if ru else u"money"
-        base = SUFFIX.sub("", leaf) or leaf
+        base = SUFFIX.sub("", PREFIX.sub("", leaf)) or leaf
         words = re.sub(r'([a-z])([A-Z])', r'\1 \2', base).replace("_", " ").split()
         if not words:
             return leaf
+        # lust_mia / love_anna: stat word first, name second -> "Миа похоть".
+        stat_first = len(words) == 2 and words[0].lower() in RU_WORDS
+        if stat_first and words[1].lower() not in RU_WORDS and words[0].lower() not in MC_TOKENS:
+            words = [words[1], words[0]]
         if len(words) == 1:
             name = character_name(words[0])
             if name and (not ru or not re.search(u'[A-Za-z]', name)):
@@ -443,7 +452,8 @@ init 999 python hide:
         "lucy": u"Люси", "luke": u"Люк", "hugh": u"Хью", "leigh": u"Ли",
         "mia": u"Мия", "noah": u"Ной", "ryan": u"Райан", "brian": u"Брайан",
         "diane": u"Диана", "anne": u"Энн", "paige": u"Пейдж", "sean": u"Шон",
-        "ian": u"Иэн", "maggie": u"Мэгги", "jack": u"Джек", "mike": u"Майк", "william": u"Уильям",
+        "ian": u"Иэн", "alice": u"Элис", "adam": u"Адам", "jake": u"Джейк", "drake": u"Дрейк",
+        "luke": u"Люк", "mia": u"Мия", "amy": u"Эми", "abby": u"Эбби", "abigail": u"Эбигейл", "maggie": u"Мэгги", "jack": u"Джек", "mike": u"Майк", "william": u"Уильям",
     }
     CONS = "bcdfghjklmnpqrstvwxz"
 
@@ -615,6 +625,8 @@ init 999 python hide:
             mc = CALL_DELTA.search(s)
             if mc and CALL_VERB.search(mc.group(1)) and not SKIP_NAME.search(mc.group(2)):
                 func, who, sign, num = mc.groups()
+                if int(num) == 0:
+                    continue
                 neg = (sign == "-") != bool(CALL_NEG.search(func))
                 stem = CALL_VERB.sub("", func).strip("_").lower()
                 label = pretty(who)
@@ -630,6 +642,8 @@ init 999 python hide:
             if SKIP_NAME.search(leaf) or "time" in rhs:
                 continue
             amount = rhs if NUM.match(rhs) else u""
+            if amount and float(amount) == 0:
+                continue  # "+= 0" placeholders change nothing
             if not amount and not re.search(r'money|gold|cash|hp|food', leaf, re.I):
                 continue  # "x += amount" says nothing useful
             label = pretty(leaf)
