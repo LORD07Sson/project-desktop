@@ -2887,7 +2887,7 @@ async function renderRenpyHints(sec, appId) {
   sec.querySelector("#lt-renpy-card").innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
         <p class="lt-mcard-desc">Рядом с вариантами ответа видно, к чему они ведут:
-          <span class="lt-ok">+1 Алекса</span>, <span class="lt-err">−1 мораль</span>, деньги, достижения, сцены и концовки.
+          <span class="lt-ok">+1 персонаж</span>, <span class="lt-err">−1 мораль</span>, деньги, достижения, сцены и концовки.
           Закрытые варианты показываются серым — с тем, чего не хватает.</p>
         <div class="lt-hint-keys">
           <span><kbd>F7</kbd> параметры</span>
