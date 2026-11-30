@@ -2748,7 +2748,7 @@ pub async fn lt_set_launch_options(app_id: u64, value: String) -> Result<(), Str
 struct ExtTool { key: &'static str, repo: &'static str, exe: &'static str, files: &'static [&'static str], zip: Option<&'static str> }
 
 const EXT_TOOLS: &[ExtTool] = &[
-    ExtTool { key: "cloudredirect", repo: "huanyuejue/CloudRedirect", exe: "CloudRedirect.exe", files: &["CloudRedirect.exe", "cloud_redirect.dll"], zip: None },
+    ExtTool { key: "cloudredirect", repo: "madoiscool/CloudRedirect", exe: "CloudRedirect.exe", files: &["CloudRedirect.exe", "cloud_redirect.dll"], zip: None },
     ExtTool { key: "steamautocrack", repo: "SteamAutoCracks/Steam-auto-crack", exe: "SteamAutoCrack.exe", files: &[], zip: Some("SteamAutoCrack.zip") },
 ];
 
