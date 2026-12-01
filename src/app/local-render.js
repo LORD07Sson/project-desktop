@@ -3,6 +3,7 @@ import { invoke, listen } from "./tauri.js";
 import { getLocalVideo, pickLocalVideo } from "./local-video.js";
 import { apiPost, toast, openSheet, dismissSheet } from "./api.js";
 import { state } from "./state.js";
+import { liveStart } from "./live-share.js";
 import { esc } from "./utils.js";
 import { reportDownload, reportSample } from "./telemetry.js";
 
@@ -351,10 +352,12 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     if (uploadRaw && localPath) {
       phase = "загрузка равки в отчёт";
       paint(el, { title: "⬆ Загружаю равку в отчёт", label: `${localPath.split("\\").pop().split("/").pop()} — это может занять время`, fraction: 1, cancel: false });
+      const live = liveStart(publicId, "upload", `равка ${localPath.split(/[\\/]/).pop()}`);
       try {
         await invoke("upload_report_file", { reportId: publicId, filePath: localPath, initData: state.token || "" });
+        live.end();
         document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId } }));
-      } catch (e) { toast(`Финал отправлен, а равку в отчёт загрузить не удалось: ${String((e && e.message) || e)}`, "error"); }
+      } catch (e) { live.end(); toast(`Финал отправлен, а равку в отчёт загрузить не удалось: ${String((e && e.message) || e)}`, "error"); }
     }
     const mins = Math.max(1, Math.round(done.seconds / 60));
     toast(`Рендер у вас готов (${done.encoder}, ~${mins} мин). Бот отправляет видео в Telegram и прикрепляет к отчёту.`, "success");

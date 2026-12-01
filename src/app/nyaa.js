@@ -15,6 +15,7 @@ import { $, esc } from "./utils.js";
 import { applyBanner, cascadeRows, countUp } from "./nyaa-atmos.js";
 import { CATEGORIES, FILTERS, parseNyaaRss, magnetLink, sortItems, fmtDate, categoryKind, summarize, fmtBytes, torrentFileName, parseView, classifyCheck, normalizeMirror, hostOf, NYAA_MIRRORS, applyFilters, activeFilterCount, normalizeFilters, DEFAULT_FILTERS, splitWords, mergePages, rangeIds, CLIENT_NAMES, isHash40, sourceUrls, parseSeadex, parseAnimetosho, parseNekoSearch, parseNekoTorrent, parseTsukihime, cleanTitleForSearch, parseSimilar, SIMILAR_QUERY, groupReleases, episodeKey, makeRule, coverKey, seadexListUrl, parseSeadexList, titleLinks, DETAIL_TABS, normalizeTabs, libraryKeys } from "./nyaa-core.js";
 import { barHtml, coverData, coverUrls, descHtml, headCover, listHtml, loadListCovers, seg, shellHtml, thumbData, thumbUrls } from "./nyaa-covers.js";
+import { liveStart } from "./live-share.js";
 import { openInSystemClient, openPanel, paintClient, paintClientLabel, readClientForm, sendToClient } from "./nyaa-torrent.js";
 import { MON_CHOICES, addMonitor, checkMonitors, paintMonitorBadge, paintMonitors } from "./nyaa-monitors.js";
 import { ROUTES, allServices, applyChecks, exitList, exitName, exitOf, loadExits, loadRemoteMirrors, remoteMirrors, routeOf, serviceOfUrl, viaQuery } from "./nyaa-routes.js";
@@ -229,9 +230,11 @@ function clearServerJob(msg) {
 
 function watchServerDownload(job, publicId, names) {
   if (serverJob && serverJob.timer) clearInterval(serverJob.timer);
-  serverJob = { id: job.job, publicId, timer: null, last: { state: "queued", done: 0, total: job.total, speed: 0 } };
+  serverJob?.live?.end();
+  const live = liveStart(publicId, "nyaa_server", names && names[0] ? names[0] : "видео", String(job.job || ""));
+  serverJob = { id: job.job, publicId, timer: null, live, last: { state: "queued", done: 0, total: job.total, speed: 0 } };
   showServerProgress(serverJob.last);
-  const finish = () => { clearInterval(serverJob.timer); serverJob = null; showServerProgress(null); };
+  const finish = () => { clearInterval(serverJob.timer); live.end(); serverJob = null; showServerProgress(null); };
   serverJob.timer = setInterval(async () => {
     let st;
     try { st = await apiGet("/nyaa/share-status", { job: serverJob.id }); }
@@ -240,6 +243,7 @@ function watchServerDownload(job, publicId, names) {
       return;
     }
     serverJob.last = st;
+    live.update(null, st.total > 0 ? (st.done || 0) / st.total : null);
     if (st.state === "done") {
       finish();
       toast(`Видео скачано и прикреплено к отчёту ${publicId}${names && names[0] ? ` («${names[0]}»)` : ""}. Откройте отчёт и нажмите «Собрать финал».`, "success");

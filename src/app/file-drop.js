@@ -1,3 +1,4 @@
+import { liveStart } from "./live-share.js";
 
 import { appWindow, invoke } from "./tauri.js";
 import { state } from "./state.js";
@@ -59,13 +60,14 @@ function baseName(path) {
         continue;
       }
       toast(`Загружаю ${name}…`);
+      const live = liveStart(activeReportId, "upload", name);
       try {
         await invoke("upload_report_file", { reportId: activeReportId, filePath: path, initData: state.token || "" });
         toast(`Файл прикреплён: ${name}`);
         document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId: activeReportId } }));
       } catch (e) {
         toast(`Не удалось загрузить ${name}: ${e}`, "error");
-      }
+      } finally { live.end(); }
     }
   });
 })();

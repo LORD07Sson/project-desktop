@@ -1,6 +1,7 @@
 
 import { voiceSlotHtml, hydrateVoice } from "./voice-sample.js";
 import { dlButton, trashWobble, collapseRow } from "./dl-button.js";
+import { liveStart } from "./live-share.js";
 import { apiGet, apiPost, apiUpload, apiBlob, openSheet, dismissSheet, toast, dialogSkeletonHtml, askConfirm } from "./api.js";
 import { track } from "./telemetry.js";
 import { AUDIO_RE } from "./media-formats.js";
@@ -42,6 +43,46 @@ const FILE_ACT_ICONS = {
 const prettySize = label => String(label || "").replace(/\.0(?=\s)/, "").replace(/(\d)\.(\d)/, "$1,$2");
 
 const assemblyWatchers = new Set();
+const liveWatchers = new Map();
+const LIVE_TEXT = {
+  nyaa_server: ["☁", "качает видео с Nyaa на сервер"],
+  nyaa_local: ["💻", "качает видео с Nyaa себе"],
+  upload: ["⬆", "загружает в отчёт"],
+  download: ["⬇", "скачивает"],
+  render: ["🖥", "рендерит у себя"],
+};
+
+// Кто что сейчас делает с отчётом у себя — видно всем, кто открыл отчёт (обновляется раз в 5 с).
+function startLiveWatch(publicId, overlay) {
+  if (liveWatchers.get(publicId) === overlay) return;
+  liveWatchers.set(publicId, overlay);
+  let seen = "";
+  const tick = async () => {
+    if (!overlay.isConnected || liveWatchers.get(publicId) !== overlay) {
+      if (liveWatchers.get(publicId) === overlay) liveWatchers.delete(publicId);
+      return;
+    }
+    let items = null;
+    try { items = (await apiGet(`/report/${publicId}/live`)).items || []; } catch (_) { }
+    const box = overlay.querySelector("#rd-live");
+    if (items && box) {
+      const keys = items.map(i => `${i.by}:${i.kind}`);
+      // Что-то закончилось (видео скачалось, файл загрузился) — обновляем файлы отчёта у всех.
+      if (seen && seen.split(",").some(k => k && !keys.includes(k))) document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId } }));
+      seen = keys.join(",");
+      box.innerHTML = items.map(i => {
+        const [ic, verb] = LIVE_TEXT[i.kind] || ["•", "работает с отчётом"];
+        const me = state.telegramId != null && String(i.by) === String(state.telegramId);
+        const pct = i.fraction == null ? null : Math.round(i.fraction * 100);
+        return `<div class="rd-asm rd-live-it"><b>${ic} ${esc(me ? "Вы" : i.by_name || "Участник")} ${verb}</b>
+          ${i.label ? `<span class="rd-asm-step">${esc(i.label)}</span>` : ""}
+          ${pct == null ? "" : `<div class="rd-asm-bar"><i style="width:${pct}%"></i><em>${pct}%</em></div>`}</div>`;
+      }).join("");
+    }
+    setTimeout(tick, 5000);
+  };
+  tick();
+}
 const postWanted = new Set();
 
 function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openPostWhenDone = false) {
@@ -823,7 +864,9 @@ export async function openReportDetail(publicId) {
       btn.disabled = true;
       let uploaded = 0;
       let failure = null;
-      for (const file of filesToAdd) {
+      const live = liveStart(publicId, "upload", filesToAdd[0].name);
+      for (const [i, file] of filesToAdd.entries()) {
+        live.update(filesToAdd.length > 1 ? `${file.name} (${i + 1} из ${filesToAdd.length})` : file.name, filesToAdd.length > 1 ? i / filesToAdd.length : null);
         try {
           await apiUpload(`/report/${publicId}/files/upload`, file);
           uploaded += 1;
@@ -832,6 +875,7 @@ export async function openReportDetail(publicId) {
           break;
         }
       }
+      live.end();
       await render();
       if (failure) toast(uploaded ? `Добавлено ${uploaded} из ${filesToAdd.length}. Не загрузился файл ${failure}` : `Не удалось загрузить: ${failure}`, "error");
       else toast(`Добавлено файлов: ${uploaded}.`, "success");
@@ -843,6 +887,7 @@ export async function openReportDetail(publicId) {
       ? openTitleAdminDetail(detail.title_id, undefined, "watermark")
       : import("./watermark-editor.js").then(m => m.openStudioWatermark())));
     if (sheet.querySelector("#report-assemble")) startAssemblyWatch(publicId, overlay, false);
+    startLiveWatch(publicId, overlay);
     const startNyaa = async () => {
       let query = String(detail.title || "").split(/\s[—–-]\s/)[0].trim();
       const episode = (String(detail.title || "").match(/(?:Серия|серия|Episode|EP)\s*(\d+)/) || [])[1];
@@ -1551,6 +1596,7 @@ function productionHtml(detail, fileList, pipeInner = "") {
       ${step(4, "Пост", hasFinal ? "todo" : "wait", hasFinal ? "можно готовить" : "после сборки", post)}
     </div>
     <div id="rd-prod-asm"></div>
+    <div id="rd-live" class="rd-live"></div>
     ${pipeInner ? `<div class="rd-pipe">${pipeInner}</div>` : ""}
   </div>`;
 }

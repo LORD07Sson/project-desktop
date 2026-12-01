@@ -1,3 +1,4 @@
+import { liveStart } from "./live-share.js";
 
 import { invoke, pickInputFiles } from "./tauri.js";
 import { toast } from "./api.js";
@@ -27,9 +28,13 @@ export function setLocalVideo(publicId, value) {
   changed(publicId);
 }
 
+const lives = new Map();
+
 function stopTracking(publicId) {
   const t = timers.get(publicId);
   if (t) clearInterval(t);
+  lives.get(publicId)?.end();
+  lives.delete(publicId);
   timers.delete(publicId);
 }
 
@@ -38,6 +43,8 @@ const baseName = p => String(p || "").split(/[\/]/).pop();
 export function trackLocalDownload(publicId, magnet, title) {
   stopTracking(publicId);
   setLocalVideo(publicId, { name: title || "видео", magnet, state: "downloading", progress: 0, speed: 0 });
+  const live = liveStart(publicId, "nyaa_local", title || "видео");
+  lives.set(publicId, live);
   let busy = false;
   const tick = async () => {
     if (busy) return;
@@ -56,6 +63,7 @@ export function trackLocalDownload(publicId, magnet, title) {
         toast("Раздача пропала из торрент-клиента. Если файл уже скачан, укажите его кнопкой «Файл на компьютере».", "error");
       } else {
         setLocalVideo(publicId, Object.assign({}, cur, { progress: st.progress, speed: st.speed }));
+        live.update(null, st.progress || 0);
       }
     } catch (e) {
       const text = String((e && e.message) || e);
