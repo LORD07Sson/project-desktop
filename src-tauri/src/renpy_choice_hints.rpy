@@ -227,9 +227,16 @@ init 999 python hide:
             name = character_name(words[0])
             if name and (not ru or not re.search(u'[A-Za-z]', name)):
                 return name
+        points = len(words) > 1 and words[-1].lower() in (u"points", u"pts", u"point")
+        if points:
+            words = words[:-1]
         if not ru:
             out = u" ".join(words)
-            return out.capitalize() if len(words) == 1 and out.islower() else out
+            out = out[:1].upper() + out[1:] if out.islower() else out
+            return out + (u" (points)" if points else u"")
+        if native_ru and native_ru[0] and all(w.lower() not in RU_WORDS for w in words) and all(w.isalpha() for w in words):
+            out = u" ".join(lat_to_ru(w) for w in words)
+            return out[:1].upper() + out[1:] + (u" (очки)" if points else u"")
         mc = words[0].lower() in MC_TOKENS and len(words) > 1
         if mc:
             words = words[1:]
@@ -246,7 +253,8 @@ init 999 python hide:
         if not single and latin and not head_is_char:
             # A technical variable like map_buttons_2: leave it readable as is.
             return u" ".join(words) + (u" (ГГ)" if mc else u"")
-        return u" ".join(parts) + (u" ГГ" if mc else u"")
+        out = u" ".join(parts) + (u" ГГ" if mc else u"")
+        return out[:1].upper() + out[1:] + (u" (очки)" if points else u"")
 
     def ru_name(word, guess):
         cap = word[:1].upper() + word[1:].lower()
@@ -752,9 +760,11 @@ init 999 python hide:
         if ach_earned(name):
             return None  # already have it: point only at new ones
         title = ach_title(name)
+        if not title:
+            return None
         ru = russian()
         word = ACHIEVE_WORD if ru else u"achievement"
-        text = word + (u": " + title if title else u"")
+        text = word + u": " + title
         if progress:
             text += u" (прогресс)" if ru else u" (progress)"
         return (text, ACH_COLOR)
