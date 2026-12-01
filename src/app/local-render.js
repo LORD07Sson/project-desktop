@@ -57,8 +57,6 @@ export function describeTools(st) {
 
 let liveCard = null;
 
-// Карточка отчёта перерисовывается (файлы, статус) — окно рендера при этом выпадало из страницы
-// и рендер шёл «невидимо». Возвращаем его в слот после каждой перерисовки и при повторном открытии отчёта.
 export function attachLocalRenderCard(publicId, overlay) {
   if (!liveCard || running !== publicId || liveCard.isConnected) return;
   const slot = overlay.querySelector("#rd-prod-asm") || overlay.querySelector(".rd-main");
@@ -290,7 +288,6 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
       diagnostic: warning ? makeRenderDiagnostic(monitor, startedAt) : null,
     });
   };
-  // Остальные видят ход сборки в карточке отчёта: сервер держит его как обычный assemble-progress.
   let sharedAt = 0;
   const shareProgress = (p = {}, force = false) => {
     if (!force && Date.now() - sharedAt < 4000) return;

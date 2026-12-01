@@ -52,7 +52,6 @@ const LIVE_TEXT = {
   render: ["🖥", "рендерит у себя"],
 };
 
-// Кто что сейчас делает с отчётом у себя — видно всем, кто открыл отчёт (обновляется раз в 5 с).
 function startLiveWatch(publicId, overlay) {
   if (liveWatchers.get(publicId) === overlay) return;
   liveWatchers.set(publicId, overlay);
@@ -67,7 +66,6 @@ function startLiveWatch(publicId, overlay) {
     const box = overlay.querySelector("#rd-live");
     if (items && box) {
       const keys = items.map(i => `${i.by}:${i.kind}`);
-      // Что-то закончилось (видео скачалось, файл загрузился) — обновляем файлы отчёта у всех.
       if (seen && seen.split(",").some(k => k && !keys.includes(k))) document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId } }));
       seen = keys.join(",");
       box.innerHTML = items.map(i => {
@@ -168,7 +166,6 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
     if (!overlay.isConnected) { stop(); return; }
     let st = null;
     try { st = await apiGet(`/report/${publicId}/assemble-progress`); } catch (_) { }
-    // Свою сборку «у себя» человек видит в окне рендера — карточку не дублируем.
     if (st && st.local && st.stage !== "upload" && overlay.querySelector("#rd-local-card")?.isConnected) st = null;
     if (st && st.stage && (st.active || st.stage === "done" || st.stage === "error" || st.stage === "cancelled")) {
       seenActive = true;
@@ -1482,7 +1479,6 @@ function submittedWhen(at) {
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" })} ${time}`;
 }
 
-// Личный срок исполнителя: можно снять просрочку или дать свой срок одному человеку, не трогая общий срок отчёта.
 const fmtDay = v => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/); return m ? `${m[3]}.${m[2]}${m[4] ? ` ${m[4]}` : ""}` : String(v || ""); };
 
 async function paintPersonalDeadlines(sheet, publicId, detail, canEdit, overdue, render) {
