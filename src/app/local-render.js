@@ -55,6 +55,16 @@ export function describeTools(st) {
   return parts.join(" · ");
 }
 
+let liveCard = null;
+
+// Карточка отчёта перерисовывается (файлы, статус) — окно рендера при этом выпадало из страницы
+// и рендер шёл «невидимо». Возвращаем его в слот после каждой перерисовки и при повторном открытии отчёта.
+export function attachLocalRenderCard(publicId, overlay) {
+  if (!liveCard || running !== publicId || liveCard.isConnected) return;
+  const slot = overlay.querySelector("#rd-prod-asm") || overlay.querySelector(".rd-main");
+  if (slot) slot.prepend(liveCard);
+}
+
 function card(overlay) {
   const slot = overlay.querySelector("#rd-prod-asm") || overlay.querySelector(".rd-main");
   let el = overlay.querySelector("#rd-local-card");
@@ -73,6 +83,7 @@ function card(overlay) {
     el.querySelector("[data-lr-verbose]").addEventListener("change", e => el.classList.toggle("lr-show-out", e.target.checked));
     slot.appendChild(el);
   }
+  liveCard = el;
   return el;
 }
 
@@ -383,6 +394,7 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     unlistenLog();
     unlistenDl();
     running = null;
+    liveCard = null;
     try { await invoke("local_render_cleanup", { publicId }); } catch (_) { }
   }
 }

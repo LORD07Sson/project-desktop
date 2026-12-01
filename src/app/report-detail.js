@@ -661,6 +661,7 @@ export async function openReportDetail(publicId) {
       sheet.querySelector("#chip-deadline").addEventListener("click", () => deadlineDialog(publicId, detail.deadline, render));
     }
     paintPersonalDeadlines(sheet, publicId, detail, canEdit, overdue, render);
+    import("./local-render.js").then(m => m.attachLocalRenderCard(publicId, overlay)).catch(() => { });
 
     if (canEdit) sheet.querySelectorAll(".checklist-item").forEach(el => {
       el.addEventListener("click", async () => {
