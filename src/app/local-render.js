@@ -278,6 +278,16 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
       diagnostic: warning ? makeRenderDiagnostic(monitor, startedAt) : null,
     });
   };
+  // Остальные видят ход сборки в карточке отчёта: сервер держит его как обычный assemble-progress.
+  let sharedAt = 0;
+  const shareProgress = (p = {}, force = false) => {
+    if (!force && Date.now() - sharedAt < 4000) return;
+    sharedAt = Date.now();
+    apiPost(`/report/${publicId}/local-render/progress`, {
+      stage: p.stage || monitor?.stage || "render", label: p.label || monitor?.label || "",
+      fraction: monitor?.fraction || 0, speed: p.speed ?? null, eta: p.eta ?? null,
+    }).catch(() => { });
+  };
   try {
     unlisten = await listen("localrender-progress", ev => {
     const p = ev.payload || {};
@@ -295,6 +305,7 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
       monitor.label = label;
       monitor.fraction = fraction;
       paintMonitor();
+      shareProgress(p);
     });
   } catch (_) { }
   let plan = null;
@@ -316,6 +327,7 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     paint(el, { title: "🖥 Сборка у себя", label: "Скачиваю файлы…", fraction: 0, cancel: true });
     phase = "скачивание файлов и рендер";
     monitor = { active: true, stage: "download", label: "Скачиваю файлы…", fraction: 0, lastAdvanceAt: Date.now() };
+    shareProgress({}, true);
     stallTimer = setInterval(() => {
       if (!monitor?.active) return;
       const minute = Math.floor((Date.now() - monitor.lastAdvanceAt) / STALL_AFTER_MS);
@@ -351,6 +363,7 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     return true;
   } catch (e) {
     const text = String((e && e.message) || e);
+    if (monitor?.active) apiPost(`/report/${publicId}/local-render/progress`, { stage: /отменен/i.test(text) ? "cancelled" : "error" }).catch(() => { });
     if (monitor) monitor.active = false;
     journalAdd(/отменен/i.test(text) ? "warn" : "err", `${phase}: ${text}`);
     el.remove();

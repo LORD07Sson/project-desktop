@@ -104,7 +104,7 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
         <pre style="margin:6px 0 0; max-height:260px; overflow:auto; font-size:12px; line-height:1.45; white-space:pre-wrap; user-select:text;">${esc(st.audio_log.join("\n"))}</pre>
         <button type="button" class="btn" data-asm-audio-copy style="margin-top:6px;">Скопировать журнал</button>
       </details>` : ""}
-      ${failed || st.stage === "done" || st.stage === "cancelled" ? "" : `<button type="button" class="btn rd-asm-cancel" data-asm-cancel>⏹ Отменить сборку</button>`}`;
+      ${failed || st.stage === "done" || st.stage === "cancelled" || st.local ? "" : `<button type="button" class="btn rd-asm-cancel" data-asm-cancel>⏹ Отменить сборку</button>`}`;
     card.querySelector("[data-asm-audio-copy]")?.addEventListener("click", () => {
       navigator.clipboard.writeText(st.audio_log.join("\n"))
         .then(() => toast("Журнал проверки звука скопирован.", "success"))
@@ -127,6 +127,8 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
     if (!overlay.isConnected) { stop(); return; }
     let st = null;
     try { st = await apiGet(`/report/${publicId}/assemble-progress`); } catch (_) { }
+    // Свою сборку «у себя» человек видит в окне рендера — карточку не дублируем.
+    if (st && st.local && state.telegramId != null && String(st.by) === String(state.telegramId) && st.stage !== "upload") st = null;
     if (st && st.stage && (st.active || st.stage === "done" || st.stage === "error" || st.stage === "cancelled")) {
       seenActive = true;
       paint(st);
@@ -145,13 +147,16 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
       if (st.stage === "error") { if (!st.audio_check && !st.audio_log?.length) timer = setTimeout(stop, 20000); return; }
       if (st.stage === "cancelled") { toast("Сборка отменена.", "info"); timer = setTimeout(stop, 5000); return; }
     } else if (!seenActive) {
-      if (!waitForStart || Date.now() - startedAt > 10 * 60 * 1000) { stop(); return; }
-      paint(null);
+      if (waitForStart && Date.now() - startedAt > 10 * 60 * 1000) { stop(); return; }
+      if (waitForStart) paint(null);
+    } else if (!waitForStart) {
+      seenActive = false;
+      card?.remove();
     } else {
       stop();
       return;
     }
-    timer = setTimeout(tick, 3000);
+    timer = setTimeout(tick, waitForStart || seenActive ? 3000 : 8000);
   };
   tick();
 }
