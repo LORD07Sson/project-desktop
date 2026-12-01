@@ -44,7 +44,7 @@ init 999 python hide:
     CALL_STEM_SKIP = ("", "rel", "relation", "relationship", "stat", "stats", "points", "point", "var", "value", "set")
     # mq_z_1.advance(), sq_f_1.go_to_step(3), quest.complete()
     QUEST = re.compile(r'\b(?:mq|sq|quest|mission|task)\w*\.(?:advance|go_to_step|complete|finish|next)\(', re.I)
-    QUEST_WORD = u"квест ▸"
+    QUEST_WORD = u"квест:"
     # Where a branch leads, judged by the label names the author used.
     LEWD = re.compile(r'(?:^|_)(lewd|sex|nsfw|h_?scene|xxx|bj|blowjob|fuck)(?:_|\d|$)', re.I)
     # Game endings only: "harem_ending" or "visit_igor_ending" just close a scene.
@@ -67,6 +67,7 @@ init 999 python hide:
     PREFIX = re.compile(r'^(relation(ship)?|rel|affection|aff|rp|lp|stat|pts|points)_(?=[A-Za-z])', re.I)
     ACHIEVE_WORD = u"достижение"
     PRETTY = {
+        u"fairy_h": u"Фейри мягкость", u"fairy_b": u"Фейри жёсткость",
         "hp": u"HP",
         "max_hp": u"макс. HP",
         "skill_points": u"очк. навыка",
@@ -891,7 +892,7 @@ init 999 python hide:
         if locked:
             hints = list(hints) + [(locked, u"#9a9a9a")]
         if not russian():
-            en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", QUEST_WORD: u"quest ▸",
+            en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", QUEST_WORD: u"quest:",
                   LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered",
                   LOCK_WORD: u"needs", LOCK_ANY: u"locked",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
@@ -936,6 +937,8 @@ init 999 python hide:
                     for label, value in items:
                         idx = getattr(value, "value", value)
                         valid = isinstance(idx, int) and not isinstance(idx, bool)
+                        if getattr(value, "sensitive", True) is False and opt("pd_hints_locked_off"):
+                            continue
                         if label and valid and 0 <= idx < len(node.items):
                             locked = None
                             if getattr(value, "sensitive", True) is False:
@@ -1165,6 +1168,14 @@ init 999 python hide:
         renpy.save_persistent()
         renpy.notify(ui_text(u"Галерея и повторы сцен открыты", u"Gallery and replays unlocked"))
 
+    def cond_true(cond, env):
+        if not cond or cond == "True":
+            return True
+        try:
+            return bool(eval(renpy.python.py_compile(cond, "eval"), store_ns, env or {}))
+        except Exception:
+            return False
+
     def label_new(name, budget, depth=3, env=None):
         seen = renpy.game.persistent._seen_ever
         try:
@@ -1192,7 +1203,7 @@ init 999 python hide:
                         stack.append((sub, d))
                 elif isinstance(node, ast.Menu):
                     for item in node.items:
-                        if len(item) > 2 and item[2]:
+                        if len(item) > 2 and item[2] and cond_true(item[1], env):
                             stack.append((item[2], d))
                     break
                 elif isinstance(node, (ast.Jump, ast.Call)):
@@ -1211,10 +1222,11 @@ init 999 python hide:
                     break
         return False
 
+    import time as _pd_time
     NEW_CACHE = {}
 
     def is_new(name, obj=None):
-        key = (name, obj, len(renpy.game.persistent._seen_ever))
+        key = (name, obj, len(renpy.game.persistent._seen_ever), int(_pd_time.time() // 3))
         if key not in NEW_CACHE:
             if len(NEW_CACHE) > 3000:
                 NEW_CACHE.clear()
@@ -1444,6 +1456,9 @@ init 999 python hide:
         def __init__(self):
             super(NewMarks, self).__init__()
             self.dot = Fixed(Solid("#ffd23f"), Text(u"!", size=18, bold=True, color="#000000", xalign=0.5, yalign=0.5), xysize=(22, 22))
+
+        def __reduce__(self):
+            return (renpy.display.layout.Null, ())
 
         def render(self, width, height, st, at):
             r = renpy.Render(width, height)
@@ -1758,10 +1773,16 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color):
         style "pd_card"
         xfill True
         padding (16, 8)
-        hbox:
+        fixed:
+          yfit True
+          hbox:
             spacing 8
+            yalign 0.5
             text pd_label style "pd_text" size 16 min_width 300 yalign 0.5
             text pd_val style "pd_head" size 18 color pd_color min_width 110 yalign 0.5
+          hbox:
+            spacing 8
+            xalign 1.0
             for pd_d in pd_steps:
                 textbutton ("%+d" % pd_d):
                     style "pd_button"
@@ -1781,7 +1802,7 @@ screen pd_tab_cheats():
         textbutton _pd_ui("Пропуск непрочитанного", "Skip unread text") style "pd_button" action Function(_pd_cheat_skip)
         textbutton _pd_ui("Консоль разработчика", "Developer console") style "pd_button" action Function(_pd_cheat_console)
     viewport:
-        ysize 420
+        ysize 500
         mousewheel True
         draggable True
         scrollbars "vertical"
