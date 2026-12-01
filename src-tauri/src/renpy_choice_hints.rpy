@@ -1184,11 +1184,11 @@ init 999 python hide:
                     return False
                 if isinstance(node, ast.Say):
                     if node.name not in seen:
-                        return True
+                        return node.name
                 elif isinstance(node, ast.Translate):
                     for inner in node.block or ():
                         if getattr(inner, "name", None) is not None and inner.name not in seen:
-                            return True
+                            return inner.name
                 elif isinstance(node, ast.If):
                     if any("random" in (c or "") for c, _b in node.entries):
                         break
@@ -1222,7 +1222,37 @@ init 999 python hide:
             if len(NEW_CACHE) > 3000:
                 NEW_CACHE.clear()
             NEW_CACHE[key] = label_new(name, [500], env={"obj_name": obj} if obj else None)
-        return NEW_CACHE[key]
+        found = NEW_CACHE[key]
+        if not found:
+            return False
+        done = getattr(renpy.game.persistent, "_pd_visited", None) or {}
+        return done.get(name) != found
+
+    def remember_visit(name, abnormal=False):
+        try:
+            if name.startswith("_") or not renpy.has_label(name):
+                return
+            found = label_new(name, [500])
+            if not found:
+                return
+            p = renpy.game.persistent
+            if getattr(p, "_pd_visited", None) is None:
+                p._pd_visited = {}
+            if p._pd_visited.get(name) != found:
+                p._pd_visited[name] = found
+                NEW_CACHE.clear()
+        except Exception:
+            pass
+
+    if hasattr(config, "label_callbacks"):
+        config.label_callbacks.append(remember_visit)
+    else:
+        prev_cb = config.label_callback
+        def chained_cb(name, abnormal):
+            remember_visit(name)
+            if prev_cb:
+                prev_cb(name, abnormal)
+        config.label_callback = chained_cb
 
     def action_label(act):
         if not callable(act) and hasattr(act, "__iter__") and not isinstance(act, (text_type, str)):
