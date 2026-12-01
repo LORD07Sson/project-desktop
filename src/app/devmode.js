@@ -55,8 +55,8 @@ export function devPanelHtml(d) {
         <div class="dev-hint" id="dev-overdue-list"></div>
         <div class="dev-actions">
           <input type="date" id="dev-overdue-date" class="field-input" aria-label="Новый срок">
-          <button class="dev-save-btn" id="dev-overdue-move">Перенести срок</button>
-          <button class="btn danger" id="dev-overdue-clear">Снять срок</button>
+          <button class="dev-save-btn" id="dev-overdue-move">Дать личный срок</button>
+          <button class="btn danger" id="dev-overdue-clear">Снять просрочку</button>
         </div>
       </div>
       <div class="dev-bcell wide">
@@ -95,8 +95,8 @@ function fillDevOverdue(root, telegramId, list) {
   const date = card.querySelector("#dev-overdue-date");
   date.min = new Date().toISOString().slice(0, 10);
   const run = async deadline => {
-    const what = deadline ? `Перенести срок на ${deadline}` : "Снять срок";
-    if (!await askConfirm(`${what} у серий: ${list.length}? Срок общий, он изменится у всей команды этих серий. Статистика просрочек тоже пересчитается. Прежние даты останутся в журнале.`, { yes: "Применить", danger: true })) return;
+    const what = deadline ? `Дать личный срок ${deadline}` : "Снять просрочку";
+    if (!await askConfirm(`${what} этому человеку по сериям: ${list.length}? Меняется только у него — общий срок отчётов и остальные исполнители не меняются.`, { yes: "Применить" })) return;
     try {
       const r = await apiPost(`/dev/user/${telegramId}/clear-overdue`, { deadline });
       toast(`Изменено серий: ${r.changed}.`);
