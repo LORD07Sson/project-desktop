@@ -999,9 +999,13 @@ init 999 python hide:
         # keys are those names and show its entries.
         if call_keys:
             for var, val in list(store_ns.items()):
-                if not hasattr(val, "keys") or var.startswith("_"):
+                if isinstance(val, type) or not hasattr(val, "keys") or var.startswith("_"):
                     continue
-                if sum(1 for k in call_keys if k in val) * 2 >= len(call_keys):
+                try:
+                    hit = sum(1 for k in call_keys if k in val) * 2 >= len(call_keys)
+                except Exception:
+                    continue
+                if hit:
                     stat_names.extend(u"%s[%s]" % (var, k) for k in sorted(call_keys, key=lambda k: -call_keys[k]))
                     break
 
@@ -1051,6 +1055,8 @@ init 999 python hide:
         except Exception:
             return None, None, None
 
+    GENERIC_NAME = re.compile(r'^(value|values|val|index|idx|total|count|result|res|tmp|temp|num|number|item|items|data|ret|rv|retry|message|msg|text|col|row|pos|step|steps|shots|tries|attempts|timer|delay|speed)$', re.I)
+
     def collect_cheats():
         if not stat_names:
             collect_stats()
@@ -1071,10 +1077,18 @@ init 999 python hide:
                     counts[n] = counts.get(n, 0) + 1
         except Exception:
             pass
+        declared = set()
+        try:
+            for node in script.all_stmts:
+                if isinstance(node, (ast.Default, ast.Define)):
+                    declared.add(getattr(node, "varname", None))
+        except Exception:
+            pass
         for n in sorted(counts, key=lambda k: -counts[k]):
-            if n not in names and (CHEAT_WORTH.search(n) or counts[n] >= 3):
+            root = n.split(".")[0].split("[")[0]
+            if n not in names and root in declared and not GENERIC_NAME.match(n.split(".")[-1]) and (CHEAT_WORTH.search(n) or counts[n] >= 3):
                 names.append(n)
-        cheat_names.extend(names[:40])
+        cheat_names.extend(n for n in names[:40] if n.split(".")[0].split("[")[0] in declared or n in stat_names)
 
     def cheat_rows():
         if not cheat_names:
@@ -1108,7 +1122,7 @@ init 999 python hide:
         holder, key, val = resolve(name)
         if holder is None or not isinstance(val, (int, float)):
             return
-        if hasattr(holder, "keys"):
+        if hasattr(holder, "keys") and not isinstance(holder, type):
             holder[key] = val + delta
         else:
             setattr(holder, key, val + delta)
