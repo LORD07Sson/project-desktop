@@ -1,7 +1,7 @@
 # Choice hints, installed by project-desktop.
 # Appends the effects of each menu option (stat changes, rewards, danger,
 # where the branch leads) to its caption and shows locked options with what
-# they need. F7 toggles a stats panel, F8 opens the settings. Computed from
+# they need. F8 opens one window: where to go, stats, cheats, settings. Computed from
 # the game's own script at runtime, nothing is saved into save files.
 # To remove: delete the zz_pd_choice_hints.* files.
 
@@ -115,6 +115,35 @@ init 999 python hide:
 
     native_ru = []
 
+    CUSTOM_LANG = {}
+
+    def custom_lang_ru():
+        fn = getattr(store, "t__", None)
+        table = getattr(store, "language_dict", None)
+        if not callable(fn) or not hasattr(table, "keys"):
+            return None
+        if "ru" in CUSTOM_LANG:
+            return CUSTOM_LANG["ru"]
+        cyr = total = 0
+        try:
+            for key in list(table.keys())[:400]:
+                if not isinstance(key, (text_type, str)) or "_!_" in key or len(key) < 3:
+                    continue
+                out = fn(key)
+                if not isinstance(out, (text_type, str)) or not re.search(u"[A-Za-zА-Яа-яЁё]", out):
+                    continue
+                total += 1
+                if re.search(u"[А-Яа-яЁё]", out):
+                    cyr += 1
+                if total >= 60:
+                    break
+        except Exception:
+            return None
+        if total < 10:
+            return None
+        CUSTOM_LANG["ru"] = cyr * 2 > total
+        return CUSTOM_LANG["ru"]
+
     def russian():
         try:
             lang = (store._preferences.language or "").lower()
@@ -122,6 +151,9 @@ init 999 python hide:
             return False
         if lang:
             return lang.startswith("ru") or u"рус" in lang
+        own = custom_lang_ru()
+        if own is not None:
+            return own
         # Default language: is the game itself written in Russian?
         if not native_ru:
             cyr = total = 0
@@ -921,7 +953,7 @@ init 999 python hide:
     if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
         config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
 
-    # ── Stats panel (F7) ─────────────────────────────────────────────────
+    # ── Stats panel ──────────────────────────────────────────────────────
     # The variables the story changes most often in choices, with their
     # current values: relationship meters, morality, money and the like.
     stat_names = []
@@ -998,7 +1030,7 @@ init 999 python hide:
         setattr(store.persistent, name, not opt(name))
         renpy.restart_interaction()
 
-    # ── Cheats (F9) ──────────────────────────────────────────────────────
+    # ── Cheats ───────────────────────────────────────────────────────────
     # Everything numeric the story changes: the choice stats first, then
     # the rest of the script's counters (pc.gold, skill_points, ...).
     cheat_names = []
@@ -1097,6 +1129,188 @@ init 999 python hide:
         renpy.save_persistent()
         renpy.notify(ui_text(u"Галерея и повторы сцен открыты", u"Gallery and replays unlocked"))
 
+    def label_new(name, budget, depth=3, env=None):
+        seen = renpy.game.persistent._seen_ever
+        try:
+            lab = script.lookup(name)
+        except Exception:
+            return False
+        visited = set([name])
+        stack = [(getattr(lab, "block", None) or [], depth)]
+        while stack:
+            block, d = stack.pop()
+            for node in block:
+                budget[0] -= 1
+                if budget[0] <= 0:
+                    return False
+                if isinstance(node, ast.Say):
+                    if node.name not in seen:
+                        return True
+                elif isinstance(node, ast.Translate):
+                    for inner in node.block or ():
+                        if getattr(inner, "name", None) is not None and inner.name not in seen:
+                            return True
+                elif isinstance(node, ast.If):
+                    sub = pick_branch(node.entries, env or {})
+                    if sub:
+                        stack.append((sub, d))
+                elif isinstance(node, ast.Menu):
+                    for item in node.items:
+                        if len(item) > 2 and item[2]:
+                            stack.append((item[2], d))
+                    break
+                elif isinstance(node, (ast.Jump, ast.Call)):
+                    target = node.target if isinstance(node, ast.Jump) else node.label
+                    if not node.expression and isinstance(target, (text_type, str)) and d > 0 and target not in visited:
+                        visited.add(target)
+                        try:
+                            sub = getattr(script.lookup(target), "block", None)
+                        except Exception:
+                            sub = None
+                        if sub:
+                            stack.append((sub, d - 1))
+                    if isinstance(node, ast.Jump):
+                        break
+                elif isinstance(node, ast.Return):
+                    break
+        return False
+
+    NEW_CACHE = {}
+
+    def is_new(name, obj=None):
+        key = (name, obj, len(renpy.game.persistent._seen_ever))
+        if key not in NEW_CACHE:
+            if len(NEW_CACHE) > 3000:
+                NEW_CACHE.clear()
+            NEW_CACHE[key] = label_new(name, [500], env={"obj_name": obj} if obj else None)
+        return NEW_CACHE[key]
+
+    def action_label(act):
+        if isinstance(act, (list, tuple)):
+            for a in act:
+                found = action_label(a)
+                if found:
+                    return found
+            return None
+        cls = type(act).__name__
+        if cls in ("Jump", "Call", "ShowMenu") or cls.endswith("Jump"):
+            lbl = getattr(act, "label", None) or getattr(act, "screen", None)
+            if isinstance(lbl, (text_type, str)) and renpy.has_label(lbl):
+                return lbl
+        return None
+
+    def hook_ok(h):
+        owner = getattr(store, "owner", None)
+        if "owner" in h:
+            if h["owner"] != owner:
+                return False
+        elif owner not in (None, "Bardie"):
+            return False
+        if "act" in h:
+            try:
+                if getattr(store, "act", None) not in h["act"]:
+                    return False
+            except Exception:
+                return False
+        f = h.get("func")
+        if f:
+            try:
+                if store.check_hooks_funcs(h, f) is False:
+                    return False
+            except Exception:
+                return False
+        return True
+
+    def room_caption(sd, room):
+        cap = room
+        try:
+            cap = sd["objects"][room]["data"]["caption"] or room
+        except Exception:
+            pass
+        fn = getattr(store, "t__", None)
+        if fn:
+            try:
+                cap = fn(cap)
+            except Exception:
+                pass
+        return text_type(cap).strip() or room
+
+    def obj_caption(obj):
+        if obj.startswith("Teleport_"):
+            return u"\u2192 " + obj[9:].replace("_", " ")
+        word = re.sub(r"\d+$", "", obj).replace("_", " ")
+        if russian():
+            try:
+                found = ru_name(word, True)
+                if found:
+                    return found
+            except Exception:
+                pass
+        return word
+
+    WHERE = {"t": 0, "rows": None, "seen": -1}
+
+    def where_rows():
+        sd = getattr(store, "scenes_data", None)
+        if not hasattr(sd, "get") or not hasattr(sd.get("hooks"), "items"):
+            return None
+        import time
+        seen_n = len(renpy.game.persistent._seen_ever)
+        here = getattr(store, "api_scene_name", None) or getattr(store, "scene_name", None)
+        if WHERE["rows"] is not None and WHERE["seen"] == seen_n and WHERE.get("here") == here and time.time() - WHERE["t"] < 5:
+            return WHERE["rows"]
+        found = {}
+        for room, objs in list(sd["hooks"].items()):
+            if room == "menu" or not isinstance(objs, dict):
+                continue
+            for obj, hooks in list(objs.items()):
+                for h in list(hooks or ()):
+                    if hasattr(h, "get") and hook_ok(h) and h.get("hook_label") and is_new(h["hook_label"], obj):
+                        found.setdefault(room, []).append(obj_caption(obj))
+                        break
+        rows = []
+        for room in sorted(found, key=lambda r: (r != here, r)):
+            rows.append((room == here, room_caption(sd, room), u", ".join(sorted(set(found[room])))))
+        WHERE.update(t=time.time(), rows=rows, seen=seen_n, here=here)
+        return rows
+
+    class NewMarks(renpy.Displayable):
+        def __init__(self):
+            super(NewMarks, self).__init__()
+            self.dot = Fixed(Solid("#ffd23f"), Text(u"!", size=18, bold=True, color="#000000", xalign=0.5, yalign=0.5), xysize=(22, 22))
+
+        def render(self, width, height, st, at):
+            r = renpy.Render(width, height)
+            if opt("pd_where_off"):
+                return r
+            try:
+                fl = renpy.display.focus.focus_list
+            except Exception:
+                fl = []
+            dot = None
+            for f in fl:
+                try:
+                    if f.x is None or f.w is None:
+                        continue
+                    lbl = action_label(getattr(f.widget, "action", None))
+                    if lbl and is_new(lbl):
+                        if dot is None:
+                            dot = renpy.render(self.dot, width, height, st, at)
+                        r.blit(dot, (int(f.x + f.w - 22), int(f.y + 2)))
+                except Exception:
+                    continue
+            renpy.redraw(self, 0.5)
+            return r
+
+    store._pd_new_marks = NewMarks()
+    def where_rows_safe():
+        try:
+            return where_rows()
+        except Exception:
+            return []
+
+    store._pd_where_rows = where_rows_safe
+
     store._pd_cheat_rows = cheat_rows
     store._pd_cheat_add = cheat_add
     store._pd_cheat_console = cheat_console
@@ -1112,11 +1326,9 @@ init 999 python hide:
 
     if "pd_stats_panel" not in config.overlay_screens:
         config.overlay_screens.append("pd_stats_panel")
-    config.underlay.append(renpy.Keymap(
-        K_F7=store.Function(toggle, "pd_stats_panel"),
-        K_F8=store.ToggleScreen("pd_hints_settings"),
-        K_F9=store.ToggleScreen("pd_cheats"),
-    ))
+    if "pd_where" not in config.overlay_screens:
+        config.overlay_screens.append("pd_where")
+
 
     # Report to project-desktop that the mod loaded and on which engine.
     try:
@@ -1138,7 +1350,7 @@ screen pd_stats_panel():
             background "#000000b0"
             vbox:
                 spacing 2
-                text _pd_ui("Параметры (F7)", "Stats (F7)") size 16 color "#c9a8f0"
+                text _pd_ui("Параметры", "Stats") size 16 color "#c9a8f0"
                 if pd_rows:
                     for pd_label, pd_val in pd_rows:
                         hbox:
@@ -1148,84 +1360,140 @@ screen pd_stats_panel():
                 else:
                     text _pd_ui("Нет параметров", "No stats found") size 15 color "#9a9a9a"
 
-screen pd_hints_settings():
+screen pd_where():
+    zorder 189
+    key "K_F8" action ToggleScreen("pd_menu")
+    if not _pd_opt("pd_where_off"):
+        add _pd_new_marks
+    if _pd_opt("pd_where_panel") and not _pd_opt("pd_where_off") and not renpy.get_screen("pd_menu"):
+        $ pd_where = _pd_where_rows()
+        frame:
+            xalign 0.0
+            yalign 1.0
+            xoffset 12
+            yoffset -12
+            xmaximum 620
+            padding (14, 10)
+            background "#000000b8"
+            vbox:
+                spacing 3
+                text _pd_ui("Куда идти", "Where to go") size 16 color "#ffd23f"
+                use pd_where_list(pd_where, 9, 16)
+
+screen pd_where_list(pd_where, pd_max, pd_size):
+    if pd_where is None:
+        text _pd_ui("Новые сцены отмечаются жёлтым значком на кнопках", "New scenes are marked with a yellow badge on buttons") size (pd_size - 1) color "#9a9a9a"
+    elif pd_where:
+        for pd_here, pd_room, pd_who in pd_where[:pd_max]:
+            hbox:
+                spacing 10
+                text ((_pd_ui("Здесь", "Here") + ": ") if pd_here else "") + pd_room size pd_size color ("#8fd46a" if pd_here else "#ffffff") xminimum 200
+                text pd_who size pd_size color "#d8c8f0"
+    else:
+        text _pd_ui("Новых сцен сейчас нет — попробуйте другое время или день", "No new scenes right now, try another time or day") size (pd_size - 1) color "#9a9a9a"
+
+screen pd_check(pd_key, pd_ru, pd_en, pd_inverted=False):
+    $ pd_on = _pd_opt(pd_key) != pd_inverted
+    textbutton ("[[x] " if pd_on else "[[ ] ") + _pd_ui(pd_ru, pd_en):
+        action Function(_pd_toggle, pd_key)
+        text_size 19
+        text_color ("#8fd46a" if pd_on else "#d0d0d0")
+        text_hover_color "#ffffff"
+
+screen pd_menu():
     zorder 200
     modal True
-    key "K_ESCAPE" action Hide("pd_hints_settings")
-    key "mouseup_3" action Hide("pd_hints_settings")
+    default pd_tab = "where"
+    key "K_ESCAPE" action Hide("pd_menu")
+    key "mouseup_3" action Hide("pd_menu")
     frame:
         xalign 0.5
         yalign 0.5
-        padding (28, 22)
+        xsize 960
+        ymaximum 0.9
+        padding (28, 20)
         background "#14101cee"
         vbox:
             spacing 10
-            text _pd_ui("Подсказки к выборам", "Choice hints") size 28 color "#c9a8f0"
-            text _pd_ui("Мод от project-desktop. F8 — это окно, F7 — панель параметров, F9 — читы.", "Mod by project-desktop. F8 opens this window, F7 the stats panel, F9 cheats.") size 15 color "#a0a0a0"
-            null height 6
-            for pd_key, pd_ru, pd_en, pd_inverted in [
-                    ("pd_choice_hints_off", "Подсказки у вариантов", "Hints on choices", True),
-                    ("pd_hints_compact", "Компактно: только цифры", "Compact: numbers only", False),
-                    ("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True),
-                    ("pd_stats_panel", "Панель параметров", "Stats panel", False),
-                    ("pd_hints_bright", "Яркие цвета", "Bright colors", False)]:
-                $ pd_on = _pd_opt(pd_key) != pd_inverted
-                textbutton ("[[x] " if pd_on else "[[ ] ") + _pd_ui(pd_ru, pd_en):
-                    action Function(_pd_toggle, pd_key)
-                    text_size 20
-                    text_color ("#8fd46a" if pd_on else "#d0d0d0")
-                    text_hover_color "#ffffff"
-            null height 6
-            textbutton _pd_ui("Закрыть", "Close"):
-                action Hide("pd_hints_settings")
-                text_size 20
-                text_color "#c9a8f0"
-
-screen pd_cheats():
-    zorder 200
-    modal True
-    key "K_ESCAPE" action Hide("pd_cheats")
-    key "mouseup_3" action Hide("pd_cheats")
-    $ pd_rows = _pd_cheat_rows()
-    frame:
-        xalign 0.5
-        yalign 0.5
-        xmaximum 900
-        ymaximum 0.9
-        padding (26, 20)
-        background "#14101cee"
-        vbox:
-            spacing 8
-            text _pd_ui("Читы (F9)", "Cheats (F9)") size 28 color "#f0c75e"
-            text _pd_ui("Меняет значения прямо в текущей игре. Сохранитесь перед этим.", "Changes values in the current game. Save first.") size 15 color "#a0a0a0"
             hbox:
-                spacing 18
-                textbutton _pd_ui("Консоль (Shift+O)", "Console (Shift+O)") action Function(_pd_cheat_console) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
-                textbutton _pd_ui("Пропуск непрочитанного", "Skip unseen") action Function(_pd_cheat_skip) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
-                textbutton _pd_ui("Открыть галерею", "Unlock gallery") action Function(_pd_cheat_gallery) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
-            null height 4
-            if pd_rows:
+                spacing 6
+                text _pd_ui("Помощник (F8)", "Helper (F8)") size 26 color "#c9a8f0" yalign 0.5
+                null width 20
+                for pd_id, pd_ru, pd_en in [("where", "Куда идти", "Where to go"), ("stats", "Параметры", "Stats"), ("cheats", "Читы", "Cheats"), ("settings", "Настройки", "Settings")]:
+                    textbutton _pd_ui(pd_ru, pd_en):
+                        action SetScreenVariable("pd_tab", pd_id)
+                        padding (12, 6)
+                        background ("#c9a8f033" if pd_tab == pd_id else None)
+                        text_size 19
+                        text_color ("#ffffff" if pd_tab == pd_id else "#a898c0")
+                        text_hover_color "#ffffff"
+                        yalign 0.5
+            null height 2
+            if pd_tab == "where":
+                text _pd_ui("Где сейчас есть сцены, которых вы ещё не видели. Жёлтый значок на кнопке — там новое.", "Where there are scenes you have not seen yet. A yellow badge on a button means something new.") size 15 color "#a0a0a0"
                 viewport:
                     scrollbars "vertical"
                     mousewheel True
-                    ymaximum 520
+                    ymaximum 480
                     vbox:
                         spacing 4
-                        for pd_name, pd_label, pd_val in pd_rows:
-                            hbox:
-                                spacing 10
-                                text pd_label size 18 color "#ffffff" xminimum 280 yalign 0.5
-                                text pd_val size 18 color "#8fd46a" xminimum 90 yalign 0.5
-                                for pd_d in (-10, -1, 1, 10):
-                                    textbutton ("%+d" % pd_d):
-                                        action Function(_pd_cheat_add, pd_name, pd_d)
-                                        text_size 18
-                                        text_color ("#ef7a7a" if pd_d < 0 else "#8fd46a")
-                                        text_hover_color "#ffffff"
+                        use pd_where_list(_pd_where_rows(), 60, 19)
+                use pd_check("pd_where_panel", "Показывать список поверх игры", "Show the list over the game")
+            elif pd_tab == "stats":
+                $ pd_rows = _pd_stats_rows()
+                if pd_rows:
+                    viewport:
+                        scrollbars "vertical"
+                        mousewheel True
+                        ymaximum 480
+                        vbox:
+                            spacing 3
+                            for pd_label, pd_val in pd_rows:
+                                hbox:
+                                    spacing 14
+                                    text pd_label size 19 color "#ffffff" xminimum 280
+                                    text pd_val size 19 color "#8fd46a"
+                else:
+                    text _pd_ui("Нет параметров", "No stats found") size 17 color "#9a9a9a"
+                use pd_check("pd_stats_panel", "Показывать параметры поверх игры", "Show stats over the game")
+            elif pd_tab == "cheats":
+                $ pd_rows = _pd_cheat_rows()
+                text _pd_ui("Меняет значения прямо в текущей игре. Сохранитесь перед этим.", "Changes values in the current game. Save first.") size 15 color "#a0a0a0"
+                hbox:
+                    spacing 18
+                    textbutton _pd_ui("Консоль (Shift+O)", "Console (Shift+O)") action Function(_pd_cheat_console) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
+                    textbutton _pd_ui("Пропуск непрочитанного", "Skip unseen") action Function(_pd_cheat_skip) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
+                    textbutton _pd_ui("Открыть галерею", "Unlock gallery") action Function(_pd_cheat_gallery) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
+                if pd_rows:
+                    viewport:
+                        scrollbars "vertical"
+                        mousewheel True
+                        ymaximum 460
+                        vbox:
+                            spacing 4
+                            for pd_name, pd_label, pd_val in pd_rows:
+                                hbox:
+                                    spacing 10
+                                    text pd_label size 18 color "#ffffff" xminimum 280 yalign 0.5
+                                    text pd_val size 18 color "#8fd46a" xminimum 90 yalign 0.5
+                                    for pd_d in (-10, -1, 1, 10):
+                                        textbutton ("%+d" % pd_d):
+                                            action Function(_pd_cheat_add, pd_name, pd_d)
+                                            text_size 18
+                                            text_color ("#ef7a7a" if pd_d < 0 else "#8fd46a")
+                                            text_hover_color "#ffffff"
+                else:
+                    text _pd_ui("Параметров не нашлось — используйте консоль.", "No stats found, use the console.") size 16 color "#9a9a9a"
             else:
-                text _pd_ui("Параметров не нашлось — используйте консоль.", "No stats found, use the console.") size 16 color "#9a9a9a"
+                use pd_check("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True)
+                use pd_check("pd_hints_compact", "Компактно: только цифры", "Compact: numbers only")
+                use pd_check("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True)
+                use pd_check("pd_hints_bright", "Яркие цвета", "Bright colors")
+                use pd_check("pd_where_off", "Отмечать новые сцены на кнопках", "Mark new scenes on buttons", True)
+                use pd_check("pd_where_panel", "Список «Куда идти» поверх игры", "\"Where to go\" list over the game")
+                use pd_check("pd_stats_panel", "Параметры поверх игры", "Stats over the game")
             null height 4
-            textbutton _pd_ui("Закрыть", "Close"):
-                action Hide("pd_cheats")
-                text_size 20
+            textbutton _pd_ui("Закрыть (F8)", "Close (F8)"):
+                action Hide("pd_menu")
+                text_size 19
                 text_color "#c9a8f0"

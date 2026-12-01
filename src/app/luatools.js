@@ -2908,11 +2908,9 @@ async function renderRenpyHints(sec, appId) {
       <div class="lt-mcard-main">
         <p class="lt-mcard-desc">Рядом с вариантами ответа видно, к чему они ведут:
           <span class="lt-ok">+1 персонаж</span>, <span class="lt-err">−1 мораль</span>, деньги, достижения, сцены и концовки.
-          Закрытые варианты показываются серым — с тем, чего не хватает.</p>
+          Закрытые варианты показываются серым — с тем, чего не хватает. На карте отмечено, где ждут новые сцены.</p>
         <div class="lt-hint-keys">
-          <span><kbd>F7</kbd> параметры</span>
-          <span><kbd>F8</kbd> настройки</span>
-          <span><kbd>F9</kbd> читы</span>
+          <span><kbd>F8</kbd> помощник: куда идти, параметры, читы, настройки</span>
         </div>
         <p class="lt-muted lt-hint-note">Сейвы не меняются. Выключение полностью убирает мод из игры.</p>
         <div class="lt-mcard-status">${compat}</div>
