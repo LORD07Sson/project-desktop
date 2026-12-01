@@ -1304,12 +1304,42 @@ init 999 python hide:
                             break
         return TELEPORTS
 
+    OBJ_WORDS = {
+        u"bath": u"Ванна", u"bathtub": u"Ванна", u"shower": u"Душ", u"toilet": u"Туалет", u"sink": u"Раковина",
+        u"bed": u"Кровать", u"sofa": u"Диван", u"couch": u"Диван", u"table": u"Стол", u"desk": u"Стол", u"chair": u"Стул",
+        u"computer": u"Компьютер", u"laptop": u"Ноутбук", u"pc": u"Компьютер", u"phone": u"Телефон", u"tv": u"Телевизор",
+        u"typewriter": u"Печатная машинка", u"fridge": u"Холодильник", u"stove": u"Плита", u"oven": u"Духовка",
+        u"wardrobe": u"Шкаф", u"closet": u"Шкаф", u"mirror": u"Зеркало", u"window": u"Окно", u"door": u"Дверь",
+        u"locker": u"Шкафчик", u"backpack": u"Рюкзак", u"bag": u"Сумка", u"bottles": u"Бутылки", u"bottle": u"Бутылка",
+        u"books": u"Книги", u"book": u"Книга", u"bookshelf": u"Книжная полка", u"piano": u"Пианино", u"car": u"Машина",
+        u"bench": u"Скамейка", u"pool": u"Бассейн", u"bar": u"Бар", u"counter": u"Стойка", u"box": u"Коробка",
+        u"camera": u"Камера", u"poster": u"Постер", u"ruler": u"Линейка", u"board": u"Доска", u"blackboard": u"Доска",
+        u"punk": u"Панк", u"girl": u"Девушка", u"boy": u"Парень", u"guy": u"Парень", u"man": u"Мужчина", u"woman": u"Женщина",
+        u"teacher": u"Учитель", u"student": u"Студент", u"students": u"Студенты", u"classmate": u"Одноклассник",
+        u"nerd": u"Ботаник", u"father": u"Отец", u"dad": u"Папа", u"mother": u"Мать", u"mom": u"Мама", u"sister": u"Сестра",
+        u"brother": u"Брат", u"friend": u"Друг", u"neighbor": u"Сосед", u"neighbour": u"Сосед", u"whore": u"Девушка с улицы",
+        u"bartender": u"Бармен", u"waitress": u"Официантка", u"waiter": u"Официант", u"cashier": u"Кассир",
+        u"seller": u"Продавец", u"guard": u"Охранник", u"security": u"Охрана", u"police": u"Полиция", u"cop": u"Полицейский",
+        u"coach": u"Тренер", u"principal": u"Директор", u"secretary": u"Секретарь", u"nurse": u"Медсестра", u"doctor": u"Врач",
+        u"visitor": u"Посетитель", u"customer": u"Покупатель", u"crowd": u"Толпа", u"young": u"молодой",
+    }
+    OBJ_PAIRS = {(u"punk", u"girl"): u"Девушка-панк", (u"young", u"harry"): None}
+
+    def obj_words_ru(words):
+        low = [w.lower() for w in words]
+        if len(low) == 2 and tuple(low) in OBJ_PAIRS and OBJ_PAIRS[tuple(low)]:
+            return OBJ_PAIRS[tuple(low)]
+        if low and all(w in OBJ_WORDS for w in low):
+            out = u" ".join(OBJ_WORDS[w] for w in low)
+            return out[:1].upper() + out[1:]
+        return None
+
     def obj_caption(obj, room=None, sd=None):
         if obj.startswith("Teleport_"):
             target = teleports().get((room, obj))
             if target and sd is not None:
-                return u"\u2192 " + room_caption(sd, target)
-            return u"\u2192 " + obj[9:].replace("_", " ")
+                return room_caption(sd, target)
+            return obj[9:].replace("_", " ")
         raw = re.sub(r"\d+[a-z]*$", "", obj)
         words = [w for w in re.split(r"[_\s]+|(?<=[a-z])(?=[A-Z])", raw) if w]
         if russian():
@@ -1320,13 +1350,34 @@ init 999 python hide:
             for w in reversed(words):
                 if w.lower() in names:
                     return names[w.lower()]
-            try:
-                found = ru_name(words[-1] if words else raw, True)
-                if found:
-                    return found
-            except Exception:
-                pass
+            ru_obj = obj_words_ru(words)
+            if ru_obj:
+                return ru_obj
         return u" ".join(words) or obj
+
+    def name_stems():
+        if "stems" not in GAME_NAMES:
+            stems = set()
+            for k, v in list(game_names().items()):
+                if k not in ("ready", "stems") and isinstance(v, (text_type, str)) and u" " not in v and 3 <= len(v) <= 12:
+                    stems.add(v[:max(3, len(v) - 1)].lower())
+            if "ready" in GAME_NAMES:
+                GAME_NAMES["stems"] = stems
+            return stems
+        return GAME_NAMES["stems"]
+
+    def nice_title(text):
+        text = re.sub(r"(?<=[a-z])(?=[A-Z])", u" ", text_type(text)).strip()
+        if not text.isupper():
+            return text
+        stems = name_stems()
+        words = text.lower().split(u" ")
+        out = []
+        for i, w in enumerate(words):
+            if i == 0 or any(w.startswith(st) for st in stems if len(w) >= len(st)):
+                w = w[:1].upper() + w[1:]
+            out.append(w)
+        return u" ".join(out)
 
     WHERE = {"t": 0, "rows": None, "seen": -1}
 
@@ -1348,7 +1399,7 @@ init 999 python hide:
                     continue
                 for h in list(hooks or ()):
                     if hasattr(h, "get") and hook_ok(h) and h.get("hook_label") and is_new(h["hook_label"], obj):
-                        found.setdefault(room, []).append(obj_caption(obj, room, sd))
+                        found.setdefault(room, []).append((obj.startswith("Teleport_"), obj_caption(obj, room, sd)))
                         break
         merged = {}
         for room, who in found.items():
@@ -1359,8 +1410,9 @@ init 999 python hide:
         rows = []
         for cap in sorted(merged, key=lambda c: (not merged[c][0], c)):
             here_flag, who = merged[cap]
-            names = sorted(who, key=lambda w: (w.startswith(u"→"), w))
-            rows.append((here_flag, cap, u", ".join(names)))
+            people = u", ".join(sorted(set(n for t, n in who if not t)))
+            exits = u", ".join(sorted(set(nice_title(n) for t, n in who if t)))
+            rows.append((here_flag, nice_title(cap), people, exits))
         WHERE.update(t=time.time(), rows=rows, seen=seen_n, here=here)
         return rows
 
@@ -1428,28 +1480,69 @@ init 999 python hide:
     except Exception:
         pass
 
+style pd_text is default:
+    font "DejaVuSans.ttf"
+    size 17
+    color "#ece7f7"
+    outlines []
+    line_spacing 2
+
+style pd_dim is pd_text:
+    size 14
+    color "#9d93b8"
+
+style pd_head is pd_text:
+    font "DejaVuSans-Bold.ttf"
+    size 18
+    color "#ffffff"
+
+style pd_accent is pd_text:
+    size 15
+    color "#c9b3ff"
+
+style pd_button is default:
+    padding (14, 7)
+    background "#ffffff0d"
+    hover_background "#a77bff55"
+    selected_background "#a77bff"
+    selected_hover_background "#b58eff"
+
+style pd_button_text is pd_text:
+    size 15
+    color "#cfc4ea"
+    hover_color "#ffffff"
+    selected_color "#ffffff"
+
+style pd_vscrollbar is default:
+    xsize 6
+    base_bar Solid("#ffffff12")
+    thumb Solid("#a77bff")
+    unscrollable "hide"
+
+style pd_card is default:
+    background "#ffffff0b"
+    padding (16, 12)
+
 screen pd_stats_panel():
     zorder 190
-    if _pd_opt("pd_stats_panel") and not _pd_opt("pd_choice_hints_off"):
+    if _pd_opt("pd_stats_panel") and not _pd_opt("pd_choice_hints_off") and not renpy.get_screen("pd_menu"):
         $ pd_rows = _pd_stats_rows()
-        frame:
-            xalign 1.0
-            yalign 0.0
-            xoffset -12
-            yoffset 12
-            padding (14, 10)
-            background "#000000b0"
-            vbox:
-                spacing 2
-                text _pd_ui("Параметры", "Stats") size 16 color "#c9a8f0"
-                if pd_rows:
+        if pd_rows:
+            frame:
+                style "pd_card"
+                background "#14101ce6"
+                xalign 1.0
+                yalign 0.0
+                xoffset -12
+                yoffset 12
+                vbox:
+                    spacing 3
+                    text _pd_ui("Параметры", "Stats") style "pd_dim"
                     for pd_label, pd_val in pd_rows:
                         hbox:
                             spacing 12
-                            text pd_label size 16 color "#ffffff" xminimum 160
-                            text pd_val size 16 color "#8fd46a"
-                else:
-                    text _pd_ui("Нет параметров", "No stats found") size 15 color "#9a9a9a"
+                            text pd_label style "pd_text" size 15 xminimum 150
+                            text pd_val style "pd_text" size 15 color "#8fe0b0"
 
 screen pd_where():
     zorder 189
@@ -1458,149 +1551,238 @@ screen pd_where():
         add _pd_new_marks
     if _pd_opt("pd_where_panel") and not _pd_opt("pd_where_off") and not renpy.get_screen("pd_menu"):
         $ pd_where = _pd_where_rows()
-        frame:
-            xalign 0.0
-            yalign 1.0
-            xoffset 12
-            yoffset -12
-            xmaximum 620
-            padding (14, 10)
-            background "#000000b8"
-            vbox:
-                spacing 3
-                text _pd_ui("Куда идти", "Where to go") size 16 color "#ffd23f"
-                use pd_where_list(pd_where, 9, 16)
+        if pd_where:
+            frame:
+                style "pd_card"
+                background "#14101ce6"
+                xalign 0.0
+                yalign 1.0
+                xoffset 12
+                yoffset -12
+                xmaximum 560
+                vbox:
+                    spacing 4
+                    text _pd_ui("Новые сцены (F8)", "New scenes (F8)") style "pd_dim" color "#ffd23f"
+                    for pd_here, pd_room, pd_people, pd_exits in pd_where[:7]:
+                        if pd_people:
+                            text "[pd_room!q]: [pd_people!q]" style "pd_text" size 15 color ("#8fe0b0" if pd_here else "#ece7f7")
 
-screen pd_where_list(pd_where, pd_max, pd_size):
-    if pd_where is None:
-        text _pd_ui("Новые сцены отмечаются жёлтым значком на кнопках", "New scenes are marked with a yellow badge on buttons") size (pd_size - 1) color "#9a9a9a"
-    elif pd_where:
-        for pd_here, pd_room, pd_who in pd_where[:pd_max]:
-            hbox:
-                spacing 10
-                text ((_pd_ui("Здесь", "Here") + ": ") if pd_here else "") + pd_room size pd_size color ("#8fd46a" if pd_here else "#ffffff") xminimum 200
-                text pd_who size pd_size color "#d8c8f0"
-    else:
-        text _pd_ui("Новых сцен сейчас нет — попробуйте другое время или день", "No new scenes right now, try another time or day") size (pd_size - 1) color "#9a9a9a"
-
-screen pd_check(pd_key, pd_ru, pd_en, pd_inverted=False):
+screen pd_toggle_row(pd_key, pd_ru, pd_en, pd_inverted=False, pd_hint_ru="", pd_hint_en=""):
     $ pd_on = _pd_opt(pd_key) != pd_inverted
-    textbutton ("[[x] " if pd_on else "[[ ] ") + _pd_ui(pd_ru, pd_en):
+    button:
+        style "pd_card"
+        xfill True
         action Function(_pd_toggle, pd_key)
-        text_size 19
-        text_color ("#8fd46a" if pd_on else "#d0d0d0")
-        text_hover_color "#ffffff"
+        hover_background "#a77bff22"
+        hbox:
+            spacing 14
+            frame:
+                xysize (40, 22)
+                yalign 0.5
+                padding (0, 0)
+                background ("#a77bff" if pd_on else "#ffffff22")
+                frame:
+                    xysize (16, 16)
+                    padding (0, 0)
+                    xalign (1.0 if pd_on else 0.0)
+                    yalign 0.5
+                    xoffset (-3 if pd_on else 3)
+                    background "#ffffff"
+            vbox:
+                yalign 0.5
+                text _pd_ui(pd_ru, pd_en) style "pd_text" size 16
+                if pd_hint_ru:
+                    text _pd_ui(pd_hint_ru, pd_hint_en) style "pd_dim" size 13
 
 screen pd_menu():
     zorder 200
     modal True
+    style_prefix "pd"
     default pd_tab = "where"
     key "K_ESCAPE" action Hide("pd_menu")
     key "mouseup_3" action Hide("pd_menu")
+    add Solid("#00000088")
     frame:
         xalign 0.5
         yalign 0.5
-        xsize 960
-        ymaximum 0.9
-        padding (28, 20)
-        background "#14101cee"
+        xsize 1040
+        ysize 680
+        padding (0, 0)
+        background "#151020f4"
         vbox:
-            spacing 10
-            hbox:
-                spacing 6
-                text _pd_ui("Помощник (F8)", "Helper (F8)") size 26 color "#c9a8f0" yalign 0.5
-                null width 20
-                for pd_id, pd_ru, pd_en in [("where", "Куда идти", "Where to go"), ("stats", "Параметры", "Stats"), ("cheats", "Читы", "Cheats"), ("settings", "Настройки", "Settings")]:
-                    textbutton _pd_ui(pd_ru, pd_en):
-                        action SetScreenVariable("pd_tab", pd_id)
-                        padding (12, 6)
-                        background ("#c9a8f033" if pd_tab == pd_id else None)
-                        text_size 19
-                        text_color ("#ffffff" if pd_tab == pd_id else "#a898c0")
-                        text_hover_color "#ffffff"
-                        yalign 0.5
-            null height 2
-            if pd_tab == "where":
-                $ pd_where_all = _pd_where_rows()
-                if pd_where_all:
-                    text _pd_ui("Новые сцены есть в %d местах. Подходите к этим персонажам или идите в эти места:", "New scenes in %d places. Go to these places or talk to these characters:") % len(pd_where_all) size 16 color "#d8c8f0"
-                else:
-                    text _pd_ui("Список мест и персонажей, где ждёт сцена, которую вы ещё не видели. Жёлтый значок на кнопке — там новое.", "Places and characters with a scene you have not seen yet. A yellow badge on a button means something new.") size 15 color "#a0a0a0"
-                viewport:
-                    scrollbars "vertical"
-                    mousewheel True
-                    ymaximum 480
-                    vbox:
-                        spacing 4
-                        use pd_where_list(pd_where_all, 60, 19)
-                use pd_check("pd_where_panel", "Показывать список поверх игры", "Show the list over the game")
-            elif pd_tab == "stats":
-                $ pd_rows = _pd_stats_rows()
-                if pd_rows:
-                    viewport:
-                        scrollbars "vertical"
-                        mousewheel True
-                        ymaximum 480
-                        vbox:
-                            spacing 3
-                            for pd_label, pd_val in pd_rows:
-                                hbox:
-                                    spacing 14
-                                    text pd_label size 19 color "#ffffff" xminimum 280
-                                    text pd_val size 19 color "#8fd46a"
-                else:
-                    text _pd_ui("Нет параметров", "No stats found") size 17 color "#9a9a9a"
-                use pd_check("pd_stats_panel", "Показывать параметры поверх игры", "Show stats over the game")
-            elif pd_tab == "cheats":
-                $ pd_rows = _pd_cheat_rows()
-                $ pd_money = _pd_money_rows()
-                text _pd_ui("Меняет значения прямо в текущей игре. Сохранитесь перед этим.", "Changes values in the current game. Save first.") size 15 color "#a0a0a0"
-                for pd_name, pd_val in pd_money:
+            add Solid("#a77bff", ysize=3)
+            frame:
+                background None
+                padding (26, 18, 26, 18)
+                xfill True
+                vbox:
+                    spacing 14
                     hbox:
-                        spacing 10
-                        text _pd_ui("Деньги", "Money") size 19 color "#f0c75e" xminimum 280 yalign 0.5
-                        text pd_val size 19 color "#f0c75e" xminimum 90 yalign 0.5
-                        for pd_d in (-1000, -100, 100, 1000, 10000):
-                            textbutton ("%+d" % pd_d):
-                                action Function(_pd_cheat_add, pd_name, pd_d)
-                                text_size 18
-                                text_color ("#ef7a7a" if pd_d < 0 else "#8fd46a")
-                                text_hover_color "#ffffff"
-                hbox:
-                    spacing 18
-                    textbutton _pd_ui("Консоль (Shift+O)", "Console (Shift+O)") action Function(_pd_cheat_console) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
-                    textbutton _pd_ui("Пропуск непрочитанного", "Skip unseen") action Function(_pd_cheat_skip) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
-                    textbutton _pd_ui("Открыть галерею", "Unlock gallery") action Function(_pd_cheat_gallery) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
-                if pd_rows:
-                    viewport:
-                        scrollbars "vertical"
-                        mousewheel True
-                        ymaximum 460
+                        xfill True
                         vbox:
-                            spacing 4
-                            for pd_name, pd_label, pd_val in pd_rows:
-                                hbox:
-                                    spacing 10
-                                    text pd_label size 18 color "#ffffff" xminimum 280 yalign 0.5
-                                    text pd_val size 18 color "#8fd46a" xminimum 90 yalign 0.5
-                                    for pd_d in (-10, -1, 1, 10):
-                                        textbutton ("%+d" % pd_d):
-                                            action Function(_pd_cheat_add, pd_name, pd_d)
-                                            text_size 18
-                                            text_color ("#ef7a7a" if pd_d < 0 else "#8fd46a")
-                                            text_hover_color "#ffffff"
-                else:
-                    text _pd_ui("Параметров не нашлось — используйте консоль.", "No stats found, use the console.") size 16 color "#9a9a9a"
-            else:
-                use pd_check("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True)
-                use pd_check("pd_hints_compact", "Компактно: только цифры", "Compact: numbers only")
-                use pd_check("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True)
-                use pd_check("pd_hints_bright", "Яркие цвета", "Bright colors")
-                use pd_check("pd_where_off", "Отмечать новые сцены на кнопках", "Mark new scenes on buttons", True)
-                use pd_check("pd_where_panel", "Список «Куда идти» поверх игры", "\"Where to go\" list over the game")
-                use pd_check("pd_stats_panel", "Параметры поверх игры", "Stats over the game")
-            null height 4
-            textbutton _pd_ui("Закрыть (F8)", "Close (F8)"):
-                action Hide("pd_menu")
-                text_size 19
-                text_color "#c9a8f0"
+                            text _pd_ui("Помощник", "Helper") style "pd_head" size 24
+                            text _pd_ui("Project Desktop · F8 открыть или закрыть", "Project Desktop · F8 to open or close") style "pd_dim" size 13
+                        hbox:
+                            xalign 1.0
+                            yalign 0.5
+                            spacing 6
+                            for pd_id, pd_ru, pd_en in [("where", "Куда идти", "Where to go"), ("stats", "Параметры", "Stats"), ("cheats", "Читы", "Cheats"), ("settings", "Настройки", "Settings")]:
+                                textbutton _pd_ui(pd_ru, pd_en):
+                                    style "pd_button"
+                                    action SetScreenVariable("pd_tab", pd_id)
+                                    selected pd_tab == pd_id
+                            textbutton u"✕":
+                                style "pd_button"
+                                action Hide("pd_menu")
+                    if pd_tab == "where":
+                        use pd_tab_where
+                    elif pd_tab == "stats":
+                        use pd_tab_stats
+                    elif pd_tab == "cheats":
+                        use pd_tab_cheats
+                    else:
+                        use pd_tab_settings
+
+screen pd_tab_where():
+    $ pd_rows = _pd_where_rows()
+    if pd_rows is None:
+        text _pd_ui("В этой игре нет карты событий. Кнопки, за которыми новая сцена, отмечены жёлтым значком «!».", "This game has no event map. Buttons that lead to a new scene get a yellow «!» badge.") style "pd_dim" size 15
+    elif not pd_rows:
+        frame:
+            style "pd_card"
+            xfill True
+            vbox:
+                spacing 4
+                text _pd_ui("Новых сцен сейчас нет", "No new scenes right now") style "pd_head"
+                text _pd_ui("Попробуйте другое время суток или следующий день — события в игре открываются по расписанию.", "Try another time of day or the next day: events unlock on a schedule.") style "pd_dim"
+    else:
+        text _pd_ui("Сцены, которые вы ещё не видели, есть в %d местах. «Сцены» — к кому подойти, «Переходы» — куда пройти дальше." % len(pd_rows), "Unseen scenes in %d places. «Scenes» is who to talk to, «Exits» is where to go next." % len(pd_rows)) style "pd_dim"
+        vpgrid:
+            cols 2
+            spacing 10
+            ysize 470
+            draggable True
+            mousewheel True
+            scrollbars "vertical"
+            side_spacing 8
+            for pd_here, pd_room, pd_people, pd_exits in pd_rows:
+                frame:
+                    style "pd_card"
+                    xsize 485
+                    background ("#8fe0b014" if pd_here else "#ffffff0b")
+                    vbox:
+                        spacing 5
+                        hbox:
+                            spacing 10
+                            text pd_room style "pd_head" size 17
+                            if pd_here:
+                                frame:
+                                    padding (8, 2)
+                                    yalign 0.5
+                                    background "#8fe0b033"
+                                    text _pd_ui("вы здесь", "you are here") style "pd_text" size 12 color "#8fe0b0"
+                        if pd_people:
+                            hbox:
+                                spacing 8
+                                text _pd_ui("Сцены", "Scenes") style "pd_dim" size 13 min_width 72
+                                text pd_people style "pd_accent" xmaximum 380
+                        if pd_exits:
+                            hbox:
+                                spacing 8
+                                text _pd_ui("Переходы", "Exits") style "pd_dim" size 13 min_width 72
+                                text pd_exits style "pd_text" size 14 color "#bdb4d4" xmaximum 380
+    use pd_toggle_row("pd_where_panel", "Показывать короткий список поверх игры", "Show a short list over the game", False, "Внизу слева, пока окно закрыто", "Bottom left while this window is closed")
+
+screen pd_tab_stats():
+    $ pd_rows = _pd_stats_rows()
+    $ pd_money = _pd_money_rows()
+    if not pd_rows and not pd_money:
+        frame:
+            style "pd_card"
+            xfill True
+            vbox:
+                spacing 4
+                text _pd_ui("Параметров не нашлось", "No stats found") style "pd_head"
+                text _pd_ui("Игра не меняет отношения и характеристики в выборах — подсказкам тут нечего показать.", "The game does not change relationships or stats in its choices.") style "pd_dim"
+    else:
+        text _pd_ui("То, что меняется от ваших выборов. Подсказки у вариантов ответа показывают, как именно.", "What your choices change. Hints on the options show how.") style "pd_dim"
+        vpgrid:
+            cols 3
+            spacing 10
+            ysize 470
+            mousewheel True
+            scrollbars "vertical"
+            side_spacing 8
+            for pd_name, pd_val in pd_money:
+                frame:
+                    style "pd_card"
+                    xsize 318
+                    vbox:
+                        text _pd_ui("Деньги", "Money") style "pd_dim" size 13
+                        text pd_val style "pd_head" size 22 color "#f0c75e"
+            for pd_label, pd_val in pd_rows:
+                frame:
+                    style "pd_card"
+                    xsize 318
+                    vbox:
+                        text pd_label style "pd_dim" size 13
+                        text pd_val style "pd_head" size 22 color "#8fe0b0"
+    use pd_toggle_row("pd_stats_panel", "Показывать параметры поверх игры", "Show stats over the game", False, "В правом верхнем углу", "Top right corner")
+
+screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color):
+    frame:
+        style "pd_card"
+        xfill True
+        padding (16, 8)
+        hbox:
+            spacing 8
+            text pd_label style "pd_text" size 16 min_width 300 yalign 0.5
+            text pd_val style "pd_head" size 18 color pd_color min_width 110 yalign 0.5
+            for pd_d in pd_steps:
+                textbutton ("%+d" % pd_d):
+                    style "pd_button"
+                    padding (10, 5)
+                    action Function(_pd_cheat_add, pd_name, pd_d)
+                    text_color ("#ef8a8a" if pd_d < 0 else "#8fe0b0")
+                    text_hover_color "#ffffff"
+                    yalign 0.5
+
+screen pd_tab_cheats():
+    $ pd_rows = _pd_cheat_rows()
+    $ pd_money = _pd_money_rows()
+    text _pd_ui("Меняют значения прямо в текущей игре. Перед этим лучше сохраниться.", "Change values in the current game. Save first.") style "pd_dim"
+    hbox:
+        spacing 8
+        textbutton _pd_ui("Открыть галерею и повторы", "Unlock gallery and replays") style "pd_button" action Function(_pd_cheat_gallery)
+        textbutton _pd_ui("Пропуск непрочитанного", "Skip unread text") style "pd_button" action Function(_pd_cheat_skip)
+        textbutton _pd_ui("Консоль разработчика", "Developer console") style "pd_button" action Function(_pd_cheat_console)
+    viewport:
+        ysize 420
+        mousewheel True
+        draggable True
+        scrollbars "vertical"
+        side_spacing 8
+        vbox:
+            spacing 6
+            for pd_name, pd_val in pd_money:
+                use pd_cheat_row(pd_name, _pd_ui("Деньги", "Money"), pd_val, (-1000, -100, 100, 1000, 10000), "#f0c75e")
+            for pd_name, pd_label, pd_val in pd_rows:
+                use pd_cheat_row(pd_name, pd_label, pd_val, (-10, -1, 1, 10), "#8fe0b0")
+            if not pd_rows and not pd_money:
+                text _pd_ui("Изменяемых параметров не нашлось — остаётся консоль.", "No editable values found, use the console.") style "pd_dim"
+
+screen pd_tab_settings():
+    viewport:
+        ysize 520
+        mousewheel True
+        scrollbars "vertical"
+        side_spacing 8
+        vbox:
+            spacing 6
+            use pd_toggle_row("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True, "+1 персонаж, −1 мораль, деньги, достижения, сцены", "+1 character, −1 morality, money, achievements, scenes")
+            use pd_toggle_row("pd_hints_compact", "Коротко: только цифры", "Compact: numbers only", False, "Без названий параметров", "Without stat names")
+            use pd_toggle_row("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True, "Серым, с тем, чего не хватает", "Greyed out, with what is missing")
+            use pd_toggle_row("pd_hints_bright", "Яркие цвета подсказок", "Bright hint colors", False)
+            use pd_toggle_row("pd_where_off", "Отмечать новые сцены значком «!»", "Mark new scenes with «!»", True, "На кнопках, за которыми сцена, которую вы не видели", "On buttons that lead to a scene you have not seen")
+            use pd_toggle_row("pd_where_panel", "Короткий список новых сцен поверх игры", "Short list of new scenes over the game")
+            use pd_toggle_row("pd_stats_panel", "Параметры поверх игры", "Stats over the game")
