@@ -1773,16 +1773,14 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color):
         style "pd_card"
         xfill True
         padding (16, 8)
-        fixed:
-          yfit True
+        side "l r":
+          xfill True
           hbox:
             spacing 8
-            yalign 0.5
             text pd_label style "pd_text" size 16 min_width 300 yalign 0.5
             text pd_val style "pd_head" size 18 color pd_color min_width 110 yalign 0.5
           hbox:
             spacing 8
-            xalign 1.0
             for pd_d in pd_steps:
                 textbutton ("%+d" % pd_d):
                     style "pd_button"
