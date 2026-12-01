@@ -660,6 +660,7 @@ export async function openReportDetail(publicId) {
       sheet.querySelector("#chip-priority").addEventListener("click", () => priorityDialog(publicId, render, detail.priority));
       sheet.querySelector("#chip-deadline").addEventListener("click", () => deadlineDialog(publicId, detail.deadline, render));
     }
+    paintPersonalDeadlines(sheet, publicId, detail, canEdit, overdue, render);
 
     if (canEdit) sheet.querySelectorAll(".checklist-item").forEach(el => {
       el.addEventListener("click", async () => {
@@ -1478,6 +1479,66 @@ function submittedWhen(at) {
   if (Number.isNaN(d.getTime())) return "";
   const time = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" })} ${time}`;
+}
+
+// Личный срок исполнителя: можно снять просрочку или дать свой срок одному человеку, не трогая общий срок отчёта.
+const fmtDay = v => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/); return m ? `${m[3]}.${m[2]}${m[4] ? ` ${m[4]}` : ""}` : String(v || ""); };
+
+async function paintPersonalDeadlines(sheet, publicId, detail, canEdit, overdue, render) {
+  if (!detail.deadline) return;
+  let items = {};
+  try { items = (await apiGet(`/report/${publicId}/personal-deadlines`)).items || {}; } catch (_) { if (!canEdit) return; }
+  sheet.querySelectorAll(".rd-tl-ent").forEach(ent => {
+    if (ent.querySelector(".rd-pd")) return;
+    const tid = ent.querySelector("[data-avatar-for]")?.dataset.avatarFor;
+    if (!tid || ent.classList.contains("sub")) return;
+    const own = items[tid];
+    if (!own && !(canEdit && overdue)) return;
+    const label = own === "-" ? "без просрочки" : own ? `свой срок ${fmtDay(own)}` : "снять просрочку";
+    const el = document.createElement(canEdit ? "button" : "span");
+    el.className = `rd-pd${own ? " set" : ""}`;
+    el.textContent = label;
+    if (canEdit) {
+      el.type = "button";
+      el.title = "Срок только для этого человека — общий срок отчёта не меняется";
+      el.addEventListener("click", () => personalDeadlineDialog(publicId, tid, ent.querySelector(".rd-tl-p")?.textContent || "", own, render));
+    }
+    (ent.querySelector(".rd-tl-t") || ent).insertAdjacentElement("afterend", el);
+  });
+}
+
+function personalDeadlineDialog(publicId, tid, name, current, onDone) {
+  const m = String(current && current !== "-" ? current : "").match(/^(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?/);
+  const overlay = openSheet(`
+    <h2>Срок для ${esc(name || "исполнителя")}</h2>
+    <p class="ar-hint" style="margin-top:0;">Меняется только у этого человека. Общий срок отчёта и остальные исполнители остаются как есть.</p>
+    <div class="row deadline-fields">
+      <label class="deadline-field">Дата<input type="date" id="pd-date" value="${esc(m?.[1] || "")}"></label>
+      <label class="deadline-field">Время (МСК)<input type="time" id="pd-time" value="${esc(m?.[2] || "")}" step="60"></label>
+    </div>
+    <div class="sheet-actions">
+      ${current ? `<button class="btn ghost" id="pd-reset">Как у отчёта</button>` : ""}
+      <button class="btn ghost" id="pd-waive">Снять просрочку</button>
+      <button class="btn ghost" data-close>Отмена</button>
+      <button class="btn primary" id="pd-save">Сохранить срок</button>
+    </div>`);
+  const send = async (deadline, msg) => {
+    try {
+      await apiPost(`/report/${publicId}/personal-deadline`, { telegram_id: Number(tid), deadline });
+      toast(msg, "success");
+      overlay.remove();
+      if (onDone) await onDone();
+    } catch (e) { toast(`Не удалось изменить срок: ${e.message}`, "error"); }
+  };
+  overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
+  overlay.querySelector("#pd-waive").addEventListener("click", () => send("-", `Просрочка снята: ${name}. У остальных срок прежний.`));
+  overlay.querySelector("#pd-reset")?.addEventListener("click", () => send(null, `${name}: срок снова как у отчёта.`));
+  overlay.querySelector("#pd-save").addEventListener("click", () => {
+    const d = overlay.querySelector("#pd-date").value;
+    const t = overlay.querySelector("#pd-time").value;
+    if (!d) { toast("Выберите дату.", "info"); return; }
+    send(t ? `${d} ${t}` : d, `${name}: свой срок ${fmtDay(t ? `${d} ${t}` : d)}.`);
+  });
 }
 
 function pipelineEntryActs(s, i, canManage) {

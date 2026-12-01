@@ -5700,3 +5700,9 @@ button.pr-tip:hover { border-color: rgba(183, 148, 246, .5); background: rgba(16
   100% { transform: translate(0, 0) rotate(0deg) scale(var(--rest)); }
 }
 @media (prefers-reduced-motion: reduce) { #auth-screen .auth-fly { animation: none; } }
+
+.rd-pd { justify-self: start; margin: 2px 0 0; padding: 2px 9px; border-radius: 999px; font: inherit; font-size: 11.5px; font-weight: 650; cursor: pointer;
+  color: #ffb4a8; background: rgba(255, 92, 58, .1); border: 1px solid rgba(255, 92, 58, .35); }
+.rd-pd.set { color: #9fe3b4; background: rgba(80, 200, 120, .1); border-color: rgba(80, 200, 120, .35); }
+span.rd-pd { cursor: default; }
+.rd-pd:hover:not(span) { filter: brightness(1.15); }
