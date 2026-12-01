@@ -768,7 +768,7 @@ init 999 python hide:
             found = []
             try:
                 for v in list(store_ns.values()):
-                    if not isinstance(v, (list, tuple)) or not v:
+                    if isinstance(v, (text_type, str)) or not hasattr(v, "__getitem__") or not v:
                         continue
                     first = v[0]
                     if isinstance(first, (text_type, str, int, float, list, tuple, dict)):
@@ -999,7 +999,7 @@ init 999 python hide:
         # keys are those names and show its entries.
         if call_keys:
             for var, val in list(store_ns.items()):
-                if not isinstance(val, dict) or var.startswith("_"):
+                if not hasattr(val, "keys") or var.startswith("_"):
                     continue
                 if sum(1 for k in call_keys if k in val) * 2 >= len(call_keys):
                     stat_names.extend(u"%s[%s]" % (var, k) for k in sorted(call_keys, key=lambda k: -call_keys[k]))
@@ -1081,6 +1081,8 @@ init 999 python hide:
             collect_cheats()
         rows = []
         for name in cheat_names:
+            if MONEY_NAME.search(name.split(".")[-1]):
+                continue
             holder, key, val = resolve(name)
             if holder is None or isinstance(val, bool) or not isinstance(val, (int, float)):
                 continue
@@ -1092,11 +1094,21 @@ init 999 python hide:
             seen[label] = seen.get(label, 0) + 1
         return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v) for n, l, v in rows]
 
+    MONEY_NAME = re.compile(r"^(money|cash|gold|coins?|dollars?|credits?|funds|wallet)$|_(money|cash|gold|coins)$|^(money|cash|gold)_", re.I)
+
+    def money_rows():
+        rows = []
+        for name, val in list(store_ns.items()):
+            if isinstance(name, (text_type, str)) and not name.startswith("_") and MONEY_NAME.search(name) and isinstance(val, (int, float)) and not isinstance(val, bool):
+                rows.append((name, val))
+        rows.sort(key=lambda r: (len(r[0]), r[0]))
+        return [(n, (u"%d" % v) if float(v).is_integer() else (u"%.2f" % v)) for n, v in rows[:3]]
+
     def cheat_add(name, delta):
         holder, key, val = resolve(name)
         if holder is None or not isinstance(val, (int, float)):
             return
-        if isinstance(holder, dict):
+        if hasattr(holder, "keys"):
             holder[key] = val + delta
         else:
             setattr(holder, key, val + delta)
@@ -1186,7 +1198,7 @@ init 999 python hide:
         return NEW_CACHE[key]
 
     def action_label(act):
-        if isinstance(act, (list, tuple)):
+        if not callable(act) and hasattr(act, "__iter__") and not isinstance(act, (text_type, str)):
             for a in act:
                 found = action_label(a)
                 if found:
@@ -1235,18 +1247,86 @@ init 999 python hide:
                 pass
         return text_type(cap).strip() or room
 
-    def obj_caption(obj):
-        if obj.startswith("Teleport_"):
-            return u"\u2192 " + obj[9:].replace("_", " ")
-        word = re.sub(r"\d+$", "", obj).replace("_", " ")
-        if russian():
+    GAME_NAMES = {}
+
+    def game_names():
+        if "ready" in GAME_NAMES:
+            return GAME_NAMES
+        table = getattr(store, "language_dict", None)
+        if not hasattr(table, "items") or len(table) < 50:
+            return GAME_NAMES
+        GAME_NAMES["ready"] = True
+        try:
+            for key, vals in table.items():
+                if isinstance(vals, (text_type, str)) or not hasattr(vals, "__getitem__") or len(vals) < 3:
+                    continue
+                en = vals[2]
+                if not isinstance(en, (text_type, str)) or not re.match(r"^[A-Za-z][A-Za-z' ]{1,20}$", en):
+                    continue
+                ru = vals[1] if isinstance(vals[1], (text_type, str)) and vals[1] else key
+                if "_!_" in key or not re.search(u"[А-Яа-яЁё]", ru) or len(ru) > 24:
+                    continue
+                GAME_NAMES.setdefault(en.strip().lower(), ru.strip())
+        except Exception:
+            pass
+        return GAME_NAMES
+
+    TELEPORTS = {}
+
+    def teleports():
+        if "ready" in TELEPORTS:
+            return TELEPORTS
+        TELEPORTS["ready"] = True
+        cond_re = re.compile(r'obj_name\s*==\s*["\'](\w+)["\']')
+        try:
+            labels = [l for l in renpy.get_all_labels() if isinstance(l, (text_type, str)) and l.endswith("_environment")]
+        except Exception:
+            labels = []
+        for lname in labels:
             try:
-                found = ru_name(word, True)
+                block = getattr(script.lookup(lname), "block", None) or []
+            except Exception:
+                continue
+            for node in block:
+                if not isinstance(node, ast.If):
+                    continue
+                for cond, sub in node.entries:
+                    m = cond_re.search(cond or "")
+                    if not m:
+                        continue
+                    for inner in sub or ():
+                        if isinstance(inner, ast.Call) and inner.label == "change_scene" and getattr(inner, "arguments", None):
+                            try:
+                                arg = inner.arguments.arguments[0][1]
+                                TELEPORTS[(lname[:-12], m.group(1))] = arg.strip("\"' ")
+                            except Exception:
+                                pass
+                            break
+        return TELEPORTS
+
+    def obj_caption(obj, room=None, sd=None):
+        if obj.startswith("Teleport_"):
+            target = teleports().get((room, obj))
+            if target and sd is not None:
+                return u"\u2192 " + room_caption(sd, target)
+            return u"\u2192 " + obj[9:].replace("_", " ")
+        raw = re.sub(r"\d+[a-z]*$", "", obj)
+        words = [w for w in re.split(r"[_\s]+|(?<=[a-z])(?=[A-Z])", raw) if w]
+        if russian():
+            names = game_names()
+            whole = names.get(raw.replace("_", " ").lower())
+            if whole:
+                return whole
+            for w in reversed(words):
+                if w.lower() in names:
+                    return names[w.lower()]
+            try:
+                found = ru_name(words[-1] if words else raw, True)
                 if found:
                     return found
             except Exception:
                 pass
-        return word
+        return u" ".join(words) or obj
 
     WHERE = {"t": 0, "rows": None, "seen": -1}
 
@@ -1261,16 +1341,26 @@ init 999 python hide:
             return WHERE["rows"]
         found = {}
         for room, objs in list(sd["hooks"].items()):
-            if room == "menu" or not isinstance(objs, dict):
+            if room == "menu" or not hasattr(objs, "items") or not hasattr(sd.get("objects"), "get") or room not in sd["objects"]:
                 continue
             for obj, hooks in list(objs.items()):
+                if not obj[:1].isupper():
+                    continue
                 for h in list(hooks or ()):
                     if hasattr(h, "get") and hook_ok(h) and h.get("hook_label") and is_new(h["hook_label"], obj):
-                        found.setdefault(room, []).append(obj_caption(obj))
+                        found.setdefault(room, []).append(obj_caption(obj, room, sd))
                         break
+        merged = {}
+        for room, who in found.items():
+            cap = room_caption(sd, room)
+            entry = merged.setdefault(cap, [False, set()])
+            entry[0] = entry[0] or room == here
+            entry[1].update(who)
         rows = []
-        for room in sorted(found, key=lambda r: (r != here, r)):
-            rows.append((room == here, room_caption(sd, room), u", ".join(sorted(set(found[room])))))
+        for cap in sorted(merged, key=lambda c: (not merged[c][0], c)):
+            here_flag, who = merged[cap]
+            names = sorted(who, key=lambda w: (w.startswith(u"→"), w))
+            rows.append((here_flag, cap, u", ".join(names)))
         WHERE.update(t=time.time(), rows=rows, seen=seen_n, here=here)
         return rows
 
@@ -1311,6 +1401,7 @@ init 999 python hide:
 
     store._pd_where_rows = where_rows_safe
 
+    store._pd_money_rows = money_rows
     store._pd_cheat_rows = cheat_rows
     store._pd_cheat_add = cheat_add
     store._pd_cheat_console = cheat_console
@@ -1430,14 +1521,18 @@ screen pd_menu():
                         yalign 0.5
             null height 2
             if pd_tab == "where":
-                text _pd_ui("Где сейчас есть сцены, которых вы ещё не видели. Жёлтый значок на кнопке — там новое.", "Where there are scenes you have not seen yet. A yellow badge on a button means something new.") size 15 color "#a0a0a0"
+                $ pd_where_all = _pd_where_rows()
+                if pd_where_all:
+                    text _pd_ui("Новые сцены есть в %d местах. Подходите к этим персонажам или идите в эти места:", "New scenes in %d places. Go to these places or talk to these characters:") % len(pd_where_all) size 16 color "#d8c8f0"
+                else:
+                    text _pd_ui("Список мест и персонажей, где ждёт сцена, которую вы ещё не видели. Жёлтый значок на кнопке — там новое.", "Places and characters with a scene you have not seen yet. A yellow badge on a button means something new.") size 15 color "#a0a0a0"
                 viewport:
                     scrollbars "vertical"
                     mousewheel True
                     ymaximum 480
                     vbox:
                         spacing 4
-                        use pd_where_list(_pd_where_rows(), 60, 19)
+                        use pd_where_list(pd_where_all, 60, 19)
                 use pd_check("pd_where_panel", "Показывать список поверх игры", "Show the list over the game")
             elif pd_tab == "stats":
                 $ pd_rows = _pd_stats_rows()
@@ -1458,7 +1553,19 @@ screen pd_menu():
                 use pd_check("pd_stats_panel", "Показывать параметры поверх игры", "Show stats over the game")
             elif pd_tab == "cheats":
                 $ pd_rows = _pd_cheat_rows()
+                $ pd_money = _pd_money_rows()
                 text _pd_ui("Меняет значения прямо в текущей игре. Сохранитесь перед этим.", "Changes values in the current game. Save first.") size 15 color "#a0a0a0"
+                for pd_name, pd_val in pd_money:
+                    hbox:
+                        spacing 10
+                        text _pd_ui("Деньги", "Money") size 19 color "#f0c75e" xminimum 280 yalign 0.5
+                        text pd_val size 19 color "#f0c75e" xminimum 90 yalign 0.5
+                        for pd_d in (-1000, -100, 100, 1000, 10000):
+                            textbutton ("%+d" % pd_d):
+                                action Function(_pd_cheat_add, pd_name, pd_d)
+                                text_size 18
+                                text_color ("#ef7a7a" if pd_d < 0 else "#8fd46a")
+                                text_hover_color "#ffffff"
                 hbox:
                     spacing 18
                     textbutton _pd_ui("Консоль (Shift+O)", "Console (Shift+O)") action Function(_pd_cheat_console) text_size 18 text_color "#c9a8f0" text_hover_color "#ffffff"
