@@ -657,7 +657,6 @@ export async function openReportDetail(publicId) {
       sheet.querySelector("#chip-priority").addEventListener("click", () => priorityDialog(publicId, render, detail.priority));
       sheet.querySelector("#chip-deadline").addEventListener("click", () => deadlineDialog(publicId, detail.deadline, render));
     }
-    paintPersonalDeadlines(sheet, publicId, detail, canEdit, overdue, render);
     import("./local-render.js").then(m => m.attachLocalRenderCard(publicId, overlay)).catch(() => { });
 
     if (canEdit) sheet.querySelectorAll(".checklist-item").forEach(el => {
@@ -1481,30 +1480,7 @@ function submittedWhen(at) {
 
 const fmtDay = v => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/); return m ? `${m[3]}.${m[2]}${m[4] ? ` ${m[4]}` : ""}` : String(v || ""); };
 
-async function paintPersonalDeadlines(sheet, publicId, detail, canEdit, overdue, render) {
-  if (!detail.deadline) return;
-  let items = {};
-  try { items = (await apiGet(`/report/${publicId}/personal-deadlines`)).items || {}; } catch (_) { if (!canEdit) return; }
-  sheet.querySelectorAll(".rd-tl-ent").forEach(ent => {
-    if (ent.querySelector(".rd-pd")) return;
-    const tid = ent.querySelector("[data-avatar-for]")?.dataset.avatarFor;
-    if (!tid || ent.classList.contains("sub")) return;
-    const own = items[tid];
-    if (!own && !(canEdit && overdue)) return;
-    const label = own === "-" ? "без просрочки" : own ? `свой срок ${fmtDay(own)}` : "снять просрочку";
-    const el = document.createElement(canEdit ? "button" : "span");
-    el.className = `rd-pd${own ? " set" : ""}`;
-    el.textContent = label;
-    if (canEdit) {
-      el.type = "button";
-      el.title = "Срок только для этого человека — общий срок отчёта не меняется";
-      el.addEventListener("click", () => personalDeadlineDialog(publicId, tid, ent.querySelector(".rd-tl-p")?.textContent || "", own, render));
-    }
-    (ent.querySelector(".rd-tl-t") || ent).insertAdjacentElement("afterend", el);
-  });
-}
-
-function personalDeadlineDialog(publicId, tid, name, current, onDone) {
+export function personalDeadlineDialog(publicId, tid, name, current, onDone) {
   const m = String(current && current !== "-" ? current : "").match(/^(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?/);
   const overlay = openSheet(`
     <h2>Срок для ${esc(name || "исполнителя")}</h2>

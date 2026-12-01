@@ -12,7 +12,8 @@ import { playDonutIntro, deltaPillHtml } from "./charts.js";
 import { rollText } from "./roll-digits.js";
 import { devModeActive, devPanelHtml, wireDevPanel } from "./devmode.js";
 import { vaultEntryHtml, wireVaultEntry } from "./vault.js";
-import { openReportDetail } from "./report-detail.js";
+import { openReportDetail, personalDeadlineDialog } from "./report-detail.js";
+import { can } from "./state.js";
 import { openRolesSheet } from "./roles.js";
 import { openExternal, sendNotification } from "./tauri.js";
 import { markMyReportsSeen } from "./notifications.js";
@@ -751,7 +752,8 @@ function myWorkHtml(me, other = false) {
         <span class="t">${(p => esc(p.ep ? `${p.name} · ${p.ep}` : p.sub ? `${p.name} · ${p.sub}` : p.name))(seriesParts(r))}</span>
         <span class="id">${esc(r.public_id)}</span>
         <span class="st" style="--c:var(${c});">${esc(r.status_label || label(r.status))}</span>
-        <span class="dl${late ? " late" : ""}">${r.deadline ? `${late ? "просрочено · " : "до "}${esc(r.deadline.slice(8, 10))}.${esc(r.deadline.slice(5, 7))}` : "без срока"}</span>
+        <span class="dl${late ? " late" : ""}">${r.personal_deadline === "-" ? "просрочка снята" : r.personal_deadline ? `свой срок · ${esc(r.personal_deadline.slice(8, 10))}.${esc(r.personal_deadline.slice(5, 7))}` : r.deadline ? `${late ? "просрочено · " : "до "}${esc(r.deadline.slice(8, 10))}.${esc(r.deadline.slice(5, 7))}` : "без срока"}</span>
+        ${other && me.telegram_id && can("reports.manage") && r.deadline && (late || r.personal_deadline) ? `<span class="pf-pd${r.personal_deadline ? " set" : ""}" role="button" tabindex="0" data-pd-report="${esc(r.public_id)}" data-pd-cur="${esc(r.personal_deadline || "")}" title="Только у этого человека — общий срок отчёта не меняется">${r.personal_deadline ? "изменить" : "снять просрочку"}</span>` : ""}
       </button>`;
   }).join("");
   const roles = (me.role_breakdown || []).map(rb => `<span class="pf-role">${esc(rb.role)} <b>${rb.pct}%</b></span>`).join("");
@@ -760,7 +762,7 @@ function myWorkHtml(me, other = false) {
       <div class="pf-card-head"><h3>${heading} <span class="n">${reports.length}</span></h3></div>
       <div class="pf-bar">${bar}</div>
       <div class="pf-legend">${legend}</div>
-      <div class="pf-reps">${rows}</div>
+      <div class="pf-reps${other && can("reports.manage") ? " pd" : ""}">${rows}</div>
       ${!other && reports.length > 6 ? `<div class="pf-quiet">и ещё ${reports.length - 6} — во вкладке «Список»</div>` : ""}
       ${roles ? `<div class="pf-roles"><span class="l">Роли в пайплайне</span>${roles}</div>` : ""}
     </section>`;
@@ -1133,6 +1135,10 @@ export async function openUserProfile(telegramId) {
   sheet.querySelectorAll("[data-open-report]").forEach(row => {
     row.addEventListener("click", () => openReportDetail(row.dataset.openReport));
   });
+  sheet.querySelectorAll("[data-pd-report]").forEach(el => el.addEventListener("click", e => {
+    e.stopPropagation();
+    personalDeadlineDialog(el.dataset.pdReport, telegramId, d.display_name || d.name || "", el.dataset.pdCur || null, async () => { await openUserProfile(telegramId); overlay.remove(); });
+  }));
   if (person) wireWorkSection(sheet, person, async () => { await openUserProfile(telegramId); overlay.remove(); });
   const purgeBtn = sheet.querySelector("[data-purge-chats]");
   if (purgeBtn) purgeBtn.addEventListener("click", async () => {
