@@ -1168,14 +1168,6 @@ init 999 python hide:
         renpy.save_persistent()
         renpy.notify(ui_text(u"Галерея и повторы сцен открыты", u"Gallery and replays unlocked"))
 
-    def cond_true(cond, env):
-        if not cond or cond == "True":
-            return True
-        try:
-            return bool(eval(renpy.python.py_compile(cond, "eval"), store_ns, env or {}))
-        except Exception:
-            return False
-
     def label_new(name, budget, depth=3, env=None):
         seen = renpy.game.persistent._seen_ever
         try:
@@ -1198,13 +1190,12 @@ init 999 python hide:
                         if getattr(inner, "name", None) is not None and inner.name not in seen:
                             return True
                 elif isinstance(node, ast.If):
+                    if any("random" in (c or "") for c, _b in node.entries):
+                        break
                     sub = pick_branch(node.entries, env or {})
                     if sub:
                         stack.append((sub, d))
                 elif isinstance(node, ast.Menu):
-                    for item in node.items:
-                        if len(item) > 2 and item[2] and cond_true(item[1], env):
-                            stack.append((item[2], d))
                     break
                 elif isinstance(node, (ast.Jump, ast.Call)):
                     target = node.target if isinstance(node, ast.Jump) else node.label
