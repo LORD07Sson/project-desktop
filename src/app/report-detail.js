@@ -94,7 +94,7 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
     const audioOpen = card.querySelector(".rd-asm-audio")?.open;
     card.className = `rd-asm${failed ? " bad" : st.stage === "done" ? " ok" : ""}`;
     card.innerHTML = `
-      <b>${failed ? "❌ Сборка не удалась" : st.stage === "cancelled" ? "🛑 Сборка отменена" : st.stage === "done" ? "✅ Финал собран" : st.stage === "queued" ? "⏳ Сборка в очереди" : "🎬 Сборка финала"}</b>
+      <b>${failed ? "❌ Сборка не удалась" : st.stage === "cancelled" ? "🛑 Сборка отменена" : st.stage === "done" ? "✅ Финал собран" : st.stage === "queued" ? "⏳ Сборка в очереди" : st.local ? `🖥 ${esc(st.by_name || "Участник")} рендерит у себя` : "🎬 Сборка финала"}</b>
       <span class="rd-asm-step">${esc(st.message || "")}</span>
       ${failed || st.stage === "done" || st.stage === "queued" || st.stage === "cancelled" ? "" : `<div class="rd-asm-bar"><i style="width:${pct}%"></i><em>${pct}%</em></div>`}
       ${lines.map(l => `<span class="rd-asm-meta">${esc(l)}</span>`).join("")}
@@ -128,7 +128,7 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
     let st = null;
     try { st = await apiGet(`/report/${publicId}/assemble-progress`); } catch (_) { }
     // Свою сборку «у себя» человек видит в окне рендера — карточку не дублируем.
-    if (st && st.local && state.telegramId != null && String(st.by) === String(state.telegramId) && st.stage !== "upload") st = null;
+    if (st && st.local && st.stage !== "upload" && overlay.querySelector("#rd-local-card")?.isConnected) st = null;
     if (st && st.stage && (st.active || st.stage === "done" || st.stage === "error" || st.stage === "cancelled")) {
       seenActive = true;
       paint(st);
