@@ -27,9 +27,19 @@ import { createPlayer, isAudioFile } from "./player.js";
 import { linkifyProject } from "./deeplink-core.js";
 import { titleArt, imgProxy } from "./title-page.js";
 import { artSlidesHtml } from "./art-slides.js";
+import { openTitleDetail } from "./titles.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
 const FILE_ICONS = { photo: "🖼", video: "🎬", audio: "🎵", voice: "🎙", document: "📄" };
+const rawIcon = name => {
+  const n = String(name || "").toLowerCase();
+  if (/\.(mkv|mp4|mov|avi|webm|m4v|ts)$/.test(n)) return FILE_ICONS.video;
+  if (/\.(ass|ssa|srt|vtt)$/.test(n)) return FILE_ICONS.document;
+  if (AUDIO_RE.test(n)) return FILE_ICONS.audio;
+  if (n.endsWith(".torrent")) return "⬇";
+  return "📎";
+};
+const RAW_SUBS_RE = /\.(ass|ssa|srt)$/i;
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const FILE_ACT_ICONS = {
   lines: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
@@ -304,6 +314,7 @@ export async function openReportDetail(publicId) {
   document.addEventListener("report-notes-added", onFileUploaded);
   let notesByTime = false;
   let player = null;
+  let heroObs = null;
 
   const goTo = targetId => {
     if (!targetId) return;
@@ -324,6 +335,7 @@ export async function openReportDetail(publicId) {
   new MutationObserver((_muts, obs) => {
     if (!overlay.isConnected) {
       obs.disconnect();
+      heroObs?.disconnect();
       if (player) { player.destroy(); player = null; }
       setDropTarget(null);
       document.removeEventListener("report-file-uploaded", onFileUploaded);
@@ -412,6 +424,8 @@ export async function openReportDetail(publicId) {
         ? "файла"
         : "файлов";
     const rawFileCountLabel = `${rawFileCount} ${rawFileCountTail}`;
+    const rawSubs = (raws.raws || []).filter(r => r.kind === "subs")
+      .reduce((n, r) => n + (r.files || (r.present ? [{ name: r.name }] : [])).filter(f => RAW_SUBS_RE.test(f.name || "")).length, 0);
     const steps = STATUS_PATH.map(([st, lbl], i) => {
       const curIdx = STATUS_PATH.findIndex(([s]) => s === detail.status);
       const cls = st === detail.status ? " cur" : curIdx > i ? " done" : "";
@@ -447,11 +461,11 @@ export async function openReportDetail(publicId) {
                 </div>
               </div>` : ""}
     `;
-    const prodHtml = productionHtml(detail, files.files, pipeInner);
+    const prodHtml = productionHtml(detail, files.files, pipeInner, rawSubs);
     const assigneeNames = new Map((detail.assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
     const submittedRole = new Map((detail.pipeline || []).filter(s => s.telegram_id && (s.submitted_at || s.done)).map(s => [String(s.telegram_id), s.role]));
     const kpisHtml = `<div class="rd-kpis">${overviewKpis({
-      files: files.files, pipeline: detail.pipeline, status: detail.status, deadline: detail.deadline, overdue,
+      files: files.files, pipeline: detail.pipeline, status: detail.status, deadline: detail.deadline, overdue, rawSubs,
       nameOf: s => (s.telegram_id && assigneeNames.get(String(s.telegram_id))) || s.user_name || "",
     }).map(k => {
       const edit = k.key === "deadline" && canEdit;
@@ -486,12 +500,21 @@ export async function openReportDetail(publicId) {
       </div>
 
       <div class="rd-tabs">
+        <div class="rd-mini" aria-hidden="true">
+          <span class="rd-mini-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span>
+          <b title="${esc(t.name)}">${esc(t.name)}</b>${t.ep ? `<small>${esc(t.ep)}</small>` : ""}
+          <span class="rd-mini-st" style="--c:var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><i></i>${esc(detail.status_label)}</span>
+        </div>
         <button class="rd-tab on" data-rd-tab="main">Обзор</button>
         ${detail.dub_only ? "" : `<button class="rd-tab" data-rd-tab="history">История</button>
         <button class="rd-tab" data-rd-tab="activity">Активность</button>`}
         <button class="rd-tab" data-rd-tab="notifications">Уведомления<span class="rd-tab-bad" hidden></span></button>
         ${devModeActive() ? `<button class="rd-tab" data-rd-tab="dev">Служебное</button>` : ""}
-        ${canEdit ? `<button class="rd-tab" id="btn-qc-track" title="Проверить звук дорожки">QC дорожки</button>` : ""}
+        <nav class="rd-jump" aria-label="Разделы отчёта">
+          ${prodHtml || hasPipe ? `<button type="button" data-rd-jump="${prodHtml ? "#rd-prod" : "#rd-pipe-sec"}">${prodHtml ? "Производство" : "Пайплайн"}</button>` : ""}
+          <button type="button" data-rd-jump="#rd-notes">Заметки${openNotes.length ? `<span class="n">${openNotes.length}</span>` : ""}</button>
+          <button type="button" data-rd-jump="#rd-files">Файлы${files.files.length + rawFileCount ? `<span class="n">${files.files.length + rawFileCount}</span>` : ""}</button>
+        </nav>
       </div>
 
       <div class="rd-body">
@@ -499,7 +522,7 @@ export async function openReportDetail(publicId) {
           <div class="rd-panel" data-rd-panel="main">
             <div id="rd-player-host"></div>
             ${kpisHtml}
-            ${prodHtml || `<div class="rd-sec">${pipeInner}</div>`}
+            ${prodHtml || `<div class="rd-sec" id="rd-pipe-sec">${pipeInner}</div>`}
             <div class="rd-sec rd-checklist${checklist.items.length ? "" : " empty"}">
               <h3>Чек-лист ${checklist.items.length ? `<span class="n">${doneItems} из ${checklist.items.length}</span>` : ""}</h3>
               <div id="checklist-list">${checklist.items.map(item => checklistItemHtml(item, canEdit)).join("")}</div>
@@ -509,7 +532,7 @@ export async function openReportDetail(publicId) {
               </div>` : ""}
             </div>
 
-            <div class="rd-sec">
+            <div class="rd-sec" id="rd-notes">
               <h3>Заметки ${notes.notes.length ? `<span class="n">${notes.notes.length}</span>` : ""}
                 ${timedCount >= 2 ? `<button class="btn ghost notes-sort rd-h-act" id="notes-sort">${notesByTime ? "По времени добавления" : "По тайм-коду"}</button>` : ""}
               </h3>
@@ -522,9 +545,10 @@ export async function openReportDetail(publicId) {
               </div><div class="note-hint">Ctrl+Enter — отправить · Ctrl+V — вставить скриншот · @ник — упомянуть</div><div class="note-pending" id="note-pending"></div>` : ""}
             </div>
 
-            <div class="rd-sec rd-files">
+            <div class="rd-sec rd-files" id="rd-files">
               <h3>Файлы ${files.files.length ? `<span class="n">${files.files.length}</span>` : ""}
                 <span class="rd-h-act rd-h-tools">
+                  ${canEdit ? `<button class="rd-add" id="btn-qc-track" title="Выбрать дорожку на компьютере и проверить звук: клиппинг, шум, долгая тишина">🎚 Проверить дорожку</button>` : ""}
                   <button class="rd-add" id="report-file-add">${detail.is_sound ? "+ Сдать готовую дорожку" : "+ Добавить файл"}</button>
                   ${can("titles.edit") ? `<button class="rd-add" id="report-watermark" title="${detail.title_id ? "Логотип, угол, прозрачность и размер — общие для всех серий тайтла" : "Серия без тайтла — при сборке берётся общий водяной знак студии"}" aria-label="Водяной знак">💧</button>` : ""}
                 </span>
@@ -566,13 +590,15 @@ export async function openReportDetail(publicId) {
             <div class="rd-meta-row"><span>Статус</span>
               ${canEdit ? `<button class="rd-meta-btn" id="chip-status"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></button>` : `<div class="rd-meta-btn" aria-disabled="true"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></div>`}</div>
               <div class="rd-dl"><span>Создан</span><span>${esc(authorName)} · ${esc(formatWhen(detail.created_at))}</span></div>
-              <div class="rd-dl"><span>Команда</span><span>${(detail.assignees || []).length} чел.</span></div>
+              <div class="rd-dl"><span>Тайтл</span>${detail.title_id
+                ? `<button type="button" class="rd-dl-link" id="rd-open-title" title="Открыть страницу тайтла">${esc(detail.title_name || t.name)}</button>`
+                : `<span class="rd-dl-off">не привязан</span>`}</div>
             </div>
             <div class="rd-recent" id="rd-recent"${detail.dub_only ? " hidden" : ""}><h4>Последняя активность</h4><div class="rd-recent-list"><div class="pf-quiet">Загружаем…</div></div></div>
           </div>
           <div class="rd-side-foot">
-            <button class="btn ghost" id="btn-pin-window">Открепить в окне</button>
-            ${can("reports.delete") ? `<button class="btn danger" id="btn-delete-report">Удалить отчёт</button>` : ""}
+            <button class="btn ghost" id="btn-pin-window" title="Отчёт в отдельном окне поверх остальных">📌 Открепить в окне</button>
+            ${can("reports.delete") ? `<button class="btn danger" id="btn-delete-report">🗑 Удалить отчёт</button>` : ""}
           </div>
         </aside>
       </div>
@@ -638,12 +664,24 @@ export async function openReportDetail(publicId) {
       el.addEventListener("click", e => { e.stopPropagation(); open(); });
       el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); open(); } });
     });
-    sheet.querySelectorAll("[data-rd-jump]").forEach(b => b.addEventListener("click", () => sheet.querySelector(b.dataset.rdJump)?.scrollIntoView({ block: "start", behavior: "smooth" })));
+    sheet.querySelectorAll("[data-rd-jump]").forEach(b => b.addEventListener("click", () => {
+      const target = sheet.querySelector(b.dataset.rdJump);
+      if (!target) return;
+      if (target.closest("[data-rd-panel]")?.hidden) sheet.querySelector('[data-rd-tab="main"]')?.click();
+      target.scrollIntoView({ block: "start", behavior: "smooth" });
+    }));
+    heroObs?.disconnect();
+    const heroEl = sheet.querySelector(".rd-hero"), tabsBar = sheet.querySelector(".rd-tabs");
+    if (heroEl && tabsBar && typeof window.IntersectionObserver === "function") {
+      heroObs = new window.IntersectionObserver(([e]) => tabsBar.classList.toggle("stuck", !e.isIntersecting), { root: sheet, threshold: 0 });
+      heroObs.observe(heroEl);
+    }
     sheet.querySelectorAll("[data-rd-click]").forEach(b => b.addEventListener("click", () => sheet.querySelector(b.dataset.rdClick)?.click()));
     sheet.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => {
       const nb = listNeighbors(publicId);
       if (nb) goTo(b.dataset.nav === "prev" ? nb.prev : nb.next);
     }));
+    sheet.querySelector("#rd-open-title")?.addEventListener("click", () => openTitleDetail(detail.title_id));
     sheet.querySelector("#btn-pin-window").addEventListener("click", async () => {
       try {
         await pinReportWindow(publicId);
@@ -1635,10 +1673,11 @@ function renderNotifications(panel, publicId, res) {
 }
 
 
-function productionHtml(detail, fileList, pipeInner = "") {
+function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
   if (!can("reports.assemble") && !can("reports.files")) return "";
   const list = fileList || [];
-  const { hasFinal, hasVideo, hasSubs, hasAudio } = classifyFiles(list);
+  const { hasFinal, hasVideo, hasSubs: ownSubs, hasAudio } = classifyFiles(list);
+  const hasSubs = ownSubs || rawSubs > 0;
   const pipe = detail.pipeline || [];
   const pipeDone = pipe.filter(s => s.done || s.submitted_at).length;
   const pipeLeft = pipe.length && !pipe.every(s => s.done) ? `сдали ${pipeDone} из ${pipe.length}` : "";
@@ -1662,7 +1701,7 @@ function productionHtml(detail, fileList, pipeInner = "") {
   const s2state = pipeLeft ? "todo" : hasSubs || hasAudio || pipe.length ? "done" : "opt";
   const dots = pipe.length ? `<span class="rd-fs-dots">${pipe.map(s => `<i class="${s.done || s.submitted_at ? "on" : ""}" title="${esc((s.user_name || "") + " · " + (s.role || ""))}"></i>`).join("")}</span>` : "";
   const s2body = `<div class="rd-fs-lines">
-      <span class="${hasSubs ? "ok" : ""}">Субтитры ${hasSubs ? "✓" : "—"}</span>
+      <span class="${hasSubs ? "ok" : ""}"${!ownSubs && rawSubs ? ` title="Файл субтитров лежит в «Равках и субтитрах» — сборка возьмёт его оттуда"` : ""}>Субтитры ${hasSubs ? (ownSubs ? "✓" : "✓ из равок") : "—"}</span>
       ${pipe.length ? `<span class="${pipeLeft ? "" : "ok"}">Озвучка ${pipeDone}/${pipe.length} ${dots}</span>` : `<span class="${hasAudio ? "ok" : ""}">Звук ${hasAudio ? "✓" : "—"}</span>`}
     </div>`;
   const states = [hasVideo ? "done" : "todo", s2state, hasFinal ? "done" : hasVideo ? "todo" : "wait", hasFinal ? "todo" : "wait"];
@@ -1692,18 +1731,24 @@ function rawKindsHtml(kinds, { canAdd, addAttr, dlAttr }) {
   const filled = kinds.filter(k => k.entries.length);
   const empty = kinds.filter(k => !k.entries.length);
   const row = (k, f) => dlAttr === "raw"
-    ? `<div class="raw-row on">
-        <span class="raw-name">${esc(f.name || "файл")}${f.character_name ? ` · ${esc(f.character_name)}` : (f.character_id ? ` · персонаж #${Number(f.character_id)}` : "")}</span>
-        ${ASS_NAME_RE.test(f.name || "") && !SIGNS_NAME_RE.test(f.name || "") ? `<button class="icon-btn" data-count-lines="${esc(rawFilePath(k.kind, f))}" data-file-name="${esc(f.name || k.kind)}" title="Посчитать реплики по дабберам" aria-label="Посчитать реплики">${FILE_ACT_ICONS.lines}</button>` : ""}
-        <button class="icon-btn" data-raw-dl="${esc(k.kind)}" data-raw-id="${f.id == null ? "" : esc(f.id)}" data-raw-legacy="${f.legacy || f.id == null ? "1" : "0"}" data-raw-character="${Number(f.character_id || 0)}" data-raw-name="${esc(f.name || k.kind)}" title="Скачать">${FILE_ACT_ICONS.download}</button>
-        <button class="icon-btn" data-media-send="${f.id == null ? (f.legacy || f.id == null ? `raws/legacy/${esc(k.kind)}/${Number(f.character_id || 0)}` : `raws/${esc(k.kind)}`) : `raws/files/${esc(f.id)}`}" data-file-name="${esc(f.name || k.kind)}" title="Прислать кому-то">${FILE_ACT_ICONS.send}</button>
-        ${f.can_delete ? `<button class="icon-btn danger-zone" data-raw-delete data-raw-id="${f.id == null ? "" : esc(f.id)}" data-raw-kind="${esc(k.kind)}" data-raw-character="${Number(f.character_id || 0)}" data-file-name="${esc(f.name || k.kind)}" title="Удалить файл" aria-label="Удалить ${esc(f.name || k.kind)}">${FILE_ACT_ICONS.trash}</button>` : ""}
+    ? `<div class="raw-row">
+        <span class="raw-ic">${rawIcon(f.name)}</span>
+        <span class="raw-name" title="${esc(f.name || "файл")}">${esc(f.name || "файл")}${f.character_name ? ` · ${esc(f.character_name)}` : (f.character_id ? ` · персонаж #${Number(f.character_id)}` : "")}</span>
+        <span class="fi-acts">
+        ${ASS_NAME_RE.test(f.name || "") && !SIGNS_NAME_RE.test(f.name || "") ? `<button class="icon-btn fi-act" data-count-lines="${esc(rawFilePath(k.kind, f))}" data-file-name="${esc(f.name || k.kind)}" title="Посчитать реплики по дабберам" aria-label="Посчитать реплики">${FILE_ACT_ICONS.lines}</button>` : ""}
+        <button class="icon-btn fi-act" data-media-send="${f.id == null ? (f.legacy || f.id == null ? `raws/legacy/${esc(k.kind)}/${Number(f.character_id || 0)}` : `raws/${esc(k.kind)}`) : `raws/files/${esc(f.id)}`}" data-file-name="${esc(f.name || k.kind)}" title="Прислать кому-то" aria-label="Прислать кому-то">${FILE_ACT_ICONS.send}</button>
+        <button class="icon-btn fi-act" data-raw-dl="${esc(k.kind)}" data-raw-id="${f.id == null ? "" : esc(f.id)}" data-raw-legacy="${f.legacy || f.id == null ? "1" : "0"}" data-raw-character="${Number(f.character_id || 0)}" data-raw-name="${esc(f.name || k.kind)}" title="Скачать" aria-label="Скачать">${FILE_ACT_ICONS.download}</button>
+        ${f.can_delete ? `<button class="icon-btn fi-act fi-del" data-raw-delete data-raw-id="${f.id == null ? "" : esc(f.id)}" data-raw-kind="${esc(k.kind)}" data-raw-character="${Number(f.character_id || 0)}" data-file-name="${esc(f.name || k.kind)}" title="Удалить файл" aria-label="Удалить ${esc(f.name || k.kind)}">${FILE_ACT_ICONS.trash}</button>` : ""}
+        </span>
       </div>`
-    : `<div class="raw-row on">
-        <span class="raw-name">${esc(f.name || "файл")}</span>
-        <button class="icon-btn" data-source-dl="${esc(f.id)}" data-source-name="${esc(f.name || k.kind)}" title="Скачать">${FILE_ACT_ICONS.download}</button>
-        <button class="icon-btn" data-media-send="sources/files/${esc(f.id)}" data-file-name="${esc(f.name || k.kind)}" title="Прислать кому-то">${FILE_ACT_ICONS.send}</button>
-        ${f.can_delete ? `<button class="icon-btn danger-zone" data-source-delete="${esc(f.id)}" data-file-name="${esc(f.name || k.kind)}" title="Удалить общий исходник" aria-label="Удалить ${esc(f.name || k.kind)}">${FILE_ACT_ICONS.trash}</button>` : ""}
+    : `<div class="raw-row">
+        <span class="raw-ic">${rawIcon(f.name)}</span>
+        <span class="raw-name" title="${esc(f.name || "файл")}">${esc(f.name || "файл")}</span>
+        <span class="fi-acts">
+        <button class="icon-btn fi-act" data-media-send="sources/files/${esc(f.id)}" data-file-name="${esc(f.name || k.kind)}" title="Прислать кому-то" aria-label="Прислать кому-то">${FILE_ACT_ICONS.send}</button>
+        <button class="icon-btn fi-act" data-source-dl="${esc(f.id)}" data-source-name="${esc(f.name || k.kind)}" title="Скачать" aria-label="Скачать">${FILE_ACT_ICONS.download}</button>
+        ${f.can_delete ? `<button class="icon-btn fi-act fi-del" data-source-delete="${esc(f.id)}" data-file-name="${esc(f.name || k.kind)}" title="Удалить общий исходник" aria-label="Удалить ${esc(f.name || k.kind)}">${FILE_ACT_ICONS.trash}</button>` : ""}
+        </span>
       </div>`;
   return `
   <div class="raw-list">${filled.map(k => `
