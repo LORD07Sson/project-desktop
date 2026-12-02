@@ -4,7 +4,7 @@ import { voiceSlotHtml, hydrateVoice } from "./voice-sample.js";
 import { state } from "./state.js";
 import { fillRemindersCard } from "./reminders.js";
 import { fetchPerson, fmtDay, wireWorkSection, fillPauseCard } from "./people.js";
-import { loadPeopleNames, personName } from "./people-names.js";
+import { loadPeopleNames, personName, actionLabel, cleanDetail } from "./people-names.js";
 import { iconHtml } from "./icons.js";
 import { apiGet, apiPost, apiDelete, openSheet, toast, dialogSkeletonHtml, mediaUrl, forceMediaToken, tabSkeleton, askConfirm, avatarUrl } from "./api.js";
 import { $, esc, isOverdue, relTime, formatWhen, MONTHS_RU, STATUS_COLOR_VAR, BADGE_RARITY_ORDER, pluralColleagues, showContextMenu, plural } from "./utils.js";
@@ -139,7 +139,7 @@ function wireBannerAdjust(el, img) {
 const TENURE_STEPS = [
   { at: 30, tier: "bronze", label: "Бронза", color: "#b0774a" },
   { at: 180, tier: "silver", label: "Серебро", color: "#b9c2cc" },
-  { at: 365, tier: "gold", label: "Золото", color: "var(--gold)" },
+  { at: 365, tier: "gold", label: "Золото", color: "var(--amber)" },
 ];
 
 function tenureTier(days) {
@@ -861,7 +861,7 @@ async function fillRecentActivity(root, base = "/me") {
     return `
     <div class="pf-act k-${kind}" style="--i:${i};"${ev.public_id ? ` data-open-report="${esc(ev.public_id)}"` : ""}>
       <i><svg viewBox="0 0 24 24" aria-hidden="true">${ACT_ICONS[kind]}</svg></i>
-      <div class="pff-tl-b"><div class="a">${esc(String(ev.action || "").replaceAll("(desktop)", "(десктоп)"))}${ev.detail ? ` <span>· ${esc(ev.detail)}</span>` : ""}</div>
+      <div class="pff-tl-b"><div class="a">${esc(actionLabel(ev.action))}${ev.detail ? ` <span>· ${esc(cleanDetail(ev.detail))}</span>` : ""}</div>
       <div class="m">${ev.public_id ? `${esc(ev.public_id)} ${esc(ev.title || "")}` : ""}</div></div>
       <time title="${esc(formatWhen(ev.created_at))}">${esc(relTime(ev.created_at))}</time>
     </div>`;
@@ -941,7 +941,7 @@ async function openMyActivitySheet() {
   const rows = (d.events || []).map(ev => `
     <div class="note-item" data-open-report="${esc(ev.public_id || "")}" style="${ev.public_id ? "cursor:pointer;" : ""}">
       <div class="meta">${esc(ev.public_id || "")} ${esc(ev.title || "")} · ${esc(ev.created_at || "")}</div>
-      <div>${esc(String(ev.action || "").replaceAll("(desktop)", "(десктоп)"))}${ev.detail ? ` — ${esc(ev.detail)}` : ""}</div>
+      <div>${esc(actionLabel(ev.action))}${ev.detail ? ` — ${esc(cleanDetail(ev.detail))}` : ""}</div>
     </div>
   `).join("");
   sheet.innerHTML = `

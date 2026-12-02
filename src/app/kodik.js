@@ -777,7 +777,7 @@ function smoothPath(pts) {
 const LINE = { H: 280, L: 52, R: 16, T: 18, B: 30 };
 function lineGeom(cur, prev, W) {
   const { H, L, R, T, B } = LINE, n = cur.length;
-  const max = niceMax(Math.max(1, ...cur.map(r => r.count), ...prev.map(r => r.count)));
+  const max = niceMax(Math.max(1, ...cur.map(r => r.count), ...prev.filter(Boolean).map(r => r.count)));
   return { W, n, max, x: i => L + (n <= 1 ? 0 : i * (W - L - R) / (n - 1)), y: v => T + (H - T - B) * (1 - v / max) };
 }
 const fmtAxis = v => v >= 10000 ? `${+(v / 1000).toFixed(1)}k` : fmtN(v);
@@ -786,8 +786,9 @@ let chartSeq = 0;
 function lineChartSvg(cur, prev, W = 1000) {
   const { H, L, R, T, B } = LINE;
   const { n, max, x, y } = lineGeom(cur, prev, W);
-  const pts = rows => rows.map((r, i) => [x(i), y(r.count)]);
+  const pts = rows => rows.map((r, i) => r && [x(i), y(r.count)]).filter(Boolean);
   const curPath = smoothPath(pts(cur));
+  const backPts = pts(prev);
   const avg = cur.reduce((a, r) => a + r.count, 0) / Math.max(1, n);
   const lead = max / 10 ** Math.floor(Math.log10(max));
   const div = Math.abs(lead - 2) < 1e-9 || Math.abs(lead - 4) < 1e-9 ? 4 : 5;
@@ -801,7 +802,7 @@ function lineChartSvg(cur, prev, W = 1000) {
     ${ticks.map((t, k) => `<line class="grid${k ? "" : " base"}" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="ax" x="${L - 10}" y="${y(t) + 4}" text-anchor="end">${fmtAxis(t)}</text>`).join("")}
     ${cur.map((r, i) => (i % step === 0 && n - 1 - i >= step / 2) || i === n - 1 ? `<text class="ax" x="${x(i)}" y="${H - 8}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(r.date.slice(0, 5))}</text>` : "").join("")}
     <path class="area" fill="url(#${id})" d="${curPath}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z"/>
-    ${prev.length ? `<path class="prev" d="${smoothPath(pts(prev.slice(-n)))}"/>` : ""}
+    ${backPts.length > 1 ? `<path class="prev" d="${smoothPath(backPts)}"/>` : ""}
     <line class="avg" x1="${L}" x2="${W - R}" y1="${y(avg)}" y2="${y(avg)}"/>
     <text class="avg-l" x="${W - R}" y="${y(avg) - 6}" text-anchor="end">среднее ${fmtN(avg)}</text>
     <path class="cur" pathLength="1" d="${curPath}"/>
@@ -821,13 +822,13 @@ function sparkSvg(values, W = 160, H = 44) {
     <path class="area" fill="url(#${id})" d="${d}L${W},${H}L0,${H}Z"/><path class="cur" pathLength="1" d="${d}"/></svg>`;
 }
 
-function wireLineHover(wrap, cur, prev) {
+function wireLineHover(wrap, cur, prev, backLabel) {
   const svg = wrap.querySelector("svg");
   const tip = wrap.querySelector(".kk-tip");
   const cross = svg.querySelector(".cross"), dot = svg.querySelector(".dot:not(.prev-dot)"), pdot = svg.querySelector(".prev-dot");
   const { L, R } = LINE;
   const { W, n, x, y } = lineGeom(cur, prev, Number(svg.dataset.w) || 1000);
-  const prevAligned = prev.slice(-n);
+  const prevAligned = prev;
   const hide = () => { tip.hidden = true; [cross, dot, pdot].forEach(el => el.setAttribute("visibility", "hidden")); };
   svg.querySelector(".hit").addEventListener("mousemove", e => {
     const box = svg.getBoundingClientRect();
@@ -837,9 +838,10 @@ function wireLineHover(wrap, cur, prev) {
     cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
     dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.setAttribute("visibility", "visible");
     if (prevAligned[i]) { pdot.setAttribute("cx", px); pdot.setAttribute("cy", y(prevAligned[i].count)); pdot.setAttribute("visibility", "visible"); }
+    else pdot.setAttribute("visibility", "hidden");
     const d = parseDay(cur[i].date);
     const diff = prevAligned[i]?.count ? (cur[i].count - prevAligned[i].count) / prevAligned[i].count * 100 : null;
-    tip.innerHTML = `<span class="kk-tip-d">${WEEKDAYS[(d.getDay() + 6) % 7]}, ${esc(cur[i].date)}</span><b>${fmtN(cur[i].count)}<small> показов</small></b>${prevAligned[i] ? `<span class="kk-tip-p">прошлый период ${fmtN(prevAligned[i].count)}${diff == null ? "" : ` <em class="${diff >= 0 ? "kk-up" : "kk-down"}">${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(0)}%</em>`}</span>` : ""}`;
+    tip.innerHTML = `<span class="kk-tip-d">${WEEKDAYS[(d.getDay() + 6) % 7]}, ${esc(cur[i].date)}</span><b>${fmtN(cur[i].count)}<small> показов</small></b>${prevAligned[i] ? `<span class="kk-tip-p">${esc(backLabel)} ${fmtN(prevAligned[i].count)}${diff == null ? "" : ` <em class="${diff >= 0 ? "kk-up" : "kk-down"}">${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(0)}%</em>`}</span>` : ""}`;
     tip.hidden = false;
     const left = px / W * box.width, top = py / LINE.H * box.height;
     const flip = left > box.width - 200;
@@ -881,11 +883,15 @@ async function renderStats(box) {
     out.innerHTML = `<div class="kk-skel"></div>`;
     const days = statsState.days;
     const end = new Date();
-    const start = new Date(end.getTime() - (2 * days - 1) * 86400000);
+    const shift = Math.ceil(days / 7) * 7;
+    const backLabel = `${shift / 7} нед. назад`;
+    const start = new Date(end.getTime() - (days + shift - 1) * 86400000);
     try {
       const d = await apiGet("/kodik/stats", { domain: statsState.src, start: isoDay(start), end: isoDay(end) });
       const all = d.rows.filter(r => !r.event || r.event === "impression").map(r => ({ date: r.date, count: Number(r.count) || 0 }));
-      const cur = all.slice(-days), prev = all.slice(0, Math.max(0, all.length - days));
+      const cur = all.slice(-days), prev = all.slice(-2 * days, -days);
+      const byDay = new Map(all.map(r => [parseDay(r.date).getTime(), r]));
+      const back = cur.map(r => { const t = parseDay(r.date); t.setDate(t.getDate() - shift); return byDay.get(t.getTime()) || null; });
       const total = cur.reduce((a, r) => a + r.count, 0);
       if (!cur.length || !total) {
         const name = (sources.find(x => x.value === statsState.src) || {}).title || "этого источника";
@@ -910,15 +916,15 @@ async function renderStats(box) {
           <div class="kk-tile"><span class="kk-tile-k">Лучший день</span><b>${fmtN(best.count)}</b><span>${esc(best.date)} · ${WEEKDAYS[(parseDay(best.date).getDay() + 6) % 7]}</span></div>
           <div class="kk-tile live"><span class="kk-tile-k"><i class="kk-pulse"></i>Сегодня</span><b>${fmtN(last.count)}</b><span>${esc(last.date)} · день ещё идёт</span></div>
         </div>
-        ${statsState.table ? `<div class="kk-table"><table><thead><tr><th>Дата</th><th>День</th><th>Показы</th><th>Прошлый период</th></tr></thead><tbody>${cur.map((r, i) => `<tr><td>${esc(r.date)}</td><td>${WEEKDAYS[(parseDay(r.date).getDay() + 6) % 7]}</td><td>${fmtN(r.count)}</td><td>${prev.slice(-cur.length)[i] ? fmtN(prev.slice(-cur.length)[i].count) : "—"}</td></tr>`).join("")}</tbody></table></div>`
-        : `<section class="kk-chart kk-chart-main"><div class="kk-chart-h"><div><b>Показы по дням</b><span class="kk-dim">${esc(srcTitle)} · ${esc(cur[0].date)} — ${esc(last.date)}</span></div><span class="kk-key"><i class="cur"></i>этот период<i class="prev"></i>прошлый<i class="avg"></i>среднее</span></div>
-            <div class="kk-linewrap">${lineChartSvg(cur, prev, Math.max(480, Math.round(out.clientWidth - 40)))}<div class="kk-tip" hidden></div></div></section>`}
+        ${statsState.table ? `<div class="kk-table"><table><thead><tr><th>Дата</th><th>День</th><th>Показы</th><th>${backLabel}</th></tr></thead><tbody>${cur.map((r, i) => `<tr><td>${esc(r.date)}</td><td>${WEEKDAYS[(parseDay(r.date).getDay() + 6) % 7]}</td><td>${fmtN(r.count)}</td><td>${back[i] ? fmtN(back[i].count) : "—"}</td></tr>`).join("")}</tbody></table></div>`
+        : `<section class="kk-chart kk-chart-main"><div class="kk-chart-h"><div><b>Показы по дням</b><span class="kk-dim">${esc(srcTitle)} · ${esc(cur[0].date)} — ${esc(last.date)}</span></div><span class="kk-key"><i class="cur"></i>этот период<i class="prev"></i>${backLabel}<i class="avg"></i>среднее</span></div>
+            <div class="kk-linewrap">${lineChartSvg(cur, back, Math.max(480, Math.round(out.clientWidth - 40)))}<div class="kk-tip" hidden></div></div></section>`}
         <div class="kk-two">
           <section class="kk-chart"><div class="kk-chart-h"><div><b>По дням недели</b><span class="kk-dim">в среднем за день</span></div><span class="kk-best">пик — ${WEEKDAYS[bestWd]}</span></div>
-            <div class="kk-wd">${wdAvg.map((v, i) => `<div title="${WEEKDAYS[i]}: в среднем ${fmtN(v)}" style="--i:${i}"><span>${fmtN(v)}</span><i style="--h:${Math.max(3, v / wdMax * 100).toFixed(1)}%" class="${i === bestWd ? "top" : ""}"></i><b>${WEEKDAYS[i]}</b></div>`).join("")}</div></section>
+            <div class="kk-wd">${wdAvg.map((v, i) => `<div title="${WEEKDAYS[i]}: в среднем ${fmtN(v)}" style="--i:${i}"><span>${fmtN(v)}</span><div class="kk-wd-bar"><i style="--h:${Math.max(3, v / wdMax * 100).toFixed(1)}%" class="${i === bestWd ? "top" : ""}"></i></div><b>${WEEKDAYS[i]}</b></div>`).join("")}</div></section>
           <section class="kk-chart kk-srcs"><div class="kk-chart-h"><div><b>Откуда показы</b><span class="kk-dim">доля от всех показов · ${days} дн.</span></div></div><div class="kk-srclist kk-dim">Считаю…</div></section>
         </div>`;
-      if (!statsState.table) wireLineHover(out.querySelector(".kk-linewrap"), cur, prev);
+      if (!statsState.table) wireLineHover(out.querySelector(".kk-linewrap"), cur, back, backLabel);
       const list = out.querySelector(".kk-srclist");
       await sourcesReady;
       const totals = await Promise.all(sources.map(s => apiGet("/kodik/stats", { domain: s.value, start: isoDay(new Date(end.getTime() - (days - 1) * 86400000)), end: isoDay(end) })

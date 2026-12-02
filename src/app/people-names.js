@@ -15,9 +15,13 @@ const ACTIONS = {
   report_file_send: "файл отчёта отправлен", report_torrent: "добавлен торрент отчёта",
 };
 
+const SOURCES = { desktop: "десктоп", "mini-app": "мини-апп", miniapp: "мини-апп" };
+
+export const cleanDetail = detail => String(detail ?? "").replace(/^(?:[\p{Extended_Pictographic}️‍]\s*)+/u, "").replace(/\s+/g, " ").trim();
+
 export function actionLabel(action) {
   const raw = String(action || "").trim();
-  if (!/^[a-z0-9_]+$/.test(raw)) return raw;
+  if (!/^[a-z0-9_]+$/.test(raw)) return raw.replace(/\(([^)]+)\)\s*$/, (m, s) => `(${SOURCES[s.toLowerCase()] || s})`);
   if (ACTIONS[raw]) return ACTIONS[raw];
   if (raw.startsWith("archive_") || raw.includes("archive")) return "изменены настройки архива";
   return "служебное действие";

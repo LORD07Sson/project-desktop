@@ -168,7 +168,7 @@ export function boardCardHtml(c, status) {
   const pipe = roles.length && !closed
     ? `<span class="kc-pipe" title="${esc(`Пайплайн: ${roles.join(" → ")}${waiting ? `\nЖдём: ${waiting}` : ""}`)}">
         <span class="kc-pipe-seg">${roles.map((_, i) => `<i${i < pipeDone ? ` class="on"` : ""}></i>`).join("")}</span>
-        <small><b>${pipeDone}/${roles.length}</b> сдали${waiting ? ` · ждём: ${esc(waiting)}` : ""}</small>
+        <small><b>${pipeDone}/${roles.length}</b>${waiting ? ` · ждём: ${esc(waiting)}` : " сдали"}</small>
       </span>`
     : "";
   const overdue = c.overdue && !closed;

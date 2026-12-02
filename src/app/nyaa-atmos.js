@@ -34,7 +34,15 @@ function setPalette(el, b) {
   sparkColor = b.neon;
   for (const [k, v] of [["--ny-neon", b.neon], ["--ny-neon2", b.neon2], ["--ny-bg", b.bg], ["--ny-panel", b.panel], ["--ny-panel2", b.panel2], ["--fire-rgb", hexRgb(b.neon).join(", ")]]) el.style.setProperty(k, v);
 }
-const APP_VARS = ["--gold-rgb", "--glow-rgb", "--fire", "--ember", "--gold", "--fire-rgb", "--ny-neon", "--ny-neon2", "--ny-bg", "--ny-panel", "--ny-panel2", "--ny-banner"];
+const APP_VARS = ["--gold-rgb", "--glow-rgb", "--fire", "--ember", "--gold", "--on-accent", "--fire-rgb", "--ny-neon", "--ny-neon2", "--ny-bg", "--ny-panel", "--ny-panel2", "--ny-banner"];
+const lumOf = h => {
+  const [r, g, b] = hexRgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const x = lumOf(a), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const onAccentFor = (dark, ...fills) => ["#ffffff", dark]
+  .map(c => [c, Math.min(...fills.map(f => contrast(c, f)))])
+  .sort((a, b) => b[1] - a[1])[0][0];
 export const ATMOS_MIX = { full: "Баннер", half: "50 / 50", own: "Своя тема" };
 const MIX_KEY = "project-atmos-mix";
 export function atmosMix() {
@@ -59,6 +67,7 @@ function syncAppAtmos() {
     const c = { neon: mixHex(current.neon, sw[2], k), neon2: mixHex(current.neon2, sw[3], k), bg: mixHex(current.bg, sw[0], k), panel: mixHex(current.panel, sw[1], k), panel2: mixHex(current.panel2, sw[1], k) };
     de.dataset.nyAtmos = "1";
     de.style.setProperty("--fire", c.neon); de.style.setProperty("--ember", c.neon); de.style.setProperty("--gold", c.neon2);
+    de.style.setProperty("--on-accent", onAccentFor(c.bg, c.neon, c.neon2));
     de.style.setProperty("--fire-rgb", hexRgb(c.neon).join(", ")); de.style.setProperty("--gold-rgb", hexRgb(c.neon2).join(", ")); de.style.setProperty("--glow-rgb", hexRgb(c.neon).join(", "));
     de.style.setProperty("--ny-neon", c.neon); de.style.setProperty("--ny-neon2", c.neon2); de.style.setProperty("--ny-bg", c.bg);
     de.style.setProperty("--ny-panel", c.panel); de.style.setProperty("--ny-panel2", c.panel2);

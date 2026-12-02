@@ -27,13 +27,11 @@ const ICONS = {
   dot: '<circle cx="12" cy="12" r="3"/>',
 };
 
-const SOURCE_LABELS = { desktop: "десктоп", "mini-app": "мини-апп", miniapp: "мини-апп", bot: "бот" };
-
 function parseAction(ev) {
   const raw = String(ev.action || "").replace(/^(?:[\p{Extended_Pictographic}️‍]\s*)+/u, "").trim();
   const m = raw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
   const text = m ? m[1] : raw;
-  const source = m ? (SOURCE_LABELS[m[2].toLowerCase()] || m[2]) : "";
+  const source = m ? m[2] : "";
   if (ev.kind === "admin") return { type: "admin", label: text.charAt(0).toLowerCase() + text.slice(1), source, color: "var(--s-stop)" };
   const t = text.toLowerCase();
   const pick = (type, label, color) => ({ type, label, source, color });

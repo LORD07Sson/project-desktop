@@ -234,7 +234,7 @@ function agendaHtml(data) {
     if (e.kind === "deadline") {
       const poster = e.r.poster_url ? mediaUrl("/img_proxy", { url: e.r.poster_url }) : "";
       const n = dayDiff(parseDay(e.r.deadline), new Date());
-      return `<button type="button" class="kcal-ai" data-cal-report="${esc(e.r.public_id)}"><time>${e.time}</time><span class="kcal-ad" style="--c:${n <= 1 ? "var(--gold)" : e.color}"></span>
+      return `<button type="button" class="kcal-ai" data-cal-report="${esc(e.r.public_id)}"><time>${e.time}</time><span class="kcal-ad" style="--c:${n <= 1 ? "var(--amber)" : e.color}"></span>
         <span class="kcal-ac${n <= 1 ? " hot" : ""}">${poster ? `<img src="${poster}" alt="" loading="lazy">` : ""}<span><b>${esc(seriesName(e.r))}${epOf(e.r) != null ? ` · ${epOf(e.r)}` : ""}</b><span>Срок · ${esc(stageOf(e.r).toLowerCase())} · ${dueWords(n)}</span></span></span></button>`;
     }
     if (e.kind === "birthday") return `<button type="button" class="kcal-ai" data-cal-bday><time>${e.time}</time><span class="kcal-ad" style="--c:${e.color}"></span><span class="kcal-ac"><span class="kcal-ic">🎂</span><span><b>${esc(e.b.name)}</b><span>День рождения</span></span></span></button>`;

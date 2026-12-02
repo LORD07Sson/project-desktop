@@ -2,7 +2,7 @@
 import { state } from "./state.js";
 import { apiGet, apiPost, askConfirm, openSheet, toast } from "./api.js";
 import { esc, relTime } from "./utils.js";
-import { actionLabel, forgetPeopleNames } from "./people-names.js";
+import { actionLabel, cleanDetail, forgetPeopleNames } from "./people-names.js";
 import { openExternal } from "./tauri.js";
 
 const DEV_MODE_KEY = "project-dev-mode";
@@ -123,9 +123,13 @@ async function fillDevExtra(root, telegramId) {
   if (name) name.value = x.display_name || "";
   fillDevOverdue(root, telegramId, x.overdue || []);
   const evs = x.events || [];
+  const users = state.users && state.users.length ? state.users : ((await apiGet("/assignable-users").catch(() => null))?.users || []);
+  const byId = new Map(users.map(u => [Number(u.id), u.name]));
+  const detailText = d => { const m = String(d).match(/^U-0*(\d+)$/); return (m && byId.get(Number(m[1]))) || cleanDetail(d); };
+  if (!box.isConnected) return;
   box.innerHTML = evs.length ? evs.map(ev => `
     <button type="button" class="dev-act" data-dev-report="${esc(ev.public_id || "")}">
-      <b>${esc(actionLabel(ev.action))}</b>${ev.detail ? ` <span>· ${esc(ev.detail)}</span>` : ""}
+      <b>${esc(actionLabel(ev.action))}</b>${ev.detail ? ` <span>· ${esc(detailText(ev.detail))}</span>` : ""}
       <small>${esc(ev.public_id || "")} ${esc(ev.title || "")} · ${esc(relTime(ev.created_at))}</small>
     </button>`).join("") : `<div class="dev-hint">Действий пока нет.</div>`;
   box.querySelectorAll("[data-dev-report]").forEach(b => b.addEventListener("click", async () => {

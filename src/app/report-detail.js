@@ -7,7 +7,7 @@ import { track } from "./telemetry.js";
 import { AUDIO_RE } from "./media-formats.js";
 import { attachHtml, wireAttachments, downloadAttachment, pickFile, pickFiles, pastedFile, renderPending, tooBig, CLIP_ICON } from "./attachments.js";
 import { can, state } from "./state.js";
-import { loadPeopleNames, nameByUsername } from "./people-names.js";
+import { loadPeopleNames, nameByUsername, actionLabel } from "./people-names.js";
 import { devModeActive, fillReportDevPanel } from "./devmode.js";
 import { productionNow } from "./report-now-core.js";
 import { classifyFiles, overviewKpis, isFinalFile, isVideoFile } from "./report-overview-core.js";
@@ -1590,7 +1590,6 @@ function pipelineTimelineHtml(pipeline, parallel = false, canManage = false, ass
   }).join("")}</div>`;
 }
 
-const actionLabel = action => String(action || "").replace(/\(desktop\)/gi, "(десктоп)");
 
 async function fillLogPanel(panel, publicId, kind) {
   if (panel.dataset.loaded) return;
