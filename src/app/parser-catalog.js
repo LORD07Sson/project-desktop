@@ -3,15 +3,21 @@ import { invoke, openExternal } from "./tauri.js";
 import { imgProxy } from "./title-page.js";
 
 const PROXY_HOST = /(^|\.)pawchive\.pw$/i;
+const proxied = new WeakMap();
 document.addEventListener("error", e => {
   const im = e.target;
-  if (!(im instanceof HTMLImageElement) || im.dataset.viaProxy) return;
+  if (im?.tagName !== "IMG") return;
+  const src = im.currentSrc || im.src;
   let host = "";
-  try { host = new URL(im.src).hostname; } catch { return; }
+  try { host = new URL(src).hostname; } catch { return; }
   if (!PROXY_HOST.test(host)) return;
-  const alt = imgProxy(im.src);
+  const tried = proxied.get(im) || new Set();
+  if (tried.has(src)) return;
+  const alt = imgProxy(src);
   if (!alt) return;
-  im.dataset.viaProxy = "1";
+  tried.add(src);
+  proxied.set(im, tried);
+  e.stopImmediatePropagation();
   im.src = alt;
 }, true);
 

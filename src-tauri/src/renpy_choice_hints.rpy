@@ -588,6 +588,14 @@ init 999 python hide:
         if hint not in out:
             out.append(hint)
 
+    def fmt_num(v):
+        try:
+            if v == int(v):
+                return u"%d" % int(v)
+        except Exception:
+            pass
+        return u"%g" % v
+
     class Found(list):
         def __init__(self, marks=True):
             list.__init__(self)
@@ -608,7 +616,7 @@ init 999 python hide:
                 if not total:
                     continue
                 sign = u"+" if total > 0 else MINUS
-                res.append((sign + (u"%g" % abs(total)) + u" " + label + (crossed(var, total) if self.marks else u""), GOOD if total > 0 else BADC))
+                res.append((sign + fmt_num(abs(total)) + u" " + label + (crossed(var, total) if self.marks else u""), GOOD if total > 0 else BADC))
             return res
 
     def literal(rhs):
@@ -949,7 +957,7 @@ init 999 python hide:
             now = stat_value(name)
             if now is not None and COND_TEST[op](now, int(num)):
                 continue
-            have = u"" if now is None else (u" (сейчас %g)" if ru else u" (now %g)") % now
+            have = u"" if now is None else (u" (сейчас %s)" if ru else u" (now %s)") % fmt_num(now)
             parts.append(u"%s %s %s%s" % (pretty(leaf), COND_OPS[op], num, have))
             if len(parts) == 2:
                 break
@@ -1008,10 +1016,23 @@ init 999 python hide:
 
     JOURNAL = []
 
-    def log_choice(rv, notes):
+    def log_choice(rv, notes, rolled):
         if rv not in notes:
             return
         here, caption, h = notes[rv]
+        try:
+            caption = renpy.substitute(caption)
+        except Exception:
+            pass
+        if rolled:
+            for i, row in enumerate(JOURNAL):
+                if row[0][0] == here:
+                    del JOURNAL[:i]
+                    if JOURNAL[0][3] > 1:
+                        JOURNAL[0][3] -= 1
+                    else:
+                        del JOURNAL[0]
+                    break
         line = markup(h) if h else u""
         key = (here, rv)
         if JOURNAL and JOURNAL[0][0] == key:
@@ -1023,24 +1044,39 @@ init 999 python hide:
     def journal_rows():
         return [(caption, line, n) for key, caption, line, n in JOURNAL]
 
-    def hinted(fn):
+    def hinted(fn, name):
         def run(items, *args, **kwargs):
             notes = {}
             try:
                 items = hint_items(items, notes)
             except Exception:
                 pass
+            try:
+                rolled = bool(renpy.in_rollback())
+            except Exception:
+                rolled = False
             rv = fn(items, *args, **kwargs)
             try:
-                log_choice(rv, notes)
+                log_choice(rv, notes, rolled)
             except Exception:
                 pass
             return rv
+        try:
+            run.__qualname__ = name
+        except Exception:
+            pass
+        try:
+            run.__name__ = name
+        except Exception:
+            try:
+                run.__name__ = name.encode("ascii")
+            except Exception:
+                pass
         return run
 
-    store.menu = hinted(store.menu)
+    store.menu = hinted(store.menu, "menu")
     if callable(getattr(store, "nvl_menu", None)):
-        store.nvl_menu = hinted(store.nvl_menu)
+        store.nvl_menu = hinted(store.nvl_menu, "nvl_menu")
     store._pd_choice_hints_for = hints_for
     if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
         config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
@@ -1090,11 +1126,11 @@ init 999 python hide:
         if total > 0:
             hit = [t for t in marks if cur < t <= new]
             if hit:
-                return (u" (порог %g)" if ru else u" (threshold %g)") % max(hit)
+                return (u" (порог %s)" if ru else u" (threshold %s)") % fmt_num(max(hit))
         else:
             hit = [t for t in marks if new < t <= cur]
             if hit:
-                return (u" (ниже %g)" if ru else u" (below %g)") % min(hit)
+                return (u" (ниже %s)" if ru else u" (below %s)") % fmt_num(min(hit))
         return u""
 
     def next_mark(name, val):
@@ -1177,7 +1213,7 @@ init 999 python hide:
                     nxt = next_mark(name, val)
             if isinstance(val, bool) or not isinstance(val, (int, float)):
                 continue
-            rows.append((pretty(name), (u"%g" % val), None if nxt is None else u"%g" % nxt))
+            rows.append((pretty(name), fmt_num(val), None if nxt is None else fmt_num(nxt)))
             if len(rows) >= 14:
                 break
         return rows
@@ -1257,12 +1293,12 @@ init 999 python hide:
                 continue
             leaf = key if "[" in name else name.split(".")[-1]
             nxt = None if "[" in name else next_mark(name, val)
-            rows.append((name, pretty(leaf), u"%g" % val, nxt))
+            rows.append((name, pretty(leaf), fmt_num(val), nxt))
         # Same label twice (pc.hp and pc.max_hp both read "HP"): add the variable.
         seen = {}
         for row in rows:
             seen[row[1]] = seen.get(row[1], 0) + 1
-        return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v, None if t is None else u"%g" % t, t)
+        return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v, None if t is None else fmt_num(t), t)
                 for n, l, v, t in rows]
 
     MONEY_NAME = re.compile(r"^(money|cash|gold|coins?|dollars?|credits?|funds|wallet)$|_(money|cash|gold|coins)$|^(money|cash|gold)_", re.I)
@@ -1686,12 +1722,15 @@ init 999 python hide:
 
 
     # Report to project-desktop that the mod loaded and on which engine.
+    menus = choices = 0
     try:
-        menus = choices = 0
         for node in script.all_stmts:
             if isinstance(node, ast.Menu):
                 menus += 1
                 choices += sum(1 for item in node.items if item[2] is not None)
+    except Exception:
+        pass
+    try:
         with io.open(mod_path(".status"), "w", encoding="utf-8") as f:
             f.write(u"ok %s menus=%d choices=%d" % (getattr(renpy, "version_only", ""), menus, choices))
     except Exception:
@@ -2002,20 +2041,20 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None,
             text pd_val style "pd_head" size 18 color pd_color min_width 110 yalign 0.5
           hbox:
             spacing 8
-            for pd_d in pd_steps:
-                textbutton ("%+d" % pd_d):
-                    style "pd_button"
-                    padding (10, 5)
-                    action Function(_pd_cheat_add, pd_name, pd_d)
-                    text_color ("#ef8a8a" if pd_d < 0 else "#8fe0b0")
-                    text_hover_color "#ffffff"
-                    yalign 0.5
             if pd_next is not None:
                 textbutton (_pd_ui("до порога ", "to ") + pd_next):
                     style "pd_button"
                     padding (10, 5)
                     action Function(_pd_cheat_set, pd_name, pd_target)
                     text_color "#ffd23f"
+                    text_hover_color "#ffffff"
+                    yalign 0.5
+            for pd_d in pd_steps:
+                textbutton ("%+d" % pd_d):
+                    style "pd_button"
+                    padding (10, 5)
+                    action Function(_pd_cheat_add, pd_name, pd_d)
+                    text_color ("#ef8a8a" if pd_d < 0 else "#8fe0b0")
                     text_hover_color "#ffffff"
                     yalign 0.5
 

@@ -2948,7 +2948,7 @@ function drawerKeys(e) {
   if (e.key === "Escape") { closeGameDrawer(); return; }
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
   if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".lt-confirm-overlay")) return;
-  const id = Number(document.querySelector(".lt-drawer")?.dataset.appid);
+  const id = Number(document.querySelector(".lt-drawer")?.dataset.drawerApp);
   if (!id) return;
   e.preventDefault();
   drawerStep(id, e.key === "ArrowLeft" ? -1 : 1);
@@ -2961,7 +2961,7 @@ async function openGameDrawer(appId, stepping = false) {
   const wrap = document.createElement("div");
   wrap.className = `lt-drawer-wrap${stepping ? " is-step" : ""}`;
   wrap.innerHTML = `<div class="lt-drawer-scrim"></div>
-    <aside class="lt-drawer" role="dialog" aria-label="${esc(gameName(appId))}" data-appid="${appId}">
+    <aside class="lt-drawer" role="dialog" aria-label="${esc(gameName(appId))}" data-drawer-app="${appId}">
       ${pos >= 0 && drawerOrder.length > 1 ? `<div class="lt-drawer-nav">
         <button class="lt-btn lt-btn-ghost" data-dr-step="-1" title="Предыдущая игра (←)" ${pos === 0 ? "disabled" : ""}>${UI_ICONS.chevL}</button>
         <span>${pos + 1} из ${drawerOrder.length}</span>
