@@ -4276,3 +4276,18 @@ select.fsel-native { display: none !important; }
 .board-quick .qf-chip.zero:not(.on) { opacity: .55; }
 .board-quick .qf-chip.zero:not(.on) .n { background: none; }
 .board-col.collapsed .cnt-of { display: none; }
+
+/* Titles: search and team dubbing progress */
+.tl-search.board-search { min-width: 230px; height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background-color: rgba(255, 255, 255, .045); }
+.tl-search.board-search:focus-within { border-color: rgba(var(--fire-rgb), .45); background-color: rgba(255, 255, 255, .06); }
+.af-prog, .tl-spot-prog, .tt-prog { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tl-prog-seg { flex: 1; display: flex; gap: 3px; min-width: 40px; }
+.tl-prog-seg i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .1); }
+.tl-prog-seg i.on { background: var(--s-done); }
+.tl-prog-bar { flex: 1; min-width: 40px; height: 4px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, .1); }
+.tl-prog-bar i { display: block; height: 100%; background: var(--s-done); }
+.af-prog small, .tl-spot-prog small, .tt-prog small { flex: none; font-size: 11px; font-weight: 600; white-space: nowrap; color: var(--ink-dim); }
+.af-prog small b, .tl-spot-prog small b, .tt-prog small b { color: var(--ink); font-weight: 800; }
+.tl-spot-stats .tl-spot-prog { min-width: 170px; }
+.tl-spot-stats .tl-spot-prog small { color: rgba(241, 235, 230, .7); }
+.tt-prog { min-width: 130px; }

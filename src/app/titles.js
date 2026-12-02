@@ -60,7 +60,9 @@ const TABLE_SORTS = {
   name: (a, b) => a.name.localeCompare(b.name, "ru"),
   votes: (a, b) => voteActivity(b) - voteActivity(a),
   approval: (a, b) => (approvalPct(b) ?? -1) - (approvalPct(a) ?? -1),
+  dub: (a, b) => dubShare(b) - dubShare(a) || (b.reports_total || 0) - (a.reports_total || 0),
 };
+function dubShare(t) { return t.reports_total ? (t.reports_done || 0) / t.reports_total : -1; }
 let tableSort = "rank";
 
 function detailCellsHtml(det) {
@@ -73,6 +75,23 @@ function detailCellsHtml(det) {
     <td class="tt-num">${det && episodesText(det) ? esc(episodesText(det)) : dash}</td>
     <td class="tt-studio">${det && det.studio ? esc(det.studio) : dash}</td>
     <td class="tt-genres">${genres ? genres.slice(0, 3).map(g => `<span class="tt-genre">${esc(g)}</span>`).join("") + (genres.length > 3 ? `<span class="tt-dim">+${genres.length - 3}</span>` : "") : dash}</td>`;
+}
+
+function seriesWord(n) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return "серия";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "серии";
+  return "серий";
+}
+
+function dubProgressHtml(t, cls = "af-prog") {
+  const total = Number(t.reports_total) || 0;
+  if (!total) return "";
+  const done = Math.min(Number(t.reports_done) || 0, total);
+  const segs = total <= 26
+    ? `<span class="tl-prog-seg">${Array.from({ length: total }, (_, i) => `<i${i < done ? ` class="on"` : ""}></i>`).join("")}</span>`
+    : `<span class="tl-prog-bar"><i style="width:${Math.round(done / total * 100)}%"></i></span>`;
+  return `<div class="${cls}" title="Готово ${done} из ${total} ${seriesWord(total)} в работе у команды">${segs}<small><b>${done}/${total}</b> ${done === total ? "всё готово" : "готово"}</small></div>`;
 }
 
 function approvalCellHtml(t) {
@@ -100,6 +119,7 @@ function titleRowHtml(t, rank) {
         </div>
       </td>
       ${detailCellsHtml(det)}
+      <td class="tt-dub">${dubProgressHtml(t, "tt-prog") || `<span class="tt-dim">—</span>`}</td>
       <td class="tt-approval-cell">${approvalCellHtml(t)}</td>
       <td class="tt-vote">
         <div class="vote-actions tt-vote-actions">
@@ -122,7 +142,7 @@ function titlesTableHtml(titles) {
       <table class="tt-table">
         <thead><tr>
           ${th("rank", "#", "tt-rank")}${th("name", "Тайтл")}${th(null, "Формат")}${th(null, "Эп.", "tt-num")}
-          ${th(null, "Студия")}${th(null, "Жанры")}${th("approval", "Одобрение")}${th("votes", "Голос")}
+          ${th(null, "Студия")}${th(null, "Жанры")}${th("dub", "Озвучка")}${th("approval", "Одобрение")}${th("votes", "Голос")}
         </tr></thead>
         <tbody>${rows.map(t => titleRowHtml(t, rankOf.get(t.id))).join("")}</tbody>
       </table>
@@ -177,6 +197,7 @@ function heroBodyHtml(t, seasonName) {
       <div class="tl-spot-stats">
         ${eps ? `<span>${HERO_ICONS.play}${esc(eps)} эп.</span>` : ""}
         ${det && det.status_label ? `<span>${HERO_ICONS.flame}${esc(det.status_label)}</span>` : ""}
+        ${dubProgressHtml(t, "tl-spot-prog")}
       </div>
       <div class="tl-spot-actions vote-actions">
         <button class="btn primary tl-hero-like${t.my_vote === 1 ? " on-like" : ""}" data-vote-title="${t.id}" data-vote-choice="1">${LIKE_ICON}Нравится <span>${t.likes}</span></button>
@@ -239,6 +260,7 @@ function voteCardHtml(t, rank, isLeader, showWork = true) {
       <div class="af-body">
         <h3 class="af-name">${esc(t.name)}</h3>
         <div class="af-meta" data-card-meta="${t.id}">${esc(cardMetaText(detailsCache.get(t.id)))}</div>
+        ${dubProgressHtml(t)}
         <div class="af-votes${thin ? " thin" : ""}" title="${esc(barTitle)}">
           <span class="af-bar"><i style="width:${pct ?? 0}%"></i></span>
           <div class="vote-actions af-acts">
@@ -390,9 +412,13 @@ function toolbarHtml() {
     const n = currentTitles.filter(f.test).length;
     return `<button type="button" class="tl-filter${titlesFilter === key ? " on" : ""}" data-titles-filter="${key}">${f.label}<span>${n}</span></button>`;
   }).join("");
-  const sorts = [["rank", "по рейтингу"], ["votes", "по голосам"], ["approval", "по одобрению"], ["name", "по названию"]];
+  const sorts = [["rank", "по рейтингу"], ["votes", "по голосам"], ["approval", "по одобрению"], ["dub", "по озвучке"], ["name", "по названию"]];
   return `
     <div class="tl-toolbar">
+      <label class="board-search tl-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+        <input type="search" data-titles-search placeholder="Название или оригинал" value="${esc(titlesQuery)}" autocomplete="off" aria-label="Поиск тайтла">
+      </label>
       <div class="tl-filters">${chips}</div>
       <label class="tl-sort">Сортировка
         <select data-titles-sort-select>${sorts.map(([k, l]) => `<option value="${k}"${tableSort === k ? " selected" : ""}>${l}</option>`).join("")}</select>
@@ -400,15 +426,24 @@ function toolbarHtml() {
     </div>`;
 }
 
+let titlesQuery = "";
+
+function matchesQuery(t) {
+  const q = titlesQuery.trim().toLowerCase().split("ё").join("е");
+  if (!q) return true;
+  const det = detailsCache.get(t.id);
+  return [t.name, det && det.name_original].some(s => String(s || "").toLowerCase().split("ё").join("е").includes(q));
+}
+
 function visibleTitles() {
   const f = FILTERS[titlesFilter] || FILTERS.all;
-  return currentTitles.filter(f.test).sort(TABLE_SORTS[tableSort] || TABLE_SORTS.rank);
+  return currentTitles.filter(t => f.test(t) && matchesQuery(t)).sort(TABLE_SORTS[tableSort] || TABLE_SORTS.rank);
 }
 
 function renderTitlesBody(wrap) {
   const view = getView();
   const shown = visibleTitles();
-  const empty = `<div class="tl-empty">Под этот фильтр тайтлов нет.</div>`;
+  const empty = `<div class="tl-empty">${titlesQuery.trim() ? `По запросу «${esc(titlesQuery.trim())}» тайтлов нет.` : "Под этот фильтр тайтлов нет."}</div>`;
   const ranked = currentTitles.slice().sort(TABLE_SORTS.rank);
   const rankOf = new Map(ranked.map((t, i) => [t.id, i + 1]));
   const leader = leaderOf(currentTitles);
@@ -432,6 +467,19 @@ function renderTitlesBody(wrap) {
     tableSort = e.target.value;
     renderTitlesBody(wrap);
   });
+  const search = wrap.querySelector("[data-titles-search]");
+  if (search) {
+    let timer = null;
+    search.addEventListener("input", () => {
+      clearTimeout(timer); // DevSkim: ignore DS172411
+      timer = setTimeout(() => { // DevSkim: ignore DS172411
+        titlesQuery = search.value;
+        renderTitlesBody(wrap);
+        const again = wrap.querySelector("[data-titles-search]");
+        if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+      }, 160);
+    });
+  }
   wireVoteButtons(wrap);
   wireHero(wrap, currentTitles, currentSeasonName);
   wrap.querySelectorAll("[data-titles-sort]").forEach(th => {
@@ -515,6 +563,7 @@ function renderTitlesForSeason(seasons) {
     currentTitles = d.titles;
     currentSeasonName = (seasons.find(x => x.id === seasonId) || {}).name || "";
     titlesFilter = "all";
+    titlesQuery = "";
     renderTitlesBody(wrap);
   }).catch(e => {
     const wrap = $("#titles-grid");
