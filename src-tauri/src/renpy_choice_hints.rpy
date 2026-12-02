@@ -20,6 +20,7 @@ init 999 python hide:
 
     DELTA = re.compile(r'^\s*\$?\s*([A-Za-z_][\w\.]*)\s*([-+])=\s*(.+?)\s*$')
     ASSIGN = re.compile(r'^\s*\$?\s*([A-Za-z_]\w*)\s*=\s*(.+?)\s*$')
+    ASSIGN_ANY = re.compile(r'^\s*\$?\s*([A-Za-z_][\w\.]*)\s*=(?!=)')
     NUM = re.compile(r'^\d+(?:\.\d+)?$')
     NUM_ANY = re.compile(r'^-?\d+(?:\.\d+)?$')
     STR_LIT = re.compile(r'^(["\']).*\1$')
@@ -44,8 +45,13 @@ init 999 python hide:
     CALL_NEG = re.compile(r'(sub|dec|lower|remove|take|minus|down|lose|reduce)', re.I)
     CALL_STEM_SKIP = ("", "rel", "relation", "relationship", "stat", "stats", "points", "point", "var", "value", "set")
     # mq_z_1.advance(), sq_f_1.go_to_step(3), quest.complete()
-    QUEST = re.compile(r'\b(?:mq|sq|quest|mission|task)\w*\.(?:advance|go_to_step|complete|finish|next)\(', re.I)
-    QUEST_WORD = u"квест:"
+    QUEST = re.compile(r'\b((?:mq|sq|quest|mission|task)\w*)\.(advance|go_to_step|complete|finish|next)\(', re.I)
+    QUEST_WORD = u"продвигает квест"
+    QUEST_DONE_WORD = u"завершает квест"
+    COIN_WORD = u"монет"
+    CASH_WORD = u"денег"
+    DEV_CODE = re.compile(r'\s*\((?:d|ep?|v|ch|s)\d+[\w ]*\)\s*$', re.I)
+    NOTE_DELTA = re.compile(u'^([^+\\-−\\d][^+\\-−]{0,29}?)\\s*([+\\-−])\\s*(\\d+)\\s*$')
     # Where a branch leads, judged by the label names the author used.
     LEWD = re.compile(r'(?:^|_)(lewd|sex|nsfw|h_?scene|xxx|bj|blowjob|fuck)(?:_|\d|$)', re.I)
     # Game endings only: "harem_ending" or "visit_igor_ending" just close a scene.
@@ -218,7 +224,7 @@ init 999 python hide:
         if ru and low in PRETTY:
             return PRETTY[low]
         if "money" in low or "cash" in low:
-            return PRETTY["money"] if ru else u"money"
+            return PRETTY["money"] if ru else u"Money"
         base = SUFFIX.sub("", PREFIX.sub("", leaf)) or leaf
         words = re.sub(r'([a-z])([A-Z])', r'\1 \2', base).replace("_", " ").split()
         if not words:
@@ -235,6 +241,8 @@ init 999 python hide:
         if points:
             words = words[:-1]
         if not ru:
+            if len(words) > 1 and words[0].lower() in MC_TOKENS:
+                words = words[1:]
             out = u" ".join(words)
             out = out[:1].upper() + out[1:] if out.islower() else out
             return out + (u" (points)" if points else u"")
@@ -588,6 +596,50 @@ init 999 python hide:
         if hint not in out:
             out.append(hint)
 
+    def wallet_word(leaf):
+        low = leaf.lower()
+        ru = russian()
+        if "gold" in low:
+            return GOLD_WORD if ru else u"Gold"
+        if "coin" in low:
+            return COIN_WORD if ru else u"Coins"
+        return CASH_WORD if ru else u"Money"
+
+    def currency_word(kind):
+        if not money_names:
+            collect_money()
+        for name in money_names[1:]:
+            holder, key, val = resolve(name)
+            if holder is not None and isinstance(val, (int, float)) and not isinstance(val, bool):
+                return wallet_word(name.split(".")[-1])
+        return wallet_word(kind)
+
+    def quest_title(obj):
+        q = store_ns.get(obj)
+        if q is None or isinstance(q, (text_type, str, int, float)):
+            return None
+        for attr in ("title", "caption", "display_name", "name", "label"):
+            try:
+                v = getattr(q, attr, None)
+            except Exception:
+                continue
+            if isinstance(v, (text_type, str)) and v.strip() and not re.match(r'^[a-z0-9_]+$', v.strip()):
+                v = re.sub(r'\{[^}]*\}', '', tr(v.strip()))
+                return v if len(v) <= 40 else v[:38] + u"…"
+        return None
+
+    def quest_hint(obj, verb):
+        ru = russian()
+        done = verb in ("complete", "finish")
+        if ru:
+            word = QUEST_DONE_WORD if done else QUEST_WORD
+        else:
+            word = u"completes a quest" if done else u"advances a quest"
+        title = quest_title(obj)
+        if title:
+            word = word + u" «" + title + u"»"
+        return (word, u"#7ab8f0")
+
     def fmt_num(v):
         try:
             if v == int(v):
@@ -667,7 +719,7 @@ init 999 python hide:
             mm = MONEY.search(s)
             if mm:
                 gain = mm.group(1).lower() in ("give", "add", "gain")
-                out.num("$gold", GOLD_WORD, int(mm.group(3)) * (1 if gain else -1))
+                out.num(u"$money", currency_word(mm.group(2)), int(mm.group(3)) * (1 if gain else -1))
                 continue
             ma = ACHIEVE.search(s)
             if ma and not ACHIEVE_NOT.match(ma.group(1).split(".")[-1]):
@@ -680,6 +732,11 @@ init 999 python hide:
                 text = mn.group(2)
                 if NOTIFY_KEEP.search(text):
                     text = tr(text)
+                    md = NOTE_DELTA.match(text)
+                    if md:
+                        who = md.group(1).strip().rstrip(u":")
+                        out.num(u"note:" + who.lower(), who, int(md.group(3)) * (-1 if md.group(2) in u"-−" else 1))
+                        continue
                     if re.search(u'[-−]\\s*\\d', text):
                         color = BADC
                     elif re.search(u'\\+\\s*\\d', text):
@@ -688,8 +745,9 @@ init 999 python hide:
                         color = u"#c9a8f0"
                     add(out, (text if len(text) <= 48 else text[:46] + u"…", color))
                 continue
-            if QUEST.search(s):
-                add(out, (QUEST_WORD, u"#7ab8f0"))
+            mq = QUEST.search(s)
+            if mq:
+                add(out, quest_hint(mq.group(1), mq.group(2).lower()))
                 continue
             ml = LATER.match(s)
             if ml:
@@ -720,7 +778,7 @@ init 999 python hide:
                 continue  # "+= 0" placeholders change nothing
             if not amount and not re.search(r'money|gold|cash|hp|food', leaf, re.I):
                 continue  # "x += amount" says nothing useful
-            label = pretty(leaf)
+            label = wallet_word(leaf) if WALLET.match(leaf) else pretty(leaf)
             if amount:
                 value = float(amount) if "." in amount else int(amount)
                 keyed = m.re is KEYED
@@ -787,9 +845,12 @@ init 999 python hide:
         # nothing, so those stay a plain "достижение".
         for a in ach_objects():
             if a[2] == name and a[1]:
-                return tr(a[1])
+                t = re.sub(r'\s{2,}', u" ", DEV_CODE.sub(u"", tr(a[1]))).strip()
+                if t:
+                    return t
         t = re.sub(r'^(ach(ievement)?|img|v\d+|ep?\d+|s\d+)_', '', name, flags=re.I)
         t = re.sub(r'(_\d+)+$', '', t).replace("_", " ").strip()
+        t = re.sub(r'\s{2,}', u" ", DEV_CODE.sub(u"", t)).strip()
         if not re.search(r'[A-Za-z]{3}', t):
             return None
         return t[:1].upper() + t[1:].lower()
@@ -919,7 +980,7 @@ init 999 python hide:
         return bool(getattr(store.persistent, name, None)) if getattr(store.persistent, name, None) is not None else default
 
     def fmt(hints, locked=None):
-        return u"  {size=-6}" + markup(hints, locked) + u"{/size}"
+        return u"  {size=-6}{font=DejaVuSans.ttf}" + markup(hints, locked) + u"{/font}{/size}"
 
     def markup(hints, locked=None):
         if opt("pd_hints_compact"):
@@ -930,7 +991,7 @@ init 999 python hide:
         if locked:
             hints = list(hints) + [(locked, u"#9a9a9a")]
         if not russian():
-            en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", QUEST_WORD: u"quest:",
+            en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", COIN_WORD: u"coins", CASH_WORD: u"money",
                   LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", CHOSEN_WORD: u"chosen before",
                   LOCK_WORD: u"needs", LOCK_ANY: u"locked",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
@@ -946,24 +1007,163 @@ init 999 python hide:
     CHOSEN_WORD = u"выбирали"
     CHOSEN_COLOR = u"#8c8c8c"
 
+    LOCK_REASONS = {
+        "done": (u"уже было", u"already done"),
+        "unlock": (u"ещё не открыто", u"not unlocked yet"),
+        "later": (u"позже по сюжету", u"later in the story"),
+        "passed": (u"этот момент прошёл", u"this moment has passed"),
+        "time": (u"в другое время", u"at another time"),
+        "setting": (u"включается в настройках игры", u"turn it on in the game settings"),
+        "quest": (u"нужен активный квест", u"needs an active quest"),
+        "item": (u"нужен предмет", u"needs an item"),
+    }
+    NUM_ATOM = re.compile(r'^([A-Za-z_][\w\.]*)\s*(>=|<=|==|!=|>|<)\s*(-?\d+(?:\.\d+)?)$')
+    FLAG_ON = re.compile(r'^([A-Za-z_][\w\.]*)(?:\s*(?:==|is)\s*True)?$')
+    FLAG_OFF = re.compile(r'^(?:not\s+([A-Za-z_][\w\.]*)|([A-Za-z_][\w\.]*)\s*(?:==|is)\s*(?:False|None))$')
+    QUEST_ON = re.compile(r'\.(?:is_)?(?:active|started)(?:\(\))?(?:\s*(?:==|is)\s*True)?$', re.I)
+    VAR_ATOM = re.compile(r'^([A-Za-z_][\w\.]*)\s*(>=|<=|==|!=|>|<)\s*(?!True$|False$|None$)([A-Za-z_][\w\.]*)$')
+    IN_ATOM = re.compile(r'^([A-Za-z_][\w\.]*)\s+in\s+[\(\[]\s*(-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)*)\s*,?\s*[\)\]]$')
+    TIME_NAME = re.compile(r'time|day_?night|hour|week_?day|^days?$|period', re.I)
+    ITEM_NAME = re.compile(r'inventory|has_item|\bitems?\b|backpack', re.I)
+
+    def balanced(s):
+        depth = 0
+        for ch in s:
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+                if depth < 0:
+                    return False
+        return depth == 0
+
+    def split_and(cond):
+        s = cond.strip()
+        while s.startswith("(") and s.endswith(")") and balanced(s[1:-1]):
+            s = s[1:-1].strip()
+        parts, buf, depth, i = [], [], 0, 0
+        while i < len(s):
+            ch = s[i]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            if depth == 0 and s.startswith(" or ", i):
+                return None
+            if depth == 0 and s.startswith(" and ", i):
+                parts.append(u"".join(buf))
+                buf = []
+                i += 5
+                continue
+            buf.append(ch)
+            i += 1
+        parts.append(u"".join(buf))
+        if len(parts) == 1:
+            return [parts[0].strip()]
+        out = []
+        for p in parts:
+            sub = split_and(p)
+            out.extend(sub if sub is not None else [p.strip()])
+        return out
+
+    def atom_ok(atom):
+        try:
+            return bool(eval(renpy.python.py_compile(atom, "eval"), store_ns))
+        except Exception:
+            return None
+
+    def readable_stat(leaf):
+        return not (SKIP_NAME.search(leaf) or re.search(r'idx|page|stage|step|flag|state', leaf, re.I))
+
+    def lock_reason(atom, ru):
+        if "persistent." in atom:
+            return "setting", None
+        if QUEST_ON.search(atom):
+            return "quest", None
+        if FLAG_OFF.match(atom):
+            return "done", None
+        if FLAG_ON.match(atom):
+            return "unlock", None
+        mi = IN_ATOM.match(atom)
+        if mi:
+            now = stat_value(mi.group(1))
+            vals = [float(v) for v in mi.group(2).split(",")]
+            if now is None or TIME_NAME.search(mi.group(1).split(".")[-1]):
+                return ("time", None) if TIME_NAME.search(mi.group(1).split(".")[-1]) else (None, None)
+            if now < min(vals):
+                return "later", None
+            if now > max(vals):
+                return "passed", None
+            return None, None
+        m = NUM_ATOM.match(atom) or VAR_ATOM.match(atom)
+        if m:
+            name, op, num = m.group(1), m.group(2), m.group(3)
+            if not NUM_ANY.match(num):
+                rhs = stat_value(num)
+                if rhs is None:
+                    return None, None
+                num = fmt_num(rhs)
+            leaf = name.split(".")[-1]
+            need = float(num)
+            now = stat_value(name)
+            if TIME_NAME.search(leaf):
+                return "time", None
+            readable = readable_stat(leaf)
+            if not readable or (op in ("==", "!=") and need in (0, 1)):
+                if need == 0 and op in ("==", "<="):
+                    return "done", None
+                if (need == 0 and op in (">", "!=")) or (need == 1 and op in ("==", ">=")):
+                    return "unlock", None
+            if readable:
+                have = u"" if now is None else (u" (сейчас %s)" if ru else u" (now %s)") % fmt_num(now)
+                what = money_label(name) if WALLET.match(leaf) else pretty(leaf)
+                return "stat", u"%s %s %s%s" % (what, COND_OPS[op], num, have)
+            if now is None:
+                return None, None
+            if now < need and op in (">=", ">", "=="):
+                return "later", None
+            if now > need and op in ("<=", "<", "=="):
+                return "passed", None
+            return None, None
+        if ITEM_NAME.search(atom):
+            return "item", None
+        return None, None
+
     def lock_text(cond):
         # "anna_rel >= 5 and money > 100" -> "нужно: Анна ≥ 5, деньги > 100"
         ru = russian()
-        parts = []
-        for name, op, num in COND_CMP.findall(cond or ""):
-            leaf = name.split(".")[-1]
-            if SKIP_NAME.search(leaf) or re.search(r'idx|page|stage|step|flag|state', leaf, re.I):
-                continue  # quest stages and counters mean nothing to the player
-            now = stat_value(name)
-            if now is not None and COND_TEST[op](now, int(num)):
+        atoms = split_and(cond or u"")
+        if atoms is None:
+            parts = []
+            for name, op, num in COND_CMP.findall(cond or ""):
+                leaf = name.split(".")[-1]
+                if not readable_stat(leaf):
+                    continue
+                now = stat_value(name)
+                if now is not None and COND_TEST[op](now, int(num)):
+                    continue
+                have = u"" if now is None else (u" (сейчас %s)" if ru else u" (now %s)") % fmt_num(now)
+                parts.append(u"%s %s %s%s" % (pretty(leaf), COND_OPS[op], num, have))
+                if len(parts) == 2:
+                    break
+            if not parts:
+                return LOCK_ANY if ru else u"locked"
+            return (LOCK_WORD if ru else u"needs") + u": " + (u" или " if ru else u" or ").join(parts)
+        needs, reasons = [], []
+        for atom in atoms:
+            if atom_ok(atom) is True:
                 continue
-            have = u"" if now is None else (u" (сейчас %s)" if ru else u" (now %s)") % fmt_num(now)
-            parts.append(u"%s %s %s%s" % (pretty(leaf), COND_OPS[op], num, have))
-            if len(parts) == 2:
-                break
-        if not parts:
-            return LOCK_ANY if ru else u"locked"
-        return (LOCK_WORD if ru else u"needs") + u": " + u", ".join(parts)
+            kind, text = lock_reason(atom, ru)
+            if kind == "stat":
+                if len(needs) < 2:
+                    needs.append(text)
+            elif kind and kind not in reasons:
+                reasons.append(kind)
+        if needs:
+            return (LOCK_WORD if ru else u"needs") + u": " + u", ".join(needs)
+        if reasons:
+            return LOCK_REASONS[reasons[0]][0 if ru else 1]
+        return LOCK_ANY if ru else u"locked"
 
     game_disabled = [bool(getattr(config, "menu_include_disabled", False))]
 
@@ -1084,6 +1284,8 @@ init 999 python hide:
     THRESH = {}
     THRESH_READY = []
 
+    LOWER_MARKS = set()
+
     def thresholds():
         if THRESH_READY:
             return THRESH
@@ -1103,7 +1305,11 @@ init 999 python hide:
                 if op in ("==", "!=") or SKIP_NAME.search(name.split(".")[-1]):
                     continue
                 n = int(num)
-                found.setdefault(name, set()).add(n + 1 if op in (">", "<=") else n)
+                upper = op in (">", "<=")
+                mark = n + 1 if upper else n
+                found.setdefault(name, set()).add(mark)
+                if not upper:
+                    LOWER_MARKS.add((name, mark))
         for name, marks in found.items():
             THRESH[name] = sorted(marks)
         return THRESH
@@ -1130,7 +1336,10 @@ init 999 python hide:
         else:
             hit = [t for t in marks if new < t <= cur]
             if hit:
-                return (u" (ниже %s)" if ru else u" (below %s)") % fmt_num(min(hit))
+                t = min(hit)
+                if (var, t) in LOWER_MARKS or t != int(t):
+                    return (u" (ниже %s)" if ru else u" (below %s)") % fmt_num(t)
+                return u" (≤ %s)" % fmt_num(t - 1)
         return u""
 
     def next_mark(name, val):
@@ -1203,6 +1412,8 @@ init 999 python hide:
         rows = []
         for name in stat_names:
             nxt = None
+            if MONEY_NAME.search(name.split(".")[-1].split("[")[-1].rstrip("]")):
+                continue
             if "[" in name:
                 var, key = name[:-1].split("[", 1)
                 val = (store_ns.get(var) or {}).get(key)
@@ -1298,23 +1509,79 @@ init 999 python hide:
         seen = {}
         for row in rows:
             seen[row[1]] = seen.get(row[1], 0) + 1
-        return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v, None if t is None else fmt_num(t), t)
+        return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v, None if t is None else fmt_num(t), t, was_text(n))
                 for n, l, v, t in rows]
 
     MONEY_NAME = re.compile(r"^(money|cash|gold|coins?|dollars?|credits?|funds|wallet)$|_(money|cash|gold|coins)$|^(money|cash|gold)_", re.I)
+    WALLET = re.compile(r'^(?:(?:mc|player|pc|hero|my|main|total|current|your|p)_)?(money|cash|gold|coins?|dollars?|credits?|funds|wallet)$', re.I)
+    money_names = []
+
+    def collect_money():
+        counts = {}
+        try:
+            for node in script.all_stmts:
+                if not isinstance(node, ast.Python):
+                    continue
+                for line in node.code.source.splitlines():
+                    m = DELTA.match(line) or SELF.match(line) or ASSIGN_ANY.match(line)
+                    if not m:
+                        continue
+                    n = m.group(1)
+                    if n.startswith("store."):
+                        n = n[6:]
+                    if n.startswith("self.") or n.count(".") > 1 or not WALLET.match(n.split(".")[-1]):
+                        continue
+                    counts[n] = counts.get(n, 0) + 1
+        except Exception:
+            pass
+        for name in list(store_ns.keys()):
+            if isinstance(name, (text_type, str)) and not name.startswith("_") and WALLET.match(name):
+                counts.setdefault(name, 0)
+        ranked = sorted(counts, key=lambda n: (-counts[n], len(n), n))
+        money_names.append(True)
+        money_names.extend(ranked)
+
+    def money_label(name):
+        leaf = name.split(".")[-1].lower()
+        if "gold" in leaf:
+            return ui_text(u"Золото", u"Gold")
+        if "coin" in leaf:
+            return ui_text(u"Монеты", u"Coins")
+        if "credit" in leaf:
+            return ui_text(u"Кредиты", u"Credits")
+        return ui_text(u"Деньги", u"Money")
 
     def money_rows():
+        if not money_names:
+            collect_money()
         rows = []
-        for name, val in list(store_ns.items()):
-            if isinstance(name, (text_type, str)) and not name.startswith("_") and MONEY_NAME.search(name) and isinstance(val, (int, float)) and not isinstance(val, bool):
-                rows.append((name, val))
-        rows.sort(key=lambda r: (len(r[0]), r[0]))
-        return [(n, (u"%d" % v) if float(v).is_integer() else (u"%.2f" % v)) for n, v in rows[:3]]
+        for name in money_names[1:]:
+            holder, key, val = resolve(name)
+            if holder is None or isinstance(val, bool) or not isinstance(val, (int, float)):
+                continue
+            rows.append((name, money_label(name), (u"%d" % val) if float(val).is_integer() else (u"%.2f" % val), was_text(name)))
+            if len(rows) == 3:
+                break
+        seen = {}
+        for row in rows:
+            seen[row[1]] = seen.get(row[1], 0) + 1
+        return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v, w) for n, l, v, w in rows]
+
+    CHEAT_ORIG = {}
+
+    def was_text(name):
+        if name not in CHEAT_ORIG:
+            return None
+        cur = resolve(name)[2]
+        if cur == CHEAT_ORIG[name]:
+            return None
+        return fmt_num(CHEAT_ORIG[name])
 
     def cheat_add(name, delta):
         holder, key, val = resolve(name)
         if holder is None or not isinstance(val, (int, float)):
             return
+        CHEAT_ORIG.setdefault(name, val)
         if hasattr(holder, "keys") and not isinstance(holder, type):
             holder[key] = val + delta
         else:
@@ -1327,13 +1594,38 @@ init 999 python hide:
             return
         cheat_add(name, target - val)
 
+    def cheat_undo():
+        for name, val in list(CHEAT_ORIG.items()):
+            holder, key, cur = resolve(name)
+            if holder is None:
+                continue
+            if hasattr(holder, "keys") and not isinstance(holder, type):
+                holder[key] = val
+            else:
+                setattr(holder, key, val)
+        CHEAT_ORIG.clear()
+        renpy.notify(ui_text(u"Значения возвращены", u"Values restored"))
+        renpy.restart_interaction()
+
+    def cheat_changed():
+        return sum(1 for name in CHEAT_ORIG if was_text(name) is not None)
+
+    try:
+        config.after_load_callbacks.append(CHEAT_ORIG.clear)
+    except Exception:
+        pass
+
     def cheat_console():
         config.console = True
         renpy.notify(ui_text(u"Консоль включена: Shift+O", u"Console on: Shift+O"))
 
     def cheat_skip():
-        _preferences.skip_unseen = True
-        renpy.notify(ui_text(u"Пропуск непрочитанного включён (Tab / Ctrl)", u"Skip unseen text on (Tab / Ctrl)"))
+        _preferences.skip_unseen = not _preferences.skip_unseen
+        if _preferences.skip_unseen:
+            renpy.notify(ui_text(u"Пропуск непрочитанного включён (Tab / Ctrl)", u"Skip unseen text on (Tab / Ctrl)"))
+        else:
+            renpy.notify(ui_text(u"Пропуск только прочитанного", u"Skip seen text only"))
+        renpy.restart_interaction()
 
     def cheat_gallery():
         # Galleries and replay rooms check "image seen" and "label seen".
@@ -1703,6 +1995,8 @@ init 999 python hide:
     store._pd_cheat_rows = cheat_rows
     store._pd_cheat_add = cheat_add
     store._pd_cheat_set = cheat_set
+    store._pd_cheat_undo = cheat_undo
+    store._pd_cheat_changed = cheat_changed
     store._pd_journal_rows = journal_rows
     store._pd_cheat_console = cheat_console
     store._pd_cheat_skip = cheat_skip
@@ -1783,7 +2077,8 @@ screen pd_stats_panel():
     zorder 190
     if _pd_opt("pd_stats_panel") and not _pd_opt("pd_choice_hints_off") and not renpy.get_screen("pd_menu"):
         $ pd_rows = _pd_stats_rows()
-        if pd_rows:
+        $ pd_money = _pd_money_rows()
+        if pd_rows or pd_money:
             frame:
                 style "pd_card"
                 background "#14101ce6"
@@ -1794,6 +2089,11 @@ screen pd_stats_panel():
                 vbox:
                     spacing 3
                     text _pd_ui("Параметры", "Stats") style "pd_dim"
+                    for pd_name, pd_label, pd_val, pd_was in pd_money:
+                        hbox:
+                            spacing 12
+                            text pd_label style "pd_text" size 15 xminimum 150
+                            text pd_val style "pd_text" size 15 color "#f0c75e"
                     for pd_label, pd_val, pd_next in pd_rows:
                         hbox:
                             spacing 12
@@ -1854,7 +2154,7 @@ screen pd_menu():
     zorder 200
     modal True
     style_prefix "pd"
-    default pd_tab = "where"
+    default pd_tab = ("where" if _pd_where_rows() is not None else "stats")
     key "K_ESCAPE" action Hide("pd_menu")
     key "mouseup_3" action Hide("pd_menu")
     add Solid("#00000088")
@@ -1971,12 +2271,12 @@ screen pd_tab_stats():
             mousewheel True
             scrollbars "vertical"
             side_spacing 8
-            for pd_name, pd_val in pd_money:
+            for pd_name, pd_label, pd_val, pd_was in pd_money:
                 frame:
                     style "pd_card"
                     xsize 318
                     vbox:
-                        text _pd_ui("Деньги", "Money") style "pd_dim" size 13
+                        text pd_label style "pd_dim" size 13
                         text pd_val style "pd_head" size 22 color "#f0c75e"
             for pd_label, pd_val, pd_next in pd_rows:
                 frame:
@@ -2028,7 +2328,7 @@ screen pd_tab_journal():
                             else:
                                 text _pd_ui("без заметных последствий", "no visible effect") style "pd_dim" size 13
 
-screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None, pd_target=None):
+screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None, pd_target=None, pd_was=None):
     frame:
         style "pd_card"
         xfill True
@@ -2038,7 +2338,9 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None,
           hbox:
             spacing 8
             text pd_label style "pd_text" size 16 min_width 300 yalign 0.5
-            text pd_val style "pd_head" size 18 color pd_color min_width 110 yalign 0.5
+            text pd_val style "pd_head" size 18 color pd_color min_width 70 yalign 0.5
+            if pd_was is not None:
+                text (_pd_ui("было ", "was ") + pd_was) style "pd_dim" size 13 yalign 0.5
           hbox:
             spacing 8
             if pd_next is not None:
@@ -2061,12 +2363,15 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None,
 screen pd_tab_cheats():
     $ pd_rows = _pd_cheat_rows()
     $ pd_money = _pd_money_rows()
+    $ pd_changed = _pd_cheat_changed()
     text _pd_ui("Меняют значения прямо в текущей игре. Перед этим лучше сохраниться.", "Change values in the current game. Save first.") style "pd_dim"
     hbox:
         spacing 8
         textbutton _pd_ui("Открыть галерею и повторы", "Unlock gallery and replays") style "pd_button" action Function(_pd_cheat_gallery)
-        textbutton _pd_ui("Пропуск непрочитанного", "Skip unread text") style "pd_button" action Function(_pd_cheat_skip)
+        textbutton _pd_ui("Пропуск непрочитанного", "Skip unread text") style "pd_button" action Function(_pd_cheat_skip) selected _preferences.skip_unseen
         textbutton _pd_ui("Консоль разработчика", "Developer console") style "pd_button" action Function(_pd_cheat_console)
+        if pd_changed:
+            textbutton (_pd_ui("Вернуть как было (%d)", "Undo changes (%d)") % pd_changed) style "pd_button" action Function(_pd_cheat_undo) text_color "#ffd23f"
     viewport:
         ysize 500
         mousewheel True
@@ -2075,10 +2380,10 @@ screen pd_tab_cheats():
         side_spacing 8
         vbox:
             spacing 6
-            for pd_name, pd_val in pd_money:
-                use pd_cheat_row(pd_name, _pd_ui("Деньги", "Money"), pd_val, (-1000, -100, 100, 1000, 10000), "#f0c75e")
-            for pd_name, pd_label, pd_val, pd_next, pd_target in pd_rows:
-                use pd_cheat_row(pd_name, pd_label, pd_val, (-10, -1, 1, 10), "#8fe0b0", pd_next, pd_target)
+            for pd_name, pd_label, pd_val, pd_was in pd_money:
+                use pd_cheat_row(pd_name, pd_label, pd_val, (-1000, -100, 100, 1000, 10000), "#f0c75e", None, None, pd_was)
+            for pd_name, pd_label, pd_val, pd_next, pd_target, pd_was in pd_rows:
+                use pd_cheat_row(pd_name, pd_label, pd_val, (-10, -1, 1, 10), "#8fe0b0", pd_next, pd_target, pd_was)
             if not pd_rows and not pd_money:
                 text _pd_ui("Изменяемых параметров не нашлось — остаётся консоль.", "No editable values found, use the console.") style "pd_dim"
 
