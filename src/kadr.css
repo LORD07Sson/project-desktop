@@ -2250,7 +2250,7 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .rd-tl-mark:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
 .rd-tl-acts { justify-self: end; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .rd-tl-mark { color: var(--ink-soft); border-color: var(--line-soft, rgba(255, 255, 255, .12)); background: transparent; }
-.rd-tl-ent:hover .rd-tl-mark { color: var(--accent, #a77bff); border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.rd-tl-mark:hover { color: var(--accent, #a77bff); border-color: color-mix(in srgb, currentColor 45%, transparent); background: color-mix(in srgb, currentColor 9%, transparent); }
 .rd-tl-remind { margin: 0; padding: 4px 12px; border: 1px solid var(--line-soft, rgba(255, 255, 255, .12)); border-radius: 99px; background: transparent; color: var(--ink-soft); font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; text-decoration: none !important; }
 .rd-tl-remind:hover { color: var(--accent, #a77bff); border-color: color-mix(in srgb, currentColor 45%, transparent); background: color-mix(in srgb, currentColor 9%, transparent); }
 .rd-tl-remind:disabled { opacity: .5; cursor: default; }
