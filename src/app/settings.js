@@ -1,6 +1,6 @@
 import brandLogoUrl from "../assets/brand-logo.png";
 
-import { invoke, listen } from "./tauri.js";
+import { invoke, listen, sendNotification } from "./tauri.js";
 import { state, can } from "./state.js";
 import { apiGet, askConfirm, openSheet, toast, dismissSheet, API_BASE } from "./api.js";
 import { $, esc } from "./utils.js";
@@ -89,9 +89,8 @@ async function openSettings() {
     chat: '<path d="M4 5h16v11H9l-5 4z"/>',
     chatmsg: '<path d="M3 5h13v9H7l-4 3zM8 17v1h9l4 3V9h-2"/>',
     due: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
-    price: '<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
-    gupdate: '<rect x="2.5" y="7" width="19" height="11" rx="4"/><path d="M7 11v3M5.5 12.5h3M15.5 12h.01M18 14h.01"/>',
     team: '<path d="M4 21h16M5 21v-7h14v7M12 14V9M9 5c0 1.7 1.3 3 3 3s3-1.3 3-3c0-1.2-3-3-3-3S9 3.8 9 5Z"/>',
+    parser: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
   };
   const TILES = [
     ["s-open-admin", "Админ-панель", "Доступ, заявки, система", '<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/>'],
@@ -210,6 +209,7 @@ async function openSettings() {
           <h3>Уведомления</h3><p class="st-lead">Всплывашки Windows — когда окно свёрнуто, в трее или за другими окнами. Колокольчик в шапке собирает всё в любом случае.</p>
           <div class="st-group">
             ${row(ICONS.bell, "Уведомления на рабочий стол", "Общий выключатель", sw("s-desktop-notify", desktopNotifyEnabled()), "windows всплывашки")}
+            ${row(ICONS.bell, "Пробное уведомление", "Отправить всплывашку прямо сейчас — проверить, что Windows их показывает", `<button type="button" class="btn" id="s-notify-test">Отправить</button>`, "проверить тест уведомление всплывашка windows фокусировка")}
           </div>
           <div class="st-group" id="st-kinds">
             <div class="st-group-h">Что показывать</div>
@@ -551,6 +551,7 @@ async function openSettings() {
   const body = overlay.querySelector("#st-body");
   const layout = overlay.querySelector(".st-layout");
   const MODE_KEY = "st-layout";
+  const SECTION_KEY = "st-last-section";
   let mode = "list";
   try { const saved = localStorage.getItem(MODE_KEY); if (saved === "tiles" || saved === "cards") mode = saved; } catch (_) {}
   const goHome = () => {
@@ -562,6 +563,7 @@ async function openSettings() {
     overlay.querySelectorAll(".st-sec").forEach(sec => sec.classList.toggle("on", sec.id === id));
     overlay.querySelectorAll(".st-nav-btn[data-st-go]").forEach(b => b.classList.toggle("on", b.dataset.stGo === id));
     body.scrollTop = 0;
+    try { localStorage.setItem(SECTION_KEY, id); } catch (_) {}
   };
   const applyMode = (next, save = true) => {
     mode = next;
@@ -607,6 +609,14 @@ async function openSettings() {
   };
   overlay.querySelector("#st-find").addEventListener("input", e => applyFind(e.target.value));
   applyMode(mode, false);
+  if (mode === "list") {
+    let last = "";
+    try { last = localStorage.getItem(SECTION_KEY) || ""; } catch (_) {}
+    if (/^st-[a-z-]+$/.test(last) && overlay.querySelector(`.st-sec#${last}`)) {
+      showSection(last);
+      overlay.querySelector(`.st-nav-btn[data-st-go="${last}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+  }
 
   overlay.querySelector("#s-acc-profile").addEventListener("click", () => {
     dismissSheet(overlay);
@@ -658,6 +668,10 @@ async function openSettings() {
   const kindsBox = overlay.querySelector("#st-kinds");
   const syncKinds = () => kindsBox.classList.toggle("st-off", !overlay.querySelector("#s-desktop-notify").checked);
   overlay.querySelector("#s-desktop-notify").addEventListener("change", syncKinds);
+  overlay.querySelector("#s-notify-test").addEventListener("click", () => {
+    sendNotification({ title: "Project", body: "Так выглядят уведомления программы" });
+    toast("Отправлено. Если всплывашки нет — проверьте уведомления Windows и режим «Не беспокоить».", "info");
+  });
   syncKinds();
   const saveQuiet = () => setQuietHours({
     on: overlay.querySelector("#s-quiet-on").checked,

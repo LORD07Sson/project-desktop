@@ -18,23 +18,26 @@ export const NOTIFY_KINDS = {
   chat: ["Личные сообщения", ""],
   chatmsg: ["Сообщения в чатах", "общий чат и темы каналов; отдельный чат или канал — правый клик по нему → «Без уведомлений»"],
   due: ["Сроки", "завтра, сегодня и просрочка"],
-  price: ["Цены в желаемом", "цена достигла цели или началась скидка"],
-  gupdate: ["Обновления и выход игр", "новая сборка или выход игры из желаемого и из тех, за которыми вы следите"],
   team: ["Дни рождения", "коллег по команде"],
   parser: ["Загрузчик видео", "файл скачался на сервере или загрузка не удалась"],
 };
 const KINDS_KEY = "project_notify_kinds";
 const QUIET_KEY = "project_notify_quiet";
 
+function offKinds() {
+  try {
+    const off = JSON.parse(localStorage.getItem(KINDS_KEY) || "[]");
+    return Array.isArray(off) ? off : [];
+  } catch (_) { return []; }
+}
 export function notifyKinds() {
-  let off = [];
-  try { off = JSON.parse(localStorage.getItem(KINDS_KEY) || "[]"); } catch (_) { off = []; }
+  const off = offKinds();
   return Object.fromEntries(Object.keys(NOTIFY_KINDS).map(k => [k, !off.includes(k)]));
 }
 export function setNotifyKind(kind, on) {
-  const cur = notifyKinds();
-  cur[kind] = on;
-  try { localStorage.setItem(KINDS_KEY, JSON.stringify(Object.keys(cur).filter(k => !cur[k]))); } catch (_) { }
+  const off = new Set(offKinds());
+  if (on) off.delete(kind); else off.add(kind);
+  try { localStorage.setItem(KINDS_KEY, JSON.stringify([...off])); } catch (_) { }
 }
 
 export function quietHours() {
@@ -54,7 +57,7 @@ function inQuietHours(now = new Date()) {
 
 export function notifyDesktop(title, body, kind) {
   if (!desktopNotifyEnabled() || document.hasFocus()) return;
-  if (kind && notifyKinds()[kind] === false) return;
+  if (kind && offKinds().includes(kind)) return;
   if (inQuietHours()) return;
   try { sendNotification({ title, body }); } catch (_) { }
 }
