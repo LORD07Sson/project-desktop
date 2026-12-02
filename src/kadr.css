@@ -4218,3 +4218,17 @@ select.fsel-native { display: none !important; }
 
 /* Awards: plain tiles wait hidden while the cards load (no flash on F5) */
 .pf-badges[data-ac-wait] { visibility: hidden; }
+
+.rd-prod .rd-fs::after, .rd-prod .rd-fs.done::after, .rd-prod .rd-fs.todo::after { background: linear-gradient(90deg, var(--s-done, #4ade80) calc(var(--f, 0) * 100%), rgba(255, 255, 255, .08) calc(var(--f, 0) * 100%)); }
+.rd-prod .rd-fs.cur { background: rgba(167, 123, 255, .06); box-shadow: inset 0 0 0 1px rgba(167, 123, 255, .45); border-radius: 14px; }
+.rd-prod .rd-fs.cur .rd-fs-n { background: rgba(167, 123, 255, .3); color: #fff; }
+.rd-prod .rd-fs.todo:not(.cur) .rd-fs-n { background: rgba(255, 255, 255, .08); }
+.rd-prod .rd-fs { padding-bottom: 14px; }
+.rd-prod .rd-fs small:empty { display: none; }
+.rd-fs-lines { display: grid; gap: 4px; font-size: 12px; color: var(--ink-dim); }
+.rd-fs-lines .ok { color: var(--s-done, #4ade80); }
+.rd-fs-dots { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
+.rd-fs-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .15); }
+.rd-fs-dots i.on { background: var(--s-done, #4ade80); }
+.rd-prod .rd-fs-act .rd-add.rd-nyaa { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.rd-add.rd-nyaa small { font-size: 10.5px; color: var(--ink-dim); font-weight: 500; }

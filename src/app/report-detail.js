@@ -1641,9 +1641,10 @@ function productionHtml(detail, fileList, pipeInner = "") {
   const list = fileList || [];
   const { hasFinal, hasVideo, hasSubs, hasAudio } = classifyFiles(list);
   const pipe = detail.pipeline || [];
-  const pipeLeft = pipe.length && !pipe.every(s => s.done) ? `сдали ${pipe.filter(s => s.done || s.submitted_at).length} из ${pipe.length}` : "";
-  const step = (n, title, state, label, body) => `
-    <div class="rd-fs ${state}">
+  const pipeDone = pipe.filter(s => s.done || s.submitted_at).length;
+  const pipeLeft = pipe.length && !pipe.every(s => s.done) ? `сдали ${pipeDone} из ${pipe.length}` : "";
+  const step = (n, title, state, label, body, fill = state === "done" ? 1 : 0, cur = false) => `
+    <div class="rd-fs ${state}${cur ? " cur" : ""}" style="--f:${Math.max(0, Math.min(1, fill)).toFixed(3)}">
       <span class="rd-fs-n">${state === "done" ? "✓" : n}</span>
       <b>${title}</b>
       <small>${label}</small>
@@ -1651,22 +1652,30 @@ function productionHtml(detail, fileList, pipeInner = "") {
     </div>`;
   const sendFile = [...list].reverse().find(isFinalFile) || [...list].reverse().find(isVideoFile);
   const sendBtn = sendFile ? `<button class="rd-add" data-send-file="${sendFile.id}" data-file-name="${esc(sendFile.file_name || "видео")}" title="Бот перешлёт видео выбранным людям">📤 Прислать…</button>` : "";
-  const nyaa = can("reports.files") && !detail.dub_only ? `<button class="rd-add danger-zone" id="report-nyaa" title="Опасная зона: сервер скачивает видео целиком — нагружает канал и диск"><span class="dz-l2">Видео с Nyaa</span><span class="dz-l1">⚠ тяжёлая загрузка</span></button>` : "";
-  const assemble = can("reports.assemble") ? `<button class="rd-add${hasVideo && !hasFinal && !pipeLeft && (detail.pipeline_roles || []).length ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${hasVideo ? "" : ` title="Сначала нужно видео — окно сборки подскажет, чего не хватает"`}>🎬 Собрать финал</button>` : "";
+  const nyaa = can("reports.files") && !detail.dub_only ? `<button class="rd-add rd-nyaa" id="report-nyaa" title="Сервер скачивает видео целиком — это долго и нагружает канал"><span>⬇ Скачать с Nyaa</span><small>долго · качает сервер</small></button>` : "";
+  const missing = [!hasVideo ? "видео" : "", pipeLeft ? `дорожки (${pipeLeft})` : ""].filter(Boolean);
+  const assemble = can("reports.assemble") ? `<button class="rd-add${hasVideo && !hasFinal && !pipeLeft && (detail.pipeline_roles || []).length ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Не хватает: ${esc(missing.join(", "))}"` : ""}>🎬 Собрать финал</button>` : "";
   const post = can("posts.manage") && hasFinal ? `<button class="rd-add" id="report-post">📣 Пост в канал</button>` : "";
   const now = detail.dub_only && !hasVideo ? null : productionNow({ hasVideo, hasFinal, pipeLeft, hasPipeline: !!(detail.pipeline_roles && detail.pipeline_roles.length), canAssemble: can("reports.assemble"), canPost: can("posts.manage") });
   const nowAttr = now ? (now.act.jump ? `data-rd-jump="${now.act.jump}"` : `data-rd-click="${now.act.click}"`) : "";
   const nowHtml = now ? `
   <div class="rd-now ${now.tone}"><div><b>${now.title}</b>${now.sub ? `<small>${now.sub}</small>` : ""}</div><button type="button" class="rd-now-go" ${nowAttr}>${now.label}</button></div>` : "";
+  const s2state = pipeLeft ? "todo" : hasSubs || hasAudio || pipe.length ? "done" : "opt";
+  const dots = pipe.length ? `<span class="rd-fs-dots">${pipe.map(s => `<i class="${s.done || s.submitted_at ? "on" : ""}" title="${esc((s.user_name || "") + " · " + (s.role || ""))}"></i>`).join("")}</span>` : "";
+  const s2body = `<div class="rd-fs-lines">
+      <span class="${hasSubs ? "ok" : ""}">Субтитры ${hasSubs ? "✓" : "—"}</span>
+      ${pipe.length ? `<span class="${pipeLeft ? "" : "ok"}">Озвучка ${pipeDone}/${pipe.length} ${dots}</span>` : `<span class="${hasAudio ? "ok" : ""}">Звук ${hasAudio ? "✓" : "—"}</span>`}
+    </div>`;
+  const states = [hasVideo ? "done" : "todo", s2state, hasFinal ? "done" : hasVideo ? "todo" : "wait", hasFinal ? "todo" : "wait"];
+  const curIdx = states.findIndex(x => x === "todo");
   return `${nowHtml}
   <div class="rd-sec rd-prod" id="rd-prod">
     <h3>Производство финала</h3>
     <div class="rd-flow">
-      ${step(1, "Видео", hasVideo ? "done" : "todo", hasFinal ? "финал есть" : hasVideo ? "прикреплено" : "нужно", `${sendBtn}${nyaa}`)}
-      ${step(2, "Субтитры и звук", pipeLeft ? "todo" : hasSubs || hasAudio ? "done" : "opt",
-        [hasSubs ? "субтитры" : "", hasAudio || pipeLeft ? "озвучка" : "", pipeLeft].filter(Boolean).join(" · ") || "необязательно", "")}
-      ${step(3, "Сборка", hasFinal ? "done" : hasVideo ? "todo" : "wait", hasFinal ? "готово" : hasVideo ? "можно собирать" : "ждёт видео", assemble)}
-      ${step(4, "Пост", hasFinal ? "todo" : "wait", hasFinal ? "можно готовить" : "после сборки", post)}
+      ${step(1, "Видео", states[0], hasFinal ? "финал есть" : hasVideo ? "прикреплено" : "видео ещё нет — загрузите или скачайте", `${sendBtn}${nyaa}`, hasVideo ? 1 : 0, curIdx === 0)}
+      ${step(2, "Субтитры и звук", s2state, s2state === "opt" ? "необязательно" : "", s2body, pipe.length ? pipeDone / pipe.length : hasSubs || hasAudio ? 1 : 0, curIdx === 1)}
+      ${step(3, "Сборка", states[2], hasFinal ? "готово" : hasVideo ? (missing.length ? `не хватает: ${missing.join(", ")}` : "можно собирать") : "ждёт видео", assemble, hasFinal ? 1 : 0, curIdx === 2)}
+      ${step(4, "Пост", states[3], hasFinal ? "можно готовить" : "после сборки", post, 0, curIdx === 3)}
     </div>
     <div id="rd-prod-asm"></div>
     <div id="rd-live" class="rd-live"></div>
