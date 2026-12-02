@@ -99,6 +99,36 @@ function parseDay(s) { const [y, m, d] = String(s).slice(0, 10).split("-").map(N
 
 let selected = startOfDay(new Date());
 let monthCursor = new Date(selected.getFullYear(), selected.getMonth(), 1);
+let showAllRows = false;
+let keyListener = null;
+const ROWS_SHOWN = 12;
+const AIR_TOKENS = 2;
+
+function workState(e, work) {
+  const st = work[String(e.id)]?.[String(e.num)];
+  if (!st) return "";
+  if (st.completed >= st.total) return "done";
+  return st.overdue ? "late" : "wip";
+}
+
+function airLaneHtml(days, data) {
+  if (!getFilters().episodes) return "";
+  const byDay = days.map(d => airingsBetween(data.airings, startOfDay(d), addDays(startOfDay(d), 1)).sort((a, b) => a.at - b.at));
+  if (!byDay.some(list => list.length)) return "";
+  const work = data.work || {};
+  const workWord = { done: " · наша озвучка готова", late: " · наша озвучка опаздывает", wip: " · озвучиваем" };
+  const cells = byDay.map((list, i) => {
+    const tokens = list.slice(0, AIR_TOKENS).map(e => {
+      const poster = e.poster ? mediaUrl("/img_proxy", { url: e.poster }) : "";
+      const ws = workState(e, work);
+      return `<button type="button" class="kcal-air-t${ws ? ` ${ws}` : ""}" data-day="${ymd(days[i])}" style="--c:${e.color}" title="${esc(`${e.name} · серия ${e.num} · ${hhmm(e.at)}${workWord[ws] || ""}`)}">${poster ? `<img src="${poster}" alt="" loading="lazy">` : ""}<b>${e.num}</b></button>`;
+    }).join("");
+    const more = list.length > AIR_TOKENS ? `<button type="button" class="kcal-air-more" data-day="${ymd(days[i])}" title="Ещё ${list.length - AIR_TOKENS}: ${esc(list.slice(AIR_TOKENS).map(e => `${e.name} · ${e.num}`).join(", "))}">+${list.length - AIR_TOKENS}</button>` : "";
+    return `<div class="kcal-air-d">${tokens}${more}</div>`;
+  }).join("");
+  const total = byDay.reduce((n, list) => n + list.length, 0);
+  return `<div class="kcal-r kcal-air"><div class="kcal-who"><span class="kcal-air-ic" aria-hidden="true">🎬</span><div><b>Выходы серий</b><span>${total} за две недели</span></div></div>${cells}</div>`;
+}
 
 function airingsBetween(airings, start, end) {
   const events = [];
@@ -150,9 +180,9 @@ function headerHtml() {
       </div>
       <div class="page-header-actions">
         <div class="kd-seg kcal-layers">${Object.entries(LAYERS).map(([k, label]) => `<button type="button" class="${f[k] ? "on" : ""}" data-cal-layer="${k}" aria-pressed="${f[k]}">${label}</button>`).join("")}</div>
-        <button type="button" class="btn kcal-ib" data-cal-nav="-1" title="Назад на неделю" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button type="button" class="btn kcal-ib" data-cal-nav="-1" title="Назад на неделю (←)" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
         <button type="button" class="btn" data-cal-nav="0">Сегодня</button>
-        <button type="button" class="btn kcal-ib" data-cal-nav="1" title="Вперёд на неделю" aria-label="Вперёд"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" class="btn kcal-ib" data-cal-nav="1" title="Вперёд на неделю (→)" aria-label="Вперёд"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       </div>
     </div>
     <div class="kcal" id="cal-body">${dialogSkeletonHtml(3)}</div>`;
@@ -167,9 +197,10 @@ function ganttHtml(data) {
       && (r.deadline >= ymd(days[0]) || (r.status !== "completed" && dayDiff(today, days[0]) >= 0 && dayDiff(today, days[0]) < RANGE_DAYS)))
     .sort((a, b) => a.deadline.localeCompare(b.deadline)) : [];
   const urgent = new Set(rows.filter(r => r.status !== "completed" && [0, 1].includes(dayDiff(parseDay(r.deadline), today))).slice(0, 12));
-  const shown = [...urgent, ...rows.filter(r => !urgent.has(r))].slice(0, Math.max(12, urgent.size))
+  const shown = showAllRows ? rows : [...urgent, ...rows.filter(r => !urgent.has(r))].slice(0, Math.max(ROWS_SHOWN, urgent.size))
     .sort((a, b) => a.deadline.localeCompare(b.deadline));
-  const undated = f.deadlines ? (data.undated || []).slice(0, Math.max(0, 12 - shown.length)) : [];
+  const undated = f.deadlines ? (showAllRows ? data.undated || [] : (data.undated || []).slice(0, Math.max(0, ROWS_SHOWN - shown.length))) : [];
+  const hidden = rows.length - shown.length + (f.deadlines ? (data.undated || []).length - undated.length : 0);
   const head = days.map((d, i) => {
     const evs = dayEvents(d, data);
     return `<button type="button" class="kcal-dc${sameDay(d, today) ? " td" : ""}${sameDay(d, selected) ? " pick" : ""}${d.getDay() % 6 === 0 ? " we" : ""}" data-day="${ymd(d)}">
@@ -212,10 +243,11 @@ function ganttHtml(data) {
       <div class="kcal-h"><span class="kd-label">Серия</span>${head}</div>
       <div class="kcal-body">
         <div class="kcal-cols">${cols}</div>
+        ${airLaneHtml(days, data)}
         ${body + undatedBody || `<div class="kcal-quiet">${f.deadlines ? "В эти две недели сроков нет." : "Сроки скрыты фильтром."}</div>`}
         ${nowIdx >= 0 && nowIdx < RANGE_DAYS ? `<div class="kcal-now" id="cal-now" style="left:calc(210px + (100% - 210px) * ${((nowIdx + frac) / RANGE_DAYS).toFixed(4)})"></div>` : ""}
       </div>
-      <div class="kcal-lg">${rows.length > shown.length ? `<span>ещё ${rows.length - shown.length} в списке</span>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span><span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
+      <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden} — показать все</button>` : showAllRows && rows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span>${f.episodes ? `<span><i class="kcal-air-k"></i>выход серии</span>` : ""}<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
     </section>`;
 }
 
@@ -278,6 +310,7 @@ function wireBody(body) {
   body.querySelectorAll("[data-cal-bday]").forEach(b => b.addEventListener("click", () => openBirthdaysSheet(() => { cache = null; renderWeek(); })));
   body.querySelectorAll("[data-cal-title]").forEach(b => b.addEventListener("click", () => switchTab("titles")));
   body.querySelectorAll("[data-day]").forEach(b => b.addEventListener("click", () => pickDay(parseDay(b.dataset.day))));
+  body.querySelector("[data-cal-more]")?.addEventListener("click", () => { showAllRows = !showAllRows; renderWeek(); });
   body.querySelectorAll("[data-mm-nav]").forEach(b => b.addEventListener("click", () => {
     monthCursor = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + Number(b.dataset.mmNav), 1);
     renderWeek();
@@ -329,6 +362,16 @@ function renderShell() {
     monthCursor = new Date(selected.getFullYear(), selected.getMonth(), 1);
     renderWeek();
   }));
+  keyListener?.abort();
+  keyListener = new AbortController();
+  document.addEventListener("keydown", e => {
+    if (!root.isConnected) { keyListener?.abort(); return; }
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (!root.offsetParent || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".overlay")) return;
+    e.preventDefault();
+    root.querySelector(`[data-cal-nav="${e.key === "ArrowLeft" ? -1 : 1}"]`)?.click();
+  }, { signal: keyListener.signal });
   root.querySelectorAll("[data-cal-layer]").forEach(b => b.addEventListener("click", () => {
     const f = getFilters();
     f[b.dataset.calLayer] = !f[b.dataset.calLayer];
