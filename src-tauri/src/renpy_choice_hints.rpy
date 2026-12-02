@@ -1,8 +1,9 @@
 # Choice hints, installed by project-desktop.
-# Appends the effects of each menu option (stat changes, rewards, danger,
-# where the branch leads) to its caption and shows locked options with what
-# they need. F8 opens one window: where to go, stats, cheats, settings. Computed from
-# the game's own script at runtime, nothing is saved into save files.
+# Appends the effects of each menu option (stat changes summed over the
+# branch, thresholds the story checks, rewards, danger, where the branch
+# leads) to its caption and shows locked options with what they need. F8
+# opens one window: where to go, stats, journal, cheats, settings. Computed
+# from the game's own script at runtime, nothing is saved into save files.
 # To remove: delete the zz_pd_choice_hints.* files.
 
 init 999 python hide:
@@ -59,6 +60,8 @@ init 999 python hide:
     # Option conditions, for locked choices: anna_rel >= 5 and not met_bob
     COND_CMP = re.compile(r'([A-Za-z_][\w\.]*)\s*(>=|<=|==|!=|>|<)\s*(-?\d+)')
     COND_OPS = {">=": u"≥", "<=": u"≤", "==": u"=", "!=": u"≠", ">": u">", "<": u"<"}
+    import operator
+    COND_TEST = {">=": operator.ge, "<=": operator.le, "==": operator.eq, "!=": operator.ne, ">": operator.gt, "<": operator.lt}
     LOCK_WORD = u"нужно"
     LOCK_ANY = u"недоступно"
     SETTINGS_FILE = "zz_pd_choice_hints"
@@ -585,6 +588,29 @@ init 999 python hide:
         if hint not in out:
             out.append(hint)
 
+    class Found(list):
+        def __init__(self, marks=True):
+            list.__init__(self)
+            self.sums = {}
+            self.keys = []
+            self.marks = marks
+
+        def num(self, key, label, delta, var=None):
+            if key not in self.sums:
+                self.sums[key] = [0, label, var]
+                self.keys.append(key)
+            self.sums[key][0] += delta
+
+        def totals(self):
+            res = []
+            for key in self.keys:
+                total, label, var = self.sums[key]
+                if not total:
+                    continue
+                sign = u"+" if total > 0 else MINUS
+                res.append((sign + (u"%g" % abs(total)) + u" " + label + (crossed(var, total) if self.marks else u""), GOOD if total > 0 else BADC))
+            return res
+
     def literal(rhs):
         rhs = rhs.split("#")[0].strip()
         if rhs in ("True", "False", "None"):
@@ -633,8 +659,7 @@ init 999 python hide:
             mm = MONEY.search(s)
             if mm:
                 gain = mm.group(1).lower() in ("give", "add", "gain")
-                add(out, ((u"+" if gain else MINUS) + mm.group(3) + u" " + GOLD_WORD,
-                          GOOD if gain else BADC))
+                out.num("$gold", GOLD_WORD, int(mm.group(3)) * (1 if gain else -1))
                 continue
             ma = ACHIEVE.search(s)
             if ma and not ACHIEVE_NOT.match(ma.group(1).split(".")[-1]):
@@ -673,7 +698,7 @@ init 999 python hide:
                 label = pretty(who)
                 if stem not in CALL_STEM_SKIP:
                     label = label + u" " + pretty(stem).lower()
-                add(out, ((MINUS if neg else u"+") + num + u" " + label, BADC if neg else GOOD))
+                out.num(u"call:%s:%s" % (stem, who), label, -int(num) if neg else int(num))
                 continue
             m = DELTA.match(s) or KEYED.match(s) or SELF.match(s)
             if not m:
@@ -688,8 +713,12 @@ init 999 python hide:
             if not amount and not re.search(r'money|gold|cash|hp|food', leaf, re.I):
                 continue  # "x += amount" says nothing useful
             label = pretty(leaf)
-            sign = u"+" if op == "+" else MINUS
-            add(out, (sign + amount + u" " + label, GOOD if op == "+" else BADC))
+            if amount:
+                value = float(amount) if "." in amount else int(amount)
+                keyed = m.re is KEYED
+                out.num((u"key:" if keyed else u"var:") + name, label, value if op == "+" else -value, None if keyed else name)
+            else:
+                add(out, ((u"+" if op == "+" else MINUS) + u" " + label, GOOD if op == "+" else BADC))
 
     def walk(block, depth, seen, out, budget, env):
         for node in block or ():
@@ -777,25 +806,22 @@ init 999 python hide:
         # SteamAchievement(name, title, description, condition).
         if not ach_cache:
             found = []
-            try:
-                for v in list(store_ns.values()):
+            for v in list(store_ns.values()):
+                try:
                     if isinstance(v, (text_type, str)) or not hasattr(v, "__getitem__") or not v:
                         continue
                     first = v[0]
                     if isinstance(first, (text_type, str, int, float, list, tuple, dict)):
                         continue
-                    try:
-                        if not hasattr(first, "condition"):
-                            continue
-                    except Exception:
+                    if not hasattr(first, "condition"):
                         continue
-                    for a in v:
-                        try:
-                            found.append((a.condition, getattr(a, "title", None), getattr(a, "name", None)))
-                        except Exception:
-                            pass
-            except Exception:
-                pass
+                except Exception:
+                    continue
+                for a in v:
+                    try:
+                        found.append((a.condition, getattr(a, "title", None), getattr(a, "name", None)))
+                    except Exception:
+                        pass
             ach_cache.append(found)
         return ach_cache[0]
 
@@ -861,13 +887,14 @@ init 999 python hide:
                 pass
         return out
 
-    def hints_for(node, idx):
+    def hints_for(node, idx, marks=True):
         # Not cached: the branch taken depends on the current game state.
-        out = []
+        found = Found(marks)
         try:
-            walk(node.items[idx][2], 2, set(), out, [400], {})
+            walk(node.items[idx][2], 2, set(), found, [400], {})
         except Exception:
             return []
+        out = found.totals() + list(found)
         for h in ach_for(node.items[idx][2]):
             if not any(h[0] == o[0] for o in out):
                 out.append(h)
@@ -884,6 +911,9 @@ init 999 python hide:
         return bool(getattr(store.persistent, name, None)) if getattr(store.persistent, name, None) is not None else default
 
     def fmt(hints, locked=None):
+        return u"  {size=-6}" + markup(hints, locked) + u"{/size}"
+
+    def markup(hints, locked=None):
         if opt("pd_hints_compact"):
             hints = [h for h in hints if h[0][:1] in (u"+", MINUS) or h[0] in (DANGER, END_WORD)]
         if opt("pd_hints_bright"):
@@ -893,7 +923,7 @@ init 999 python hide:
             hints = list(hints) + [(locked, u"#9a9a9a")]
         if not russian():
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", QUEST_WORD: u"quest:",
-                  LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered",
+                  LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", CHOSEN_WORD: u"chosen before",
                   LOCK_WORD: u"needs", LOCK_ANY: u"locked",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
             def to_en(t):
@@ -903,9 +933,10 @@ init 999 python hide:
                 return head + u" " + en[rest] if rest in en else t
             hints = [(to_en(t), c) for t, c in hints]
         parts = [u"{color=%s}%s{/color}" % (c, t) for t, c in hints]
-        return u"  {size=-6}" + u"  ".join(parts) + u"{/size}"
+        return u"  ".join(parts)
 
-    orig = store.menu
+    CHOSEN_WORD = u"выбирали"
+    CHOSEN_COLOR = u"#8c8c8c"
 
     def lock_text(cond):
         # "anna_rel >= 5 and money > 100" -> "нужно: Анна ≥ 5, деньги > 100"
@@ -915,7 +946,11 @@ init 999 python hide:
             leaf = name.split(".")[-1]
             if SKIP_NAME.search(leaf) or re.search(r'idx|page|stage|step|flag|state', leaf, re.I):
                 continue  # quest stages and counters mean nothing to the player
-            parts.append(u"%s %s %s" % (pretty(leaf), COND_OPS[op], num))
+            now = stat_value(name)
+            if now is not None and COND_TEST[op](now, int(num)):
+                continue
+            have = u"" if now is None else (u" (сейчас %g)" if ru else u" (now %g)") % now
+            parts.append(u"%s %s %s%s" % (pretty(leaf), COND_OPS[op], num, have))
             if len(parts) == 2:
                 break
         if not parts:
@@ -924,47 +959,149 @@ init 999 python hide:
 
     game_disabled = [bool(getattr(config, "menu_include_disabled", False))]
 
-    def hinted_menu(items, *args, **kwargs):
+    def was_chosen(value):
         try:
-            if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
-                # Ren'Py hides options whose condition is false; with this on it
-                # shows them greyed out so the hint can say what they need.
-                config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
-            if not opt("pd_choice_hints_off"):
-                node = script.lookup(renpy.game.context().current)
-                if isinstance(node, ast.Menu):
-                    new = []
-                    for label, value in items:
-                        idx = getattr(value, "value", value)
-                        valid = isinstance(idx, int) and not isinstance(idx, bool)
-                        if getattr(value, "sensitive", True) is False and opt("pd_hints_locked_off"):
-                            continue
-                        if label and valid and 0 <= idx < len(node.items):
-                            locked = None
-                            if getattr(value, "sensitive", True) is False:
-                                locked = lock_text(node.items[idx][1])
-                            h = hints_for(node, idx)
-                            if h or locked:
-                                # Translate first: Ren'Py looks the caption up by its
-                                # exact source text, so an appended hint would
-                                # otherwise drop the game back to its original language.
-                                translate = getattr(renpy, "translate_string", None)
-                                if translate is not None:
-                                    try:
-                                        label = translate(label)
-                                    except Exception:
-                                        pass
-                                label = label + fmt(h, locked)
-                        new.append((label, value))
-                    items = new
+            return bool(value.get_chosen())
         except Exception:
-            pass
-        return orig(items, *args, **kwargs)
+            return False
 
-    store.menu = hinted_menu
+    def hint_items(items, notes):
+        if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
+            # Ren'Py hides options whose condition is false; with this on it
+            # shows them greyed out so the hint can say what they need.
+            config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
+        if opt("pd_choice_hints_off"):
+            return items
+        here = renpy.game.context().current
+        node = script.lookup(here)
+        if not isinstance(node, ast.Menu):
+            return items
+        new = []
+        for label, value in items:
+            idx = getattr(value, "value", value)
+            valid = isinstance(idx, int) and not isinstance(idx, bool)
+            if getattr(value, "sensitive", True) is False and opt("pd_hints_locked_off"):
+                continue
+            if label and valid and 0 <= idx < len(node.items):
+                locked = None
+                if getattr(value, "sensitive", True) is False:
+                    locked = lock_text(node.items[idx][1])
+                h = hints_for(node, idx, locked is None)
+                # Translate first: Ren'Py looks the caption up by its exact
+                # source text, so an appended hint would otherwise drop the
+                # game back to its original language.
+                caption = label
+                translate = getattr(renpy, "translate_string", None)
+                if translate is not None:
+                    try:
+                        caption = translate(label)
+                    except Exception:
+                        pass
+                notes[idx] = (here, caption, h)
+                shown = list(h)
+                if not opt("pd_chosen_off") and was_chosen(value):
+                    shown.append((CHOSEN_WORD, CHOSEN_COLOR))
+                if shown or locked:
+                    label = caption + fmt(shown, locked)
+            new.append((label, value))
+        return new
+
+    JOURNAL = []
+
+    def log_choice(rv, notes):
+        if rv not in notes:
+            return
+        here, caption, h = notes[rv]
+        line = markup(h) if h else u""
+        key = (here, rv)
+        if JOURNAL and JOURNAL[0][0] == key:
+            JOURNAL[0][3] += 1
+            return
+        JOURNAL.insert(0, [key, caption, line, 1])
+        del JOURNAL[60:]
+
+    def journal_rows():
+        return [(caption, line, n) for key, caption, line, n in JOURNAL]
+
+    def hinted(fn):
+        def run(items, *args, **kwargs):
+            notes = {}
+            try:
+                items = hint_items(items, notes)
+            except Exception:
+                pass
+            rv = fn(items, *args, **kwargs)
+            try:
+                log_choice(rv, notes)
+            except Exception:
+                pass
+            return rv
+        return run
+
+    store.menu = hinted(store.menu)
+    if callable(getattr(store, "nvl_menu", None)):
+        store.nvl_menu = hinted(store.nvl_menu)
     store._pd_choice_hints_for = hints_for
     if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
         config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
+
+    THRESH = {}
+    THRESH_READY = []
+
+    def thresholds():
+        if THRESH_READY:
+            return THRESH
+        THRESH_READY.append(True)
+        conds = []
+        try:
+            for node in script.all_stmts:
+                if isinstance(node, ast.If):
+                    conds.extend(c for c, _b in node.entries if c and c != "True")
+                elif isinstance(node, ast.Menu):
+                    conds.extend(item[1] for item in node.items if item[1] and item[1] != "True")
+        except Exception:
+            pass
+        found = {}
+        for cond in conds:
+            for name, op, num in COND_CMP.findall(cond):
+                if op in ("==", "!=") or SKIP_NAME.search(name.split(".")[-1]):
+                    continue
+                n = int(num)
+                found.setdefault(name, set()).add(n + 1 if op in (">", "<=") else n)
+        for name, marks in found.items():
+            THRESH[name] = sorted(marks)
+        return THRESH
+
+    def stat_value(name):
+        val = resolve(name)[2]
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return None
+        return val
+
+    def crossed(var, total):
+        if not var:
+            return u""
+        marks = thresholds().get(var)
+        cur = stat_value(var) if marks else None
+        if cur is None:
+            return u""
+        new = cur + total
+        ru = russian()
+        if total > 0:
+            hit = [t for t in marks if cur < t <= new]
+            if hit:
+                return (u" (порог %g)" if ru else u" (threshold %g)") % max(hit)
+        else:
+            hit = [t for t in marks if new < t <= cur]
+            if hit:
+                return (u" (ниже %g)" if ru else u" (below %g)") % min(hit)
+        return u""
+
+    def next_mark(name, val):
+        for t in thresholds().get(name, ()):
+            if t > val:
+                return t
+        return None
 
     # ── Stats panel ──────────────────────────────────────────────────────
     # The variables the story changes most often in choices, with their
@@ -1012,9 +1149,11 @@ init 999 python hide:
         # keys are those names and show its entries.
         if call_keys:
             for var, val in list(store_ns.items()):
-                if isinstance(val, type) or not hasattr(val, "keys") or var.startswith("_"):
+                if var.startswith("_"):
                     continue
                 try:
+                    if isinstance(val, type) or not hasattr(val, "keys"):
+                        continue
                     hit = sum(1 for k in call_keys if k in val) * 2 >= len(call_keys)
                 except Exception:
                     continue
@@ -1027,15 +1166,18 @@ init 999 python hide:
             collect_stats()
         rows = []
         for name in stat_names:
+            nxt = None
             if "[" in name:
                 var, key = name[:-1].split("[", 1)
                 val = (store_ns.get(var) or {}).get(key)
                 name = key
             else:
                 val = store_ns.get(name)
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    nxt = next_mark(name, val)
             if isinstance(val, bool) or not isinstance(val, (int, float)):
                 continue
-            rows.append((pretty(name), (u"%g" % val)))
+            rows.append((pretty(name), (u"%g" % val), None if nxt is None else u"%g" % nxt))
             if len(rows) >= 14:
                 break
         return rows
@@ -1114,12 +1256,14 @@ init 999 python hide:
             if holder is None or isinstance(val, bool) or not isinstance(val, (int, float)):
                 continue
             leaf = key if "[" in name else name.split(".")[-1]
-            rows.append((name, pretty(leaf), u"%g" % val))
+            nxt = None if "[" in name else next_mark(name, val)
+            rows.append((name, pretty(leaf), u"%g" % val, nxt))
         # Same label twice (pc.hp and pc.max_hp both read "HP"): add the variable.
         seen = {}
-        for _, label, _ in rows:
-            seen[label] = seen.get(label, 0) + 1
-        return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v) for n, l, v in rows]
+        for row in rows:
+            seen[row[1]] = seen.get(row[1], 0) + 1
+        return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v, None if t is None else u"%g" % t, t)
+                for n, l, v, t in rows]
 
     MONEY_NAME = re.compile(r"^(money|cash|gold|coins?|dollars?|credits?|funds|wallet)$|_(money|cash|gold|coins)$|^(money|cash|gold)_", re.I)
 
@@ -1140,6 +1284,12 @@ init 999 python hide:
         else:
             setattr(holder, key, val + delta)
         renpy.restart_interaction()
+
+    def cheat_set(name, target):
+        holder, key, val = resolve(name)
+        if holder is None or not isinstance(val, (int, float)):
+            return
+        cheat_add(name, target - val)
 
     def cheat_console():
         config.console = True
@@ -1516,6 +1666,8 @@ init 999 python hide:
     store._pd_money_rows = money_rows
     store._pd_cheat_rows = cheat_rows
     store._pd_cheat_add = cheat_add
+    store._pd_cheat_set = cheat_set
+    store._pd_journal_rows = journal_rows
     store._pd_cheat_console = cheat_console
     store._pd_cheat_skip = cheat_skip
     store._pd_cheat_gallery = cheat_gallery
@@ -1535,8 +1687,13 @@ init 999 python hide:
 
     # Report to project-desktop that the mod loaded and on which engine.
     try:
+        menus = choices = 0
+        for node in script.all_stmts:
+            if isinstance(node, ast.Menu):
+                menus += 1
+                choices += sum(1 for item in node.items if item[2] is not None)
         with io.open(mod_path(".status"), "w", encoding="utf-8") as f:
-            f.write(u"ok %s" % getattr(renpy, "version_only", ""))
+            f.write(u"ok %s menus=%d choices=%d" % (getattr(renpy, "version_only", ""), menus, choices))
     except Exception:
         pass
 
@@ -1598,7 +1755,7 @@ screen pd_stats_panel():
                 vbox:
                     spacing 3
                     text _pd_ui("Параметры", "Stats") style "pd_dim"
-                    for pd_label, pd_val in pd_rows:
+                    for pd_label, pd_val, pd_next in pd_rows:
                         hbox:
                             spacing 12
                             text pd_label style "pd_text" size 15 xminimum 150
@@ -1686,7 +1843,7 @@ screen pd_menu():
                             xalign 1.0
                             yalign 0.5
                             spacing 6
-                            for pd_id, pd_ru, pd_en in [("where", "Куда идти", "Where to go"), ("stats", "Параметры", "Stats"), ("cheats", "Читы", "Cheats"), ("settings", "Настройки", "Settings")]:
+                            for pd_id, pd_ru, pd_en in [("where", "Куда идти", "Where to go"), ("stats", "Параметры", "Stats"), ("journal", "Журнал", "Journal"), ("cheats", "Читы", "Cheats"), ("settings", "Настройки", "Settings")]:
                                 textbutton _pd_ui(pd_ru, pd_en):
                                     style "pd_button"
                                     action SetScreenVariable("pd_tab", pd_id)
@@ -1698,6 +1855,8 @@ screen pd_menu():
                         use pd_tab_where
                     elif pd_tab == "stats":
                         use pd_tab_stats
+                    elif pd_tab == "journal":
+                        use pd_tab_journal
                     elif pd_tab == "cheats":
                         use pd_tab_cheats
                     else:
@@ -1780,16 +1939,57 @@ screen pd_tab_stats():
                     vbox:
                         text _pd_ui("Деньги", "Money") style "pd_dim" size 13
                         text pd_val style "pd_head" size 22 color "#f0c75e"
-            for pd_label, pd_val in pd_rows:
+            for pd_label, pd_val, pd_next in pd_rows:
                 frame:
                     style "pd_card"
                     xsize 318
                     vbox:
                         text pd_label style "pd_dim" size 13
-                        text pd_val style "pd_head" size 22 color "#8fe0b0"
+                        hbox:
+                            spacing 10
+                            text pd_val style "pd_head" size 22 color "#8fe0b0"
+                            if pd_next is not None:
+                                text (_pd_ui("порог ", "next ") + pd_next) style "pd_dim" size 13 yalign 0.7
     use pd_toggle_row("pd_stats_panel", "Показывать параметры поверх игры", "Show stats over the game", False, "В правом верхнем углу", "Top right corner")
 
-screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color):
+screen pd_tab_journal():
+    $ pd_rows = _pd_journal_rows()
+    if not pd_rows:
+        frame:
+            style "pd_card"
+            xfill True
+            vbox:
+                spacing 4
+                text _pd_ui("Выборов пока не было", "No choices yet") style "pd_head"
+                text _pd_ui("Здесь появятся ваши ответы за эту игровую сессию и то, к чему они вели.", "Your answers in this session and what they led to show up here.") style "pd_dim"
+    else:
+        text _pd_ui("Последние выборы за эту сессию, новые сверху. В сейвы журнал не попадает.", "Recent choices this session, newest first. The journal is not saved.") style "pd_dim"
+        viewport:
+            ysize 500
+            mousewheel True
+            draggable True
+            scrollbars "vertical"
+            side_spacing 8
+            vbox:
+                spacing 6
+                for pd_cap, pd_line, pd_n in pd_rows:
+                    frame:
+                        style "pd_card"
+                        xfill True
+                        padding (16, 8)
+                        vbox:
+                            spacing 2
+                            hbox:
+                                spacing 10
+                                text pd_cap style "pd_text" size 16 substitute False
+                                if pd_n > 1:
+                                    text ("×%d" % pd_n) style "pd_dim" size 13 yalign 0.5
+                            if pd_line:
+                                text pd_line style "pd_text" size 14 substitute False
+                            else:
+                                text _pd_ui("без заметных последствий", "no visible effect") style "pd_dim" size 13
+
+screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None, pd_target=None):
     frame:
         style "pd_card"
         xfill True
@@ -1808,6 +2008,14 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color):
                     padding (10, 5)
                     action Function(_pd_cheat_add, pd_name, pd_d)
                     text_color ("#ef8a8a" if pd_d < 0 else "#8fe0b0")
+                    text_hover_color "#ffffff"
+                    yalign 0.5
+            if pd_next is not None:
+                textbutton (_pd_ui("до порога ", "to ") + pd_next):
+                    style "pd_button"
+                    padding (10, 5)
+                    action Function(_pd_cheat_set, pd_name, pd_target)
+                    text_color "#ffd23f"
                     text_hover_color "#ffffff"
                     yalign 0.5
 
@@ -1830,8 +2038,8 @@ screen pd_tab_cheats():
             spacing 6
             for pd_name, pd_val in pd_money:
                 use pd_cheat_row(pd_name, _pd_ui("Деньги", "Money"), pd_val, (-1000, -100, 100, 1000, 10000), "#f0c75e")
-            for pd_name, pd_label, pd_val in pd_rows:
-                use pd_cheat_row(pd_name, pd_label, pd_val, (-10, -1, 1, 10), "#8fe0b0")
+            for pd_name, pd_label, pd_val, pd_next, pd_target in pd_rows:
+                use pd_cheat_row(pd_name, pd_label, pd_val, (-10, -1, 1, 10), "#8fe0b0", pd_next, pd_target)
             if not pd_rows and not pd_money:
                 text _pd_ui("Изменяемых параметров не нашлось — остаётся консоль.", "No editable values found, use the console.") style "pd_dim"
 
@@ -1847,6 +2055,7 @@ screen pd_tab_settings():
             use pd_toggle_row("pd_hints_compact", "Коротко: только цифры", "Compact: numbers only", False, "Без названий параметров", "Without stat names")
             use pd_toggle_row("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True, "Серым, с тем, чего не хватает", "Greyed out, with what is missing")
             use pd_toggle_row("pd_hints_bright", "Яркие цвета подсказок", "Bright hint colors", False)
+            use pd_toggle_row("pd_chosen_off", "Отмечать варианты, которые уже выбирали", "Mark options chosen before", True, "Серой пометкой «выбирали» — из прошлых прохождений", "A grey «chosen before» note from earlier playthroughs")
             use pd_toggle_row("pd_where_off", "Отмечать новые сцены значком «!»", "Mark new scenes with «!»", True, "На кнопках, за которыми сцена, которую вы не видели", "On buttons that lead to a scene you have not seen")
             use pd_toggle_row("pd_where_panel", "Короткий список новых сцен поверх игры", "Short list of new scenes over the game")
             use pd_toggle_row("pd_stats_panel", "Параметры поверх игры", "Stats over the game")

@@ -1,6 +1,6 @@
 
 import { invoke, listen, openExternal, pickInputFiles, pickInputFile, pickOutputFile, revealInFolder } from "./tauri.js";
-import { $ } from "./utils.js";
+import { $, plural } from "./utils.js";
 import { toast, clientHeaders, apiGet } from "./api.js";
 import {
   ltSearchSteam, ltFeatured, ltCheckSources, ltGameDetails,
@@ -756,11 +756,11 @@ function markOutdatedCards(root) {
   });
 }
 
-function gameCardHtml({ appId, name, img, sub, sub2 }) {
+function gameCardHtml({ appId, name, img, sub, sub2, tags }) {
   return `<button class="lt-gc" data-appid="${appId}">
     <img data-lt-img="${appId}" src="${esc(img || steamHeader(appId))}" alt="" loading="lazy">
     <span class="lt-gc-body"><span class="lt-gc-name">${esc(name)}</span>
-    ${sub ? `<span class="lt-gc-sub">${sub}</span>` : ""}${sub2 ? `<span class="lt-gc-sub2">${sub2}</span>` : ""}</span>
+    ${sub ? `<span class="lt-gc-sub">${sub}</span>` : ""}${sub2 ? `<span class="lt-gc-sub2">${sub2}</span>` : ""}${tags ? `<span class="lt-gc-tags">${tags}</span>` : ""}</span>
   </button>`;
 }
 
@@ -845,7 +845,27 @@ function renderAdd(el) {
 }
 
 
-const manageState = { q: "", page: 0, perPage: 24, sort: "added", onlyOutdated: false, selecting: false, sel: new Set() };
+const MANAGE_KEY = "lt_manage_view";
+const MANAGE_FILTERS = [
+  ["all", "Все"], ["disk", "На диске"], ["missing", "Не скачаны"], ["outdated", "Устарели"], ["renpy", "Ren'Py"],
+];
+const MANAGE_SORTS = ["added", "name", "appid", "size"];
+const manageState = (() => {
+  const ms = { q: "", page: 0, perPage: 24, sort: "added", filter: "all", selecting: false, sel: new Set() };
+  try {
+    const saved = JSON.parse(localStorage.getItem(MANAGE_KEY) || "{}") || {};
+    if (MANAGE_SORTS.includes(saved.sort)) ms.sort = saved.sort;
+    if (MANAGE_FILTERS.some(([id]) => id === saved.filter)) ms.filter = saved.filter;
+    if ([12, 24, 48].includes(saved.perPage)) ms.perPage = saved.perPage;
+  } catch { }
+  return ms;
+})();
+function saveManageView() {
+  const { sort, filter, perPage } = manageState;
+  try { localStorage.setItem(MANAGE_KEY, JSON.stringify({ sort, filter, perPage })); } catch { }
+}
+let manageLib = new Map();
+let drawerOrder = [];
 
 async function updateOutdatedPins(appId) {
   const list = await outdatedDepots(appId);
@@ -859,8 +879,23 @@ async function updateOutdatedPins(appId) {
   return list.length;
 }
 
+function manageTags(appId) {
+  const g = manageLib.get(appId);
+  const tags = [g
+    ? `<span class="lt-gc-tag is-ok" title="${esc(g.install_dir)}">На диске${g.size_on_disk ? ` · ${fmtSize(g.size_on_disk)}` : ""}</span>`
+    : '<span class="lt-gc-tag" title="Lua есть, но игра не скачана в Steam">Не скачана</span>'];
+  if (g?.renpy === 2) tags.push('<span class="lt-gc-tag is-violet" title="Мод подсказок к выборам включён">Подсказки</span>');
+  else if (g?.renpy === 1) tags.push(`<span class="lt-gc-tag" title="Ren'Py-игра: можно включить подсказки к выборам">Ren'Py</span>`);
+  return tags.join("");
+}
+
 async function renderManage(el) {
-  try { installedList = await invoke("lt_list_installed"); } catch { installedList = []; }
+  const [inst, lib] = await Promise.all([
+    invoke("lt_list_installed").catch(() => []),
+    invoke("lt_scan_library").catch(() => null),
+  ]);
+  installedList = inst;
+  if (lib) manageLib = new Map(lib.map(g => [g.app_id, g]));
   await loadGameNames();
   const ms = manageState;
   ms.sel = new Set([...ms.sel].filter(id => installedList.some(i => i.app_id === id)));
@@ -879,9 +914,13 @@ async function renderManage(el) {
           <option value="added" ${ms.sort === "added" ? "selected" : ""}>Сначала новые</option>
           <option value="name" ${ms.sort === "name" ? "selected" : ""}>По названию</option>
           <option value="appid" ${ms.sort === "appid" ? "selected" : ""}>По App ID</option>
+          <option value="size" ${ms.sort === "size" ? "selected" : ""}>По размеру на диске</option>
         </select>
       </label>
-      <button class="lt-chip2 ${ms.onlyOutdated ? "is-active" : ""}" id="lt-manage-outdated">Только устаревшие</button>
+    </div>
+    <div class="lt-manage-sum">
+      <div class="lt-chips" id="lt-manage-filters"></div>
+      <span class="lt-muted" id="lt-manage-disk"></span>
     </div>
     <div class="lt-bulk" id="lt-bulk" ${ms.selecting ? "" : "hidden"}>
       <span id="lt-bulk-count"></span>
@@ -894,33 +933,58 @@ async function renderManage(el) {
 
   let visible = [];
   const outdatedIds = new Set();
+  const matches = {
+    all: () => true,
+    disk: i => manageLib.has(i.app_id),
+    missing: i => !manageLib.has(i.app_id),
+    outdated: i => outdatedIds.has(i.app_id),
+    renpy: i => (manageLib.get(i.app_id)?.renpy || 0) > 0,
+  };
   const syncBulk = () => {
     const n = ms.sel.size;
     const c = el.querySelector("#lt-bulk-count");
     if (c) c.textContent = n ? `Выбрано: ${n}` : "Отметьте игры";
     el.querySelectorAll("#lt-bulk-update, #lt-bulk-remove").forEach(b => { b.disabled = !n; });
   };
+  const drawSummary = () => {
+    const box = el.querySelector("#lt-manage-filters");
+    if (!box) return;
+    box.innerHTML = MANAGE_FILTERS.map(([id, label]) => {
+      const n = installedList.filter(matches[id]).length;
+      if (!n && id !== "all" && ms.filter !== id) return "";
+      return `<button class="lt-chip2 ${ms.filter === id ? "is-active" : ""}" data-mf="${id}">${label} <b>${n}</b></button>`;
+    }).join("");
+    const bytes = installedList.reduce((sum, i) => sum + (manageLib.get(i.app_id)?.size_on_disk || 0), 0);
+    el.querySelector("#lt-manage-disk").textContent = bytes ? `Занимают на диске: ${fmtSize(bytes)}` : "";
+  };
   const draw = () => {
     const q = ms.q.toLowerCase();
     let list = q ? installedList.filter(i => String(i.app_id).includes(q) || gameName(i.app_id).toLowerCase().includes(q)) : [...installedList];
-    if (ms.onlyOutdated) list = list.filter(i => outdatedIds.has(i.app_id));
+    list = list.filter(matches[ms.filter] || matches.all);
     if (ms.sort === "name") list.sort((a, b) => gameName(a.app_id).localeCompare(gameName(b.app_id)));
     else if (ms.sort === "appid") list.sort((a, b) => a.app_id - b.app_id);
+    else if (ms.sort === "size") list.sort((a, b) => (manageLib.get(b.app_id)?.size_on_disk ?? -1) - (manageLib.get(a.app_id)?.size_on_disk ?? -1));
+    else list.sort((a, b) => b.modified - a.modified);
     visible = list;
+    drawerOrder = list.map(i => i.app_id);
     const pages = Math.max(1, Math.ceil(list.length / ms.perPage));
     ms.page = Math.min(ms.page, pages - 1);
     const slice = list.slice(ms.page * ms.perPage, (ms.page + 1) * ms.perPage);
     const grid = el.querySelector("#lt-manage-grid");
+    const emptyText = !installedList.length ? "Нет установленных lua-файлов. Добавьте игру через «Добавить»."
+      : q ? "Ничего не нашлось"
+      : { outdated: "Устаревших нет — всё актуально", missing: "Все игры скачаны в Steam", disk: "Ни одна игра пока не скачана в Steam", renpy: "Ren'Py-игр среди скачанных нет" }[ms.filter] || "Ничего не нашлось";
     grid.innerHTML = list.length
       ? `<div class="lt-gc-grid ${ms.selecting ? "is-selecting" : ""}">${slice.map(i => gameCardHtml({
         appId: i.app_id, name: gameName(i.app_id),
-        sub: `App ID: ${i.app_id}`, sub2: `Добавлено ${fmtDate(i.modified)}`,
+        sub: `App ID: ${i.app_id}`, sub2: `Добавлено ${fmtDate(i.modified)}`, tags: manageTags(i.app_id),
       }).replace('<button class="lt-gc"', `<button class="lt-gc ${ms.sel.has(i.app_id) ? "is-selected" : ""}"`)).join("")}</div>`
-      : `<div class="lt-empty">${!installedList.length ? "Нет установленных lua-файлов. Добавьте игру через «Добавить»." : ms.onlyOutdated ? "Устаревших нет — всё актуально" : "Ничего не нашлось"}</div>`;
+      : `<div class="lt-empty">${emptyText}</div>`;
     const pg = el.querySelector("#lt-manage-pager");
     pg.innerHTML = pagerHtml(ms.page, pages, ms.perPage, undefined, list.length);
-    bindPager(pg, p => { ms.page = p; draw(); }, n => { ms.perPage = n; ms.page = 0; draw(); });
+    bindPager(pg, p => { ms.page = p; draw(); }, n => { ms.perPage = n; ms.page = 0; saveManageView(); draw(); });
     markOutdatedCards(grid);
+    drawSummary();
     syncBulk();
   };
   draw();
@@ -931,9 +995,17 @@ async function renderManage(el) {
     syncNavBadges();
     const b = el.querySelector("#lt-manage-upd-all");
     if (b) { b.hidden = false; b.innerHTML = `${UI_ICONS.refresh} Обновить все устаревшие (${outdatedIds.size})`; }
-    if (ms.onlyOutdated) draw();
+    if (ms.filter === "outdated") draw(); else drawSummary();
   });
 
+  el.querySelector("#lt-manage-filters").addEventListener("click", e => {
+    const chip = e.target.closest("[data-mf]");
+    if (!chip) return;
+    ms.filter = ms.filter === chip.dataset.mf ? "all" : chip.dataset.mf;
+    ms.page = 0;
+    saveManageView();
+    draw();
+  });
   el.querySelector("#lt-manage-grid").addEventListener("click", e => {
     if (!ms.selecting) return;
     const card = e.target.closest(".lt-gc[data-appid]");
@@ -946,7 +1018,6 @@ async function renderManage(el) {
   });
   el.querySelector("#lt-manage-select").addEventListener("click", () => { ms.selecting = !ms.selecting; if (!ms.selecting) ms.sel.clear(); renderManage(el); });
   el.querySelector("#lt-bulk-all").addEventListener("click", () => { visible.forEach(i => ms.sel.add(i.app_id)); draw(); });
-  el.querySelector("#lt-manage-outdated").addEventListener("click", () => { ms.onlyOutdated = !ms.onlyOutdated; ms.page = 0; renderManage(el); });
 
   const bulkUpdate = async ids => {
     let games = 0, depots = 0;
@@ -969,7 +1040,7 @@ async function renderManage(el) {
   }));
 
   el.querySelector("#lt-manage-search").addEventListener("input", e => { ms.q = e.target.value.trim(); ms.page = 0; draw(); });
-  el.querySelector("#lt-manage-sort").addEventListener("change", e => { ms.sort = e.target.value; draw(); });
+  el.querySelector("#lt-manage-sort").addEventListener("change", e => { ms.sort = e.target.value; saveManageView(); draw(); });
   el.querySelector("#lt-manage-refresh").addEventListener("click", e => withBusy(e.currentTarget, () => { outdatedCache.clear(); return renderManage(el); }));
 }
 
@@ -2866,30 +2937,53 @@ const DRAWER_ICONS = {
 
 function closeGameDrawer() {
   document.querySelector(".lt-drawer-wrap")?.remove();
-  document.removeEventListener("keydown", drawerEsc);
+  document.removeEventListener("keydown", drawerKeys);
 }
-function drawerEsc(e) { if (e.key === "Escape") closeGameDrawer(); }
+function drawerStep(appId, dir) {
+  const i = drawerOrder.indexOf(appId);
+  const next = i < 0 ? undefined : drawerOrder[i + dir];
+  if (next != null) openGameDrawer(next, true);
+}
+function drawerKeys(e) {
+  if (e.key === "Escape") { closeGameDrawer(); return; }
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".lt-confirm-overlay")) return;
+  const id = Number(document.querySelector(".lt-drawer")?.dataset.appid);
+  if (!id) return;
+  e.preventDefault();
+  drawerStep(id, e.key === "ArrowLeft" ? -1 : 1);
+}
 
-async function openGameDrawer(appId) {
+async function openGameDrawer(appId, stepping = false) {
   closeGameDrawer();
   const inst = installedList.find(i => i.app_id === appId);
+  const pos = drawerOrder.indexOf(appId);
   const wrap = document.createElement("div");
-  wrap.className = "lt-drawer-wrap";
+  wrap.className = `lt-drawer-wrap${stepping ? " is-step" : ""}`;
   wrap.innerHTML = `<div class="lt-drawer-scrim"></div>
-    <aside class="lt-drawer" role="dialog" aria-label="${esc(gameName(appId))}">
-      <button class="lt-btn lt-btn-ghost lt-drawer-close" title="Закрыть">${DRAWER_ICONS.close}</button>
+    <aside class="lt-drawer" role="dialog" aria-label="${esc(gameName(appId))}" data-appid="${appId}">
+      ${pos >= 0 && drawerOrder.length > 1 ? `<div class="lt-drawer-nav">
+        <button class="lt-btn lt-btn-ghost" data-dr-step="-1" title="Предыдущая игра (←)" ${pos === 0 ? "disabled" : ""}>${UI_ICONS.chevL}</button>
+        <span>${pos + 1} из ${drawerOrder.length}</span>
+        <button class="lt-btn lt-btn-ghost" data-dr-step="1" title="Следующая игра (→)" ${pos === drawerOrder.length - 1 ? "disabled" : ""}>${UI_ICONS.chevR}</button>
+      </div>` : ""}
+      <button class="lt-btn lt-btn-ghost lt-drawer-close" title="Закрыть (Esc)">${DRAWER_ICONS.close}</button>
       <div class="lt-drawer-body"><div class="lt-loading">Загружаю…</div></div>
     </aside>`;
   ($("#luatools-body") || document.body).appendChild(wrap);
-  document.addEventListener("keydown", drawerEsc);
+  document.addEventListener("keydown", drawerKeys);
   wrap.querySelector(".lt-drawer-scrim").addEventListener("click", closeGameDrawer);
   wrap.querySelector(".lt-drawer-close").addEventListener("click", closeGameDrawer);
+  wrap.querySelectorAll("[data-dr-step]").forEach(b => b.addEventListener("click", () => drawerStep(appId, Number(b.dataset.drStep))));
 
-  const [d, game] = await Promise.all([
+  const [d, game, luaText] = await Promise.all([
     ltGameDetails(String(appId)).catch(() => null),
     invoke("lt_game_install_path", { appId }).catch(() => ({ installed: false })),
+    invoke("lt_read_lua", { appId }).catch(() => null),
   ]);
   if (!wrap.isConnected) return;
+  let lua = null;
+  try { if (luaText) lua = parseLua(luaText, appId); } catch { }
   const name = d?.name || gameName(appId);
   const fmtDay = ts => ts ? new Date(ts * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" }) : "";
   const released = d?.release_date?.date || "";
@@ -2901,13 +2995,23 @@ async function openGameDrawer(appId) {
     <h3 class="lt-drawer-title">${esc(name)}</h3>
     <div class="lt-drawer-id">App ID: ${appId} <button class="lt-icon-btn" data-dr="copy" title="Скопировать App ID">${DRAWER_ICONS.copy}</button></div>
     <div class="lt-drawer-dates">${[inst ? `Добавлено ${fmtDay(inst.modified)}` : "", released ? `Вышла ${esc(released)}` : ""].filter(Boolean).join(" • ")}</div>
+    <div class="lt-gd-pills lt-drawer-pills">
+      ${game.installed ? `<span class="lt-pill is-ok" title="${esc(game.path || "")}">На диске${game.size_on_disk ? ` · ${fmtSize(game.size_on_disk)}` : ""}</span>` : '<span class="lt-pill">Не скачана в Steam</span>'}
+      ${lua ? `<span class="lt-pill">Lua: ${lua.depotCount} депо, ${lua.dlcCount} DLC · ${lua.hasActivePins ? "закреплено" : "авто-обновление"}</span>` : ""}
+      <button class="lt-pill is-warn lt-pill-link" data-dr="outdated" hidden></button>
+    </div>
     ${d?.short_description ? `<h4 class="lt-drawer-h">Об игре</h4><p class="lt-drawer-desc">${esc(d.short_description.replace(/<[^>]+>/g, ""))}</p>` : ""}
     ${row("Разработчик", (d?.developers || []).join(", "))}
     ${row("Издатель", (d?.publishers || []).join(", "))}
     ${genres.length ? `<div class="lt-drawer-tags">${genres.map(g => `<span class="lt-chip2">${esc(g)}</span>`).join("")}</div>` : ""}
+    <section class="lt-drawer-sec" id="lt-renpy-sec" hidden><h4 class="lt-drawer-h">Подсказки в игре</h4><div id="lt-renpy-card"></div></section>
     <div class="lt-drawer-actions">
       <h4 class="lt-drawer-h">Действия</h4>
       <button class="lt-btn lt-btn-primary" data-dr="depots">${DRAWER_ICONS.depots} Управление депо</button>
+      ${game.installed ? `<div class="lt-drawer-pair">
+        <button class="lt-btn" data-dr="run">${DRAWER_ICONS.play} Запустить</button>
+        <button class="lt-btn" data-dr="gamedir">${DRAWER_ICONS.folder} Папка игры</button>
+      </div>` : ""}
       <button class="lt-btn" data-dr="update">${DRAWER_ICONS.download} Обновить / скачать заново</button>
       <button class="lt-btn" data-dr="launch">${DRAWER_ICONS.play} Параметры запуска…</button>
       ${game.installed ? `<button class="lt-btn" data-dr="drm">${DRAWER_ICONS.drm} Удалить DRM Steam</button>` : ""}
@@ -2917,16 +3021,35 @@ async function openGameDrawer(appId) {
       </div>
       <div class="lt-drawer-pair">
         <button class="lt-btn" data-dr="reveal">${DRAWER_ICONS.folder} Показать .lua</button>
-        <button class="lt-btn" data-dr="copy">${DRAWER_ICONS.copy} App ID</button>
+        <button class="lt-btn" data-dr="detail" title="Источники, история версий, диагностика">${UI_ICONS.chevR} Подробнее</button>
       </div>
       <button class="lt-btn lt-btn-danger" data-dr="remove">${DRAWER_ICONS.trash} Удалить этот lua</button>
     </div>`;
 
+  outdatedDepots(appId).then(list => {
+    const pill = body.querySelector('[data-dr="outdated"]');
+    if (!pill || !list.length) return;
+    pill.hidden = false;
+    pill.title = list.map(x => `${x.id}: ${x.have} → ${x.latest}`).join("\n");
+    pill.textContent = `Устарело депо: ${list.length} — обновить`;
+  });
+  if (game.installed) renderRenpyHints(body.querySelector("#lt-renpy-sec"), appId);
+
   const toTools = tab => { closeGameDrawer(); toolsState.appId = appId; toolsState.tab = tab; toolsState.preset = ""; toolsState.depotQ = ""; switchPage("tools"); };
+  const refreshManage = () => { if (currentPage === "manage") renderPage("manage"); };
   const actions = {
     copy: () => navigator.clipboard.writeText(String(appId)).then(() => toast("App ID скопирован", "ok"), () => toast("Буфер обмена недоступен", "error")),
     depots: () => toTools("depots"),
     launch: () => toTools("launch"),
+    run: async () => { await invoke("lt_launch_game", { appId, args: "" }); toast("Запуск через Steam…", "ok"); },
+    gamedir: () => invoke("reveal_in_folder", { path: game.path }),
+    detail: () => { closeGameDrawer(); openDetail(appId); },
+    outdated: async () => {
+      const n = await updateOutdatedPins(appId);
+      toast(n ? `${name}: обновлено депо — ${n}` : "Закреплённые депо уже актуальны", "ok");
+      refreshManage();
+      openGameDrawer(appId, true);
+    },
     update: async () => {
       if (!ltIsLoggedIn()) { toast("Войдите в lua.tools", "warn"); return; }
       const sources = await ltCheckSources(String(appId)).catch(() => ({}));
@@ -3037,22 +3160,32 @@ async function renderRenpyHints(sec, appId) {
     working: '<span class="lt-ok">Включено и работает в игре</span>',
     error: '<span class="lt-err">Игра упала на моде. Выключите подсказки и сообщите разработчику</span>',
   }[st.status] || "Выключено";
+  const found = st.status === "working" && st.choices
+    ? `<div class="lt-mcard-status lt-muted">Разобрал сюжет: ${st.choices} ${plural(st.choices, "вариант", "варианта", "вариантов")} ответа в ${st.menus} ${plural(st.menus, "выборе", "выборах", "выборах")}</div>`
+    : "";
   sec.querySelector("#lt-renpy-card").innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
         <p class="lt-mcard-desc">Рядом с вариантами ответа видно, к чему они ведут:
           <span class="lt-ok">+1 персонаж</span>, <span class="lt-err">−1 мораль</span>, деньги, достижения, сцены и концовки.
-          Закрытые варианты показываются серым — с тем, чего не хватает. На карте отмечено, где ждут новые сцены.</p>
+          Если выбор доводит параметр до значения, которое проверяет сюжет, рядом стоит <span class="lt-ok">порог</span>.
+          Закрытые варианты показываются серым — с тем, чего не хватает и сколько есть сейчас. Варианты из прошлых прохождений помечены «выбирали».</p>
         <div class="lt-hint-keys">
-          <span><kbd>F8</kbd> помощник: куда идти, параметры, читы, настройки</span>
+          <span><kbd>F8</kbd> помощник: куда идти, параметры и пороги, журнал выборов, читы, настройки</span>
         </div>
         <p class="lt-muted lt-hint-note">Сейвы не меняются. Выключение полностью убирает мод из игры.</p>
         <div class="lt-mcard-status">${compat}</div>
         <div class="lt-mcard-status">${status}</div>
+        ${found}
       </div>
       <div class="lt-row-gap">
+        ${st.enabled ? `<button class="lt-btn" id="lt-renpy-run">▶ Запустить</button>` : ""}
         <button class="lt-btn lt-btn-ghost" id="lt-renpy-toggle"${!st.supported && !st.enabled ? " disabled" : ""}>${st.enabled ? "Выключить" : "Включить"}</button>
       </div>
     </div>`;
+  sec.querySelector("#lt-renpy-run")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    try { await invoke("lt_launch_game", { appId, args: "" }); toast("Запуск через Steam…", "ok"); }
+    catch (err) { toast(errMsg(err), "error"); }
+  }));
   sec.querySelector("#lt-renpy-toggle").addEventListener("click", e => withBusy(e.currentTarget, async () => {
     try {
       await invoke("lt_renpy_hints_set", { appId, enable: !st.enabled });
