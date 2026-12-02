@@ -1652,7 +1652,7 @@ function productionHtml(detail, fileList, pipeInner = "") {
     </div>`;
   const sendFile = [...list].reverse().find(isFinalFile) || [...list].reverse().find(isVideoFile);
   const sendBtn = sendFile ? `<button class="rd-add" data-send-file="${sendFile.id}" data-file-name="${esc(sendFile.file_name || "видео")}" title="Бот перешлёт видео выбранным людям">📤 Прислать…</button>` : "";
-  const nyaa = can("reports.files") && !detail.dub_only ? `<button class="rd-add rd-nyaa" id="report-nyaa" title="Сервер скачивает видео целиком — это долго и нагружает канал"><span>⬇ Скачать с Nyaa</span><small>долго · качает сервер</small></button>` : "";
+  const nyaa = can("reports.files") && !detail.dub_only ? `<button class="rd-add rd-nyaa" id="report-nyaa" title="Сервер скачивает видео целиком — это долго и нагружает канал"><span>⬇ Скачать с Nyaa</span><small>качает сервер</small></button>` : "";
   const missing = [!hasVideo ? "видео" : "", pipeLeft ? `дорожки (${pipeLeft})` : ""].filter(Boolean);
   const assemble = can("reports.assemble") ? `<button class="rd-add${hasVideo && !hasFinal && !pipeLeft && (detail.pipeline_roles || []).length ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Не хватает: ${esc(missing.join(", "))}"` : ""}>🎬 Собрать финал</button>` : "";
   const post = can("posts.manage") && hasFinal ? `<button class="rd-add" id="report-post">📣 Пост в канал</button>` : "";
@@ -1672,7 +1672,7 @@ function productionHtml(detail, fileList, pipeInner = "") {
   <div class="rd-sec rd-prod" id="rd-prod">
     <h3>Производство финала</h3>
     <div class="rd-flow">
-      ${step(1, "Видео", states[0], hasFinal ? "финал есть" : hasVideo ? "прикреплено" : "видео ещё нет — загрузите или скачайте", `${sendBtn}${nyaa}`, hasVideo ? 1 : 0, curIdx === 0)}
+      ${step(1, "Видео", states[0], hasFinal ? "финал есть" : hasVideo ? "прикреплено" : "видео ещё нет", `${sendBtn}${nyaa}`, hasVideo ? 1 : 0, curIdx === 0)}
       ${step(2, "Субтитры и звук", s2state, s2state === "opt" ? "необязательно" : "", s2body, pipe.length ? pipeDone / pipe.length : hasSubs || hasAudio ? 1 : 0, curIdx === 1)}
       ${step(3, "Сборка", states[2], hasFinal ? "готово" : hasVideo ? (missing.length ? `не хватает: ${missing.join(", ")}` : "можно собирать") : "ждёт видео", assemble, hasFinal ? 1 : 0, curIdx === 2)}
       ${step(4, "Пост", states[3], hasFinal ? "можно готовить" : "после сборки", post, 0, curIdx === 3)}
