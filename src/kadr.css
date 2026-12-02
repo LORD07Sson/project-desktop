@@ -4110,7 +4110,7 @@ select.fsel-native { display: none !important; }
 /* Список серий: одна строка на серию */
 .tab-panel[data-panel="list"] table[data-density="compact"] tbody td { padding-top: 5px; padding-bottom: 5px; }
 .tab-panel[data-panel="list"] table[data-density="compact"] .ls-poster { width: 24px; height: 32px; border-radius: 5px; font-size: 10px; }
-.tab-panel[data-panel="list"] .ls-name { gap: 7px; }
+.tab-panel[data-panel="list"] .ls-name { gap: 7px; font-weight: 500; }
 .tab-panel[data-panel="list"] .ls-name .ls-id { display: inline; flex: none; margin: 0; font-size: 11px; font-weight: 500; color: var(--ink-dim); letter-spacing: .02em; }
 .tab-panel[data-panel="list"] .ls-name .fav-star { flex: none; padding: 0 2px; font-size: 13px; opacity: 0; transition: opacity .15s; }
 .tab-panel[data-panel="list"] .ls-name .fav-star.on, .tab-panel[data-panel="list"] tr:hover .ls-name .fav-star { opacity: 1; }
@@ -4342,7 +4342,7 @@ tr.ls-group:first-child > td { padding-top: 4px; }
 .ls-g-poster { flex: none; width: 22px; height: 30px; border-radius: 5px; background: var(--surface-3) center / cover; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
 .ls-g b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 800; }
 .ls-g-meta { flex: none; font-size: 12px; color: var(--ink-dim); }
-.ls-g-meta em { font-style: normal; font-weight: 700; color: #ff9b91; }
+.ls-g-meta em { font-style: normal; font-weight: 500; color: #ff9b91; }
 .ls-g-bar { flex: none; width: 90px; height: 4px; margin-left: auto; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, .08); }
 .ls-g-bar i { display: block; height: 100%; background: var(--s-done); }
 #reports-body tr.kb-focus > td { background: rgba(var(--fire-rgb), .07); }
@@ -4388,4 +4388,5 @@ tr.ls-group:first-child > td { padding-top: 4px; }
 tr.ls-closed .ls-g b { font-size: 11px; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft); }
 #reports-body.grouped tr[data-group] .ls-poster { display: none; }
 #reports-body.grouped tr[data-group] .ls-series-in { padding-left: 30px; }
-#reports-body tr.ls-group .ls-g b { font-size: 14px; }
+#reports-body tr.ls-group .ls-g b { font-size: 14px; font-weight: 500; }
+#reports-body tr.ls-closed .ls-g b { font-size: 11px; font-weight: 600; }
