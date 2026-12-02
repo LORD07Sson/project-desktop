@@ -17,6 +17,10 @@ const canUpload = () => can("a365.upload");
 
 
 const fmtSize = n => (n ? `${(n / 1048576).toFixed(0)} МБ` : "");
+const normTitle = t => String(t || "").trim().toLowerCase().replace(/s+/g, " ");
+let posterByTitle = new Map();
+const posterOf = it => it.poster || posterByTitle.get(normTitle(it.title)) || posterByTitle.get(normTitle(it.series_title)) || "";
+const stamp = v => (typeof v === "number" ? v * (v < 1e12 ? 1000 : 1) : Date.parse(v) || 0);
 const matches = (...texts) => !query || texts.some(t => String(t || "").toLowerCase().includes(query));
 
 function pillHtml(it) {
@@ -111,7 +115,7 @@ function finalRowHtml(it) {
   return rowHtml({ ...it, label: it.public_id },
     `<span class="a3-name">${esc(it.title)}</span><span class="a3-epn">серия ${esc(String(it.episode ?? "?"))}</span>`,
     `${esc(it.public_id)} · ${esc(it.file || "")}${it.size ? ` · ${fmtSize(it.size)}` : ""}${other}`,
-    it.poster || "");
+    posterOf(it));
 }
 
 function finalsHtml(d) {
@@ -470,7 +474,7 @@ function heroHtml(every) {
   const s = summarize(every);
   const readyKeys = every.filter(it => kindOf(it) === "ready").map(it => it.key);
   const bar = s.segments.map(g => `<i class="${g.key}" style="flex-grow:${g.count}" title="${esc(g.label)}: ${g.count}"></i>`).join("");
-  const legend = s.segments.map(g => `<span><i class="${g.key}"></i>${esc(g.label)} <b>${g.count}</b></span>`).join("");
+  const legend = s.segments.map(g => `<button type="button" class="a3-leg" data-a3-jump="${g.key}" title="Показать: ${esc(g.label).toLowerCase()}"><i class="${g.key}"></i>${esc(g.label)} <b>${g.count}</b></button>`).join("");
   return `
     <section class="a3-hero">
       <div class="a3-big"><b>${s.onSite}</b><span>из ${s.total} серий на 365 · всего, вместе с архивом</span></div>
@@ -492,7 +496,7 @@ function liveHtml(every) {
   const rest = queue.length - 1;
   return `
     <section class="a3-live${running ? " running" : ""}">
-      <div class="a3-rposter">${it.poster ? `<img src="${esc(it.poster)}" alt="">` : `<span>${esc(String(it.title || "?").slice(0, 1).toUpperCase())}</span>`}</div>
+      <div class="a3-rposter">${posterOf(it) ? `<img src="${esc(posterOf(it))}" alt="">` : `<span>${esc(String(it.title || "?").slice(0, 1).toUpperCase())}</span>`}</div>
       <div class="a3-main">
         <div class="a3-livekick">${running ? `${it.replaces ? "Перезаливается" : "Заливается"} · ${pct}%` : `Старт через ${it.start_in} с`}${rest > 0 ? ` · ещё ${rest} в очереди` : ""}</div>
         <div class="a3-title"><span class="a3-name">${esc(it.title || "")}</span><span class="a3-epn">серия ${esc(String(it.episode ?? "?"))}</span></div>
@@ -501,6 +505,36 @@ function liveHtml(every) {
       </div>
       <div class="a3-actions">${actionsHtml({ ...it, label: name })}</div>
     </section>`;
+}
+
+function recentHtml(every) {
+  const done = every.filter(it => it.stage === "done" && it.done_at && it.url)
+    .sort((a, b) => stamp(b.done_at) - stamp(a.done_at)).slice(0, 6);
+  if (!done.length) return "";
+  return `
+    <section class="a3-recent">
+      <span class="a3-recent-h">Недавно залито</span>
+      <div class="a3-recent-list">${done.map(it => {
+        const poster = posterOf(it);
+        return `<button type="button" class="a3-rc" data-a3-open="${esc(it.url)}" title="Открыть на 365: ${esc(it.url)}">
+          <span class="a3-rc-p"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span>
+          <span class="a3-rc-t"><b>${esc(it.title || "")}</b><small>серия ${esc(String(it.episode ?? "?"))} · ${esc(relTime(it.done_at))}</small></span>
+        </button>`;
+      }).join("")}</div>
+    </section>`;
+}
+
+const JUMP = { on: ["on", "done"], newer: ["newer", "newer"], ready: ["missing", "todo"], queue: ["queue", "queue"],
+  bad: ["missing", "todo"], unbound: ["unbound", null], unchecked: ["missing", "todo"] };
+function jumpTo(key) {
+  const d = last || {};
+  const hit = it => { const k = kindOf(it); return key === "on" ? k === "done" || k === "elsewhere" : k === key; };
+  const inFinals = (d.items || []).filter(hit).length;
+  const inArchive = ((d.archive || {}).items || []).filter(hit).length;
+  const [af, ff] = JUMP[key] || ["all", "all"];
+  if (ff && inFinals >= inArchive) { view = "finals"; finalsFilter = ff; }
+  else { view = "archive"; archFilter = af; }
+  query = "";
 }
 
 function paint(root) {
@@ -533,6 +567,7 @@ function paint(root) {
       </div>
       ${heroHtml(every)}
       ${liveHtml(every)}
+      ${recentHtml(every)}
       <div class="a3-nav">
         ${segHtml(tabs, view)}
         ${view === "manual" ? "" : searchHtml()}
@@ -559,6 +594,11 @@ function paint(root) {
 
 const twinKey = it => `${String(it.title || "").toLowerCase()}|${it.episode}`;
 function linkTwins(d) {
+  posterByTitle = new Map();
+  for (const it of [...((d.archive || {}).items || []), ...(d.items || [])]) {
+    if (!it.poster) continue;
+    for (const t of [it.title, it.series_title]) if (t && !posterByTitle.has(normTitle(t))) posterByTitle.set(normTitle(t), it.poster);
+  }
   const arch = new Map(((d.archive || {}).items || []).map(it => [twinKey(it), it]));
   for (const it of d.items || []) {
     const twin = arch.get(twinKey(it));
@@ -611,6 +651,7 @@ function bind(root) {
     if (!b || !root.contains(b)) return;
     if (b.dataset.a3View) { view = b.dataset.a3View; if (view === "manual") paint(root); else refresh(root); return; }
     if (b.dataset.a3Ff) { finalsFilter = b.dataset.a3Ff; paint(root); return; }
+    if (b.dataset.a3Jump) { jumpTo(b.dataset.a3Jump); paint(root); root.querySelector(".a3-nav")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
     if (b.dataset.a3Af) { archFilter = b.dataset.a3Af; paint(root); return; }
     if (b.dataset.a3Open) { openExternal(b.dataset.a3Open); return; }
     if (b.hasAttribute("data-a3-authors")) { editAuthors(root, b.dataset.a3Authors); return; }

@@ -583,3 +583,17 @@
   .kc-poster, .kc-poster > img, .kc-hover, .kc-eps, .kc-play, .kc-x, .kc-dub { transition: none !important; }
   .kk-tip { transition: none; }
 }
+
+.a3-leg { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; margin: 0 -6px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
+.a3-leg:hover { background: rgba(255, 255, 255, .06); color: var(--ink); }
+.a3-leg:focus-visible { outline: 2px solid rgba(var(--fire-rgb), .6); outline-offset: 1px; }
+.a3-recent { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); }
+.a3-recent-h { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-dim); }
+.a3-recent-list { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.a3-recent-list::-webkit-scrollbar { display: none; }
+.a3-rc { flex: none; display: flex; align-items: center; gap: 9px; max-width: 250px; padding: 5px 12px 5px 5px; border: 1px solid transparent; border-radius: 12px; background: rgba(255, 255, 255, .03); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
+.a3-rc:hover { background: rgba(255, 255, 255, .06); border-color: var(--line); }
+.a3-rc-p { flex: none; width: 26px; height: 36px; border-radius: 6px; background: color-mix(in srgb, var(--ink-dim) 18%, var(--surface)) center / cover; }
+.a3-rc-t { display: grid; min-width: 0; }
+.a3-rc-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; }
+.a3-rc-t small { font-size: 11px; color: var(--ink-dim); white-space: nowrap; }
