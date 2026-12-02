@@ -20,7 +20,8 @@ const store = {
 };
 
 let view = store.get(VIEW_KEY, "catalog");
-const cat = { q: "", types: "anime-serial,anime", status: "", genre: "", year: "", country: "", quality: "", adult: false, items: [], next: "", loading: false };
+const cat = { q: "", types: "anime-serial,anime", status: "", genre: "", year: "", country: "", quality: "", adult: false, ours: false, items: [], next: "", loading: false };
+const UP_HIDE_KEY = "project-kodik-up-missing";
 const ADULT_GENRES = /^(эротика|хентай|erotica|hentai)$/i;
 const isAdult = r => {
   const m = r.material_data || {};
@@ -277,6 +278,7 @@ async function fetchCatalog(more) {
     if (cat.genre) common.all_genres = cat.genre;
     if (cat.year) common.year = cat.year;
     if (cat.country) common.countries = cat.country;
+    if (cat.ours && account?.translation_id) common.translation_id = account.translation_id;
     let d;
     if (q) d = await apiGet("/kodik/api/search", { ...common, ...(/^\d+$/.test(q) ? { shikimori_id: q } : { title: q }) });
     else d = await apiGet("/kodik/api/list", { ...common, sort: "updated_at", ...(more && cat.next ? { next: cat.next } : {}) });
@@ -304,12 +306,21 @@ async function renderCatalog(box) {
         ${seg("data-kk-status", [["", "Любой статус"], ["ongoing", "Онгоинги"], ["released", "Вышедшие"], ["anons", "Анонсы"]], cat.status)}
         <div class="kc-picks">
           ${pick("genre", "Жанр")}${pick("year", "Год")}${pick("country", "Страна")}${pick("quality", "Качество")}
+          ${account?.translation_id ? `<button type="button" class="kc-ours${cat.ours ? " on" : ""}" data-kk-ours aria-pressed="${cat.ours}" title="Только тайтлы, где есть ${esc(oursName())}">${esc(account.translation_title || "Наша озвучка")}</button>` : ""}
           <label class="kc-adult" title="Показывать тайтлы с жанрами «Эротика» и «Хентай»"><input type="checkbox" data-kk-adult${cat.adult ? " checked" : ""}><span>18+</span></label>
           <button type="button" class="kc-reset" data-kk-reset>Сбросить</button>
         </div>
       </div>
+      <div class="kc-cont-wrap"></div>
       <div class="kc-list" aria-live="polite"></div>
     </section>`;
+  const contWrap = box.querySelector(".kc-cont-wrap");
+  const paintContinue = () => { contWrap.innerHTML = cat.q || cat.ours ? "" : continueHtml(); };
+  paintContinue();
+  contWrap.addEventListener("click", e => {
+    const p = e.target.closest("[data-kk-play]");
+    if (p) openKodikPlayer(p.dataset.kkPlay, p.dataset.kkTitle);
+  });
   const list = box.querySelector(".kc-list");
   const sub = box.querySelector("[data-kc-sub]");
   const skeleton = () => { list.innerHTML = `<div class="kc-grid">${Array.from({ length: 14 }, (_, i) => `<div class="kc-skel" style="--i:${i}"><i></i><b></b><span></span></div>`).join("")}</div>`; };
@@ -331,7 +342,10 @@ async function renderCatalog(box) {
     const groups = groupResults(shown);
     groupsByKey = new Map(groups.map(g => [String(g.key), g]));
     const hiddenAdult = cat.adult ? 0 : groupResults(cat.items.filter(isAdult)).length;
-    sub.textContent = cat.q
+    paintContinue();
+    sub.textContent = cat.ours
+      ? `${oursName()} на Kodik · тайтлов: ${groups.length}${cat.next ? "+" : ""}`
+      : cat.q
       ? `Найдено тайтлов: ${groups.length}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`
       : `Последние обновления · в базе ${Number.isFinite(Number(cat.total)) ? fmtNum(cat.total) : "?"} материалов${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`;
     list.innerHTML = groups.length
@@ -366,7 +380,13 @@ async function renderCatalog(box) {
     if (field === "quality") paint(); else reload();
   }));
   box.querySelector("[data-kk-adult]").addEventListener("change", e => { cat.adult = e.target.checked; fillFacets(); paint(); });
-  box.querySelector("[data-kk-reset]").addEventListener("click", () => { Object.assign(cat, { genre: "", year: "", country: "", quality: "", status: "", adult: false, items: [] }); renderCatalog(box); });
+  box.querySelector("[data-kk-ours]")?.addEventListener("click", e => {
+    cat.ours = !cat.ours;
+    e.currentTarget.classList.toggle("on", cat.ours);
+    e.currentTarget.setAttribute("aria-pressed", String(cat.ours));
+    reload();
+  });
+  box.querySelector("[data-kk-reset]").addEventListener("click", () => { Object.assign(cat, { genre: "", year: "", country: "", quality: "", status: "", adult: false, ours: false, items: [] }); renderCatalog(box); });
   const openCard = card => { const g = groupsByKey.get(card.dataset.kcKey); if (g) openDetail(g); };
   list.addEventListener("click", e => {
     const p = e.target.closest("[data-kk-play]");
@@ -378,6 +398,19 @@ async function renderCatalog(box) {
     if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("kc-card")) { e.preventDefault(); openCard(e.target); }
   });
   if (cat.items.length) paint(); else reload();
+}
+
+function continueHtml() {
+  const rows = Object.entries(progressAll())
+    .filter(([, p]) => p && p.title && !p.ended && (p.time > 15 || p.episode))
+    .sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 8);
+  if (!rows.length) return "";
+  return `<div class="kc-cont">
+    <span class="kc-cont-h">Продолжить</span>
+    <div class="kc-cont-list">${rows.map(([link, p]) => `<button type="button" class="kc-cont-it" data-kk-play="${esc(link)}" data-kk-title="${esc(p.title)}" title="${esc(p.title)}">
+      ${PLAY_ICON}<span><b>${esc(p.title)}</b><small>${esc([p.episode ? `${p.season ?? 1} сезон, ${p.episode} серия` : "", p.time > 15 ? clock(p.time) : ""].filter(Boolean).join(" · "))}</small></span>
+    </button>`).join("")}</div>
+  </div>`;
 }
 
 export function openKodikPlayer(link, title) {
@@ -418,10 +451,10 @@ export function openKodikPlayer(link, title) {
     const { key, value } = e.data;
     if (key === "kodik_player_current_episode" && value) {
       cur.season = value.season; cur.episode = value.episode;
-      saveProgress(base, { season: value.season, episode: value.episode, translation: value.translation?.title || "", time: 0, ended: false });
+      saveProgress(base, { season: value.season, episode: value.episode, translation: value.translation?.title || "", time: 0, ended: false, ...(title ? { title } : {}) });
     } else if (key === "kodik_player_time_update" || key === "kodik_player_time") {
       cur.time = Number(value) || 0;
-      if (Date.now() - lastSave > 5000) { lastSave = Date.now(); saveProgress(base, { season: cur.season, episode: cur.episode, time: cur.time, ended: false }); }
+      if (Date.now() - lastSave > 5000) { lastSave = Date.now(); saveProgress(base, { season: cur.season, episode: cur.episode, time: cur.time, ended: false, ...(title ? { title } : {}) }); }
     } else if (key === "kodik_player_video_ended") {
       saveProgress(base, { ended: true });
     } else return;
@@ -997,6 +1030,12 @@ async function renderUpload(box) {
     groups.get(k).eps.push(it);
   }
   const tile = (n, label, cls = "") => `<div class="kk-tile ${cls}"><b>${n}</b><span>${label}</span></div>`;
+  const needOf = g => (g.eps.some(it => stageOf(it) === "failed") ? 0 : g.eps.some(it => it.presence === "none") ? 1
+    : g.eps.some(it => it.presence === "converter" || ["queued", "file", "pulling"].includes(stageOf(it))) ? 2 : 3);
+  const onlyMissing = store.get(UP_HIDE_KEY, "") === "1";
+  const allGroups = [...groups.values()].sort((a, b) => needOf(a) - needOf(b));
+  const doneGroups = allGroups.filter(g => needOf(g) === 3).length;
+  const shownGroups = onlyMissing ? allGroups.filter(g => needOf(g) < 3) : allGroups;
   box.innerHTML = `
     <div class="kk-tiles">
       ${tile(items.length, "готовых финалов")}
@@ -1004,8 +1043,11 @@ async function renderUpload(box) {
       ${tile(count("converter") + busyN, "в пути: конвертер и отправка", "run")}
       ${tile(count("none"), "нет на Kodik — можно залить", count("none") ? "warn" : "")}
     </div>
+    <div class="kk-upbar">
+      <button type="button" class="kc-ours${onlyMissing ? " on" : ""}" data-up-missing aria-pressed="${onlyMissing}">Скрыть полностью залитые${doneGroups ? ` · ${doneGroups}` : ""}</button>
+    </div>
     <p class="kk-dim kk-lead">Те же финалы, что уходят на Anime 365. Kodik сам скачивает файл с нашего сервера по одноразовой ссылке — через твой компьютер видео не идёт. Нажми на серию: откроется карточка, её можно проверить перед отправкой.</p>
-    <div class="kk-grid">${[...groups.values()].map(g => `
+    <div class="kk-grid">${shownGroups.map(g => `
       <article class="kk-tcard">
         ${g.title_id ? `<img src="${esc(mediaUrl(`/titles/${g.title_id}/art/poster`, { w: 320 }))}" alt="" loading="lazy">` : `<div class="kk-noposter"></div>`}
         <div class="kk-tcard-main">
@@ -1021,10 +1063,14 @@ async function renderUpload(box) {
           ${g.eps.filter(it => stageOf(it) === "failed").map(it => `<div class="kk-uperr">${esc(String(it.episode))} серия: ${esc(it.kodik?.error || "не отправилось")}</div>`).join("")}
           ${g.eps.filter(it => ["queued", "file", "pulling"].includes(stageOf(it))).map(it => `<div class="kk-uprun">${esc(String(it.episode))} серия: ${esc(it.kodik?.text || "отправляю…")}</div>`).join("")}
         </div>
-      </article>`).join("") || `<div class="kk-empty">Готовых финалов нет.</div>`}
+      </article>`).join("") || `<div class="kk-empty">${onlyMissing && items.length ? "Всё уже на Kodik." : "Готовых финалов нет."}</div>`}
     </div>
     <div class="kk-legend"><span class="ok">✓ на Kodik</span><span class="run">⏳ в конвертере / отправляется</span><span class="warn">↑ нет на Kodik</span><span class="bad">! ошибка</span></div>`;
   box.querySelectorAll(".kk-tcard img").forEach(img => img.addEventListener("error", () => { const ph = document.createElement("div"); ph.className = "kk-noposter"; img.replaceWith(ph); }));
+  box.querySelector("[data-up-missing]")?.addEventListener("click", () => {
+    store.set(UP_HIDE_KEY, onlyMissing ? "" : "1");
+    renderUpload(box);
+  });
   box.querySelectorAll("[data-up-key]").forEach(b => b.addEventListener("click", () => {
     const it = items.find(x => x.key === b.dataset.upKey);
     if (it) openUploadForm(it, () => renderUpload(box));
