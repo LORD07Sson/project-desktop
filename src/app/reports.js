@@ -93,7 +93,7 @@ function normalizeListView(view = {}) {
   const available = new Set(["select", "series", ...LIST_VIEW_COLUMNS.map(([key]) => key)]);
   const requested = Array.isArray(view.visibleColumns) ? view.visibleColumns : DEFAULT_LIST_VIEW.visibleColumns;
   const visibleColumns = [...new Set(["select", "series", ...requested.filter(key => available.has(key))])];
-  return { visibleColumns, density: view.density === "compact" ? "compact" : "comfortable" };
+  return { visibleColumns, density: view.density === "compact" ? "compact" : "comfortable", groupByTitle: !!view.groupByTitle };
 }
 function loadListView() {
   try { return normalizeListView(JSON.parse(localStorage.getItem(listViewKey()) || "null") || DEFAULT_LIST_VIEW); }
@@ -126,6 +126,7 @@ function listViewDialog() {
         <label class="list-view-option"><input type="checkbox" data-view-column="${key}" ${visible.has(key) ? "checked" : ""}><span>${label}</span></label>
       `).join("")}
     </div>
+    <label class="list-view-option list-view-group"><input type="checkbox" id="list-view-group" ${current.groupByTitle ? "checked" : ""}><span>Группировать по тайтлу<small>сводка по каждому тайтлу, группы сворачиваются</small></span></label>
     <label class="field-label" for="list-view-density">Плотность строк</label>
     <select class="field-input" id="list-view-density">
       <option value="comfortable" ${current.density === "comfortable" ? "selected" : ""}>Обычная</option>
@@ -143,13 +144,16 @@ function listViewDialog() {
     const next = {
       visibleColumns: ["select", "series", ...[...overlay.querySelectorAll("[data-view-column]:checked")].map(input => input.dataset.viewColumn)],
       density: overlay.querySelector("#list-view-density").value,
+      groupByTitle: overlay.querySelector("#list-view-group").checked,
     };
     applyListView(saveListView(next));
+    if (next.groupByTitle !== current.groupByTitle) renderReports();
     close();
     toast("Вид списка сохранён.", "success");
   });
   overlay.querySelector("#list-view-reset").addEventListener("click", () => {
     applyListView(saveListView(DEFAULT_LIST_VIEW));
+    if (current.groupByTitle) renderReports();
     close();
     toast("Настройки вида сброшены.", "success");
   });
@@ -426,9 +430,65 @@ export function assigneesHtml(list) {
 
 let lastCheckedIndex = null;
 
+const collapsedGroups = new Set();
+let kbFocusId = null;
+const groupKeyOf = r => (r.title_id ? `t${r.title_id}` : `n${seriesParts(r).name}`);
+
+function groupedByTitle(list) {
+  const groups = new Map();
+  for (const r of list) {
+    const key = groupKeyOf(r);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  return groups;
+}
+
+function groupHeaderRow(key, items) {
+  const tr = document.createElement("tr");
+  tr.className = "ls-group";
+  tr.dataset.groupHead = key;
+  const t = seriesParts(items[0]);
+  const poster = posterSrc(items[0].poster_url);
+  const done = items.filter(r => r.status === "completed").length;
+  const late = items.filter(isOverdue).length;
+  const open = !collapsedGroups.has(key);
+  tr.innerHTML = `<td colspan="8"><button type="button" class="ls-g" aria-expanded="${open}">
+      <svg class="ls-g-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      <span class="ls-g-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span>
+      <b>${esc(t.name)}</b>
+      <span class="ls-g-meta">${items.length} ${items.length === 1 ? "серия" : items.length < 5 ? "серии" : "серий"} · готово ${done}${late ? ` · <em>просрочено ${late}</em>` : ""}</span>
+      <span class="ls-g-bar" title="Готово ${done} из ${items.length}"><i style="width:${Math.round(done / items.length * 100)}%"></i></span>
+    </button></td>`;
+  tr.querySelector(".ls-g").addEventListener("click", () => {
+    const nowOpen = collapsedGroups.has(key);
+    if (nowOpen) collapsedGroups.delete(key); else collapsedGroups.add(key);
+    tr.querySelector(".ls-g").setAttribute("aria-expanded", String(nowOpen));
+    $all("#reports-body tr[data-group]").forEach(row => { if (row.dataset.group === key) row.hidden = !nowOpen; });
+  });
+  return tr;
+}
+
+function keyboardRows() {
+  return $all("#reports-body tr[data-public-id]").filter(tr => !tr.hidden);
+}
+
+function focusKeyboardRow(tr) {
+  $all("#reports-body tr.kb-focus").forEach(x => x.classList.remove("kb-focus"));
+  if (!tr) { kbFocusId = null; return; }
+  tr.classList.add("kb-focus");
+  kbFocusId = tr.dataset.publicId;
+  tr.scrollIntoView({ block: "nearest" });
+}
+
 export function renderReports() {
   const tbody = $("#reports-body");
   tbody.innerHTML = "";
+  const grouping = loadListView().groupByTitle;
+  const groups = grouping ? groupedByTitle(state.reports) : null;
+  if (groups) state.reports = [...groups.values()].flat();
+  tbody.classList.toggle("grouped", !!groups);
+  let lastGroup = null;
   const empty = $("#empty-state");
   empty.hidden = state.reports.length > 0;
   if (!empty.hidden) {
@@ -455,6 +515,12 @@ export function renderReports() {
   state.reports.forEach((r, i) => {
     const tr = document.createElement("tr");
     tr.dataset.publicId = r.public_id;
+    if (groups) {
+      const key = groupKeyOf(r);
+      if (key !== lastGroup) { tbody.appendChild(groupHeaderRow(key, groups.get(key))); lastGroup = key; }
+      tr.dataset.group = key;
+      tr.hidden = collapsedGroups.has(key);
+    }
     if (state.selected.has(r.public_id)) tr.classList.add("selected");
     tr.classList.add("row-in");
     tr.style.animationDelay = `${Math.min(i, 18) * 22}ms`;
@@ -490,7 +556,7 @@ export function renderReports() {
         const on = e.target.checked;
         for (let j = from; j <= to; j++) {
           const rep = state.reports[j];
-          if (!rep) continue;
+          if (!rep || (groups && collapsedGroups.has(groupKeyOf(rep)))) continue;
           if (on) state.selected.add(rep.public_id); else state.selected.delete(rep.public_id);
         }
         renderReports();
@@ -543,6 +609,10 @@ export function renderReports() {
     tbody.appendChild(tr);
   });
   applyListView();
+  if (kbFocusId) {
+    const again = keyboardRows().find(tr => tr.dataset.publicId === kbFocusId);
+    if (again) again.classList.add("kb-focus"); else kbFocusId = null;
+  }
 
   const truncated = state.quickFilter !== "favorites" && state.total > state.reports.length;
   const moreBtn = $("#list-more");
@@ -607,6 +677,24 @@ $("#list-more").addEventListener("click", loadMoreReports);
 $("#preset-save").addEventListener("click", savePresetDialog);
 $("#list-view-settings").addEventListener("click", listViewDialog);
 renderPresetChips();
+document.addEventListener("keydown", e => {
+  if (state.activeTab !== "list" || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (!["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".overlay")) return;
+  if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("button, a")) return;
+  const rows = keyboardRows();
+  if (!rows.length) return;
+  const cur = rows.findIndex(tr => tr.classList.contains("kb-focus"));
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const next = cur === -1 ? 0 : Math.max(0, Math.min(rows.length - 1, cur + (e.key === "ArrowDown" ? 1 : -1)));
+    focusKeyboardRow(rows[next]);
+  } else if (cur !== -1) {
+    e.preventDefault();
+    if (e.key === "Enter") openReportDetail(rows[cur].dataset.publicId);
+    else rows[cur].querySelector(".row-check")?.click();
+  }
+});
 
 export function setQuickFilter(key) {
   state.quickFilter = key;
