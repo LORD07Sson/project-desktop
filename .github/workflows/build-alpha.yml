@@ -166,19 +166,18 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -e
-          # The release list lags a few seconds behind a just-created release: retry before calling it missing.
           for i in 1 2 3 4 5 6; do
-            rels=$(gh api "repos/$REPO/releases" --paginate --jq '.[] | select(.tag_name=="alpha-latest") | "\(.id) \(.draft)"')
-            [ -n "$rels" ] && break
+            published=$(gh api "repos/$REPO/releases/tags/alpha-latest" --jq '.id' 2>/dev/null) || published=""
+            drafts=$(gh api "repos/$REPO/releases" --paginate --jq '.[] | select(.tag_name=="alpha-latest" and .draft) | .id' 2>/dev/null) || drafts=""
+            [ -n "$published$drafts" ] && break
             sleep 10
           done
-          if [ -z "$rels" ]; then
+          if [ -z "$published$drafts" ]; then
             echo "::error::Релиза alpha-latest нет вообще"
             exit 1
           fi
-          published=$(echo "$rels" | awk '$2=="false"{print $1; exit}')
-          drafts=$(echo "$rels" | awk '$2=="true"{print $1}')
           if [ -n "$published" ]; then
+            echo "Релиз alpha-latest опубликован (id=$published)"
             for d in $drafts; do
               echo "::warning::Удаляю лишний черновик alpha-latest (id=$d)"
               gh api -X DELETE "repos/$REPO/releases/$d" || true
