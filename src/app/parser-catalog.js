@@ -1,5 +1,19 @@
 import { apiGet, apiPost, toast, clientHeaders } from "./api.js";
 import { invoke, openExternal } from "./tauri.js";
+import { imgProxy } from "./title-page.js";
+
+const PROXY_HOST = /(^|\.)pawchive\.pw$/i;
+document.addEventListener("error", e => {
+  const im = e.target;
+  if (!(im instanceof HTMLImageElement) || im.dataset.viaProxy) return;
+  let host = "";
+  try { host = new URL(im.src).hostname; } catch { return; }
+  if (!PROXY_HOST.test(host)) return;
+  const alt = imgProxy(im.src);
+  if (!alt) return;
+  im.dataset.viaProxy = "1";
+  im.src = alt;
+}, true);
 
 const CACHE_MS = 5 * 60 * 1000;
 const memo = new Map();
