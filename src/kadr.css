@@ -4390,3 +4390,6 @@ tr.ls-closed .ls-g b { font-size: 11px; font-weight: 750; letter-spacing: .16em;
 #reports-body.grouped tr[data-group] .ls-series-in { padding-left: 30px; }
 #reports-body tr.ls-group .ls-g b { font-size: 14px; font-weight: 500; }
 #reports-body tr.ls-closed .ls-g b { font-size: 11px; font-weight: 600; }
+.kd-fr > b, .board-card .ttl, .af-name, .ny-list .ny-title, .ny-list .ny-title em, .rd-tcard-tx b { font-weight: 500; }
+.ny-list .ny-row.seen .ny-title { font-weight: 400; }
+.kd-ttl, .tl-spot-name, .pc-rtitle { font-weight: 600; }

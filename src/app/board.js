@@ -66,7 +66,7 @@ const QUICK_FILTERS = [
   ["mine", "Мои", isMine],
   ["overdue", "Просрочено", c => c.overdue],
   ["unassigned", "Без исполнителя", c => c.unassigned],
-  ["stale", "Застряло", c => c.stale],
+  ["stale", "Без движения", c => c.stale],
 ];
 const URGENCY_GROUPS = [
   ["late", "Просрочено", c => c.overdue],
