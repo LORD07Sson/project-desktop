@@ -2,7 +2,7 @@
 import { state } from "./state.js";
 import { apiGet, apiPost, apiUpload, openSheet, toast, dialogSkeletonHtml, askConfirm } from "./api.js";
 import { pickFiles, sizeText } from "./attachments.js";
-import { esc } from "./utils.js";
+import { esc, plural } from "./utils.js";
 import { imgProxy } from "./title-page.js";
 import { loadUsers } from "./tabs.js";
 
@@ -17,13 +17,6 @@ const DEFAULT_ROLES = ["Даббер", "Звукарь", "Роспись", "Пе
 const ROLE_ALIASES = { "дабберша": "даббер", "звукорежиссер": "звукарь", "распись": "роспись", "расписчик": "роспись", "расписчица": "роспись" };
 const roleKey = r => { const k = String(r || "").trim().toLowerCase().replace(/ё/g, "е"); return ROLE_ALIASES[k] || k; };
 const NYAA_QUALITIES = [["any", "Любое качество"], ["480p", "480p"], ["720p", "720p"], ["1080p", "1080p"], ["1440p", "1440p"], ["2160p", "2160p"]];
-
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
 
 function shortDate(iso) {
   if (!iso) return "";

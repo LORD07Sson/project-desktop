@@ -1367,7 +1367,9 @@ kbd {
 .tenure-lbl span { margin-left: auto; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 .tenure-track { height: 3px; border-radius: 99px; background: var(--surface-3); margin: 6px 0 5px; overflow: hidden; }
 .tenure-track i { display: block; height: 100%; border-radius: 99px; transition: width .5s ease; }
-.tenure-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.tenure-ticks { position: relative; height: 13px; font-size: 10px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.tenure-ticks span { position: absolute; top: 0; transform: translateX(-50%); }
+.tenure-ticks span:last-child { transform: translateX(-100%); }
 .tenure-ticks .on { font-weight: 700; }
 .badge-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .badge-chip {
@@ -4203,7 +4205,7 @@ body.watch-open #app-screen { pointer-events: none; }
 .bc-mention { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); flex-wrap: wrap; }
 .bc-thread { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-dim); }
 .bc-thread input { width: 90px; }
-.bc-warn { padding: 10px 12px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, var(--gold) 14%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 40%, var(--line)); margin-bottom: 10px; }
+.bc-warn { padding: 10px 12px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, var(--s-fix) 14%, transparent); border: 1px solid color-mix(in srgb, var(--s-fix) 40%, var(--line)); margin-bottom: 10px; }
 .tr-root { position: fixed; inset: 0; z-index: 3000; opacity: 0; transition: opacity .25s ease; }
 .tr-root.on { opacity: 1; }
 .tr-catch { position: absolute; inset: 0; }
@@ -4950,7 +4952,7 @@ body.watch-open #app-screen { pointer-events: none; }
 .fd-active-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent-grad); }
 .fd-active em { font-style: normal; font-size: 11.5px; color: var(--ink-dim); text-align: right; }
 .fd-person-sel { height: 34px; max-width: 180px; }
-.fd-poster { width: 18px; height: 25px; border-radius: 3px; object-fit: cover; flex: none; vertical-align: middle; }
+.fd-poster { width: 18px; height: 25px; border-radius: 3px; object-fit: cover; flex: none; vertical-align: middle; align-self: center; margin: -4px 0; }
 .fd-group { margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 3px; }
 .fd-group-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); min-width: 0; }
 .fd-group-row .fd-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }

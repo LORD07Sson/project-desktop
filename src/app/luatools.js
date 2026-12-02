@@ -244,6 +244,7 @@ try { headerUrls = JSON.parse(localStorage.getItem(HEADER_KEY) || "{}") || {}; }
 const imgCache = new Map();
 function headerImageFor(appId) {
   if (!imgCache.has(appId)) imgCache.set(appId, ltGameDetails(String(appId)).then(d => {
+    if (d?.name && !gameNames[appId]) gameNames[appId] = d.name;
     const url = d?.header_image || null;
     if (url) {
       headerUrls[appId] = url;
@@ -595,6 +596,14 @@ function renderRecentCards() {
       <img data-lt-img="${i.app_id}" src="${esc(steamHeader(i.app_id))}" alt="" loading="lazy">
       <div class="lt-card-info"><span class="lt-card-name">${esc(gameName(i.app_id))}</span><span class="lt-card-date">${i.app_id} · ${fmtDate(i.modified)}</span></div>
     </button>`).join("");
+  for (const i of installedList.slice(0, 8)) {
+    if (gameNames[i.app_id]) continue;
+    headerImageFor(i.app_id).then(() => {
+      const name = gameNames[i.app_id];
+      const el = name && grid.querySelector(`.lt-card[data-appid="${i.app_id}"] .lt-card-name`);
+      if (el) el.textContent = name;
+    });
+  }
 }
 
 async function loadFeaturedStrip() {

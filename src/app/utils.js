@@ -6,6 +6,13 @@ export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+export function plural(n, one, few, many) {
+  const a = Math.abs(n), m10 = a % 10, m100 = a % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
 export function initials(name) {
   const parts = String(name || "?").trim().split(/\s+/);
   const a = parts[0] ? parts[0][0] : "";

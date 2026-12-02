@@ -1,7 +1,7 @@
 
 import { state } from "./state.js";
 import { apiGet, apiPost, openSheet, toast, askConfirm } from "./api.js";
-import { esc } from "./utils.js";
+import { esc, plural } from "./utils.js";
 
 const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 const PASS_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6"/></svg>';
@@ -10,11 +10,6 @@ export function fmtDay(iso) {
   const m = String(iso || "").match(/^(\d{4})-(\d\d)-(\d\d)/);
   if (!m) return iso || "";
   return `${Number(m[3])} ${MONTHS_GEN[Number(m[2]) - 1]}`;
-}
-
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  return m10 === 1 && m100 !== 11 ? one : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many);
 }
 
 export function pauseSuffix(u) {

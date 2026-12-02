@@ -789,7 +789,9 @@ function lineChartSvg(cur, prev, W = 1000) {
   const pts = rows => rows.map((r, i) => [x(i), y(r.count)]);
   const curPath = smoothPath(pts(cur));
   const avg = cur.reduce((a, r) => a + r.count, 0) / Math.max(1, n);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map(k => k * max);
+  const lead = max / 10 ** Math.floor(Math.log10(max));
+  const div = Math.abs(lead - 2) < 1e-9 || Math.abs(lead - 4) < 1e-9 ? 4 : 5;
+  const ticks = Array.from({ length: div + 1 }, (_, k) => k / div * max);
   const step = Math.max(1, Math.ceil(n / 9));
   const id = `kkg${++chartSeq}`;
   return `<svg class="kk-line" viewBox="0 0 ${W} ${H}" data-w="${W}" role="img" aria-label="Показы по дням">

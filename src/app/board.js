@@ -1,8 +1,7 @@
 
 import { apiGet, apiPost, toast, dialogSkeletonHtml, openSheet, tabSkeleton, askConfirm } from "./api.js";
-import { pipelinePct } from "./utils.js";
+import { pipelinePct, plural, $, esc, initials, STATUS_DOT_CLASS, STATUS_COLOR_VAR, PRIORITY_LABELS } from "./utils.js";
 import { invoke, pickInputFile } from "./tauri.js";
-import { $, esc, initials, STATUS_DOT_CLASS, STATUS_COLOR_VAR, PRIORITY_LABELS } from "./utils.js";
 import { assigneesHtml, seriesParts, posterSrc } from "./reports.js";
 import { openReportDetail } from "./report-detail.js";
 import { state, can } from "./state.js";
@@ -37,13 +36,6 @@ function isCollapsed(col, collapsed, expanded) {
   return collapsed.has(col.status) || (autoCollapsed(col) && !expanded.has(col.status));
 }
 
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
-
 const STATUS_PROGRESS = { working: 40, review: 70, revision: 55, completed: 100 };
 const DRAG_THRESHOLD_PX = 6;
 
@@ -58,7 +50,6 @@ const SORTS = [
 ];
 const WIP_LIMITS = { working: 8, review: 15, revision: 6 };
 const STALE_AFTER_DAYS = 7;
-
 
 function sortKey() { return `project_board_sort_${state.telegramId || "anon"}`; }
 function readSort() {
@@ -204,7 +195,6 @@ export function boardCardHtml(c, status) {
       </span>
     </div>`;
 }
-
 
 const LONG_PRESS_MS = 350;
 
@@ -440,7 +430,6 @@ function columnHtml(col, collapsed, expanded, folded) {
       ${col.hasMore ? `<button class="btn ghost board-col-more" data-loadmore="${esc(col.status)}">Показать ещё (${col.total - col.cards.length})</button>` : ""}
     </div>`;
 }
-
 
 function monthOptionsHtml(selected) {
   if (!/^\d{4}-\d{2}$/.test(selected || "")) selected = "";

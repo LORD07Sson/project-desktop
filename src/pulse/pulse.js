@@ -419,6 +419,8 @@ export function startPulse(DATA) {
     const inTitle = (x, y, w = 40, h = 12) => tRects.some(r => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y);
     const inHub = (x, y, w, h) => x < CX + 200 && x + w > CX - 40 && y < CY + 40 && y + h > CY - 40;
     const deferred = [];
+    const pRects = [];
+    const inPeople = (x, y, w, h) => pRects.some(r => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y);
     const drawNode = n => {
       const b = bornK(n); if (b <= 0) return;
       const sc = pop(n) * n.pd, dA = depthA(n), a = n.alpha * dA;
@@ -465,10 +467,13 @@ export function startPulse(DATA) {
         else {
           const txt = `${n.p.n} · ${ld.n}`, font = `600 ${Math.round(9 + 2.5 * n.pd)}px Segoe UI, system-ui, sans-serif`, off = (cfg[3] * .7 + 6) * n.pd;
           g.font = font; const w = g.measureText(txt).width;
-          const busy = x => inTitle(x, n.py - 10, w, 16) || inHub(x, n.py - 10, w, 16);
+          const busy = x => inTitle(x, n.py - 10, w, 16) || inHub(x, n.py - 10, w, 16) || inPeople(x, n.py - 10, w, 16);
           const side = !busy(n.px + off) ? "left" : !busy(n.px - off - w) ? "right" : null;
           const al = b * (.4 + .6 * dA) * (.3 + .7 * n.alpha), col = ld.late ? "#ffb0b0" : "#bff5de";
-          if (side) deferred.push(() => label(txt, side === "left" ? n.px + off : n.px - off, n.py + 4, font, col, al, side));
+          if (side) {
+            pRects.push({ x: side === "left" ? n.px + off : n.px - off - w, y: n.py - 10, w, h: 16 });
+            deferred.push(() => label(txt, side === "left" ? n.px + off : n.px - off, n.py + 4, font, col, al, side));
+          }
         }
       }
     };
@@ -564,7 +569,11 @@ export function startPulse(DATA) {
     });
     const tl = $("#timeline");
     tl.innerHTML = `<button type="button" class="tl-play" id="tlPlay">▶ Перемотка сезона</button><canvas id="tlc" width="120" height="1000"></canvas>` +
-      MONTHS.map((m, i) => `<button type="button" class="tl-m" data-m="${i}" style="top:${dayY(MONTH_START[i] + 15)}px">${m}</button>`).join("") +
+      MONTHS.map((m, i) => {
+        const end = (MONTH_START[i + 1] ?? DAYS) - 1;
+        if (end - MONTH_START[i] < 6) return "";
+        return `<button type="button" class="tl-m" data-m="${i}" style="top:${dayY((MONTH_START[i] + end) / 2)}px">${m}</button>`;
+      }).join("") +
       `<div class="tl-head" id="tlHead"><i></i><span></span></div>`;
     tl.querySelectorAll("[data-m]").forEach(b => b.addEventListener("click", () => { stopAuto(); playing = false; setDay(Math.min(DAYS - 1, (MONTH_START[Number(b.dataset.m) + 1] ?? DAYS) - 1)); }));
     $("#tlc").addEventListener("pointerdown", e => { stopAuto(); playing = false; const r = e.currentTarget.getBoundingClientRect(); setDay(((e.clientY - r.top) / r.height * 500 - TL_TOP) / TL_H * (DAYS - 1)); });

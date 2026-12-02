@@ -2,7 +2,7 @@
 import { mediaUrl, forceMediaToken, apiGet, apiPost, toast } from "./api.js";
 import { voiceSlotHtml, hydrateVoice, openVoicePicker, canCast } from "./voice-sample.js";
 import { state } from "./state.js";
-import { esc } from "./utils.js";
+import { esc, plural } from "./utils.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
 
 export function imgProxy(url) {
@@ -72,13 +72,6 @@ function infoRows(det) {
   add("Режиссёр", det.director);
   add("Автор оригинала", det.author);
   return rows;
-}
-
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
 }
 
 function scoreTile(score) {

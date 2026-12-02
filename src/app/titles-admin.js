@@ -3,7 +3,7 @@ import { voiceSlotHtml, hydrateVoice, retargetVoiceSlot, openVoicePicker } from 
 import { apiGet, apiPost, apiUpload, openSheet, toast, dialogSkeletonHtml, mediaUrl, askConfirm, askText } from "./api.js";
 import { pickFile } from "./attachments.js";
 import { pauseSuffix } from "./people.js";
-import { esc } from "./utils.js";
+import { esc, plural } from "./utils.js";
 import { enhanceSelects } from "./fancy-select.js";
 import { loadWatermark, watermarkSectionHtml, wireWatermarkSection } from "./watermark-editor.js";
 import { invoke, pickOutputFile } from "./tauri.js";
@@ -56,7 +56,6 @@ export function userOptionsHtml(users, selectedTelegramId) {
     `<option value="${u.telegram_id}" ${String(u.telegram_id) === String(selectedTelegramId) ? "selected" : ""}>${esc(label(u))}${esc(pauseSuffix(u))}</option>`
   ).join("");
 }
-
 
 export async function openSeasonsAdminSheet(onClose) {
   const overlay = openSheet(`<h2>Управление тайтлами</h2>${dialogSkeletonHtml(5)}`, "wide");
@@ -142,7 +141,6 @@ export async function openSeasonsAdminSheet(onClose) {
 
   await render();
 }
-
 
 async function openSeasonDetailAdmin(seasonId) {
   const overlay = openSheet(dialogSkeletonHtml(5), "wide");
@@ -237,7 +235,6 @@ export function parseShikimoriId(input) {
   const m = /\/animes\/z?(\d+)/i.exec(url.pathname);
   return m ? Number(m[1]) : null;
 }
-
 
 export async function openTitleAdminDetail(titleId, onClose, section) {
   const overlay = openSheet(dialogSkeletonHtml(6), "wide");
@@ -513,7 +510,6 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
   }
 }
 
-
 // ---------- Actor field of .ass ↔ characters and dubbers ----------
 
 const personName = u => String((u && (u.name || u.username)) || "").trim();
@@ -705,11 +701,6 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
     catch (err) { toast(`Не удалось добавить заметку: ${err.message || err}`, "error"); btn.disabled = false; }
   });
   return overlay;
-}
-
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 }
 
 // Note vs file: per person "в заметке 61 → по файлу 62", plus that person's numbered lines to find the drift.

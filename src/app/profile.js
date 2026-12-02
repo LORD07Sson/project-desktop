@@ -7,7 +7,7 @@ import { fetchPerson, fmtDay, wireWorkSection, fillPauseCard } from "./people.js
 import { loadPeopleNames, personName } from "./people-names.js";
 import { iconHtml } from "./icons.js";
 import { apiGet, apiPost, apiDelete, openSheet, toast, dialogSkeletonHtml, mediaUrl, forceMediaToken, tabSkeleton, askConfirm, avatarUrl } from "./api.js";
-import { $, esc, isOverdue, relTime, formatWhen, MONTHS_RU, STATUS_COLOR_VAR, BADGE_RARITY_ORDER, pluralColleagues, showContextMenu } from "./utils.js";
+import { $, esc, isOverdue, relTime, formatWhen, MONTHS_RU, STATUS_COLOR_VAR, BADGE_RARITY_ORDER, pluralColleagues, showContextMenu, plural } from "./utils.js";
 import { playDonutIntro, deltaPillHtml } from "./charts.js";
 import { rollText } from "./roll-digits.js";
 import { devModeActive, devPanelHtml, wireDevPanel } from "./devmode.js";
@@ -162,8 +162,9 @@ function tenureProgressHtml(days) {
   const nextIdx = TENURE_STEPS.findIndex(st => days < st.at);
   const current = nextIdx === -1 ? TENURE_STEPS[TENURE_STEPS.length - 1] : TENURE_STEPS[nextIdx - 1];
   const next = nextIdx === -1 ? null : TENURE_STEPS[nextIdx];
-  const from = current ? current.at : 0;
-  const pct = next ? Math.max(0, Math.min(100, Math.round(((days - from) / (next.at - from)) * 100))) : 100;
+  const scale = TENURE_STEPS[TENURE_STEPS.length - 1].at;
+  const at = n => Math.max(0, Math.min(100, n / scale * 100));
+  const pct = at(days);
   const color = current ? current.color : "var(--ink-dim)";
   const title = current ? current.label : "Новичок";
   const left = next ? next.at - days : 0;
@@ -176,7 +177,7 @@ function tenureProgressHtml(days) {
       </div>
       <div class="tenure-track"><i style="width:${pct}%; background:${color};"></i></div>
       <div class="tenure-ticks">
-        ${TENURE_STEPS.map(st => `<span class="${days >= st.at ? "on" : ""}" style="${days >= st.at ? `color:${st.color};` : ""}">${st.at}</span>`).join("")}
+        ${TENURE_STEPS.map(st => `<span class="${days >= st.at ? "on" : ""}" style="left:${at(st.at)}%;${days >= st.at ? `color:${st.color};` : ""}">${st.at}</span>`).join("")}
       </div>
     </div>`;
 }
@@ -408,7 +409,6 @@ export async function loadProfile() {
         ${myBadgesHtml(me) || `<div class="pf-quiet">Наград пока нет.</div>`}
       </section>
       </div>
-      ${folioFooterHtml(me)}
       ${devModeActive() ? devPanelHtml(me) + vaultEntryHtml() : ""}
     </div>
   `;
@@ -486,12 +486,6 @@ function folioHeroHtml(d, isSelf = true) {
     </div>`;
 }
 
-function folioFooterHtml(d, isSelf = true) {
-  return `
-    <footer class="pff-foot">
-    </footer>`;
-}
-
 function wireFolio(root) {
   const folio = root.querySelector(".pf-folio");
   if (!folio) return;
@@ -552,7 +546,7 @@ function wireFolio(root) {
     const away = new window.IntersectionObserver(entries => {
       for (const en of entries) en.target.classList.toggle("pff-away", !en.isIntersecting);
     }, { root: isDoc ? null : scroller });
-    folio.querySelectorAll(".pff-hero, .pff-foot").forEach(el => away.observe(el));
+    folio.querySelectorAll(".pff-hero").forEach(el => away.observe(el));
   }
 
   const clock = folio.querySelector("[data-pff-clock]");
@@ -598,12 +592,6 @@ function countUp(root) {
 
 const MSK_MS = 3 * 3600e3, DAY_MS = 86400e3, PULSE_WEEKS = 26;
 
-function pluralRu(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
 
 export function pulseModel(d, nowMs = Date.now()) {
   const actions = (d && d.actions) || {}, closed = (d && d.closed) || {};
@@ -656,7 +644,7 @@ function pulseHtml(m) {
   }).join("");
   const cells = m.weeks.map((w, wi) => w.days.map(day => day.future
     ? `<i class="f"></i>`
-    : `<i class="l${lvl(day.n)}${day.c ? " c" : ""}" style="--i:${wi};" data-tip="${dayLabel(day.ts)} · ${day.n ? `${day.n} ${pluralRu(day.n, "действие", "действия", "действий")}` : "тихо"}${day.c ? ` · закрыто ${day.c}` : ""}"></i>`).join("")).join("");
+    : `<i class="l${lvl(day.n)}${day.c ? " c" : ""}" style="--i:${wi};" data-tip="${dayLabel(day.ts)} · ${day.n ? `${day.n} ${plural(day.n, "действие", "действия", "действий")}` : "тихо"}${day.c ? ` · закрыто ${day.c}` : ""}"></i>`).join("")).join("");
   const bars = m.closedTotal ? `
     <div class="pff-heat-b">${m.weeks.map((w, wi) => `<i style="--i:${wi}; --h:${Math.round((w.closed / m.maxClosedWeek) * 100)}%;"${w.closed ? ` class="on"` : ""} data-tip="неделя с ${dayLabel(w.ts)} · закрыто ${w.closed}"></i>`).join("")}</div>
     <div class="pff-heat-cap">закрытые серии по неделям</div>` : "";
@@ -673,8 +661,8 @@ function pulseHtml(m) {
     </div>
     <div class="pff-pulse-foot">
       <div class="pff-pss">
-        ${stat(m.activeDays, pluralRu(m.activeDays, "активный день", "активных дня", "активных дней"))}
-        ${stat(m.streak, `${pluralRu(m.streak, "день", "дня", "дней")} подряд`)}
+        ${stat(m.activeDays, plural(m.activeDays, "активный день", "активных дня", "активных дней"))}
+        ${stat(m.streak, `${plural(m.streak, "день", "дня", "дней")} подряд`)}
         ${stat(m.best ? m.best.n : 0, m.best ? `рекорд за день · ${dayLabel(m.best.ts)}` : "рекорд за день")}
       </div>
     </div>`;
@@ -694,7 +682,7 @@ async function fillPulse(root, base = "/me") {
     return;
   }
   body.innerHTML = pulseHtml(m);
-  card.querySelector("#pulse-sum").innerHTML = `<b>${m.last30}</b> ${pluralRu(m.last30, "действие", "действия", "действий")} за 30 дней`;
+  card.querySelector("#pulse-sum").innerHTML = `<b>${m.last30}</b> ${plural(m.last30, "действие", "действия", "действий")} за 30 дней`;
   requestAnimationFrame(() => requestAnimationFrame(() => body.classList.add("in")));
   setTimeout(() => body.classList.add("done"), 200 * 16 + 1200); // DevSkim: ignore DS172411
 
@@ -802,7 +790,7 @@ function voicedRolesHtml(d) {
   const total = groups.reduce((s, g) => s + g.characters.length, 0);
   return `
     <section class="pf-card pf-voiced">
-      <div class="pf-card-head"><h3>🎙️ Озвученные персонажи</h3><span class="pf-voiced-m">${total} в ${groups.length} ${pluralRu(groups.length, "тайтле", "тайтлах", "тайтлах")}</span></div>
+      <div class="pf-card-head"><h3>🎙️ Озвученные персонажи</h3><span class="pf-voiced-m">${total} в ${groups.length} ${plural(groups.length, "тайтле", "тайтлах", "тайтлах")}</span></div>
       <div class="pf-vr-grid">${groups.map(g => {
         const poster = imgProxy(g.poster_url);
         return `
@@ -1120,7 +1108,6 @@ export async function openUserProfile(telegramId) {
         ${myBadgesHtml(d) || `<div class="pf-quiet">Наград пока нет.</div>`}
       </section>
       </div>
-      ${folioFooterHtml(d, false)}
       ${devModeActive() ? devPanelHtml(d) : ""}
       ${state.isDeveloper && String(telegramId) !== String(state.telegramId) ? `<div class="sheet-actions"><button class="btn danger" data-purge-chats title="Только владелец команды">Удалить личные переписки</button></div>` : ""}
     </div>

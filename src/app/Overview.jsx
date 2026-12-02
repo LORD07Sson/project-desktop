@@ -1,11 +1,10 @@
 import brandLogoUrl from "../assets/brand-logo.png";
 
 import { render } from "solid-js/web";
-import { pipelinePct } from "./utils.js";
+import { pipelinePct, plural, $, esc, initials, STATUS_COLOR_VAR } from "./utils.js";
 import { loadPeopleNames, personName } from "./people-names.js";
 import { For, Show, createSignal, createEffect, onCleanup } from "solid-js";
 import { apiGet, openSheet, dialogSkeletonHtml, keepOnReload } from "./api.js";
-import { $, esc, initials, STATUS_COLOR_VAR } from "./utils.js";
 
 import { avatarHtml, loadAvatars } from "./profile.js";
 import { openReportDetail } from "./report-detail.js";
@@ -39,13 +38,6 @@ function todayLabel() {
   return `${wd[0].toUpperCase()}${wd.slice(1)}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
-
 function todayStr() {
   const d = new Date();
   const pad = n => String(n).padStart(2, "0");
@@ -66,16 +58,16 @@ const isOpen = r => r.status !== "completed" && r.status !== "cancelled";
 function attentionItems(reports) {
   const items = [];
   const seen = new Set();
-  const push = (r, rank, tag, tone, sub) => {
+  const push = (r, rank, tag, tone, sub, short) => {
     if (seen.has(r.public_id)) return;
     seen.add(r.public_id);
-    items.push({ r, rank, tag, tone, sub });
+    items.push({ r, rank, tag, tone, sub, short: short || tag });
   };
   const open = reports.filter(isOpen);
   open.forEach(r => {
     const left = daysLeft(r.deadline);
     if (left !== null && left < 0) {
-      push(r, left / 1000, `просрочено на ${-left} ${plural(-left, "день", "дня", "дней")}`, "red", `${r.status_label} · срок был ${ddmm(r.deadline)}`);
+      push(r, left / 1000, `просрочено на ${-left} ${plural(-left, "день", "дня", "дней")}`, "red", `${r.status_label} · срок был ${ddmm(r.deadline)}`, `${-left} дн. просрочки`);
     }
   });
   open.forEach(r => {
@@ -262,7 +254,7 @@ function Hero(props) {
             {(it, i) => (
               <button type="button" class={`kd-pg${i() === idx() ? " on" : ""}`} onClick={() => go(i())}>
                 <Show when={it.r.poster_url} fallback={<i class="kd-pg-ph" />}><img src={imgProxy(it.r.poster_url)} alt="" /></Show>
-                <span><b>{showName(it.r)}</b><span>{epNum(it.r) != null ? `серия ${epNum(it.r)} · ` : ""}{it.tag}</span></span>
+                <span><b>{showName(it.r)}</b><span title={it.tag}>{epNum(it.r) != null ? `серия ${epNum(it.r)} · ` : ""}{it.short}</span></span>
                 <Show when={i() === idx() && !paused()}><u /></Show>
               </button>
             )}

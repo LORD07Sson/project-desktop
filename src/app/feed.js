@@ -2,7 +2,7 @@
 import { state } from "./state.js";
 import { loadPeopleNames, humanizeEvents } from "./people-names.js";
 import { apiGet, toast, dialogSkeletonHtml, mediaUrl, tabSkeleton } from "./api.js";
-import { $, esc, relTime, STATUS_COLOR_VAR } from "./utils.js";
+import { $, esc, relTime, STATUS_COLOR_VAR, plural } from "./utils.js";
 import { openReportDetail } from "./report-detail.js";
 import { markFeedSeen, getFeedLastSeen } from "./feed-badge.js";
 import { loadAvatars } from "./profile.js";
@@ -27,11 +27,13 @@ const ICONS = {
   dot: '<circle cx="12" cy="12" r="3"/>',
 };
 
+const SOURCE_LABELS = { desktop: "десктоп", "mini-app": "мини-апп", miniapp: "мини-апп", bot: "бот" };
+
 function parseAction(ev) {
   const raw = String(ev.action || "").replace(/^(?:[\p{Extended_Pictographic}️‍]\s*)+/u, "").trim();
   const m = raw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
   const text = m ? m[1] : raw;
-  const source = m ? m[2] : "";
+  const source = m ? (SOURCE_LABELS[m[2].toLowerCase()] || m[2]) : "";
   if (ev.kind === "admin") return { type: "admin", label: text.charAt(0).toLowerCase() + text.slice(1), source, color: "var(--s-stop)" };
   const t = text.toLowerCase();
   const pick = (type, label, color) => ({ type, label, source, color });
@@ -76,13 +78,6 @@ function personChip(detail) {
   const name = u ? u.name : String(detail || "");
   const tid = u ? u.telegram_id : "";
   return `<span class="fd-person"><span class="avatar-bubble fd-mini-av" data-avatar-for="${tid}">${esc(name.charAt(0).toUpperCase() || "?")}</span>${esc(name)}</span>`;
-}
-
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
 }
 
 function parseTs(iso) {
@@ -151,10 +146,11 @@ function rowHtml(item, lastSeen) {
   const { ev, a } = item;
   const d = parseTs(ev.created_at);
   const isNew = lastSeen && ev.created_at > lastSeen;
-  const linkable = !!ev.public_id;
+  const openId = ev.public_id || (/^R-\d+$/.test(String(ev.detail || "").trim()) ? String(ev.detail).trim() : "");
+  const linkable = !!openId;
   const result = resultHtml(item);
   return `
-    <div class="fd-row${linkable ? " linkable" : ""}${a.type === "admin" ? " admin" : ""}${isNew ? " is-new" : ""}" data-fd-type="${a.type}" data-fd-actor="${esc(ev.actor || "")}"${linkable ? ` data-open="${esc(ev.public_id)}" tabindex="0" role="button"` : ""}>
+    <div class="fd-row${linkable ? " linkable" : ""}${a.type === "admin" ? " admin" : ""}${isNew ? " is-new" : ""}" data-fd-type="${a.type}" data-fd-actor="${esc(ev.actor || "")}"${linkable ? ` data-open="${esc(openId)}" tabindex="0" role="button"` : ""}>
       <span class="fd-av">
         <span class="avatar-bubble${ev.actor ? "" : " fd-sys"}" data-avatar-for="${ev.actor_telegram_id || ""}">${ev.actor ? esc(ev.actor.charAt(0).toUpperCase()) : `<svg class="fd-sys-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>`}</span>
         <span class="fd-badge" style="--c:${a.color}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[a.type] || ICONS.dot}</svg></span>
@@ -193,7 +189,6 @@ function groupsHtml(items, lastSeen, lastDayKey) {
   return { html, lastDayKey: current };
 }
 
-
 const FILTERS = [
   ["all", "Все"],
   ["status", "Статусы"],
@@ -228,7 +223,6 @@ function applyFilters(root) {
   const empty = root.querySelector("#fd-empty");
   if (empty) empty.hidden = !!root.querySelector(".fd-row:not([hidden])");
 }
-
 
 function summaryHtml(events) {
   const today = dayKey(new Date());

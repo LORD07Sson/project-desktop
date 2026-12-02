@@ -1,6 +1,6 @@
 
 import { state } from "./state.js";
-import { esc } from "./utils.js";
+import { esc, plural } from "./utils.js";
 import { dismissSheet } from "./api.js";
 import { openWatchMode, closeWatchMode } from "./watch.js";
 import mascotGif from "../assets/ayaya-club-ayaya.gif";
@@ -569,12 +569,6 @@ function maybeHint(id) {
   if (document.querySelector(".tr-welcome")) return;
   const n = tour.steps.filter(stepAllowed).length;
   showHintCard({ id, icon: tour.icon, title: `Впервые в разделе «${tour.name}»?`, text: `${esc(tour.about)}. Покажу, как тут всё устроено — ${n} ${plural(n, "шаг", "шага", "шагов")}.` });
-}
-function plural(n, one, few, many) {
-  const a = n % 10, b = n % 100;
-  if (a === 1 && b !== 11) return one;
-  if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return few;
-  return many;
 }
 
 let hintTimer = null;

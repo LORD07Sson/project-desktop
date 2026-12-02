@@ -1,6 +1,6 @@
 
 import { apiGet, apiPost, toast, askConfirm } from "./api.js";
-import { esc } from "./utils.js";
+import { esc, plural } from "./utils.js";
 
 const NL = String.fromCharCode(10);
 
@@ -49,8 +49,6 @@ function previewHtml(r) {
     </div>`;
 }
 
-const plural = (n, one, many) => (n % 10 === 1 && n % 100 !== 11 ? one : many);
-
 export async function mountArchive(root) {
   if (!root) return;
   let sampleCaption = SAMPLE;
@@ -80,7 +78,7 @@ export async function mountArchive(root) {
           <div><b>${d.done || 0}</b><span>перенесено</span></div>
           <div><b>${queueTotal}</b><span>в очереди</span></div>
           <div><b>${held.length}</b><span>ждут предыдущую</span></div>
-          <div><b>${topics.length}</b><span>${plural(topics.length, "тема", "тем")}</span></div>
+          <div><b>${topics.length}</b><span>${plural(topics.length, "тема", "темы", "тем")}</span></div>
         </div>
       </div>
 
@@ -126,7 +124,7 @@ export async function mountArchive(root) {
             </div>
           </div>
           <p class="ar-hint">${queueTotal
-            ? `В очереди <b>${queueTotal}</b> ${plural(queueTotal, "пост", "постов")}${eta ? ` — при лимите ${d.queue.limit_mbit} Мбит/с это примерно <b>${eta}</b>` : ""}. Заливка идёт по одной: тайтл за тайтлом, серия за серией.`
+            ? `В очереди <b>${queueTotal}</b> ${plural(queueTotal, "пост", "поста", "постов")}${eta ? ` — при лимите ${d.queue.limit_mbit} Мбит/с это примерно <b>${eta}</b>` : ""}. Заливка идёт по одной: тайтл за тайтлом, серия за серией.`
             : "Очередь пуста — бот ничего не ждёт."}</p>
           ${d.queue && d.queue.items.length ? `<div class="ar-list">${d.queue.items.map(q => `
             <div class="ar-row${q.active ? " live" : ""}">
