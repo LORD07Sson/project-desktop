@@ -4343,3 +4343,16 @@ tr.ls-group:first-child > td { padding-top: 4px; }
 #reports-body tr.kb-focus > td:first-child { box-shadow: inset 3px 0 0 rgba(var(--fire-rgb), .85); }
 :root[data-motion="off"] .ls-g-chev { transition: none; }
 #reports-body.grouped tr[data-group] .ls-name-t { display: none; }
+
+/* Overview: reel filters and scroll arrows */
+.kd-reel-modes { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, .035); }
+.kd-reel-modes button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--ink-dim); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background .15s, color .15s; }
+.kd-reel-modes button:hover { color: var(--ink); }
+.kd-reel-modes button.on { background: rgba(var(--fire-rgb), .16); color: var(--ink); }
+.kd-reel-modes b { font-size: 11px; font-weight: 700; color: var(--ink-soft); }
+.kd-reel-nav { display: inline-flex; gap: 4px; }
+.kd-reel-nav button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .04); color: var(--ink-soft); cursor: pointer; transition: background .15s, color .15s, opacity .15s; }
+.kd-reel-nav button:hover:not(:disabled) { color: var(--ink); background: rgba(255, 255, 255, .08); }
+.kd-reel-nav button:disabled { opacity: .35; cursor: default; }
+.kd-reel-nav svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.kd-reel-empty { padding: 26px 0 34px; text-align: center; }

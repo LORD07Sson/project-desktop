@@ -283,7 +283,29 @@ function Overview(props) {
   const heroItems = attention.length
     ? attention.slice(0, 4)
     : upcoming.slice(0, 3).map(r => { const l = daysLeft(r.deadline); return { r, tone: "", tag: l === 0 ? "сегодня" : l === 1 ? "завтра" : `через ${l} ${plural(l, "день", "дня", "дней")}` }; });
-  const reel = reports.filter(isOpen).sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999")).slice(0, 24);
+  const openSorted = reports.filter(isOpen).sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"));
+  const reel = openSorted.slice(0, 24);
+  const isMine = r => (r.assignees || []).some(a => String(a.telegram_id) === String(state.telegramId));
+  const isHot = r => { const l = daysLeft(r.deadline); return l !== null && l <= 1; };
+  const REEL_MODES = [["all", "Все", () => true], ["hot", "Горит", isHot], ["mine", "Мои", isMine]];
+  const reelCount = test => openSorted.filter(test).length;
+  const [reelMode, setReelMode] = createSignal("all");
+  const reelShown = () => openSorted.filter((REEL_MODES.find(m => m[0] === reelMode()) || REEL_MODES[0])[2]).slice(0, 24);
+  const [reelEdge, setReelEdge] = createSignal({ start: true, end: false });
+  let reelEl;
+  const syncReelEdge = () => {
+    if (!reelEl) return;
+    setReelEdge({ start: reelEl.scrollLeft <= 2, end: reelEl.scrollLeft + reelEl.clientWidth >= reelEl.scrollWidth - 2 });
+  };
+  const scrollReel = dir => reelEl?.scrollBy({ left: dir * Math.max(240, reelEl.clientWidth * .8), behavior: "smooth" });
+  const pickReelMode = mode => { setReelMode(mode); if (reelEl) reelEl.scrollLeft = 0; requestAnimationFrame(syncReelEdge); };
+  window.addEventListener("resize", syncReelEdge);
+  onCleanup(() => window.removeEventListener("resize", syncReelEdge));
+  const openListWithStatus = st => {
+    const sel = $("#status-filter");
+    if (sel) sel.value = st;
+    switchTab("list");
+  };
   const maxAssigned = Math.max(1, ...d.performers.map(x => x.assigned));
   const summary = [
     `${activeTotal} ${plural(activeTotal, "серия", "серии", "серий")} в работе`,
@@ -313,16 +335,26 @@ function Overview(props) {
             <For each={FLOW}>{st => <Show when={count(st)}><i title={`${label(st)}: ${count(st)}`} style={{ background: statusColor(st), flex: count(st) / flowTotal }} /></Show>}</For>
           </div>
           <div class="kd-pipe-lg">
-            <For each={FLOW}>{st => <button type="button" onClick={() => switchTab("board")}><i class="kd-dot" style={{ background: statusColor(st) }} />{label(st)} <b>{count(st)}</b></button>}</For>
+            <For each={FLOW}>{st => <button type="button" title={`Открыть список: ${label(st)}`} onClick={() => openListWithStatus(st)}><i class="kd-dot" style={{ background: statusColor(st) }} />{label(st)} <b>{count(st)}</b></button>}</For>
           </div>
         </div>
         <button class="btn" onClick={() => switchTab("board")}>Открыть доску</button>
       </div>
 
       <Show when={reel.length}>
-        <div class="kd-sh"><h2>На плёнке</h2><span class="kd-label">в работе · {activeTotal}</span><span class="kd-orn" /><button type="button" class="kd-link" onClick={() => switchTab("board")}>Вся доска</button></div>
-        <div class={`kd-reel${reel.length < 3 ? " kd-reel-few" : ""}`}>
-          <For each={reel}>
+        <div class="kd-sh"><h2>На плёнке</h2><span class="kd-label">в работе · {activeTotal}</span>
+          <div class="kd-reel-modes" role="group" aria-label="Что показать на плёнке">
+            <For each={REEL_MODES}>{([key, name, test]) => <button type="button" class={reelMode() === key ? "on" : ""} aria-pressed={reelMode() === key} onClick={() => pickReelMode(key)}>{name}<b>{reelCount(test)}</b></button>}</For>
+          </div>
+          <span class="kd-orn" />
+          <div class="kd-reel-nav">
+            <button type="button" aria-label="Прокрутить назад" disabled={reelEdge().start} onClick={() => scrollReel(-1)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
+            <button type="button" aria-label="Прокрутить вперёд" disabled={reelEdge().end} onClick={() => scrollReel(1)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
+          </div>
+          <button type="button" class="kd-link" onClick={() => switchTab("board")}>Вся доска</button></div>
+        <Show when={reelShown().length} fallback={<div class="kd-quiet kd-reel-empty">{reelMode() === "mine" ? "На вас сейчас ничего не назначено." : "Горящих сроков нет."}</div>}>
+        <div class={`kd-reel${reelShown().length < 3 ? " kd-reel-few" : ""}`} ref={el => { reelEl = el; requestAnimationFrame(syncReelEdge); }} onScroll={syncReelEdge}>
+          <For each={reelShown()}>
             {r => {
               const left = daysLeft(r.deadline);
               const ep = epNum(r);
@@ -340,6 +372,7 @@ function Overview(props) {
             }}
           </For>
         </div>
+        </Show>
       </Show>
 
       <div class="kd-three">
