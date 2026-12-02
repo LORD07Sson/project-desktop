@@ -59,7 +59,23 @@ function writeSort(value) {
   try { localStorage.setItem(sortKey(), value); } catch (_) { }
 }
 
-const boardView = { sort: readSort(), query: "", seasonId: 0, titleId: 0, month: "" };
+const boardView = { sort: readSort(), query: "", seasonId: 0, titleId: 0, month: "", quick: "" };
+
+const isMine = c => (Array.isArray(c.assignees) ? c.assignees : []).some(a => String(a.telegram_id) === String(state.telegramId));
+const QUICK_FILTERS = [
+  ["mine", "Мои", isMine],
+  ["overdue", "Просрочено", c => c.overdue],
+  ["unassigned", "Без исполнителя", c => c.unassigned],
+  ["stale", "Застряло", c => c.stale],
+];
+const URGENCY_GROUPS = [
+  ["late", "Просрочено", c => c.overdue],
+  ["soon", "Сегодня и завтра", c => c.daysLeft === 0 || c.daysLeft === 1],
+  ["week", "На неделе", c => c.daysLeft != null && c.daysLeft >= 2 && c.daysLeft <= 7],
+  ["later", "Позже", c => c.deadline != null],
+  ["none", "Без срока", () => true],
+];
+const isClosedStatus = s => s === "completed" || s === "cancelled";
 let lastBoardData = null;
 
 let seasonsList = null;
@@ -410,24 +426,44 @@ function boardToolbarHtml() {
     </div>`;
 }
 
+function cardsHtml(col, wide) {
+  const plain = cards => cards.map(c => boardCardHtml(c, col.status)).join("");
+  if (!wide || (boardView.sort !== "smart" && boardView.sort !== "deadline")) return plain(col.cards);
+  const groups = URGENCY_GROUPS.map(g => ({ g, cards: [] }));
+  for (const c of col.cards) groups.find(x => x.g[2](c)).cards.push(c);
+  const filled = groups.filter(x => x.cards.length);
+  if (filled.length < 2) return plain(col.cards);
+  return filled.map(({ g: [key, label], cards }) =>
+    `<div class="board-group ${key}" role="presentation"><span>${label}</span><b>${cards.length}</b></div>${plain(cards)}`).join("");
+}
+
+function quickFiltersHtml(counts) {
+  return `<div class="quick-filters board-quick" role="group" aria-label="Быстрые фильтры доски">
+      ${QUICK_FILTERS.map(([key, label]) => `<button type="button" class="qf-chip${boardView.quick === key ? " on" : ""}${counts[key] ? "" : " zero"}" data-board-quick="${key}" aria-pressed="${boardView.quick === key}">${label}<span class="n">${counts[key]}</span></button>`).join("")}
+    </div>`;
+}
+
 function columnHtml(col, collapsed, expanded, folded) {
   const colorVar = STATUS_COLOR_VAR[col.status] || "--s-draft";
-  const wide = col.cards.length >= 4 && col.status !== "completed" && col.status !== "cancelled";
+  const wide = col.cards.length >= 4 && !isClosedStatus(col.status);
   const isFolded = folded.has(col.status);
+  const quickOn = !!boardView.quick;
+  const count = quickOn ? col.cards.length : col.total;
+  const rest = col.total - (col.loaded ?? col.cards.length);
   return `
     <div class="board-col ${isCollapsed(col, collapsed, expanded) ? "collapsed" : ""}${col.overWip ? " over-wip" : ""}${wide ? " wide" : ""}${isFolded ? " folded" : ""}"
          data-status="${esc(col.status)}" style="--col-accent: var(${colorVar});">
       <div class="board-col-head" data-fold="${esc(col.status)}" role="button" tabindex="0" aria-expanded="${isFolded ? "false" : "true"}" title="${isFolded ? "Показать карточки" : "Скрыть карточки"}">
         <svg class="board-col-fold" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         <span class="lb" title="${esc(cleanLabel(col.label))}"><span class="dot ${STATUS_DOT_CLASS[col.status] || "draft"}"></span>${esc(cleanLabel(col.label).split("/")[0])}</span>
-        <span class="cnt${col.overWip ? " over" : ""}" title="${col.overWip ? `Серий в этом статусе больше, чем ${col.wipLimit} — команда может не успевать` : "Всего в статусе"}">${col.total}${col.overWip ? ` · лимит ${col.wipLimit}` : ""}</span>
+        <span class="cnt${col.overWip && !quickOn ? " over" : ""}" title="${quickOn ? `По фильтру из ${col.total} в статусе` : col.overWip ? `Серий в этом статусе больше, чем ${col.wipLimit} — команда может не успевать` : "Всего в статусе"}">${count}${quickOn ? `<span class="cnt-of"> из ${col.total}</span>` : col.overWip ? ` · лимит ${col.wipLimit}` : ""}</span>
         ${(col.status === "completed" || col.status === "cancelled") && col.total && can("reports.delete") ? `<button class="board-col-purge" data-purge="${esc(col.status)}" title="Удалить все серии из этой колонки" aria-label="Удалить все"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>` : ""}
         <button class="board-col-collapse" data-collapse="${esc(col.status)}" title="Свернуть/развернуть колонку" aria-label="Свернуть/развернуть колонку"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
       </div>
       <div class="board-cards" data-count="${col.cards.length}">
-        ${col.cards.length ? col.cards.map(c => boardCardHtml(c, col.status)).join("") : `<div class="board-col-empty">${boardView.query ? "ничего не нашлось" : "пусто"}</div>`}
+        ${col.cards.length ? cardsHtml(col, wide) : `<div class="board-col-empty">${quickOn ? "нет по фильтру" : boardView.query ? "ничего не нашлось" : "пусто"}</div>`}
       </div>
-      ${col.hasMore ? `<button class="btn ghost board-col-more" data-loadmore="${esc(col.status)}">Показать ещё (${col.total - col.cards.length})</button>` : ""}
+      ${col.hasMore && rest > 0 ? `<button class="btn ghost board-col-more" data-loadmore="${esc(col.status)}">${quickOn ? `Загрузить остальные (${rest})` : `Показать ещё (${rest})`}</button>` : ""}
     </div>`;
 }
 
@@ -466,7 +502,13 @@ async function renderBoard(root) {
   const expanded = readExpanded();
   const folded = readFolded();
   rememberSeries(lastBoardData.statuses);
-  const active = layout.columns.filter(c => c.status !== "completed" && c.status !== "cancelled").reduce((n, c) => n + (c.total || 0), 0);
+  const activeCols = layout.columns.filter(c => !isClosedStatus(c.status));
+  const active = activeCols.reduce((n, c) => n + (c.total || 0), 0);
+  const quickCounts = Object.fromEntries(QUICK_FILTERS.map(([key, , fn]) => [key, activeCols.reduce((n, col) => n + col.cards.filter(fn).length, 0)]));
+  const quick = QUICK_FILTERS.find(([key]) => key === boardView.quick);
+  const columns = quick
+    ? layout.columns.map(col => ({ ...col, loaded: col.cards.length, cards: col.cards.filter(quick[2]) }))
+    : layout.columns;
   const canCreateReport = can("reports.create");
   root.innerHTML = `
     <div class="page-header">
@@ -479,8 +521,8 @@ async function renderBoard(root) {
         <button class="btn primary" id="board-add-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Новый проект</button>` : ""}
       </div>
     </div>
-    ${boardToolbarHtml()}
-    <div class="board">${layout.columns.map(col => columnHtml(col, collapsed, expanded, folded)).join("")}</div>
+    <div class="board-bar">${boardToolbarHtml()}${quickFiltersHtml(quickCounts)}</div>
+    <div class="board">${columns.map(col => columnHtml(col, collapsed, expanded, folded)).join("")}</div>
   `;
   wireBoardCards(root);
   loadAvatars(root);
@@ -508,6 +550,10 @@ function wireBoardToolbar(root) {
   const season = root.querySelector("#board-season");
   const title = root.querySelector("#board-title");
   const month = root.querySelector("#board-month");
+  root.querySelectorAll("[data-board-quick]").forEach(chip => chip.addEventListener("click", () => {
+    boardView.quick = boardView.quick === chip.dataset.boardQuick ? "" : chip.dataset.boardQuick;
+    renderBoard(root);
+  }));
   if (month) month.addEventListener("change", async () => {
     boardView.month = /^\d{4}-\d{2}$/.test(month.value) ? month.value : "";
     await loadBoard();
