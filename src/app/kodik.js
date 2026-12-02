@@ -28,6 +28,8 @@ try {
   const s = JSON.parse(localStorage.getItem(CAT_KEY) || "{}");
   for (const k of CAT_SAVED) if (k in s && typeof s[k] === typeof cat[k]) cat[k] = s[k];
   if (!CAT_SORTS.some(([v]) => v === cat.sort)) cat.sort = "updated_at";
+  if (!["anime-serial,anime", "anime-serial", "anime", ""].includes(cat.types)) cat.types = "anime-serial,anime";
+  if (!["", "ongoing", "released", "anons"].includes(cat.status)) cat.status = "";
 } catch (_) { }
 const saveCat = () => store.set(CAT_KEY, JSON.stringify(Object.fromEntries(CAT_SAVED.map(k => [k, cat[k]]))));
 const UP_HIDE_KEY = "project-kodik-up-missing";
@@ -325,7 +327,7 @@ async function renderCatalog(box) {
         <div class="kc-picks">
           <label class="kc-pick kc-sort${cat.sort !== "updated_at" ? " on" : ""}" title="${cat.q ? "При поиске порядок — по совпадению с названием" : "Порядок списка"}"><select data-kk-sort aria-label="Порядок"${cat.q ? " disabled" : ""}>${CAT_SORTS.map(([v, t]) => `<option value="${v}"${cat.sort === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
           ${pick("genre", "Жанр")}${pick("year", "Год")}${pick("country", "Страна")}${pick("quality", "Качество")}
-          ${account?.translation_id ? `<button type="button" class="kc-ours${cat.ours ? " on" : ""}" data-kk-ours aria-pressed="${cat.ours}" title="Только тайтлы, где есть ${esc(oursName())}">${esc(account.translation_title || "Наша озвучка")}</button>` : ""}
+          ${account?.translation_id ? `<button type="button" class="kc-ours${cat.ours ? " on" : ""}" data-kk-ours aria-pressed="${cat.ours ? "true" : "false"}" title="Только тайтлы, где есть ${esc(oursName())}">${esc(account.translation_title || "Наша озвучка")}</button>` : ""}
           <label class="kc-adult" title="Показывать тайтлы с жанрами «Эротика» и «Хентай»"><input type="checkbox" data-kk-adult${cat.adult ? " checked" : ""}><span>18+</span></label>
           <button type="button" class="kc-reset" data-kk-reset>Сбросить</button>
         </div>
@@ -417,12 +419,15 @@ async function renderCatalog(box) {
     const b = e.target.closest("button[data-v]"); if (!b || b.dataset.v === cat.status) return;
     cat.status = b.dataset.v; setSeg(e.currentTarget, cat.status); reload();
   });
-  const FACET_FIELDS = { genre: "genre", year: "year", country: "country", quality: "quality" };
   box.querySelectorAll("[data-kk-f]").forEach(el => el.addEventListener("change", () => {
-    const field = FACET_FIELDS[el.dataset.kkF];
-    if (!field) return;
-    cat[field] = String(el.value);
-    el.closest(".kc-pick").classList.toggle("on", !!el.value);
+    const v = String(el.value);
+    const field = el.dataset.kkF;
+    if (field === "genre") cat.genre = v;
+    else if (field === "year") cat.year = v;
+    else if (field === "country") cat.country = v;
+    else if (field === "quality") cat.quality = v;
+    else return;
+    el.closest(".kc-pick").classList.toggle("on", !!v);
     if (field === "quality") paint(); else reload();
   }));
   box.querySelector("[data-kk-adult]").addEventListener("change", e => { cat.adult = e.target.checked; fillFacets(); paint(); });
