@@ -431,7 +431,7 @@ export async function openReportDetail(publicId) {
               <h3>Пайплайн ${hasPipe ? `<span class="n">${[detail.pipeline_parallel ? "без очереди" : "", detail.pipeline.every(s => s.done) ? "пройден" : ""].filter(Boolean).join(" · ")}</span>` : ""}
                 ${canEdit ? `<button class="pf-link rd-h-act" id="pipe-edit-toggle">${hasPipe ? (pipeEdit ? "отмена" : "изменить") : ""}</button>` : ""}</h3>
               <div id="pipe-view"${pipeEdit ? " hidden" : ""}>
-              ${hasPipe ? pipelineTimelineHtml(detail.pipeline, !!detail.pipeline_parallel, !!state.isAdmin, detail.assignees) + (detail.dub_only ? "" : pipelineAdvanceHtml(detail.pipeline, assignable, canEdit, !!detail.can_advance)) : (canEdit ? `<button class="rd-add" id="pipe-add-open">+ Собрать пайплайн: перевод → тайминг → озвучка…</button>` : `<div class="no-assignee">Пайплайн пока не задан.</div>`)}
+              ${hasPipe ? pipelineTimelineHtml(detail.pipeline, !!detail.pipeline_parallel, !!state.isAdmin, detail.assignees) + (detail.dub_only ? "" : pipelineAdvanceHtml(detail.pipeline, assignable, canEdit, !!detail.can_advance, detail.assignees)) : (canEdit ? `<button class="rd-add" id="pipe-add-open">+ Собрать пайплайн: перевод → тайминг → озвучка…</button>` : `<div class="no-assignee">Пайплайн пока не задан.</div>`)}
               </div>
               ${canEdit ? `<div id="pipe-editor"${pipeEdit ? "" : " hidden"}>
                 <div id="pipeline-draft-list"></div>
@@ -770,9 +770,40 @@ export async function openReportDetail(publicId) {
         await render();
       } catch (e) { toast(`Не удалось отметить: ${e.message}`, "error"); b.disabled = false; }
     }));
+    sheet.querySelectorAll("[data-pipe-remind]").forEach(b => b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        await apiPost(`/report/${publicId}/remind`, { telegram_id: Number(b.dataset.pipeRemind), role: b.dataset.role });
+        b.textContent = "напомнили ✓";
+        toast("Напоминание отправлено в Telegram.", "success");
+      } catch (e) { toast(`Не удалось напомнить: ${e.message}`, "error"); b.disabled = false; }
+    }));
+    const dueEls = sheet.querySelectorAll("[data-due-tid]");
+    if (dueEls.length) {
+      const paintDue = personal => dueEls.forEach(el => {
+        const own = personal[el.dataset.dueTid];
+        el.textContent = "";
+        el.classList.remove("late");
+        if (own === "-") return;
+        const raw = own || detail.deadline;
+        const m = String(raw || "").match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/);
+        if (!m) return;
+        const end = new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 23, m[5] ? +m[5] : 59);
+        const days = Math.floor((Date.now() - end.getTime()) / 86400000);
+        if (Date.now() > end.getTime()) {
+          el.textContent = days >= 1 ? `просрочено ${days} дн.` : "просрочено";
+          el.classList.add("late");
+        } else el.textContent = `до ${m[3]}.${m[2]}`;
+        if (own) el.title = "Личный срок";
+      });
+      paintDue({});
+      if (state.isAdmin) apiGet(`/report/${publicId}/personal-deadlines`).then(r => paintDue(r.items || {})).catch(() => {});
+    }
     const advanceBtn = sheet.querySelector("#btn-pipeline-advance");
     if (advanceBtn && (canEdit || detail.can_advance)) advanceBtn.addEventListener("click", async () => {
       const userSel = sheet.querySelector("#pipeline-next-user");
+      const waiting = Number(advanceBtn.dataset.waiting || 0);
+      if (waiting && !(await askConfirm(`Ещё не сдали: ${waiting}. Передать этап дальше всё равно?`, { yes: "Передать" }))) return;
       advanceBtn.disabled = true;
       try {
         const nextUser = userSel && userSel.value ? Number(userSel.value) : null;
@@ -1440,21 +1471,28 @@ function noteHtml(n, ctx = {}) {
   </div>`;
 }
 
-function pipelineAdvanceHtml(pipeline, assignable, canEdit = true, canAdvance = false) {
+function pipelineAdvanceHtml(pipeline, assignable, canEdit = true, canAdvance = false, assignees = []) {
   if (!pipeline || !pipeline.length) return "";
   if (!canEdit && !canAdvance) return "";
   const curIdxs = pipeline.map((s, i) => (s.current ? i : -1)).filter(i => i !== -1);
   if (!curIdxs.length) return "";
   const lastCur = curIdxs[curIdxs.length - 1];
   if (lastCur >= pipeline.length - 1) return "";
-  const who = curIdxs.map(i => `<b>${esc(pipeline[i].role)}</b>${pipeline[i].user_name ? ` (${esc(pipeline[i].user_name)})` : ""}`).join(", ");
+  const shown = new Map((assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
+  const nameOf = s => (s.telegram_id && shown.get(String(s.telegram_id))) || s.user_name || "";
+  const waiting = curIdxs.filter(i => !pipeline[i].submitted_at);
+  const who = (waiting.length ? waiting : curIdxs).map(i => `<b>${esc(nameOf(pipeline[i]) || pipeline[i].role)}</b>`).join(", ");
+  const next = pipeline[lastCur + 1];
   const picker = canEdit
-    ? `<select id="pipeline-next-user" class="field-input people-pick">${userOptionsHtml(assignable, null)}</select>`
-    : "";
+    ? `<select id="pipeline-next-user" class="field-input people-pick">${userOptionsHtml(assignable, next.telegram_id || null)}</select>`
+    : next.telegram_id ? `<b>${esc(nameOf(next))}</b>` : "";
+  const many = curIdxs.length > 1;
+  const label = !waiting.length ? (many ? "Все сдали — передать дальше" : "Передать дальше")
+    : many ? `Передать дальше · сдали ${curIdxs.length - waiting.length} из ${curIdxs.length}` : "Передать дальше без отметки о сдаче";
   return `<div class="rd-pass">
-      <span>Сейчас — ${who}. Дальше — <b>${esc(pipeline[lastCur + 1].role)}</b>:</span>
+      <span>${waiting.length ? `Ждём: ${who}.` : `Сдано: ${who}.`} Дальше — <b>${esc(next.role)}</b>${next.telegram_id ? "" : " (никто не выбран)"}:</span>
       ${picker}
-      <button class="btn primary" id="btn-pipeline-advance">${curIdxs.length > 1 ? "Все сдали — передать дальше" : "Передать дальше"}</button>
+      <button class="btn ${waiting.length ? "ghost" : "primary"}" id="btn-pipeline-advance" data-waiting="${waiting.length}">${esc(label)}</button>
     </div>`;
 }
 
@@ -1517,12 +1555,13 @@ export function personalDeadlineDialog(publicId, tid, name, current, onDone) {
 function pipelineEntryActs(s, i, canManage) {
   const inStage = s.current || s.submitted_at;
   if (!inStage) return "";
+  const extra = !s.submitted_at && s.current ? `<span class="rd-tl-due" data-due-tid="${esc(s.telegram_id || "")}"></span>${canManage && s.telegram_id && !s.mine ? `<button type="button" class="pf-link rd-tl-remind" data-pipe-remind="${esc(s.telegram_id)}" data-role="${esc(s.role || "")}">напомнить</button>` : ""}` : "";
   if (s.submitted_at) {
     const undo = s.mine || canManage ? `<button type="button" class="pf-link rd-tl-undo" data-pipe-undo="${i}">снять</button>` : "";
     return `<div class="rd-tl-ok">✓ Сдано · ${esc(submittedWhen(s.submitted_at))}${s.submitted_by && s.submitted_by !== s.user_name ? ` · кто отметил: ${esc(s.submitted_by)}` : ""} ${undo}</div>`;
   }
-  if (s.mine) return `<button type="button" class="btn primary rd-tl-sub" data-pipe-submit="${i}">Отметить сдачу</button>`;
-  return canManage ? `<button type="button" class="pf-link rd-tl-mark" data-pipe-submit="${i}">отметить сдачу</button>` : "";
+  if (s.mine) return `<div class="rd-tl-acts">${extra}<button type="button" class="btn primary rd-tl-sub" data-pipe-submit="${i}">Отметить сдачу</button></div>`;
+  return extra || canManage ? `<div class="rd-tl-acts">${extra}${canManage ? `<button type="button" class="pf-link rd-tl-mark" data-pipe-submit="${i}">отметить сдачу</button>` : ""}</div>` : "";
 }
 
 function pipelineTimelineHtml(pipeline, parallel = false, canManage = false, assignees = []) {
@@ -1546,7 +1585,7 @@ function pipelineTimelineHtml(pipeline, parallel = false, canManage = false, ass
     <div class="rd-tl${done ? " done" : ""}${cur ? " cur" : ""}">
       <span class="rd-tl-dot">${done ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>` : gi + 1}</span>
       <div class="rd-tl-ents${g.length > 1 ? " many" : ""}">${g.map(i => `<div class="rd-tl-ent${pipeline[i].submitted_at ? " sub" : ""}">${avatar(pipeline[i])}<div class="rd-tl-p">${who(pipeline[i])}</div><div class="rd-tl-t">${esc(pipeline[i].role)}</div>${pipelineEntryActs(pipeline[i], i, canManage)}</div>`).join("")}</div>
-      ${g.length > 1 ? `<div class="rd-tl-par">одновременно${(cur || marked) && groups.length > 1 ? ` · сдали ${marked} из ${g.length}` : ""}</div>` : ""}
+      ${g.length > 1 ? `<div class="rd-tl-par">одновременно${(cur || marked) && groups.length > 1 ? ` · сдали ${marked} из ${g.length}<span class="rd-tl-bar"><i style="width:${Math.round(marked / g.length * 100)}%"></i></span>` : ""}</div>` : ""}
     </div>`;
   }).join("")}</div>`;
 }

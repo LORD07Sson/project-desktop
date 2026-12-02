@@ -2248,6 +2248,16 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .rd-tl-ok { justify-self: end; display: flex; align-items: center; gap: 10px; margin: 0; font-size: 12.5px; white-space: nowrap; text-align: right; }
 .rd-tl-mark, .rd-tl-sub { justify-self: end; margin: 0; padding: 4px 12px; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 99px; background: color-mix(in srgb, currentColor 9%, transparent); font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .rd-tl-mark:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+.rd-tl-acts { justify-self: end; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.rd-tl-mark { color: var(--ink-soft); border-color: var(--line-soft, rgba(255, 255, 255, .12)); background: transparent; }
+.rd-tl-ent:hover .rd-tl-mark { color: var(--accent, #a77bff); border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.rd-tl-remind { font-size: 11.5px; opacity: .65; }
+.rd-tl-remind:hover { opacity: 1; }
+.rd-tl-remind:disabled { opacity: .5; cursor: default; }
+.rd-tl-due { font-size: 11.5px; color: var(--ink-dim); }
+.rd-tl-due.late { color: #ef8a8a; font-weight: 700; }
+.rd-tl-bar { display: inline-block; vertical-align: middle; width: 54px; height: 4px; margin-left: 8px; border-radius: 99px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.rd-tl-bar i { display: block; height: 100%; background: currentColor; border-radius: inherit; }
 .rd-tl-undo { opacity: .7; }
 .rd-tl-undo:hover { opacity: 1; }
 .rd-tl-par { align-self: flex-start; margin: 8px 0 0 42px; }
