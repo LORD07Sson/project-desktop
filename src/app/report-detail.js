@@ -576,6 +576,11 @@ export async function openReportDetail(publicId) {
 
         <aside class="rd-side">
           <div class="rd-meta">
+            ${detail.title_id ? `<button type="button" class="rd-tcard" id="rd-open-title" title="Открыть страницу тайтла">
+              <span class="rd-tcard-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span>
+              <span class="rd-tcard-tx"><small>Тайтл</small><b>${esc(detail.title_name || t.name)}</b></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            </button>` : ""}
             <div class="rd-meta-row rd-people"><span>Исполнители / кого уведомить</span>
               ${(detail.assignees || []).map(a => `<div class="rd-person" data-assignee="${a.telegram_id}" title="${esc(a.first_name || a.username || `ID ${a.telegram_id}`)}">
                 <span class="avatar-bubble" data-avatar-for="${a.telegram_id}">${esc(initials(a.first_name || a.username))}</span>
@@ -590,9 +595,7 @@ export async function openReportDetail(publicId) {
             <div class="rd-meta-row"><span>Статус</span>
               ${canEdit ? `<button class="rd-meta-btn" id="chip-status"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></button>` : `<div class="rd-meta-btn" aria-disabled="true"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></div>`}</div>
               <div class="rd-dl"><span>Создан</span><span>${esc(authorName)} · ${esc(formatWhen(detail.created_at))}</span></div>
-              <div class="rd-dl"><span>Тайтл</span>${detail.title_id
-                ? `<button type="button" class="rd-dl-link" id="rd-open-title" title="Открыть страницу тайтла">${esc(detail.title_name || t.name)}</button>`
-                : `<span class="rd-dl-off">не привязан</span>`}</div>
+              ${detail.title_id ? "" : `<div class="rd-dl"><span>Тайтл</span><span class="rd-dl-off">не привязан</span></div>`}
             </div>
             <div class="rd-recent" id="rd-recent"${detail.dub_only ? " hidden" : ""}><h4>Последняя активность</h4><div class="rd-recent-list"><div class="pf-quiet">Загружаем…</div></div></div>
           </div>
