@@ -20,7 +20,16 @@ const store = {
 };
 
 let view = store.get(VIEW_KEY, "catalog");
-const cat = { q: "", types: "anime-serial,anime", status: "", genre: "", year: "", country: "", quality: "", adult: false, ours: false, items: [], next: "", loading: false };
+const cat = { q: "", types: "anime-serial,anime", status: "", genre: "", year: "", country: "", quality: "", adult: false, ours: false, sort: "updated_at", items: [], next: "", loading: false };
+const CAT_KEY = "project-kodik-catalog";
+const CAT_SORTS = [["updated_at", "Обновления", "Последние обновления"], ["created_at", "Новые в базе", "Новые в базе"], ["shikimori_rating", "Рейтинг Shikimori", "Лучшие по Shikimori"], ["kinopoisk_rating", "Рейтинг КиноПоиска", "Лучшие по КиноПоиску"]];
+const CAT_SAVED = ["types", "status", "genre", "year", "country", "quality", "adult", "ours", "sort"];
+try {
+  const s = JSON.parse(localStorage.getItem(CAT_KEY) || "{}");
+  for (const k of CAT_SAVED) if (k in s && typeof s[k] === typeof cat[k]) cat[k] = s[k];
+  if (!CAT_SORTS.some(([v]) => v === cat.sort)) cat.sort = "updated_at";
+} catch (_) { }
+const saveCat = () => store.set(CAT_KEY, JSON.stringify(Object.fromEntries(CAT_SAVED.map(k => [k, cat[k]]))));
 const UP_HIDE_KEY = "project-kodik-up-missing";
 const ADULT_GENRES = /^(эротика|хентай|erotica|hentai)$/i;
 const isAdult = r => {
@@ -224,6 +233,8 @@ function detailHtml(g) {
   const genres = (m.anime_genres || m.genres || []).slice(0, 8);
   const about = m.anime_description || m.description || "";
   const eps = epsText(r, m);
+  const ours = dubs.find(d => isOurs(d.translation));
+  const total = m.episodes_total || ours?.episodes_count || 0;
   const facts = [
     m.anime_status ? ["Статус", STATUS_TEXT[m.anime_status] || m.anime_status] : null,
     r.year ? ["Год", r.year] : null,
@@ -242,8 +253,10 @@ function detailHtml(g) {
       <dl class="kc-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(String(v))}</dd></div>`).join("")}</dl>
       ${genres.length ? `<div class="kc-genres">${genres.map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
       ${about ? `<p class="kc-detail-about">${esc(about)}</p>` : ""}
+      ${ours ? `<div class="kc-ours-line"><span><b>${esc(oursName())}</b> · ${esc(ours.last_episode ? `${ours.last_episode} эп.${total ? ` из ${total}` : ""}` : epsText(ours, m) || "есть на Kodik")}${ours.quality ? ` · ${esc(ours.quality)}` : ""}</span><button type="button" class="btn ghost" data-kc-copy="${esc(playerUrl(ours.link))}">Ссылка на наш плеер</button></div>` : ""}
       <div class="kc-detail-h"><b>Озвучки</b><span class="kk-dim">${dubs.length} · нажмите, чтобы открыть плеер</span></div>
       <div class="kc-dubs">${dubs.map(d => dubButton(r, d)).join("")}</div>
+      <div class="kc-links">${r.shikimori_id ? `<button type="button" class="btn ghost" data-kc-ext="https://shikimori.one/animes/${encodeURIComponent(r.shikimori_id)}">Shikimori ↗</button>` : ""}${r.kinopoisk_id ? `<button type="button" class="btn ghost" data-kc-ext="https://www.kinopoisk.ru/film/${encodeURIComponent(r.kinopoisk_id)}/">КиноПоиск ↗</button>` : ""}</div>
       <div class="kk-ids">${r.shikimori_id ? `<span>shikimori ${esc(r.shikimori_id)}</span>` : ""}${r.kinopoisk_id ? `<span>КП ${esc(r.kinopoisk_id)}</span>` : ""}<span>${esc(r.id)}</span></div>
     </div>
   </div>`;
@@ -263,6 +276,10 @@ function openDetail(g) {
   wirePosterFallback(overlay);
   overlay.addEventListener("click", e => {
     if (e.target.closest("[data-kc-close]")) { dismissSheet(overlay); return; }
+    const ext = e.target.closest("[data-kc-ext]");
+    if (ext) { openExternal(ext.dataset.kcExt).catch(err => toast(String(err?.message || err), "error")); return; }
+    const cp = e.target.closest("[data-kc-copy]");
+    if (cp) { navigator.clipboard.writeText(cp.dataset.kcCopy).then(() => toast("Ссылка на плеер скопирована", "success"), () => toast("Не вышло скопировать", "error")); return; }
     const p = e.target.closest("[data-kk-play]");
     if (p) { dismissSheet(overlay); openKodikPlayer(p.dataset.kkPlay, p.dataset.kkTitle); }
   });
@@ -281,7 +298,7 @@ async function fetchCatalog(more) {
     if (cat.ours && account?.translation_id) common.translation_id = account.translation_id;
     let d;
     if (q) d = await apiGet("/kodik/api/search", { ...common, ...(/^\d+$/.test(q) ? { shikimori_id: q } : { title: q }) });
-    else d = await apiGet("/kodik/api/list", { ...common, sort: "updated_at", ...(more && cat.next ? { next: cat.next } : {}) });
+    else d = await apiGet("/kodik/api/list", { ...common, sort: cat.sort, ...(more && cat.next ? { next: cat.next } : {}) });
     cat.items = more ? [...cat.items, ...(d.results || [])] : (d.results || []);
     cat.next = d.next_page ? new URL(d.next_page).searchParams.get("next") || "" : "";
     cat.total = d.total;
@@ -291,6 +308,7 @@ async function fetchCatalog(more) {
 async function renderCatalog(box) {
   const seg = (attr, rows, current) => `<div class="kc-seg" role="group" ${attr}>${rows.map(([v, t]) => `<button type="button" data-v="${v}" class="${current === v ? "on" : ""}" aria-pressed="${current === v}">${t}</button>`).join("")}</div>`;
   const pick = (field, label) => `<label class="kc-pick"><select data-kk-f="${field}" aria-label="${label}"><option value="">${label}</option></select></label>`;
+  if (!account?.translation_id) cat.ours = false;
   box.innerHTML = `
     <section class="kc">
       <header class="kc-hero">
@@ -305,6 +323,7 @@ async function renderCatalog(box) {
         ${seg("data-kk-types", [["anime-serial,anime", "Аниме"], ["anime-serial", "Сериалы"], ["anime", "Фильмы"], ["", "Всё"]], cat.types)}
         ${seg("data-kk-status", [["", "Любой статус"], ["ongoing", "Онгоинги"], ["released", "Вышедшие"], ["anons", "Анонсы"]], cat.status)}
         <div class="kc-picks">
+          <label class="kc-pick kc-sort${cat.sort !== "updated_at" ? " on" : ""}" title="${cat.q ? "При поиске порядок — по совпадению с названием" : "Порядок списка"}"><select data-kk-sort aria-label="Порядок"${cat.q ? " disabled" : ""}>${CAT_SORTS.map(([v, t]) => `<option value="${v}"${cat.sort === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
           ${pick("genre", "Жанр")}${pick("year", "Год")}${pick("country", "Страна")}${pick("quality", "Качество")}
           ${account?.translation_id ? `<button type="button" class="kc-ours${cat.ours ? " on" : ""}" data-kk-ours aria-pressed="${cat.ours}" title="Только тайтлы, где есть ${esc(oursName())}">${esc(account.translation_title || "Наша озвучка")}</button>` : ""}
           <label class="kc-adult" title="Показывать тайтлы с жанрами «Эротика» и «Хентай»"><input type="checkbox" data-kk-adult${cat.adult ? " checked" : ""}><span>18+</span></label>
@@ -337,7 +356,11 @@ async function renderCatalog(box) {
   };
   fillFacets();
   let groupsByKey = new Map();
+  let moreIO = null;
+  const sortSel = box.querySelector("[data-kk-sort]");
   const paint = () => {
+    moreIO?.disconnect();
+    saveCat();
     const shown = cat.items.filter(r => (!cat.quality || r.quality === cat.quality) && (cat.adult || !isAdult(r)));
     const groups = groupResults(shown);
     groupsByKey = new Map(groups.map(g => [String(g.key), g]));
@@ -347,12 +370,25 @@ async function renderCatalog(box) {
       ? `${oursName()} на Kodik · тайтлов: ${groups.length}${cat.next ? "+" : ""}`
       : cat.q
       ? `Найдено тайтлов: ${groups.length}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`
-      : `Последние обновления · в базе ${Number.isFinite(Number(cat.total)) ? fmtNum(cat.total) : "?"} материалов${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`;
+      : `${(CAT_SORTS.find(([v]) => v === cat.sort) || CAT_SORTS[0])[2]} · в базе ${Number.isFinite(Number(cat.total)) ? fmtNum(cat.total) : "?"} материалов · показано тайтлов: ${groups.length}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`;
     list.innerHTML = groups.length
       ? `<div class="kc-grid">${groups.map(cardHtml).join("")}</div>${!cat.q && cat.next ? `<button type="button" class="kc-more" data-kk-more>Показать ещё</button>` : ""}`
       : `<div class="kc-empty"><b>Ничего не нашлось</b><span>Попробуйте другое название или сбросьте фильтры.</span></div>`;
     wirePosterFallback(list);
-    list.querySelector("[data-kk-more]")?.addEventListener("click", async e => { e.target.disabled = true; e.target.textContent = "Загружаю…"; await fetchCatalog(true).catch(err => toast(err.message, "error")); paint(); });
+    const more = list.querySelector("[data-kk-more]");
+    let failed = false;
+    more?.addEventListener("click", async () => {
+      if (more.disabled) return;
+      more.disabled = true; more.textContent = "Загружаю…";
+      try { await fetchCatalog(true); } catch (err) { failed = true; toast(err.message, "error"); more.disabled = false; more.textContent = "Показать ещё"; return; }
+      const y = list.closest(".scroll-panel")?.scrollTop;
+      paint();
+      if (y != null) list.closest(".scroll-panel").scrollTop = y;
+    });
+    if (more) {
+      moreIO = new window.IntersectionObserver(en => { if (en.some(x => x.isIntersecting) && !failed && !cat.loading && cat.items.length < 1500) more.click(); }, { rootMargin: "500px 0px" });
+      moreIO.observe(more);
+    }
     if (!cat.q) loadFullDubs(groups, () => { if (list.isConnected && !cat.q) { list.classList.add("kc-quiet"); paint(); } });
   };
   const reload = async () => {
@@ -362,7 +398,17 @@ async function renderCatalog(box) {
   };
   const setSeg = (el, value) => el.querySelectorAll("button").forEach(b => { const on = b.dataset.v === value; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   let t = 0;
-  box.querySelector("[data-kk-q]").addEventListener("input", e => { cat.q = e.target.value; clearTimeout(t); t = setTimeout(reload, 450); });
+  box.querySelector("[data-kk-q]").addEventListener("input", e => {
+    cat.q = e.target.value;
+    sortSel.disabled = !!cat.q.trim();
+    sortSel.closest(".kc-pick").title = sortSel.disabled ? "При поиске порядок — по совпадению с названием" : "Порядок списка";
+    clearTimeout(t); t = setTimeout(reload, 450);
+  });
+  sortSel.addEventListener("change", () => {
+    cat.sort = sortSel.value;
+    sortSel.closest(".kc-pick").classList.toggle("on", cat.sort !== "updated_at");
+    reload();
+  });
   box.querySelector("[data-kk-types]").addEventListener("click", e => {
     const b = e.target.closest("button[data-v]"); if (!b || b.dataset.v === cat.types) return;
     cat.types = b.dataset.v; setSeg(e.currentTarget, cat.types); fillFacets(); reload();
@@ -386,7 +432,7 @@ async function renderCatalog(box) {
     e.currentTarget.setAttribute("aria-pressed", String(cat.ours));
     reload();
   });
-  box.querySelector("[data-kk-reset]").addEventListener("click", () => { Object.assign(cat, { genre: "", year: "", country: "", quality: "", status: "", adult: false, ours: false, items: [] }); renderCatalog(box); });
+  box.querySelector("[data-kk-reset]").addEventListener("click", () => { Object.assign(cat, { genre: "", year: "", country: "", quality: "", status: "", adult: false, ours: false, sort: "updated_at", items: [] }); renderCatalog(box); });
   const openCard = card => { const g = groupsByKey.get(card.dataset.kcKey); if (g) openDetail(g); };
   list.addEventListener("click", e => {
     const p = e.target.closest("[data-kk-play]");
@@ -773,8 +819,32 @@ function renderDle(box) {
 }
 
 
+const STATS_KEY = "project-kodik-stats";
 const statsState = { src: "all-sites", days: 30, table: false };
+try {
+  const s = JSON.parse(localStorage.getItem(STATS_KEY) || "{}");
+  if (typeof s.src === "string" && s.src) statsState.src = s.src;
+  if ([7, 30, 90, 365].includes(s.days)) statsState.days = s.days;
+  statsState.table = s.table === true;
+} catch (_) { }
+const saveStats = () => store.set(STATS_KEY, JSON.stringify(statsState));
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const MONTHS = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+const mskDayKey = ms => { const d = new Date(ms + 3 * 3600e3); return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${String(d.getUTCFullYear()).slice(-2)}`; };
+const shortTitle = t => String(t || "").split(" / ")[0].trim();
+const relFiles = { at: 0, files: [], pages: 0, done: false };
+async function convUploadsSince(startMs, maxPages = 8) {
+  if (Date.now() - relFiles.at > 10 * 60e3) Object.assign(relFiles, { at: Date.now(), files: [], pages: 0, done: false });
+  while (!relFiles.done && relFiles.pages < maxPages) {
+    const last = relFiles.files[relFiles.files.length - 1];
+    if (last && Date.parse(last.info?.date) < startMs) break;
+    const d = await apiGet("/kodik/converter/files", { filter: "", page: relFiles.pages + 1, query: "" });
+    relFiles.pages++;
+    relFiles.files.push(...(d.files || []));
+    if (!(d.files || []).length) relFiles.done = true;
+  }
+  return relFiles.files;
+}
 const fmtN = n => Math.round(n).toLocaleString("ru-RU");
 const parseDay = s => { const [d, m, y] = String(s).split("."); return new Date(2000 + Number(y), Number(m) - 1, Number(d)); };
 const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -855,7 +925,18 @@ function sparkSvg(values, W = 160, H = 44) {
     <path class="area" fill="url(#${id})" d="${d}L${W},${H}L0,${H}Z"/><path class="cur" pathLength="1" d="${d}"/></svg>`;
 }
 
-function wireLineHover(wrap, cur, prev, backLabel) {
+function paintMarks(wrap, cur, prev, marks) {
+  const svg = wrap.querySelector("svg");
+  if (!svg || !marks.size) return;
+  const { x, y } = lineGeom(cur, prev, Number(svg.dataset.w) || 1000);
+  const base = y(0);
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  g.setAttribute("class", "marks");
+  g.innerHTML = [...marks.entries()].map(([i, list]) => `<path class="mk" d="M${x(i).toFixed(1)},${(base - 12).toFixed(1)}l5,5l-5,5l-5,-5z"/>${list.length > 1 ? `<text class="mk-n" x="${x(i).toFixed(1)}" y="${(base - 16).toFixed(1)}" text-anchor="middle">${list.length}</text>` : ""}`).join("");
+  svg.insertBefore(g, svg.querySelector(".hit"));
+}
+
+function wireLineHover(wrap, cur, prev, backLabel, extra = {}) {
   const svg = wrap.querySelector("svg");
   const tip = wrap.querySelector(".kk-tip");
   const cross = svg.querySelector(".cross"), dot = svg.querySelector(".dot:not(.prev-dot)"), pdot = svg.querySelector(".prev-dot");
@@ -874,10 +955,11 @@ function wireLineHover(wrap, cur, prev, backLabel) {
     else pdot.setAttribute("visibility", "hidden");
     const d = parseDay(cur[i].date);
     const diff = prevAligned[i]?.count ? (cur[i].count - prevAligned[i].count) / prevAligned[i].count * 100 : null;
-    tip.innerHTML = `<span class="kk-tip-d">${WEEKDAYS[(d.getDay() + 6) % 7]}, ${esc(cur[i].date)}</span><b>${fmtN(cur[i].count)}<small> показов</small></b>${prevAligned[i] ? `<span class="kk-tip-p">${esc(backLabel)} ${fmtN(prevAligned[i].count)}${diff == null ? "" : ` <em class="${diff >= 0 ? "kk-up" : "kk-down"}">${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(0)}%</em>`}</span>` : ""}`;
+    const rel = extra.marks?.get(i);
+    tip.innerHTML = `<span class="kk-tip-d">${WEEKDAYS[(d.getDay() + 6) % 7]}, ${esc(cur[i].date)}</span><b>${fmtN(cur[i].count)}<small> показов</small></b>${prevAligned[i] ? `<span class="kk-tip-p">${esc(backLabel)} ${fmtN(prevAligned[i].count)}${diff == null ? "" : ` <em class="${diff >= 0 ? "kk-up" : "kk-down"}">${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(0)}%</em>`}</span>` : ""}${rel ? `<span class="kk-tip-rel"><span class="kk-tip-rh">Залито в конвертер (по Москве)</span>${rel.slice(0, 4).map(r => `<span class="kk-tip-ri"><span>${esc(r.title)}</span><em>${esc(String(r.episode))} серия</em></span>`).join("")}${rel.length > 4 ? `<span class="kk-tip-rh">и ещё ${rel.length - 4}</span>` : ""}</span>` : ""}`;
     tip.hidden = false;
     const left = px / W * box.width, top = py / LINE.H * box.height;
-    const flip = left > box.width - 200;
+    const flip = left > box.width - Math.max(200, tip.offsetWidth + 24);
     tip.style.left = `${flip ? left - 14 : left + 14}px`;
     tip.style.top = `${Math.max(46, top)}px`;
     tip.classList.toggle("flip", flip);
@@ -891,6 +973,7 @@ async function renderStats(box) {
       <div class="a3-seg" data-st-src><button type="button" class="on" data-v="all-sites">Все сайты</button></div>
       <div class="a3-seg" data-st-range>${[[7, "7 дней"], [30, "30 дней"], [90, "90 дней"], [365, "Год"]].map(([v, t]) => `<button type="button" class="${statsState.days === v ? "on" : ""}" data-v="${v}">${t}</button>`).join("")}</div>
       <button type="button" class="btn ghost" data-st-table>${statsState.table ? "График" : "Таблица"}</button>
+      <button type="button" class="btn ghost" data-st-copy title="Скопировать дни и показы — вставляется в Excel и Google Таблицы"${statsState.table ? "" : " hidden"}>Копировать таблицу</button>
       <button type="button" class="btn ghost" data-kk-open="/users/stats">Кабинет ↗</button>
     </div>
     <div class="kk-stats"><div class="kk-skel"></div></div>
@@ -902,17 +985,53 @@ async function renderStats(box) {
   const paintSources = () => {
     srcBar.innerHTML = sources.map(o => `<button type="button" class="${statsState.src === o.value ? "on" : ""}" data-v="${esc(o.value)}">${esc(o.title)}</button>`).join("");
   };
-  const sourcesReady = apiGet("/kodik/stats/sources").then(d => { sources = d.sources; paintSources(); }).catch(() => {});
-  srcBar.addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (!b) return; statsState.src = b.dataset.v; paintSources(); load(); });
+  const sourcesReady = apiGet("/kodik/stats/sources").then(d => {
+    sources = d.sources;
+    if (!sources.some(s => s.value === statsState.src)) { statsState.src = "all-sites"; saveStats(); load(); }
+    paintSources();
+  }).catch(() => {});
+  srcBar.addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (!b) return; statsState.src = b.dataset.v; saveStats(); paintSources(); load(); });
   box.querySelector("[data-st-range]").addEventListener("click", e => {
     const b = e.target.closest("[data-v]"); if (!b) return;
     statsState.days = Number(b.dataset.v);
+    saveStats();
     box.querySelectorAll("[data-st-range] button").forEach(x => x.classList.toggle("on", x === b));
     load();
   });
-  box.querySelector("[data-st-table]").addEventListener("click", e => { statsState.table = !statsState.table; e.target.textContent = statsState.table ? "График" : "Таблица"; load(); });
+  const copyBtn = box.querySelector("[data-st-copy]");
+  box.querySelector("[data-st-table]").addEventListener("click", e => {
+    statsState.table = !statsState.table;
+    saveStats();
+    e.target.textContent = statsState.table ? "График" : "Таблица";
+    copyBtn.hidden = !statsState.table;
+    load();
+  });
+  let shown = null;
+  let loadSeq = 0;
+  copyBtn.addEventListener("click", () => {
+    if (!shown) return;
+    const lines = [["Дата", "День", "Показы", shown.backLabel].join("\t"), ...shown.cur.map((r, i) => [r.date, WEEKDAYS[(parseDay(r.date).getDay() + 6) % 7], r.count, shown.back[i] ? shown.back[i].count : ""].join("\t"))];
+    navigator.clipboard.writeText(lines.join("\n")).then(() => toast(`Скопировано ${shown.cur.length} дн. — вставь в таблицу`, "success"), () => toast("Не вышло скопировать", "error"));
+  });
+
+  const monthsHtml = cur => {
+    const months = [];
+    for (const r of cur) {
+      const t = parseDay(r.date), k = t.getFullYear() * 12 + t.getMonth();
+      let m = months[months.length - 1];
+      if (!m || m.k !== k) { m = { k, y: t.getFullYear(), mo: t.getMonth(), sum: 0, n: 0, dim: new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate() }; months.push(m); }
+      m.sum += r.count; m.n++;
+    }
+    const full = months.filter(m => m.n >= m.dim);
+    const mMax = Math.max(1, ...months.map(m => m.sum));
+    const top = full.length ? full.reduce((a, m) => m.sum > a.sum ? m : a, full[0]) : null;
+    return `<section class="kk-chart kk-months"><div class="kk-chart-h"><div><b>По месяцам</b><span class="kk-dim">сумма показов · неполные месяцы бледнее</span></div>${top ? `<span class="kk-best">лучший — ${MONTHS[top.mo]} ${top.y}</span>` : ""}</div>
+      <div class="kk-wd kk-mo" style="grid-template-columns:repeat(${months.length},1fr)">${months.map((m, i) => `<div class="${m.n < m.dim ? "part" : ""}" style="--i:${i}" title="${MONTHS[m.mo]} ${m.y}: ${fmtN(m.sum)} показов за ${m.n} дн.${m.n < m.dim ? " — месяц в периоде не целиком" : ""}"><span>${fmtAxis(m.sum)}</span><div class="kk-wd-bar"><i style="--h:${Math.max(3, m.sum / mMax * 100).toFixed(1)}%" class="${m === top ? "top" : ""}"></i></div><b>${MONTHS[m.mo]}${i === 0 || m.mo === 0 ? ` ${String(m.y).slice(-2)}` : ""}</b></div>`).join("")}</div></section>`;
+  };
 
   const load = async () => {
+    shown = null;
+    const my = ++loadSeq;
     out.innerHTML = `<div class="kk-skel"></div>`;
     const days = statsState.days;
     const end = new Date();
@@ -921,6 +1040,7 @@ async function renderStats(box) {
     const start = new Date(end.getTime() - (days + shift - 1) * 86400000);
     try {
       const d = await apiGet("/kodik/stats", { domain: statsState.src, start: isoDay(start), end: isoDay(end) });
+      if (my !== loadSeq || !out.isConnected) return;
       const all = d.rows.filter(r => !r.event || r.event === "impression").map(r => ({ date: r.date, count: Number(r.count) || 0 }));
       const cur = all.slice(-days), prev = all.slice(-2 * days, -days);
       const byDay = new Map(all.map(r => [parseDay(r.date).getTime(), r]));
@@ -956,8 +1076,27 @@ async function renderStats(box) {
           <section class="kk-chart"><div class="kk-chart-h"><div><b>По дням недели</b><span class="kk-dim">в среднем за день</span></div><span class="kk-best">пик — ${WEEKDAYS[bestWd]}</span></div>
             <div class="kk-wd">${wdAvg.map((v, i) => `<div title="${WEEKDAYS[i]}: в среднем ${fmtN(v)}" style="--i:${i}"><span>${fmtN(v)}</span><div class="kk-wd-bar"><i style="--h:${Math.max(3, v / wdMax * 100).toFixed(1)}%" class="${i === bestWd ? "top" : ""}"></i></div><b>${WEEKDAYS[i]}</b></div>`).join("")}</div></section>
           <section class="kk-chart kk-srcs"><div class="kk-chart-h"><div><b>Откуда показы</b><span class="kk-dim">доля от всех показов · ${days} дн.</span></div></div><div class="kk-srclist kk-dim">Считаю…</div></section>
-        </div>`;
-      if (!statsState.table) wireLineHover(out.querySelector(".kk-linewrap"), cur, back, backLabel);
+        </div>
+        ${days >= 90 ? monthsHtml(cur) : ""}`;
+      shown = { cur, back, backLabel };
+      if (!statsState.table) {
+        const wrap = out.querySelector(".kk-linewrap");
+        const extra = { marks: new Map() };
+        wireLineHover(wrap, cur, back, backLabel, extra);
+        if (days <= 90) convUploadsSince(parseDay(cur[0].date).getTime(), 6).then(files => {
+          if (my !== loadSeq || !wrap.isConnected) return;
+          const idx = new Map(cur.map((r, i) => [r.date, i]));
+          for (const f of files) {
+            const ms = Date.parse(f.info?.date);
+            const i = ms && f.status_class !== "error" ? idx.get(mskDayKey(ms)) : undefined;
+            if (i == null) continue;
+            if (!extra.marks.has(i)) extra.marks.set(i, []);
+            extra.marks.get(i).push({ title: shortTitle(f.info.title), episode: Number(f.info.episode) || f.info.episode || "?" });
+          }
+          paintMarks(wrap, cur, back, extra.marks);
+          if (extra.marks.size) out.querySelector(".kk-chart-main .kk-key")?.insertAdjacentHTML("beforeend", `<i class="rel"></i>заливки серий`);
+        }).catch(() => {});
+      }
       const list = out.querySelector(".kk-srclist");
       await sourcesReady;
       const totals = await Promise.all(sources.map(s => apiGet("/kodik/stats", { domain: s.value, start: isoDay(new Date(end.getTime() - (days - 1) * 86400000)), end: isoDay(end) })

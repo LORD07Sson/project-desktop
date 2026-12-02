@@ -615,3 +615,19 @@
 .kk-upbar { display: flex; justify-content: flex-end; margin: 12px 0 -4px; }
 .kk-tcard-main > b, .kk-card-main > b { font-weight: 500; }
 .kc-detail-head h3 { font-weight: 600; }
+.kc-sort select { max-width: 190px; }
+.kc-sort select:disabled { opacity: .5; cursor: default; }
+.kc-ours-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--fire) 45%, var(--line)); background: color-mix(in srgb, var(--fire) 10%, var(--surface-2)); font-size: 13px; color: var(--ink-soft); }
+.kc-ours-line b { color: var(--ink); font-weight: 600; }
+.kc-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.kk-line .marks .mk { fill: var(--s-done); stroke: var(--surface-2); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.kk-line .marks .mk-n { fill: var(--s-done); font-size: 10px; font-weight: 700; }
+.kk-key i.rel { width: 8px; height: 8px; border: 0; border-radius: 1px; background: var(--s-done); transform: rotate(45deg); box-shadow: none; }
+.kk-tip-rel { display: grid; gap: 2px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11.5px; line-height: 1.35; color: var(--s-done); width: max-content; max-width: 320px; }
+.kk-tip-rh { color: var(--ink-dim); font-size: 11px; }
+.kk-tip-ri { display: flex; gap: 6px; min-width: 0; }
+.kk-tip-ri span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kk-tip-ri em { flex: none; font-style: normal; color: var(--ink-soft); }
+.kk-months { margin-top: 12px; }
+.kk-mo .part i { opacity: .45; }
+.kk-mo .part span { opacity: .7; }
