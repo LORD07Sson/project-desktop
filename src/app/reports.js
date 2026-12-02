@@ -11,7 +11,7 @@ import { loadAvatars } from "./profile.js";
 export const PAGE_SIZE = 100;
 let listPage = 0;
 
-export function currentFilters(page = 0) {
+export function currentFilters(page = 0, quick = state.quickFilter) {
   const params = {
     q: $("#search-input").value.trim(),
     status: $("#status-filter").value,
@@ -20,10 +20,10 @@ export function currentFilters(page = 0) {
     page_size: PAGE_SIZE,
   };
   const assignee = $("#assignee-filter").value;
-  if (state.quickFilter === "mine") params.assignee = "me";
+  if (quick === "mine") params.assignee = "me";
   else if (assignee) params.assignee = assignee;
-  if (state.quickFilter === "overdue") params.overdue = 1;
-  if (state.quickFilter === "unassigned") params.unassigned = 1;
+  if (quick === "overdue") params.overdue = 1;
+  if (quick === "unassigned") params.unassigned = 1;
   const titleId = $("#title-filter").value;
   const seasonId = $("#season-filter").value;
   if (titleId) params.title_id = titleId;
@@ -85,10 +85,11 @@ const LIST_VIEW_COLUMNS = [
 const DEFAULT_LIST_VIEW = {
   visibleColumns: ["select", "series", ...LIST_VIEW_COLUMNS.map(([key]) => key).filter(key => key !== "stage")],
   density: "compact",
+  groupByTitle: true,
 };
 const LIST_SORT_FIELDS = new Set(["public_id", "status", "pipeline_stage", "deadline"]);
 
-function listViewKey() { return `project_list_view2_${state.telegramId || "anon"}`; }
+function listViewKey(version = 3) { return `project_list_view${version}_${state.telegramId || "anon"}`; }
 function normalizeListView(view = {}) {
   const available = new Set(["select", "series", ...LIST_VIEW_COLUMNS.map(([key]) => key)]);
   const requested = Array.isArray(view.visibleColumns) ? view.visibleColumns : DEFAULT_LIST_VIEW.visibleColumns;
@@ -96,8 +97,12 @@ function normalizeListView(view = {}) {
   return { visibleColumns, density: view.density === "compact" ? "compact" : "comfortable", groupByTitle: !!view.groupByTitle };
 }
 function loadListView() {
-  try { return normalizeListView(JSON.parse(localStorage.getItem(listViewKey()) || "null") || DEFAULT_LIST_VIEW); }
-  catch (_) { return { ...DEFAULT_LIST_VIEW, visibleColumns: [...DEFAULT_LIST_VIEW.visibleColumns] }; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(listViewKey()) || "null");
+    if (saved) return normalizeListView(saved);
+    const legacy = JSON.parse(localStorage.getItem(listViewKey(2)) || "null");
+    return normalizeListView(legacy ? { ...legacy, groupByTitle: true } : DEFAULT_LIST_VIEW);
+  } catch (_) { return normalizeListView(DEFAULT_LIST_VIEW); }
 }
 function saveListView(view) {
   const normalized = normalizeListView(view);
@@ -153,7 +158,7 @@ function listViewDialog() {
   });
   overlay.querySelector("#list-view-reset").addEventListener("click", () => {
     applyListView(saveListView(DEFAULT_LIST_VIEW));
-    if (current.groupByTitle) renderReports();
+    renderReports();
     close();
     toast("Настройки вида сброшены.", "success");
   });
@@ -329,7 +334,7 @@ export function deadlineCellHtml(r, overdue) {
   const [txt, cls] = overdue ? [lateDays > 0 ? `просрочено ${lateDays} дн.` : "просрочено", "late"]
     : days === 0 ? ["сегодня", "late"] : days === 1 ? ["завтра", "soon"] : days <= 3 ? [`через ${days} дн.`, "soon"] : [`через ${days} дн.`, "ok"];
   const short = overdue ? (lateDays > 0 ? `−${lateDays} дн.` : "просрочено") : txt;
-  return `<span class="ls-dl-pill ${cls}" title="Срок: ${date}${overdue ? ` · ${txt}` : ""}">${short}</span>`;
+  return `<span class="ls-dl-pill ${cls}" title="Срок: ${date}${overdue ? ` · ${txt}` : ""}">${short}</span><span class="ls-dl-date">${dateKey.slice(8, 10)}.${dateKey.slice(5, 7)}</span>`;
 }
 
 export async function loadReports() {
@@ -351,15 +356,16 @@ export async function loadReports() {
     const r = await apiGet("/reports", currentFilters());
     let reports = r.reports || [];
     let total = r.total || 0;
-    if (state.quickFilter === "favorites") {
-      const favs = favoriteIds();
-      reports = reports.filter(x => favs.has(x.public_id));
+    const local = localQuickFilter();
+    if (local) {
+      reports = reports.filter(local);
       total = reports.length;
     }
     state.reports = reports;
     state.total = total;
     sortLocally();
     renderReports();
+    refreshQuickCounts(SERVER_QUICK.has(state.quickFilter) ? null : r.reports || []);
   } catch (e) {
     ok = false;
     toast(`Не удалось загрузить список: ${e.message}`, "error");
@@ -382,10 +388,8 @@ export async function loadMoreReports() {
     listPage += 1;
     const known = new Set(state.reports.map(x => x.public_id));
     let fresh = (r.reports || []).filter(x => !known.has(x.public_id));
-    if (state.quickFilter === "favorites") {
-      const favs = favoriteIds();
-      fresh = fresh.filter(x => favs.has(x.public_id));
-    }
+    const local = localQuickFilter();
+    if (local) fresh = fresh.filter(local);
     state.reports = state.reports.concat(fresh);
     state.total = r.total || state.total;
     sortLocally();
@@ -430,9 +434,27 @@ export function assigneesHtml(list) {
 
 let lastCheckedIndex = null;
 
-const collapsedGroups = new Set();
 let kbFocusId = null;
 const groupKeyOf = r => (r.title_id ? `t${r.title_id}` : `n${seriesParts(r).name}`);
+const isClosed = r => r.status === "completed" || r.status === "cancelled";
+const seriesCount = n => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "серия" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "серии" : "серий"}`;
+
+const FOLD_KEY = "project_list_folds";
+let folds = null;
+function foldState() {
+  if (!folds) {
+    try { folds = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}") || {}; } catch (_) { folds = {}; }
+  }
+  return folds;
+}
+function isFolded(key, fallback) {
+  const v = foldState()[key];
+  return typeof v === "boolean" ? v : fallback;
+}
+function setFolded(key, on) {
+  foldState()[key] = on;
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch (_) { }
+}
 
 function groupedByTitle(list) {
   const groups = new Map();
@@ -444,29 +466,104 @@ function groupedByTitle(list) {
   return groups;
 }
 
-function groupHeaderRow(key, items) {
+function arrangeSections(list, grouping) {
+  if (grouping) {
+    const groups = [...groupedByTitle(list).entries()].map(([key, items]) => {
+      const open = items.filter(r => !isClosed(r));
+      return { kind: "group", key, items: [...open, ...items.filter(isClosed)], allClosed: !open.length };
+    });
+    return [...groups.filter(g => !g.allClosed), ...groups.filter(g => g.allClosed)]
+      .map(g => ({ ...g, folded: isFolded(g.key, g.allClosed) }));
+  }
+  const open = list.filter(r => !isClosed(r));
+  const closed = list.filter(isClosed);
+  if (!open.length || !closed.length) return [{ kind: "plain", items: list, folded: false }];
+  return [
+    { kind: "plain", items: open, folded: false },
+    { kind: "closed", key: "closed", items: closed, folded: isFolded("closed", true) },
+  ];
+}
+
+function sectionHeaderRow(sec) {
   const tr = document.createElement("tr");
-  tr.className = "ls-group";
-  tr.dataset.groupHead = key;
-  const t = seriesParts(items[0]);
-  const poster = posterSrc(items[0].poster_url);
+  tr.className = sec.kind === "group" ? "ls-group" : "ls-group ls-closed";
+  tr.dataset.groupHead = sec.key;
+  const items = sec.items;
   const done = items.filter(r => r.status === "completed").length;
+  const cancelled = items.filter(r => r.status === "cancelled").length;
   const late = items.filter(isOverdue).length;
-  const open = !collapsedGroups.has(key);
-  tr.innerHTML = `<td colspan="8"><button type="button" class="ls-g" aria-expanded="${open}">
+  const open = items.length - done - cancelled;
+  let lead, meta, bar = "";
+  if (sec.kind === "group") {
+    const t = seriesParts(items[0]);
+    const poster = posterSrc(items[0].poster_url);
+    lead = `<span class="ls-g-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span><b>${esc(t.name)}</b>`;
+    meta = [seriesCount(items.length), open ? `в работе ${open}` : "", done ? `готово ${done}` : "", late ? `<em>просрочено ${late}</em>` : ""];
+    bar = `<span class="ls-g-bar" title="Готово ${done} из ${items.length}"><i style="width:${Math.round(done / items.length * 100)}%"></i></span>`;
+  } else {
+    lead = `<b>Закрытые серии</b>`;
+    meta = [done ? `завершено ${done}` : "", cancelled ? `отменено ${cancelled}` : ""];
+  }
+  tr.innerHTML = `<td colspan="8"><button type="button" class="ls-g" aria-expanded="${!sec.folded}">
       <svg class="ls-g-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      <span class="ls-g-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span>
-      <b>${esc(t.name)}</b>
-      <span class="ls-g-meta">${items.length} ${items.length === 1 ? "серия" : items.length < 5 ? "серии" : "серий"} · готово ${done}${late ? ` · <em>просрочено ${late}</em>` : ""}</span>
-      <span class="ls-g-bar" title="Готово ${done} из ${items.length}"><i style="width:${Math.round(done / items.length * 100)}%"></i></span>
+      ${lead}<span class="ls-g-meta">${meta.filter(Boolean).join(" · ")}</span>${bar}
     </button></td>`;
   tr.querySelector(".ls-g").addEventListener("click", () => {
-    const nowOpen = collapsedGroups.has(key);
-    if (nowOpen) collapsedGroups.delete(key); else collapsedGroups.add(key);
-    tr.querySelector(".ls-g").setAttribute("aria-expanded", String(nowOpen));
-    $all("#reports-body tr[data-group]").forEach(row => { if (row.dataset.group === key) row.hidden = !nowOpen; });
+    sec.folded = !sec.folded;
+    setFolded(sec.key, sec.folded);
+    tr.querySelector(".ls-g").setAttribute("aria-expanded", String(!sec.folded));
+    $all("#reports-body tr[data-group]").forEach(row => { if (row.dataset.group === sec.key) row.hidden = sec.folded; });
   });
   return tr;
+}
+
+const SERVER_QUICK = new Set(["mine", "overdue", "unassigned"]);
+function localQuickFilter() {
+  if (state.quickFilter === "favorites") {
+    const favs = favoriteIds();
+    return r => favs.has(r.public_id);
+  }
+  if (state.quickFilter === "stuck") return r => !!r.stuck;
+  return null;
+}
+
+let countsSeq = 0;
+let quickCounts = {};
+async function refreshQuickCounts(baseList) {
+  const seq = ++countsSeq;
+  const totalOf = quick => apiGet("/reports", { ...currentFilters(0, quick), page_size: 1 }).then(d => d.total || 0).catch(() => null);
+  const base = baseList || apiGet("/reports", currentFilters(0, null)).then(d => d.reports || []).catch(() => null);
+  const [mine, overdue, unassigned, list] = await Promise.all([totalOf("mine"), totalOf("overdue"), totalOf("unassigned"), base]);
+  if (seq !== countsSeq) return;
+  const favs = favoriteIds();
+  quickCounts = {
+    mine, overdue, unassigned,
+    stuck: list ? list.filter(r => r.stuck).length : null,
+    favorites: list ? list.filter(r => favs.has(r.public_id)).length : null,
+  };
+  renderQuickCounts();
+}
+
+function renderQuickCounts() {
+  $all("#quick-filters .qf-chip[data-qf]").forEach(chip => {
+    const n = quickCounts[chip.dataset.qf];
+    let el = chip.querySelector(".n");
+    chip.classList.toggle("zero", n === 0);
+    if (n == null) { el?.remove(); return; }
+    if (!el) {
+      el = document.createElement("span");
+      el.className = "n";
+      chip.appendChild(el);
+    }
+    el.textContent = String(n);
+  });
+}
+
+function syncGroupToggle() {
+  const on = loadListView().groupByTitle;
+  const btn = $("#list-group-toggle");
+  btn.classList.toggle("active", on);
+  btn.setAttribute("aria-pressed", String(on));
 }
 
 function keyboardRows() {
@@ -484,11 +581,13 @@ function focusKeyboardRow(tr) {
 export function renderReports() {
   const tbody = $("#reports-body");
   tbody.innerHTML = "";
-  const grouping = loadListView().groupByTitle;
-  const groups = grouping ? groupedByTitle(state.reports) : null;
-  if (groups) state.reports = [...groups.values()].flat();
-  tbody.classList.toggle("grouped", !!groups);
-  let lastGroup = null;
+  sortLocally();
+  syncGroupToggle();
+  const sections = arrangeSections(state.reports, loadListView().groupByTitle);
+  state.reports = sections.flatMap(sec => sec.items);
+  const sectionOf = new Map(sections.flatMap(sec => sec.items.map(r => [r.public_id, sec])));
+  const headAt = new Map(sections.filter(sec => sec.kind !== "plain").map(sec => [sec.items[0].public_id, sec]));
+  tbody.classList.toggle("grouped", sections.some(sec => sec.kind === "group"));
   const empty = $("#empty-state");
   empty.hidden = state.reports.length > 0;
   if (!empty.hidden) {
@@ -503,6 +602,9 @@ export function renderReports() {
     } else if (state.quickFilter === "unassigned") {
       icEl.textContent = "✅";
       textEl.textContent = "Без исполнителя ничего не осталось.";
+    } else if (state.quickFilter === "stuck") {
+      icEl.textContent = "✅";
+      textEl.textContent = "Застрявших нет — все серии движутся.";
     } else if (state.quickFilter === "mine") {
       icEl.textContent = "🗂️";
       textEl.textContent = "На вас пока ничего не назначено.";
@@ -515,11 +617,11 @@ export function renderReports() {
   state.reports.forEach((r, i) => {
     const tr = document.createElement("tr");
     tr.dataset.publicId = r.public_id;
-    if (groups) {
-      const key = groupKeyOf(r);
-      if (key !== lastGroup) { tbody.appendChild(groupHeaderRow(key, groups.get(key))); lastGroup = key; }
-      tr.dataset.group = key;
-      tr.hidden = collapsedGroups.has(key);
+    const sec = sectionOf.get(r.public_id);
+    if (headAt.has(r.public_id)) tbody.appendChild(sectionHeaderRow(sec));
+    if (sec.kind !== "plain") {
+      tr.dataset.group = sec.key;
+      tr.hidden = sec.folded;
     }
     if (state.selected.has(r.public_id)) tr.classList.add("selected");
     tr.classList.add("row-in");
@@ -556,7 +658,7 @@ export function renderReports() {
         const on = e.target.checked;
         for (let j = from; j <= to; j++) {
           const rep = state.reports[j];
-          if (!rep || (groups && collapsedGroups.has(groupKeyOf(rep)))) continue;
+          if (!rep || sectionOf.get(rep.public_id)?.folded) continue;
           if (on) state.selected.add(rep.public_id); else state.selected.delete(rep.public_id);
         }
         renderReports();
@@ -571,6 +673,10 @@ export function renderReports() {
       e.target.classList.toggle("on", on);
       e.target.textContent = on ? "★" : "☆";
       e.target.title = on ? "Убрать из избранного" : "В избранное";
+      if (typeof quickCounts.favorites === "number") {
+        quickCounts.favorites = Math.max(0, quickCounts.favorites + (on ? 1 : -1));
+        renderQuickCounts();
+      }
       if (state.quickFilter === "favorites" && !on) {
         state.reports = state.reports.filter(x => x.public_id !== r.public_id);
         state.total = state.reports.length;
@@ -614,16 +720,22 @@ export function renderReports() {
     if (again) again.classList.add("kb-focus"); else kbFocusId = null;
   }
 
-  const truncated = state.quickFilter !== "favorites" && state.total > state.reports.length;
+  const truncated = !localQuickFilter() && state.total > state.reports.length;
   const moreBtn = $("#list-more");
   moreBtn.hidden = !truncated;
   if (truncated) {
     const left = state.total - state.reports.length;
     moreBtn.textContent = left > PAGE_SIZE ? `Показать ещё ${PAGE_SIZE} (осталось ${left})` : `Показать оставшиеся ${left}`;
   }
-  $("#statusbar").textContent = truncated
-    ? `Показаны ${state.reports.length} из ${state.total}`
-    : `Отчётов: ${state.reports.length}`;
+  const closedN = state.reports.filter(isClosed).length;
+  const openN = state.reports.length - closedN;
+  const lateN = state.reports.filter(isOverdue).length;
+  $("#statusbar").textContent = [
+    truncated ? `Показаны ${state.reports.length} из ${state.total}` : `Серий: ${state.reports.length}`,
+    openN && closedN ? `в работе ${openN}` : "",
+    lateN ? `просрочено ${lateN}` : "",
+    openN && closedN ? `закрыто ${closedN}` : "",
+  ].filter(Boolean).join(" · ");
 
   $("#select-all").checked = state.reports.length > 0 && state.reports.every(r => state.selected.has(r.public_id));
   updateBulkBar();
@@ -676,6 +788,11 @@ $("#title-filter").addEventListener("change", loadReports);
 $("#list-more").addEventListener("click", loadMoreReports);
 $("#preset-save").addEventListener("click", savePresetDialog);
 $("#list-view-settings").addEventListener("click", listViewDialog);
+$("#list-group-toggle").addEventListener("click", () => {
+  const view = loadListView();
+  saveListView({ ...view, groupByTitle: !view.groupByTitle });
+  renderReports();
+});
 renderPresetChips();
 document.addEventListener("keydown", e => {
   if (state.activeTab !== "list" || e.ctrlKey || e.altKey || e.metaKey) return;
