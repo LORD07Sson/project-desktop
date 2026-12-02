@@ -4291,3 +4291,14 @@ select.fsel-native { display: none !important; }
 .tl-spot-stats .tl-spot-prog { min-width: 170px; }
 .tl-spot-stats .tl-spot-prog small { color: rgba(241, 235, 230, .7); }
 .tt-prog { min-width: 130px; }
+
+/* Loader: recent links, file expiry */
+.pr-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.pr-recent[hidden] { display: none; }
+.pr-recent-l { margin-right: 2px; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .45); }
+.pr-recent-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 260px; height: 28px; padding: 0 10px 0 4px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 99px; background: rgba(255, 255, 255, .05); color: rgba(255, 255, 255, .8); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.pr-recent-chip:hover { border-color: rgba(196, 165, 255, .45); background: rgba(168, 85, 247, .14); color: #fff; }
+.pr-recent-chip i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: rgba(168, 85, 247, .25); font-size: 10.5px; font-style: normal; font-weight: 800; color: #e6d8ff; }
+.pr-recent-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-recent-clear { margin-left: 4px; font-size: 12px; }
+.pr-expire { color: var(--amber); font-weight: 600; }

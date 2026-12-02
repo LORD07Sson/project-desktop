@@ -48,6 +48,34 @@ function torrentStats(j) {
   return `${j.percent || 0}% · ${mb(j.downloaded || 0)}/${mb(j.total || 0)} МБ${spd}${eta} · ${peers}`;
 }
 
+const JOB_TTL_S = 30 * 60;
+const RECENT_KEY = "project_parser_recent";
+const RECENT_MAX = 8;
+
+function readRecent() {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(v) ? v.filter(x => x && isHttpUrl(x.url)).slice(0, RECENT_MAX) : [];
+  } catch (_) { return []; }
+}
+
+function writeRecent(list) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch (_) { }
+}
+
+function fmtLeft(s) {
+  if (!(s > 0)) return "";
+  if (s < 60) return "меньше минуты";
+  if (s < 3600) return `${Math.round(s / 60)} мин`;
+  return `${Math.floor(s / 3600)} ч ${Math.round(s % 3600 / 60)} мин`;
+}
+
+function expiryText(finishedAt) {
+  const left = Number(finishedAt) + JOB_TTL_S - Date.now() / 1000;
+  if (!(Number(finishedAt) > 0)) return "";
+  return left > 60 ? `удалится через ${Math.ceil(left / 60)} мин` : "удаляется";
+}
+
 function readEngine() {
   try { const v = localStorage.getItem(ENGINE_KEY); return v === "nm3u8" || v === "ytdlp" ? v : "auto"; } catch (_) { return "auto"; }
 }
@@ -92,6 +120,7 @@ function layout() {
           <div class="pr-hints">
             <span>Не нашлось видео? <button type="button" class="pr-link" id="pr-deep" title="Открыть страницу в браузере на сервере и перехватить сеть">Глубокий анализ</button></span>
           </div>
+          <div class="pr-recent" id="pr-recent" hidden></div>
           <div class="pr-drop-hint" aria-hidden="true">Отпустите, чтобы найти видео</div>
           <div class="pr-settings" id="pr-settings" hidden>
             <div class="pr-set-row pr-set-col">
@@ -261,6 +290,30 @@ export async function loadParser() {
     if (!takeUrl(text)) toast("Это не ссылка", "info");
   });
 
+  const recentBox = $("#pr-recent");
+  function renderRecent() {
+    const list = readRecent();
+    recentBox.hidden = !list.length;
+    recentBox.innerHTML = list.length ? `<span class="pr-recent-l">Недавние</span>${list.map((x, i) => {
+      const host = hostOf(x.url);
+      return `<button type="button" class="pr-recent-chip" data-recent="${i}" title="${esc(x.url)}"><i aria-hidden="true">${esc((host[0] || "?").toUpperCase())}</i><span>${esc(x.title || host || x.url)}</span></button>`;
+    }).join("")}<button type="button" class="pr-link pr-recent-clear" data-recent-clear>очистить</button>` : "";
+  }
+  function rememberRecent(url, title) {
+    writeRecent([{ url, title: String(title || "").slice(0, 120) }, ...readRecent().filter(x => x.url !== url)]);
+    renderRecent();
+  }
+  recentBox.addEventListener("click", ev => {
+    if (ev.target.closest("[data-recent-clear]")) { writeRecent([]); renderRecent(); return; }
+    const chip = ev.target.closest("[data-recent]");
+    const item = chip && readRecent()[+chip.dataset.recent];
+    if (!item || submit.disabled) return;
+    input.value = item.url;
+    syncUrl();
+    analyze(false);
+  });
+  renderRecent();
+
   let analyzeReferer = null;
   let engine = readEngine();
   let cookieOrigin = "";
@@ -349,6 +402,7 @@ export async function loadParser() {
         return analyze(true);
       }
       renderResults(state.result);
+      if (found) rememberRecent(url, state.result?.title);
     } catch (err) {
       results.innerHTML = "";
       status.textContent = `Ошибка: ${err.message || err}`;
@@ -688,14 +742,18 @@ export async function loadParser() {
       if (r.ok) ({ jobs } = await r.json());
     } catch (_) { return; }
     if (!jobs.length) { box.innerHTML = ""; return; }
-    const wasOpen = open || box.querySelector("details")?.open;
     const done = jobs.filter(j => j.status === "done");
+    const prevDetails = box.querySelector("details");
+    const wasOpen = open || (prevDetails ? prevDetails.open : done.length > 0);
     const active = jobs.filter(j => JOB_OPEN.has(j.status));
     const rest = jobs.filter(j => !JOB_OPEN.has(j.status));
     const activeHtml = active.length ? `<div class="pr-active">${active.map(j => {
       const pct = Math.max(0, Math.min(100, Number(j.percent) || 0));
+      const total = Number(j.total) || 0, got = Number(j.downloaded) || 0, speed = Number(j.speed) || 0;
+      const eta = total > got && speed > 0 ? fmtLeft((total - got) / speed) : "";
+      const amount = total ? ` · ${(got / 1048576).toFixed(0)}/${(total / 1048576).toFixed(0)} МБ` : "";
       const line = j.status === "running"
-        ? `${ENGINE_NAMES[j.active_engine] ? `${ENGINE_NAMES[j.active_engine]} · ` : ""}${j.active_engine === "torrent" ? torrentStats(j) : `${pct}%${j.speed ? ` · ${(j.speed / 1048576).toFixed(1)} МБ/с` : ""}`}`
+        ? `${ENGINE_NAMES[j.active_engine] ? `${ENGINE_NAMES[j.active_engine]} · ` : ""}${j.active_engine === "torrent" ? torrentStats(j) : `${pct}%${amount}${speed ? ` · ${(speed / 1048576).toFixed(1)} МБ/с` : ""}${eta ? ` · ещё ${eta}` : ""}`}`
         : JOB_STATUS[j.status] || j.status;
       return `<div class="pr-act">
         <div class="pr-act-top"><b title="${esc(j.filename || j.name)}">${esc(j.filename || j.name)}</b><button type="button" class="btn sm" data-job-cancel="${esc(j.id)}">Отмена</button></div>
@@ -708,7 +766,7 @@ export async function loadParser() {
       ${done.length > 1 ? `<button type="button" class="btn sm" id="pr-save-all">Сохранить все готовые (${done.length}) в папку</button>` : ""}
       <div class="pr-req-list">${rest.map(j => `
       <div class="pr-req pr-job">
-        <div class="pr-req-ct">${esc(JOB_STATUS[j.status] || j.status)}${j.status === "running" ? ` · ${ENGINE_NAMES[j.active_engine] ? `${esc(ENGINE_NAMES[j.active_engine])} · ` : ""}${j.active_engine === "torrent" ? esc(torrentStats(j)) : `${j.percent || 0}%`}` : ""}${j.size ? ` · ${fmtSize(j.size)}` : ""}${j.error ? ` · ${esc(j.error)}` : ""}</div>
+        <div class="pr-req-ct">${esc(JOB_STATUS[j.status] || j.status)}${j.status === "running" ? ` · ${ENGINE_NAMES[j.active_engine] ? `${esc(ENGINE_NAMES[j.active_engine])} · ` : ""}${j.active_engine === "torrent" ? esc(torrentStats(j)) : `${j.percent || 0}%`}` : ""}${j.size ? ` · ${fmtSize(j.size)}` : ""}${j.error ? ` · ${esc(j.error)}` : ""}${j.status === "done" && expiryText(j.finished_at) ? ` · <span class="pr-expire" data-expire="${Number(j.finished_at)}">${expiryText(j.finished_at)}</span>` : ""}</div>
         <div class="pr-req-url" title="${esc(j.filename || j.name)}">${esc(j.filename || j.name)}</div>
         <div class="pr-req-actions">
           ${j.status === "done" ? `<button type="button" class="btn sm primary" data-job-save="${esc(j.id)}">Сохранить</button>` : ""}
@@ -745,6 +803,16 @@ export async function loadParser() {
       if (savePath) await saveJob(job.id, savePath);
     };
     if (jobs.some(j => JOB_OPEN.has(j.status)) && box.isConnected) historyTimer = setTimeout(loadHistory, 2500);
+    else if (done.length && box.isConnected) historyTimer = setTimeout(function tickExpiry() {
+      if (!box.isConnected) return;
+      let expired = false;
+      box.querySelectorAll("[data-expire]").forEach(el => {
+        el.textContent = expiryText(el.dataset.expire);
+        if (Number(el.dataset.expire) + JOB_TTL_S < Date.now() / 1000) expired = true;
+      });
+      if (expired) loadHistory();
+      else historyTimer = setTimeout(tickExpiry, 30000);
+    }, 30000);
   }
 
   function renderBtnProgress(btn, job) {
