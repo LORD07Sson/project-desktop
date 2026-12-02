@@ -2251,9 +2251,10 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .rd-tl-acts { justify-self: end; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .rd-tl-mark { color: var(--ink-soft); border-color: var(--line-soft, rgba(255, 255, 255, .12)); background: transparent; }
 .rd-tl-ent:hover .rd-tl-mark { color: var(--accent, #a77bff); border-color: color-mix(in srgb, currentColor 45%, transparent); }
-.rd-tl-remind { font-size: 11.5px; opacity: .65; }
-.rd-tl-remind:hover { opacity: 1; }
+.rd-tl-remind { margin: 0; padding: 4px 12px; border: 1px solid var(--line-soft, rgba(255, 255, 255, .12)); border-radius: 99px; background: transparent; color: var(--ink-soft); font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; text-decoration: none !important; }
+.rd-tl-remind:hover { color: var(--accent, #a77bff); border-color: color-mix(in srgb, currentColor 45%, transparent); background: color-mix(in srgb, currentColor 9%, transparent); }
 .rd-tl-remind:disabled { opacity: .5; cursor: default; }
+.rd-tl-mark, .rd-tl-mark:hover { text-decoration: none !important; }
 .rd-tl-due { font-size: 11.5px; color: var(--ink-dim); }
 .rd-tl-due.late { color: #ef8a8a; font-weight: 700; }
 .rd-tl-bar { display: inline-block; vertical-align: middle; width: 54px; height: 4px; margin-left: 8px; border-radius: 99px; background: rgba(255, 255, 255, .1); overflow: hidden; }
