@@ -3,6 +3,7 @@ import { clientHeaders, API_BASE, toast } from "./api.js";
 import { $ } from "./utils.js";
 import { pickOutputDir, pickOutputFile } from "./tauri.js";
 import { downloadWithCard } from "./download-card.js";
+import { notifyDesktop } from "./desktop-notify.js";
 import { openCatalog } from "./parser-catalog.js";
 import { askCatalogLogin, catalogLogout, mountOwnerAccounts } from "./parser-settings.js";
 
@@ -81,6 +82,15 @@ function readEngine() {
 }
 
 let pageListeners = null;
+let jobSeen = new Map();
+const selfSaving = new Set();
+
+function setParserBadge(n) {
+  const el = $("#parser-badge");
+  if (!el) return;
+  el.hidden = !n;
+  el.textContent = String(n);
+}
 
 function isHttpUrl(v) {
   try { const u = new URL(v); return u.protocol === "https:" || u.protocol === "http:"; } catch { return false; }
@@ -607,6 +617,7 @@ export async function loadParser() {
     });
     if (!start.ok) throw new Error(await errorText(start));
     const { job_id } = await start.json();
+    selfSaving.add(job_id);
     loadHistory();
 
     const cancelBtn = document.createElement("button");
@@ -741,6 +752,10 @@ export async function loadParser() {
       const r = await fetch(`${API_BASE}/parser/jobs`, { headers: clientHeaders() });
       if (r.ok) ({ jobs } = await r.json());
     } catch (_) { return; }
+    const finished = jobs.filter(j => JOB_OPEN.has(jobSeen.get(j.id)) && !JOB_OPEN.has(j.status) && !selfSaving.has(j.id));
+    jobSeen = new Map(jobs.map(j => [j.id, j.status]));
+    finished.forEach(announceJob);
+    setParserBadge(jobs.filter(j => JOB_OPEN.has(j.status)).length);
     if (!jobs.length) { box.innerHTML = ""; return; }
     const done = jobs.filter(j => j.status === "done");
     const prevDetails = box.querySelector("details");
@@ -813,6 +828,21 @@ export async function loadParser() {
       if (expired) loadHistory();
       else historyTimer = setTimeout(tickExpiry, 30000);
     }, 30000);
+  }
+
+  function announceJob(j) {
+    const name = j.filename || j.name || "видео";
+    if (j.status === "done") {
+      notifyDesktop("Загрузка готова", name, "parser");
+      toast(`Скачалось на сервере: ${name}`, "success", { label: "Сохранить", onClick: async () => {
+        const fileName = j.filename || `${j.name}.mp4`;
+        const savePath = await pickOutputFile(fileName, saveFilter(fileName.split(".").pop()));
+        if (savePath) await saveJob(j.id, savePath);
+      } });
+    } else if (j.status === "error") {
+      notifyDesktop("Загрузка не удалась", `${name}${j.error ? `: ${j.error}` : ""}`, "parser");
+      toast(`Не скачалось: ${name}${j.error ? ` — ${j.error}` : ""}`, "error");
+    }
   }
 
   function renderBtnProgress(btn, job) {
