@@ -631,3 +631,23 @@
 .kk-months { margin-top: 12px; }
 .kk-mo .part i { opacity: .45; }
 .kk-mo .part span { opacity: .7; }
+button.kk-tile { font: inherit; color: inherit; text-align: left; border: 1px solid transparent; cursor: pointer; transition: border-color .15s, background .15s; }
+button.kk-tile:hover { border-color: var(--line); }
+button.kk-tile.on { border-color: color-mix(in srgb, var(--fire) 60%, var(--line)); background: color-mix(in srgb, var(--fire) 9%, var(--surface-2)); }
+.kk-up .kk-upbar { justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 4px; }
+.kk-up .kk-upbar .kk-search { flex: 0 1 300px; margin-right: auto; }
+.kk-up-sub { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.kk-up-sub .btn { height: 26px; padding: 0 10px; font-size: 12px; }
+.kk-upstep { display: inline-block; margin-right: 10px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; vertical-align: 2px; color: var(--fire); background: color-mix(in srgb, var(--fire) 15%, transparent); }
+.kk-convsum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.kk-convsum .kk-cl-busy.on { border-color: color-mix(in srgb, var(--fire) 55%, var(--line)); background: color-mix(in srgb, var(--fire) 9%, transparent); }
+.kk-convsum .kk-cl-busy.on::before { background: var(--fire); }
+.kk-convsum .kk-cl-wait.on { border-color: rgba(var(--amber-rgb), .55); background: rgba(var(--amber-rgb), .09); }
+.kk-convsum .kk-cl-wait.on::before { background: var(--amber); }
+.kk-convsum .kk-cl-error.on { border-color: color-mix(in srgb, var(--s-stop) 55%, var(--line)); background: color-mix(in srgb, var(--s-stop) 9%, transparent); }
+.kk-convsum .kk-cl-error.on::before { background: var(--s-stop); }
+.kk-convnote { margin-left: auto; font-size: 12px; }
+.kk-conv-day { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.kk-conv-day b { font-size: 14px; font-weight: 600; }
+.kk-conv-day span { font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { button.kk-tile { transition: none; } }

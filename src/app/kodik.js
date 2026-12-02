@@ -1148,75 +1148,141 @@ function renderFaq(box) {
 
 
 let upTimer = 0;
+let upData = null;
+const up = { f: "", q: "" };
+const UP_BUSY = ["queued", "file", "pulling"];
+const upStage = it => it.running && !it.kodik?.stage ? "queued" : it.kodik?.stage;
+const upBusy = it => UP_BUSY.includes(upStage(it));
+const UP_F = {
+  ok: it => it.presence === "base" && !upBusy(it),
+  run: it => upBusy(it) || it.presence === "converter",
+  warn: it => it.presence === "none" && !upBusy(it),
+};
+const upMissing = items => items.filter(UP_F.warn).sort((a, b) => String(a.title).localeCompare(String(b.title)) || (Number(a.episode) || 0) - (Number(b.episode) || 0));
 
 async function renderUpload(box) {
   clearTimeout(upTimer);
   let d;
   try { d = await apiGet("/kodik/uploads"); } catch (err) { box.innerHTML = `<div class="kk-empty">${esc(err.message)}</div>`; return; }
+  if (!box.isConnected) return;
   if (!d.configured) {
     box.innerHTML = `<div class="kk-empty"><b>Нужен вход в Kodik Converter</b><p>Добавь на сервере в <code>/etc/telegram-bot.env</code>:</p>
       ${codeBlock("KODIK_CONVERTER_LOGIN=логин_конвертера\nKODIK_CONVERTER_PASSWORD=пароль_конвертера")}${codeBlock("systemctl restart telegram-miniapp", "Перезапуск")}</div>`;
     return;
   }
-  const items = d.items;
-  const stageOf = it => it.running && !it.kodik?.stage ? "queued" : it.kodik?.stage;
-  const count = p => items.filter(i => i.presence === p).length;
-  const busyN = items.filter(i => ["queued", "file", "pulling"].includes(stageOf(i))).length;
+  upData = d;
+  if (!box.querySelector(".kk-up")) mountUpload(box);
+  paintUpload(box);
+  if (d.items.some(it => it.running || UP_BUSY.includes(it.kodik?.stage))) {
+    upTimer = setTimeout(() => { if (box.isConnected && view === "upload") renderUpload(box); }, 4000);
+  }
+}
+
+function mountUpload(box) {
+  box.innerHTML = `<div class="kk-up">
+    <div class="kk-tiles" data-up-tiles></div>
+    <div class="kk-upbar">
+      <input class="field-input kk-search" data-up-q placeholder="Найти тайтл" value="${esc(up.q)}">
+      <button type="button" class="kc-ours" data-up-missing></button>
+      <button type="button" class="btn primary" data-up-batch hidden></button>
+    </div>
+    <p class="kk-dim kk-lead">Те же финалы, что уходят на Anime 365. Kodik сам скачивает файл с нашего сервера по одноразовой ссылке — через твой компьютер видео не идёт. Нажми на серию: откроется карточка, её можно проверить перед отправкой. «Залить недостающие» открывает карточки по очереди — каждую проверяешь и отправляешь или пропускаешь.</p>
+    <div class="kk-grid" data-up-grid></div>
+    <div class="kk-legend"><span class="ok">✓ на Kodik</span><span class="run">⏳ в конвертере / отправляется</span><span class="warn">↑ нет на Kodik</span><span class="bad">! ошибка</span></div>
+  </div>`;
+  let t = 0;
+  box.querySelector("[data-up-q]").addEventListener("input", e => { clearTimeout(t); t = setTimeout(() => { up.q = e.target.value.trim(); paintUpload(box); }, 200); });
+  box.querySelector("[data-up-missing]").addEventListener("click", () => {
+    store.set(UP_HIDE_KEY, store.get(UP_HIDE_KEY, "") === "1" ? "" : "1");
+    paintUpload(box);
+  });
+  box.querySelector("[data-up-batch]").addEventListener("click", () => {
+    const list = upMissing(upData?.items || []);
+    if (!list.length) return;
+    let i = 0;
+    const next = () => {
+      if (i >= list.length) { renderUpload(box); return; }
+      const it = list[i++];
+      openUploadForm(it, () => { renderUpload(box); next(); }, { step: i, total: list.length, skip: next });
+    };
+    next();
+  });
+  box.addEventListener("click", async e => {
+    const f = e.target.closest("[data-up-f]");
+    if (f) { up.f = up.f === f.dataset.upF ? "" : f.dataset.upF; paintUpload(box); return; }
+    const ep = e.target.closest("[data-up-key]");
+    if (ep) {
+      const it = upData?.items.find(x => x.key === ep.dataset.upKey);
+      if (it) openUploadForm(it, () => renderUpload(box));
+      return;
+    }
+    const pl = e.target.closest("[data-up-play]");
+    if (pl) {
+      pl.disabled = true;
+      try {
+        const r = (await apiGet("/kodik/api/search", { shikimori_id: pl.dataset.upPlay, translation_id: account.translation_id, limit: 1 })).results?.[0];
+        if (r?.link) openKodikPlayer(r.link, `${pl.dataset.upTitle} — ${oursName()}`);
+        else toast(`На Kodik пока нет плеера с ${oursName()} для этого тайтла`, "info");
+      } catch (err) { toast(err.message, "error"); }
+      pl.disabled = false;
+    }
+  });
+}
+
+function paintUpload(box) {
+  const items = upData?.items || [];
   const groups = new Map();
   for (const it of items) {
     const k = it.title_id || it.title;
     if (!groups.has(k)) groups.set(k, { title: it.title, title_id: it.title_id, shiki: it.shiki_id, eps: [] });
     groups.get(k).eps.push(it);
   }
-  const tile = (n, label, cls = "") => `<div class="kk-tile ${cls}"><b>${n}</b><span>${label}</span></div>`;
-  const needOf = g => (g.eps.some(it => stageOf(it) === "failed") ? 0 : g.eps.some(it => it.presence === "none") ? 1
-    : g.eps.some(it => it.presence === "converter" || ["queued", "file", "pulling"].includes(stageOf(it))) ? 2 : 3);
+  const needOf = g => (g.eps.some(it => upStage(it) === "failed") ? 0 : g.eps.some(it => it.presence === "none") ? 1
+    : g.eps.some(it => it.presence === "converter" || upBusy(it)) ? 2 : 3);
   const onlyMissing = store.get(UP_HIDE_KEY, "") === "1";
   const allGroups = [...groups.values()].sort((a, b) => needOf(a) - needOf(b));
   const doneGroups = allGroups.filter(g => needOf(g) === 3).length;
-  const shownGroups = onlyMissing ? allGroups.filter(g => needOf(g) < 3) : allGroups;
-  box.innerHTML = `
-    <div class="kk-tiles">
-      ${tile(items.length, "готовых финалов")}
-      ${tile(count("base"), "уже на Kodik", "ok")}
-      ${tile(count("converter") + busyN, "в пути: конвертер и отправка", "run")}
-      ${tile(count("none"), "нет на Kodik — можно залить", count("none") ? "warn" : "")}
-    </div>
-    <div class="kk-upbar">
-      <button type="button" class="kc-ours${onlyMissing ? " on" : ""}" data-up-missing aria-pressed="${onlyMissing}">Скрыть полностью залитые${doneGroups ? ` · ${doneGroups}` : ""}</button>
-    </div>
-    <p class="kk-dim kk-lead">Те же финалы, что уходят на Anime 365. Kodik сам скачивает файл с нашего сервера по одноразовой ссылке — через твой компьютер видео не идёт. Нажми на серию: откроется карточка, её можно проверить перед отправкой.</p>
-    <div class="kk-grid">${shownGroups.map(g => `
+  const q = up.q.toLowerCase();
+  const shownGroups = allGroups.filter(g => (!onlyMissing || needOf(g) < 3) && (!up.f || g.eps.some(UP_F[up.f])) && (!q || String(g.title || "").toLowerCase().includes(q)));
+  const n = k => items.filter(UP_F[k]).length;
+  const tile = (num, label, cls, f) => `<button type="button" class="kk-tile ${cls}${up.f === f ? " on" : ""}" data-up-f="${f}" aria-pressed="${up.f === f}" title="${f ? "Показать только эти тайтлы — нажми ещё раз, чтобы сбросить" : "Показать все"}"><b>${num}</b><span>${label}</span></button>`;
+  box.querySelector("[data-up-tiles]").innerHTML = `
+    ${tile(items.length, "готовых финалов", "", "")}
+    ${tile(n("ok"), "уже на Kodik", "ok", "ok")}
+    ${tile(n("run"), "в пути: конвертер и отправка", "run", "run")}
+    ${tile(n("warn"), "нет на Kodik — можно залить", n("warn") ? "warn" : "", "warn")}`;
+  const hide = box.querySelector("[data-up-missing]");
+  hide.classList.toggle("on", onlyMissing);
+  hide.setAttribute("aria-pressed", String(onlyMissing));
+  hide.textContent = `Скрыть полностью залитые${doneGroups ? ` · ${doneGroups}` : ""}`;
+  const missing = upMissing(items).length;
+  const batch = box.querySelector("[data-up-batch]");
+  batch.hidden = !missing;
+  batch.textContent = `Залить недостающие · ${missing}`;
+  const canPlay = !!account?.translation_id;
+  const grid = box.querySelector("[data-up-grid]");
+  grid.innerHTML = shownGroups.map(g => {
+    const on = g.eps.filter(it => it.presence === "base").length;
+    return `
       <article class="kk-tcard">
         ${g.title_id ? `<img src="${esc(mediaUrl(`/titles/${g.title_id}/art/poster`, { w: 320 }))}" alt="" loading="lazy">` : `<div class="kk-noposter"></div>`}
         <div class="kk-tcard-main">
           <b class="kk-clamp2">${esc(g.title || "?")}</b>
-          <div class="kk-eps">${g.eps.sort((a, b) => (Number(a.episode) || 0) - (Number(b.episode) || 0)).map(it => {
-            const stage = stageOf(it);
-            const busy = ["queued", "file", "pulling"].includes(stage);
+          <div class="kk-up-sub"><span class="kk-dim">${on} из ${g.eps.length} на Kodik</span>${canPlay && g.shiki && on ? `<button type="button" class="btn ghost sm" data-up-play="${esc(String(g.shiki))}" data-up-title="${esc(g.title || "")}" title="Открыть наш плеер на Kodik и проверить залитые серии">▶ Наш плеер</button>` : ""}</div>
+          <div class="kk-eps">${[...g.eps].sort((a, b) => (Number(a.episode) || 0) - (Number(b.episode) || 0)).map(it => {
+            const stage = upStage(it);
+            const busy = UP_BUSY.includes(stage);
             const cls = busy ? "run" : stage === "failed" ? "bad" : it.presence === "base" ? "ok" : it.presence === "converter" ? "run" : it.presence === "none" ? "warn" : "";
             const tip = busy ? (it.kodik?.text || "отправляю") : stage === "failed" ? `ошибка: ${it.kodik?.error || ""}` : it.presence === "base" ? "уже на Kodik — нажми, чтобы заменить" : it.presence === "converter" ? `в конвертере: ${it.converter_status}` : "нет на Kodik — нажми, чтобы залить";
             return `<button type="button" class="kk-ep ${cls}" data-up-key="${esc(it.key)}" title="${esc(tip)}"${busy ? " disabled" : ""}>
               <b>${esc(String(it.episode ?? "?"))}</b><span>${busy ? `${it.kodik?.pct ?? 0}%` : cls === "ok" ? "✓" : cls === "warn" ? "↑" : cls === "bad" ? "!" : "⏳"}</span></button>`;
           }).join("")}</div>
-          ${g.eps.filter(it => stageOf(it) === "failed").map(it => `<div class="kk-uperr">${esc(String(it.episode))} серия: ${esc(it.kodik?.error || "не отправилось")}</div>`).join("")}
-          ${g.eps.filter(it => ["queued", "file", "pulling"].includes(stageOf(it))).map(it => `<div class="kk-uprun">${esc(String(it.episode))} серия: ${esc(it.kodik?.text || "отправляю…")}</div>`).join("")}
+          ${g.eps.filter(it => upStage(it) === "failed").map(it => `<div class="kk-uperr">${esc(String(it.episode))} серия: ${esc(it.kodik?.error || "не отправилось")}</div>`).join("")}
+          ${g.eps.filter(upBusy).map(it => `<div class="kk-uprun">${esc(String(it.episode))} серия: ${esc(it.kodik?.text || "отправляю…")}</div>`).join("")}
         </div>
-      </article>`).join("") || `<div class="kk-empty">${onlyMissing && items.length ? "Всё уже на Kodik." : "Готовых финалов нет."}</div>`}
-    </div>
-    <div class="kk-legend"><span class="ok">✓ на Kodik</span><span class="run">⏳ в конвертере / отправляется</span><span class="warn">↑ нет на Kodik</span><span class="bad">! ошибка</span></div>`;
-  box.querySelectorAll(".kk-tcard img").forEach(img => img.addEventListener("error", () => { const ph = document.createElement("div"); ph.className = "kk-noposter"; img.replaceWith(ph); }));
-  box.querySelector("[data-up-missing]")?.addEventListener("click", () => {
-    store.set(UP_HIDE_KEY, onlyMissing ? "" : "1");
-    renderUpload(box);
-  });
-  box.querySelectorAll("[data-up-key]").forEach(b => b.addEventListener("click", () => {
-    const it = items.find(x => x.key === b.dataset.upKey);
-    if (it) openUploadForm(it, () => renderUpload(box));
-  }));
-  if (items.some(it => it.running || ["queued", "file", "pulling"].includes(it.kodik?.stage))) {
-    upTimer = setTimeout(() => { if (box.isConnected && view === "upload") renderUpload(box); }, 4000);
-  }
+      </article>`;
+  }).join("") || `<div class="kk-empty">${q ? "Тайтл не найден." : up.f ? "Таких серий сейчас нет." : onlyMissing && items.length ? "Всё уже на Kodik." : "Готовых финалов нет."}</div>`;
+  grid.querySelectorAll(".kk-tcard img").forEach(img => img.addEventListener("error", () => { const ph = document.createElement("div"); ph.className = "kk-noposter"; img.replaceWith(ph); }));
 }
 
 const UP_FIELDS = [
@@ -1226,15 +1292,21 @@ const UP_FIELDS = [
   ["torrent_link", "Ссылка на страницу торрента"], ["note", "Комментарий"],
 ];
 
-async function openUploadForm(it, onDone) {
+async function openUploadForm(it, onDone, batch = null) {
   const overlay = openSheet(`<div class="kk-upform"><div class="kk-dim">Собираю карточку…</div></div>`);
   overlay.querySelector(".sheet").classList.add("kk-upsheet");
   const box = overlay.querySelector(".kk-upform");
+  const skipBtn = batch ? `<button type="button" class="btn ghost" data-skip title="Не отправлять эту серию и открыть следующую">Пропустить</button>` : "";
+  const wireSkip = () => box.querySelector("[data-skip]")?.addEventListener("click", () => { overlay.remove(); batch.skip(); });
   let pre;
-  try { pre = await apiGet("/kodik/upload/prefill", { key: it.key }); } catch (err) { box.innerHTML = `<div class="kk-dim">${esc(err.message)}</div>`; return; }
+  try { pre = await apiGet("/kodik/upload/prefill", { key: it.key }); } catch (err) {
+    box.innerHTML = `<div class="kk-dim">${esc(err.message)}</div>${batch ? `<div class="sheet-actions">${skipBtn}</div>` : ""}`;
+    wireSkip();
+    return;
+  }
   const f = pre.fields;
   box.innerHTML = `
-    <h3>Залить в Kodik: ${esc(it.title || "")} · ${esc(String(it.episode ?? ""))} серия</h3>
+    <h3>${batch ? `<span class="kk-upstep">${batch.step} из ${batch.total}</span>` : ""}Залить в Kodik: ${esc(it.title || "")} · ${esc(String(it.episode ?? ""))} серия</h3>
     ${pre.already ? `<div class="kk-warn">На Kodik у ${esc(oursName())} эта серия уже есть (серии: ${esc(pre.ours_episodes.join(", "))}). Отправлять повторно стоит, только если это замена.</div>` : ""}
     ${!pre.found ? `<div class="kk-warn">Тайтла пока нет в базе Kodik — поля заполнены из нашего тайтла, проверь название и год.</div>` : ""}
     <form class="kk-bgrid kk-upgrid">
@@ -1244,8 +1316,9 @@ async function openUploadForm(it, onDone) {
       </select></label>
     </form>
     <p class="kk-dim">Правила конвертера: название только по-русски, озвучка как в базе, без вшитой рекламы. Ошибка в полях — файл удалят.</p>
-    <div class="sheet-actions"><button type="button" class="btn ghost" data-x>Отмена</button><button type="button" class="btn primary" data-send>Отправить в Kodik</button></div>`;
+    <div class="sheet-actions"><button type="button" class="btn ghost" data-x${batch ? ` title="Закрыть и остановить очередь"` : ""}>${batch ? "Остановить" : "Отмена"}</button>${skipBtn}<button type="button" class="btn primary" data-send>${batch && batch.step < batch.total ? "Отправить и дальше" : "Отправить в Kodik"}</button></div>`;
   box.querySelector("[data-x]").addEventListener("click", () => overlay.remove());
+  wireSkip();
   box.querySelector("[data-send]").addEventListener("click", async e => {
     const form = box.querySelector("form");
     const fields = Object.fromEntries([...form.elements].filter(x => x.name).map(x => [x.name, x.value.trim()]));
@@ -1261,9 +1334,31 @@ async function openUploadForm(it, onDone) {
 
 
 const CONV_FILTERS = [["", "Все"], ["hidden", "Скрытые"], ["to-be-deleted", "На удалении"], ["error", "Ошибки"]];
-const conv = { filter: "", page: 1, query: "" };
+const conv = { filter: "", page: 1, query: "", local: "" };
+
+let convTimer = 0;
+const CONV_LOCAL = [["", "Вся страница"], ["busy", "В обработке"], ["wait", "Ждут модерации"], ["base", "В базе"], ["error", "Ошибки"]];
+const convBusy = f => !["finished", "error", ""].includes(f.status_class);
+const convKind = f => f.status_class === "error" ? "error" : convBusy(f) ? "busy" : f.info?.in_base ? "base" : "wait";
+const convDay = iso => {
+  const d = new Date(iso);
+  if (isNaN(d)) return "Без даты";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - day) / 86400000);
+  if (diff === 0) return "Сегодня";
+  if (diff === 1) return "Вчера";
+  const s = d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "long" });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+const convWait = iso => {
+  const h = Math.floor((Date.now() - new Date(iso)) / 3600000);
+  if (!Number.isFinite(h) || h < 0) return "";
+  return h < 1 ? "меньше часа" : h < 48 ? `${h} ч` : `${Math.floor(h / 24)} дн.`;
+};
 
 async function renderConverter(box) {
+  clearTimeout(convTimer);
   box.innerHTML = `<div class="kk-stat-bar">
       <div class="a3-seg">${CONV_FILTERS.map(([k, t]) => `<button type="button" class="${conv.filter === k ? "on" : ""}" data-cf="${k}">${t}<i data-cfc="${k}"></i></button>`).join("")}</div>
       <input class="field-input kk-search" data-cq placeholder="Поиск по названию" value="${esc(conv.query)}">
@@ -1275,49 +1370,80 @@ async function renderConverter(box) {
   let t = 0;
   box.querySelector("[data-cq]").addEventListener("input", e => { conv.query = e.target.value; clearTimeout(t); t = setTimeout(() => { conv.page = 1; load(); }, 450); });
   const rel = iso => { const d = new Date(iso); if (isNaN(d)) return ""; const h = Math.round((Date.now() - d) / 3600000); return h < 1 ? "только что" : h < 24 ? `${h} ч назад` : `${Math.round(h / 24)} дн. назад`; };
-  const load = async () => {
-    out.innerHTML = `<div class="kk-skel"></div>`;
+  let files = [], page = 1, posters = {};
+  const card = f => {
+    const i = f.info || {};
+    const [ru, orig] = String(i.title || "").split(" / ");
+    const poster = posters[i.shikimori_id] || "";
+    const busy = convBusy(f);
+    const wait = !busy && f.status_class !== "error" && !i.in_base ? convWait(i.date) : "";
+    return `<article class="kk-card kk-ccard">
+      <div class="kk-cover">${poster ? `<img src="${esc(poster)}" alt="" loading="lazy">` : `<div class="kk-noposter"></div>`}
+        <span class="kk-epbadge">${i.season ? `S${esc(String(Number(i.season)))} · ` : ""}${esc(String(Number(i.episode) || i.episode || "?"))} серия</span></div>
+      <div class="kk-card-main">
+        <b class="kk-clamp2">${esc(ru || "?")}</b>
+        ${orig ? `<span class="kk-dim kk-clamp1">${esc(orig)}</span>` : ""}
+        <div class="kk-tags">
+          <span class="kk-tag kk-st ${esc(f.status_class)}">${esc(f.status || "—")}</span>
+          ${i.in_base ? `<span class="kk-tag ongoing" title="${esc(i.in_base_text)}">✓ в базе Kodik</span>` : `<span class="kk-tag anons" title="${esc(i.in_base_text || "Модератор ещё не добавил файл в базу")}">ждёт модерации${wait ? ` · ${wait}` : ""}</span>`}
+          ${i.quality ? `<span class="kk-tag">${esc(i.quality)}</span>` : ""}${i.size ? `<span class="kk-tag">${esc(i.size)}</span>` : ""}
+          ${i.priority ? `<span class="kk-tag">приоритет: ${esc(i.priority.toLowerCase())}</span>` : ""}
+        </div>
+        ${busy ? `<div class="kk-prog"><u style="width:${Math.max(3, Number(i.progress) || 0)}%"></u></div>` : ""}
+        <div class="kk-card-foot">
+          <span class="kk-dim">${esc([i.translation, i.year, rel(i.date)].filter(Boolean).join(" · "))}</span>
+          <span class="kk-acts">
+            ${f.player ? `<button type="button" class="btn ghost" data-cv-play="${esc(f.player)}" data-cv-title="${esc(`${ru} · ${Number(i.episode) || i.episode} серия`)}">▶ Плеер</button><button type="button" class="btn ghost" data-kk-copy="${esc(playerUrl(f.player))}">Ссылка</button>` : ""}
+            ${i.shikimori_id ? `<button type="button" class="btn ghost" data-cv-shiki="${esc(i.shikimori_id)}">Shikimori ↗</button>` : ""}
+          </span>
+        </div>
+      </div>
+    </article>`;
+  };
+  const paint = () => {
+    const counts = Object.fromEntries(CONV_LOCAL.map(([k]) => [k, k ? files.filter(f => convKind(f) === k).length : files.length]));
+    if (conv.local && !counts[conv.local]) conv.local = "";
+    const shown = conv.local ? files.filter(f => convKind(f) === conv.local) : files;
+    const days = [];
+    for (const f of shown) {
+      const label = convDay(f.info?.date);
+      if (days[days.length - 1]?.label !== label) days.push({ label, files: [] });
+      days[days.length - 1].files.push(f);
+    }
+    const live = files.some(convBusy);
+    out.innerHTML = `
+      <div class="kk-convsum">
+        ${CONV_LOCAL.filter(([k]) => !k || counts[k]).map(([k, label]) => `<button type="button" class="kc-ours kk-cl-${k || "all"}${conv.local === k ? " on" : ""}" data-cl="${k}" aria-pressed="${conv.local === k}">${label} · ${counts[k]}</button>`).join("")}
+        <span class="kk-dim kk-convnote">страница ${page}${live ? " · идёт обработка, обновляю каждые 20 с" : ""}</span>
+      </div>
+      ${days.map(dy => `<div class="kk-conv-day"><b>${esc(dy.label)}</b><span class="kk-dim">${dy.files.length} ${dy.files.length === 1 ? "файл" : dy.files.length < 5 ? "файла" : "файлов"}</span></div>
+        <div class="kk-grid kk-grid-wide">${dy.files.map(card).join("")}</div>`).join("") || `<div class="kk-empty">На этой странице таких файлов нет.</div>`}
+      <div class="kk-row kk-pager">${page > 1 ? `<button type="button" class="btn ghost" data-cp="-1">← Назад</button>` : ""}<span class="kk-dim">страница ${page}</span>${files.length >= 20 ? `<button type="button" class="btn ghost" data-cp="1">Дальше →</button>` : ""}</div>`;
+    out.querySelectorAll(".kk-cover img").forEach(img => img.addEventListener("error", () => { const ph = document.createElement("div"); ph.className = "kk-noposter"; img.replaceWith(ph); }, { once: true }));
+  };
+  out.addEventListener("click", e => {
+    const cl = e.target.closest("[data-cl]");
+    if (cl) { conv.local = cl.dataset.cl; paint(); return; }
+    const pl = e.target.closest("[data-cv-play]");
+    if (pl) { openKodikPlayer(pl.dataset.cvPlay, pl.dataset.cvTitle); return; }
+    const sh = e.target.closest("[data-cv-shiki]");
+    if (sh) { openExternal(`https://shikimori.one/animes/${encodeURIComponent(sh.dataset.cvShiki)}`); return; }
+    const cp = e.target.closest("[data-cp]");
+    if (cp) { conv.page += Number(cp.dataset.cp); conv.local = ""; load(); }
+  });
+  const load = async (quiet = false) => {
+    clearTimeout(convTimer);
+    if (!quiet) out.innerHTML = `<div class="kk-skel"></div>`;
     try {
       const d = await apiGet("/kodik/converter/files", { filter: conv.filter, page: conv.page, query: conv.query });
+      if (!out.isConnected) return;
       for (const [k, n] of Object.entries(d.counts || {})) { const el = box.querySelector(`[data-cfc="${k}"]`); if (el) el.textContent = ` ${Number(n) || 0}`; }
-      if (!d.files.length) { out.innerHTML = `<div class="kk-empty">${conv.query ? "Ничего не нашлось." : "Здесь пусто."}</div>`; return; }
-      const inBase = d.files.filter(f => f.info?.in_base).length;
-      out.innerHTML = `
-        <div class="kk-dim kk-count">Страница ${Number(d.page) || 1} · файлов: ${d.files.length} · в базе Kodik: ${inBase}</div>
-        <div class="kk-grid kk-grid-wide">${d.files.map(f => {
-          const i = f.info || {};
-          const [ru, orig] = String(i.title || "").split(" / ");
-          const poster = (d.posters || {})[i.shikimori_id] || "";
-          const busy = !["finished", "error", ""].includes(f.status_class);
-          return `<article class="kk-card kk-ccard">
-            <div class="kk-cover">${poster ? `<img src="${esc(poster)}" alt="" loading="lazy">` : `<div class="kk-noposter"></div>`}
-              <span class="kk-epbadge">${i.season ? `S${esc(String(Number(i.season)))} · ` : ""}${esc(String(Number(i.episode) || i.episode || "?"))} серия</span></div>
-            <div class="kk-card-main">
-              <b class="kk-clamp2">${esc(ru || "?")}</b>
-              ${orig ? `<span class="kk-dim kk-clamp1">${esc(orig)}</span>` : ""}
-              <div class="kk-tags">
-                <span class="kk-tag kk-st ${esc(f.status_class)}">${esc(f.status || "—")}</span>
-                ${i.in_base ? `<span class="kk-tag ongoing" title="${esc(i.in_base_text)}">✓ в базе Kodik</span>` : `<span class="kk-tag anons" title="${esc(i.in_base_text || "Модератор ещё не добавил файл в базу")}">ждёт модерации</span>`}
-                ${i.quality ? `<span class="kk-tag">${esc(i.quality)}</span>` : ""}${i.size ? `<span class="kk-tag">${esc(i.size)}</span>` : ""}
-                ${i.priority ? `<span class="kk-tag">приоритет: ${esc(i.priority.toLowerCase())}</span>` : ""}
-              </div>
-              ${busy ? `<div class="kk-prog"><u style="width:${Math.max(3, Number(i.progress) || 0)}%"></u></div>` : ""}
-              <div class="kk-card-foot">
-                <span class="kk-dim">${esc([i.translation, i.year, rel(i.date)].filter(Boolean).join(" · "))}</span>
-                <span class="kk-acts">
-                  ${f.player ? `<button type="button" class="btn ghost" data-cv-play="${esc(f.player)}" data-cv-title="${esc(`${ru} · ${Number(i.episode) || i.episode} серия`)}">▶ Плеер</button><button type="button" class="btn ghost" data-kk-copy="${esc(playerUrl(f.player))}">Ссылка</button>` : ""}
-                  ${i.shikimori_id ? `<button type="button" class="btn ghost" data-cv-shiki="${esc(i.shikimori_id)}">Shikimori ↗</button>` : ""}
-                </span>
-              </div>
-            </div>
-          </article>`;
-        }).join("")}</div>
-        <div class="kk-row kk-pager">${conv.page > 1 ? `<button type="button" class="btn ghost" data-cp="-1">← Назад</button>` : ""}<span class="kk-dim">страница ${Number(d.page) || 1}</span>${d.files.length >= 20 ? `<button type="button" class="btn ghost" data-cp="1">Дальше →</button>` : ""}</div>`;
-      out.querySelectorAll(".kk-cover img").forEach(img => img.addEventListener("error", () => { const ph = document.createElement("div"); ph.className = "kk-noposter"; img.replaceWith(ph); }, { once: true }));
-      out.querySelectorAll("[data-cv-play]").forEach(b => b.addEventListener("click", () => openKodikPlayer(b.dataset.cvPlay, b.dataset.cvTitle)));
-      out.querySelectorAll("[data-cv-shiki]").forEach(b => b.addEventListener("click", () => openExternal(`https://shikimori.one/animes/${encodeURIComponent(b.dataset.cvShiki)}`)));
-      out.querySelectorAll("[data-cp]").forEach(b => b.addEventListener("click", () => { conv.page += Number(b.dataset.cp); load(); }));
+      files = d.files || []; page = Number(d.page) || 1; posters = d.posters || {};
+      if (!files.length) { out.innerHTML = `<div class="kk-empty">${conv.query ? "Ничего не нашлось." : "Здесь пусто."}</div>`; return; }
+      paint();
+      if (files.some(convBusy)) convTimer = setTimeout(() => { if (out.isConnected && view === "converter") load(true); }, 20000);
     } catch (err) {
+      if (quiet) return;
       out.innerHTML = /KODIK_CONVERTER/.test(err.message)
         ? `<div class="kk-empty"><b>Нужен вход в конвертер</b>${codeBlock("KODIK_CONVERTER_LOGIN=логин_конвертера\nKODIK_CONVERTER_PASSWORD=пароль_конвертера")}${codeBlock("systemctl restart telegram-miniapp", "Перезапуск")}</div>`
         : `<div class="kk-empty">${esc(err.message)}</div>`;
