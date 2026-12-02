@@ -965,3 +965,21 @@ label.lt-info-row > input { flex-shrink: 0; }
 .lt-page-content[data-page="settings"] .lt-info-row > strong { min-width: 96px; font-weight: 600; }
 .lt-page-content[data-page="settings"] .lt-info-row code { font-size: .8rem; opacity: .75; }
 .lt-note-indent { padding-left: 24px; margin-top: 2px; }
+.lt-nav-badge { margin-left: auto; min-width: 18px; height: 18px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .7); }
+.lt-nav-badge.is-run { background: rgba(196, 181, 247, .22); color: #d6ccfb; }
+.lt-nav-badge.is-warn { background: rgba(var(--amber-rgb), .18); color: var(--amber); }
+.lt-nav-badge.is-bad { background: rgba(255, 107, 107, .18); color: #ff8a8a; }
+.lt-mhero { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; padding: 16px 18px; border-radius: 12px; background: linear-gradient(135deg, rgba(196, 181, 247, .12), rgba(255, 255, 255, .03)); border: 1px solid rgba(196, 181, 247, .28); }
+.lt-mhero.is-update { border-color: rgba(var(--amber-rgb), .45); background: linear-gradient(135deg, rgba(var(--amber-rgb), .12), rgba(255, 255, 255, .03)); }
+.lt-mhero.is-missing { border-color: rgba(255, 107, 107, .4); background: linear-gradient(135deg, rgba(255, 107, 107, .1), rgba(255, 255, 255, .03)); }
+.lt-mhero-ic { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 12px; background: rgba(196, 181, 247, .16); color: #c4b5f7; }
+.lt-mhero-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; }
+.lt-mhero-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.lt-mhero-k { font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .5; }
+.lt-mhero-main strong { font-size: 1.05rem; }
+.lt-mhero-line { font-size: .82rem; opacity: .9; }
+.lt-mhero-meta { font-size: .72rem; opacity: .55; }
+.lt-mhero .lt-hs-btn { margin-top: 0; flex: none; white-space: nowrap; }
+.lt-mcard.is-active { border-color: rgba(52, 211, 153, .3); }
+.lt-mcard-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.lt-mcard-acts .lt-btn { white-space: nowrap; }

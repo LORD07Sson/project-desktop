@@ -1612,6 +1612,7 @@ pub async fn lt_check_mode_update(mode: String) -> Result<ModeVersionInfo, Strin
     let repo = match mode.as_str() {
         "ost" => "madoiscool/OST-Nightly",
         "ltsp" => "madoiscool/LTSP",
+        "lumacore" => "KoriaPolis/LumaCore",
         _ => return Err("Неизвестный режим".into()),
     };
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");

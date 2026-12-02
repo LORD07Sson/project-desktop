@@ -61,7 +61,36 @@ function saveDlHistory() {
 function queueAdd(label, appId) {
   const item = { id: ++dlIdCounter, label, appId, status: "pending", progress: 0, error: null, startTime: Date.now() };
   dlQueue.items.push(item);
+  syncNavBadges();
   return item;
+}
+const outdatedGames = new Set();
+function syncNavBadges() {
+  const body = $("#luatools-body");
+  if (!body?.querySelector(".lt-sidebar")) return;
+  const put = (page, text, cls, title) => {
+    const nav = body.querySelector(`.lt-nav[data-page="${page}"]`);
+    if (!nav) return;
+    let b = nav.querySelector(".lt-nav-badge");
+    if (!text) { b?.remove(); return; }
+    if (!b) { b = document.createElement("span"); nav.append(b); }
+    b.className = `lt-nav-badge${cls ? ` ${cls}` : ""}`;
+    b.textContent = text;
+    b.title = title || "";
+  };
+  const active = dlQueue.items.length;
+  put("downloads", active ? String(active) : "", "is-run", active ? `В очереди и в работе: ${active}` : "");
+  const n = installedList.length, old = [...outdatedGames].filter(id => installedList.some(i => i.app_id === id)).length;
+  put("manage", n ? String(n) : "", old ? "is-warn" : "", old ? `Устаревшие манифесты у ${old} из ${n} игр` : `Игр с lua: ${n}`);
+  const upd = modeUpdate();
+  put("mode", upd ? "↑" : "", "is-warn", upd ? `Доступно обновление ${upd.mode.title} ${upd.latest}` : "");
+  put("plugin", pluginStatus && !pluginStatus.installed ? "!" : "", "is-bad", "Плагин не установлен");
+}
+function scanOutdated() {
+  forEachOutdated(installedList.map(i => i.app_id), (id, list) => {
+    if (list.length) outdatedGames.add(id); else outdatedGames.delete(id);
+    syncNavBadges();
+  });
 }
 function queueDone(item, ok, err) {
   item.status = ok ? "done" : "error";
@@ -71,6 +100,7 @@ function queueDone(item, ok, err) {
   dlQueue.history.unshift(item);
   dlQueue.history.length = Math.min(dlQueue.history.length, 20);
   saveDlHistory();
+  syncNavBadges();
   if (currentPage === "downloads") renderPage("downloads");
   queuePump();
 }
@@ -364,6 +394,7 @@ async function renderPage(page) {
   const fn = renderers[page];
   el.dataset.page = page;
   if (fn) await fn(el);
+  syncNavBadges();
 }
 
 async function refreshAll(body) {
@@ -379,6 +410,9 @@ async function refreshAll(body) {
     invoke("lt_hardware_appids").then(ids => { for (const id of ids) hardwareAppIds.add(id); }).catch(() => {});
   }
   loadGameNames();
+  syncNavBadges();
+  scanOutdated();
+  checkModeUpdates();
   const ver = body.querySelector("#lt-sidebar-ver");
   if (ver) {
     const v = pluginStatus?.installed ? `v${String(pluginStatus.version || "?").replace(/^v/i, "")}` : "";
@@ -542,7 +576,7 @@ async function renderHome(el) {
              <button class="lt-btn lt-btn-sm lt-btn-ghost" data-home="restart" title="Steam перечитает lua при запуске">${UI_ICONS.refresh} Перезапустить</button>
            </span>`
         : '<span class="lt-error">Steam не найден</span>'}</div>
-      ${ps?.mode ? `<button class="lt-hi-row lt-hi-link" data-page="mode">${HOME_ICONS.mode}<span>Режим · ${esc(ps.mode)}</span><span class="lt-hi-chev">${UI_ICONS.chevR}</span></button>` : ""}
+      ${ps?.mode ? `<button class="lt-hi-row lt-hi-link" data-page="mode">${HOME_ICONS.mode}<span>Режим · ${esc(ps.mode)}${modeUpdate() ? ` · <span class="lt-warn">доступно обновление ${esc(modeUpdate().latest)}</span>` : ""}</span><span class="lt-hi-chev">${UI_ICONS.chevR}</span></button>` : ""}
       ${steamInfo?.running && !ps?.installed ? `<div class="lt-hi-row lt-hi-warn">${HOME_ICONS.warn}<span>Steam запущен — установка плагина его перезапустит</span></div>` : ""}
       <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-outdated" data-page="manage" hidden></button>
       ${ltIsLoggedIn() ? "" : `<div class="lt-hi-row">${HOME_ICONS.user}<span class="lt-muted">Вход в lua.tools не выполнен — без него недоступен основной источник</span><button class="lt-btn lt-btn-sm lt-hi-action" id="lt-login-btn">Войти</button></div>`}
@@ -820,6 +854,7 @@ async function updateOutdatedPins(appId) {
   for (const d of list) text = setDepotManifest(text, d.id, d.latest);
   await invoke("lt_write_lua", { appId, content: text });
   outdatedCache.delete(appId);
+  outdatedGames.delete(appId);
   await ensureManifests(appId);
   return list.length;
 }
@@ -892,6 +927,8 @@ async function renderManage(el) {
   forEachOutdated(installedList.map(i => i.app_id), (id, list) => {
     if (!list.length) return;
     outdatedIds.add(id);
+    outdatedGames.add(id);
+    syncNavBadges();
     const b = el.querySelector("#lt-manage-upd-all");
     if (b) { b.hidden = false; b.innerHTML = `${UI_ICONS.refresh} Обновить все устаревшие (${outdatedIds.size})`; }
     if (ms.onlyOutdated) draw();
@@ -1338,46 +1375,126 @@ async function renderTools(el) {
 
 
 const MODES = [
-  { key: "bst", mode: "BetterSteamTools", title: "BetterSteamTools", badges: ["rec", "cloud"],
+  { key: "bst", mode: "BetterSteamTools", title: "BetterSteamTools", badges: ["rec", "cloud"], repo: "madoiscool/BetterSteamTools",
     desc: "Форк OpenSteamTool с открытым кодом, активно поддерживается — исправления и новые функции." },
-  { key: "ost", mode: "stplug-in", title: "OpenSteamTool (Nightly)", badges: ["exp"],
+  { key: "ost", mode: "stplug-in", title: "OpenSteamTool (Nightly)", badges: ["exp"], repo: "madoiscool/OST-Nightly",
     desc: "Nightly-сборки upstream OpenSteamTool. Свежие изменения раньше всех, но может быть нестабильным." },
-  { key: "ltsp", mode: "LTSP", title: "LTSP", badges: [],
+  { key: "ltsp", mode: "LTSP", title: "LTSP", badges: [], repo: "madoiscool/LTSP",
     desc: "Альтернативный анлокер (madoiscool/LTSP). Используйте, если BST и OST не работают." },
-  { key: "lumacore", mode: "LumaCore", title: "LumaCore", badges: [],
+  { key: "lumacore", mode: "LumaCore", title: "LumaCore", badges: [], repo: "KoriaPolis/LumaCore",
     desc: "Преемник GreenLuma — DLL-инжектор для разблокировки. Старые файлы GreenLuma будут удалены автоматически." },
 ];
+const MODE_CHECK_KEY = "lt_mode_latest";
+const MODE_CHECK_TTL = 6 * 3600e3;
+const modeLatest = {};
+let modeCheckedAt = 0;
+let modeCheckRun = null;
+let modeInstalling = "";
+try {
+  const c = JSON.parse(localStorage.getItem(MODE_CHECK_KEY) || "null");
+  if (c?.at && c.tags && typeof c.tags === "object") { Object.assign(modeLatest, c.tags); modeCheckedAt = Number(c.at) || 0; }
+} catch { }
+function checkModeUpdates(force = false) {
+  if (!force && Date.now() - modeCheckedAt < MODE_CHECK_TTL) return Promise.resolve(false);
+  if (modeCheckRun) return modeCheckRun;
+  modeCheckRun = Promise.all(MODES.map(m => invoke("lt_check_mode_update", { mode: m.key })
+    .then(v => { if (v?.latest_tag) modeLatest[m.key] = v.latest_tag; }).catch(() => {})))
+    .then(() => {
+      modeCheckedAt = Date.now();
+      try { localStorage.setItem(MODE_CHECK_KEY, JSON.stringify({ at: modeCheckedAt, tags: modeLatest })); } catch { }
+      syncNavBadges();
+      return true;
+    })
+    .finally(() => { modeCheckRun = null; });
+  return modeCheckRun;
+}
+const bareVer = v => String(v || "").trim().replace(/^v/i, "");
+function modeUpdate() {
+  if (!pluginStatus?.installed || !pluginStatus.version) return null;
+  const m = MODES.find(x => x.mode === pluginStatus.mode);
+  const latest = m && modeLatest[m.key];
+  if (!latest || bareVer(latest) === bareVer(pluginStatus.version)) return null;
+  return { mode: m, latest };
+}
+function agoText(ts) {
+  if (!ts) return "";
+  const min = Math.floor((Date.now() - ts) / 60e3);
+  if (min < 1) return "только что";
+  if (min < 60) return `${min} мин. назад`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `${h} ч. назад` : new Date(ts).toLocaleDateString("ru-RU");
+}
 const BADGE = {
   active: `<span class="lt-badge2 is-ok">${UI_ICONS.check} АКТИВЕН</span>`,
   rec: `<span class="lt-badge2 is-blue">${UI_ICONS.star} РЕКОМЕНДУЕТСЯ</span>`,
   cloud: `<span class="lt-badge2 is-violet">${UI_ICONS.cloud} ПОДДЕРЖКА CLOUDREDIRECT</span>`,
   exp: '<span class="lt-badge2 is-warn">ЭКСПЕРИМЕНТАЛЬНЫЙ</span>',
 };
-const modeLatest = {};
+function modeHeroHtml() {
+  const ps = pluginStatus;
+  const known = MODES.find(m => m.mode === ps?.mode);
+  const upd = modeUpdate();
+  const ver = ps?.version ? `v${esc(bareVer(ps.version))}` : "";
+  const checked = modeCheckedAt ? `проверено ${agoText(modeCheckedAt)}` : "обновления ещё не проверялись";
+  const steamNote = steamInfo?.running ? `<span class="lt-warn">Steam запущен — установка его перезапустит</span>` : "";
+  let title, line, action = "";
+  if (!ps?.installed) {
+    title = "Плагин не установлен";
+    line = "Без плагина игры из LuaProject не появятся в Steam. Начните с BetterSteamTools — он рекомендуется.";
+    action = `<button class="lt-btn lt-hs-btn" data-install-mode="bst">Установить BetterSteamTools</button>`;
+  } else if (!known) {
+    title = `Свой анлокер · ${esc(ps.mode || "")}`;
+    line = "LuaProject не управляет этим анлокером и не проверяет его обновления.";
+  } else if (upd) {
+    title = `${esc(known.title)} ${ver}`;
+    line = `<span class="lt-warn">Доступно обновление ${esc(upd.latest)}</span>`;
+    action = `<button class="lt-btn lt-hs-btn" data-install-mode="${known.key}">Обновить до ${esc(upd.latest)}</button>`;
+  } else {
+    title = `${esc(known.title)} ${ver}`;
+    line = modeLatest[known.key] && ps.version ? `<span class="lt-ok">Последняя версия</span>` : "Версию сравнить не с чем — нажмите «Проверить обновления»";
+  }
+  return `<div class="lt-mhero${upd ? " is-update" : !ps?.installed ? " is-missing" : ""}">
+    <span class="lt-mhero-ic">${UI_ICONS.puzzle}</span>
+    <div class="lt-mhero-main">
+      <span class="lt-mhero-k">Сейчас работает</span>
+      <strong>${title}</strong>
+      <span class="lt-mhero-line">${line}</span>
+      <span class="lt-mhero-meta">${[checked, steamNote].filter(Boolean).join(" · ")}</span>
+    </div>
+    ${action}
+  </div>`;
+}
 
 async function renderMode(el) {
   const current = pluginStatus?.installed ? pluginStatus.mode : null;
-  const curVer = String(pluginStatus?.version || "").replace(/^v/i, "");
+  const curVer = bareVer(pluginStatus?.version);
   const anyKnown = MODES.some(m => m.mode === current);
+  const busy = !!modeInstalling;
   el.innerHTML = `<div class="lt-narrow lt-narrow-wide">
     <div class="lt-head">
       <div><h2 class="lt-page-title lt-title-tight">Режим</h2>
       <p class="lt-page-sub">Переключите бэкенд, используемый для разблокировки игр, добавленных через LuaProject.</p></div>
       <button class="lt-btn lt-btn-ghost" id="lt-mode-check">${UI_ICONS.refresh} Проверить обновления</button>
     </div>
+    ${modeHeroHtml()}
     ${MODES.map(m => {
       const active = current === m.mode;
       const latest = modeLatest[m.key];
+      const fresh = active && latest && curVer && bareVer(latest) !== curVer;
       const status = active
-        ? (latest && latest.replace(/^v/i, "") !== curVer ? `<span class="lt-warn">Доступно обновление ${esc(latest)}</span>` : "Актуально")
+        ? [curVer ? `Установлено v${esc(curVer)}` : "Установлено", fresh ? `<span class="lt-warn">доступно ${esc(latest)}</span>` : latest && curVer ? `<span class="lt-ok">актуально</span>` : ""].filter(Boolean).join(" · ")
         : (latest ? `Последняя версия: ${esc(latest)}` : "Неактивен");
-      return `<div class="lt-mcard">
+      const label = modeInstalling === m.key ? "Устанавливаю…" : fresh ? `Обновить до ${esc(latest)}` : active ? "Переустановить" : "Переключиться на этот";
+      return `<div class="lt-mcard${active ? " is-active" : ""}">
         <div class="lt-mcard-main">
           <div class="lt-mcard-title">${UI_ICONS.wrench}<strong>${m.title}</strong>${active ? BADGE.active : ""}${m.badges.map(b => BADGE[b]).join("")}</div>
           <p class="lt-mcard-desc">${m.desc}</p>
           <div class="lt-mcard-status">${status}</div>
         </div>
-        <button class="lt-btn lt-btn-ghost" data-install-mode="${m.key}">${active ? "Переустановить" : "Переключиться на этот"}</button>
+        <div class="lt-mcard-acts">
+          <button class="lt-btn lt-btn-ghost lt-btn-sm" data-mode-rel="${esc(m.repo)}" title="Список версий и изменений на GitHub">Релизы ↗</button>
+          <button class="lt-btn ${fresh ? "lt-hs-btn" : "lt-btn-ghost"}" data-install-mode="${m.key}"${busy ? " disabled" : ""}>${label}</button>
+        </div>
       </div>`;
     }).join("")}
     <div class="lt-mcard">
@@ -1386,31 +1503,38 @@ async function renderMode(el) {
         <p class="lt-mcard-desc">Используйте своё решение для разблокировки — мы в него не вмешиваемся. Плагины, установленные этим приложением, будут удалены.</p>
         <div class="lt-mcard-status">${current && !anyKnown ? `Активен · ${esc(current)}` : "Неактивен"}</div>
       </div>
-      <button class="lt-btn lt-btn-ghost" data-install-mode="custom">Переключиться на этот</button>
+      <button class="lt-btn lt-btn-ghost" data-install-mode="custom"${busy ? " disabled" : ""}>${modeInstalling === "custom" ? "Устанавливаю…" : "Переключиться на этот"}</button>
     </div>
     <div class="lt-sep"></div>
     <div id="lt-cr-card"></div>
   </div>`;
 
+  el.querySelectorAll("[data-mode-rel]").forEach(btn => btn.addEventListener("click", () => {
+    openExternal(`https://github.com/${btn.dataset.modeRel}/releases`).catch(err => toast(errMsg(err), "error"));
+  }));
   el.querySelectorAll("[data-install-mode]").forEach(btn => btn.addEventListener("click", async () => {
+    if (modeInstalling) return;
     const mode = btn.dataset.installMode;
     const msg = mode === "custom" ? "Удалить установленный этим приложением плагин и перейти на свой анлокер? Steam будет перезапущен."
       : "Установка перезапустит Steam. Продолжить?";
     if (!await confirmAction(msg)) return;
-    btn.disabled = true; btn.textContent = "Устанавливаю…";
+    modeInstalling = mode;
+    if (currentPage === "mode") renderMode(el);
     try {
       toast(await invoke("lt_install_mode", { mode }), "ok");
       pluginStatus = await invoke("lt_plugin_status");
-      renderMode(el);
-    } catch (e) { toast(errMsg(e), "error"); btn.disabled = false; btn.textContent = "Повторить"; }
+    } catch (e) { toast(errMsg(e), "error"); }
+    modeInstalling = "";
+    try { steamInfo = await invoke("lt_steam_info"); } catch { }
+    syncNavBadges();
+    if (currentPage === "mode") renderMode(el);
   }));
 
   el.querySelector("#lt-mode-check").addEventListener("click", e => withBusy(e.currentTarget, async () => {
-    await Promise.all(MODES.map(m => invoke("lt_check_mode_update", { mode: m.key })
-      .then(v => { if (v?.latest_tag) modeLatest[m.key] = v.latest_tag; }).catch(() => {})));
-    renderMode(el);
+    await checkModeUpdates(true);
+    if (currentPage === "mode") renderMode(el);
   }));
-  if (!Object.keys(modeLatest).length) el.querySelector("#lt-mode-check").click();
+  if (Date.now() - modeCheckedAt >= MODE_CHECK_TTL) checkModeUpdates().then(ran => { if (ran && currentPage === "mode") renderMode(el); });
 
   try {
     const cr = await invoke("lt_cloud_redirect_state");
