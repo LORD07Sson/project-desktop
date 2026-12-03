@@ -3,7 +3,7 @@ import brandLogoUrl from "../assets/brand-logo.png";
 import { invoke, listen, sendNotification } from "./tauri.js";
 import { state, can } from "./state.js";
 import { apiGet, askConfirm, openSheet, toast, dismissSheet, API_BASE } from "./api.js";
-import { $, esc } from "./utils.js";
+import { $, esc, plural } from "./utils.js";
 import { applyTheme, applyLook } from "./theme.js";
 import { applyDensity, currentDensity } from "./density.js";
 import { IDLE_CHOICES, idleSceneMinutes, setIdleSceneMinutes, showIdleScene } from "./idle-scene.js";
@@ -18,7 +18,7 @@ import { previewOptionsHtml, setPreviewRole } from "./role-preview.js";
 import { fetchPerson, openPauseDialog } from "./people.js";
 import { openAdminPanel } from "./admin.js";
 import { tagLogger } from "./applog.js";
-import { trackingOn, setTracking } from "./telemetry.js";
+import { trackingOn, setTracking, openTelemetryLog } from "./telemetry.js";
 import { currentTune, applyTune } from "./tune.js";
 import { cacheSummary, clearCache } from "./audio-cache.js";
 import { checkTool, checkEncoder, checkServer, checkStorage, checkNotify, summarize } from "./selfcheck-core.js";
@@ -228,6 +228,7 @@ async function openSettings() {
             ${row(ICONS.home, "Стартовый раздел", "Какой раздел открывается при запуске", seg("data-st-start", Object.entries(START_TABS), start), "запуск вкладка")}
             ${row(ICONS.motion, "Экран ожидания", "Анимация луга после бездействия. Не появляется во время видео и когда окно свёрнуто", `${seg("data-st-idle", IDLE_CHOICES, idleSceneMinutes())}<button type="button" class="btn" id="s-idle-preview">Показать</button>`, "заставка ожидание трава простой")}
             ${row(ICONS.focus, "Телеметрия", "Какие разделы открываете и сколько в них работаете. Без текстов и файлов, видит только владелец", sw("s-telemetry", trackingOn()), "статистика телеметрия карта работы")}
+            ${row(ICONS.focus, "Что отправляется", "Журнал за этот запуск: какие экраны, кнопки, ошибки и замеры связи ушли на сервер", `<button type="button" class="btn" id="s-telemetry-log">Показать</button>`, "статистика телеметрия журнал что собирается отправляется")}
             ${row(ICONS.trash || ICONS.focus, "Удалить мою статистику", "Стирает всю собранную о вас телеметрию", `<button type="button" class="btn" id="s-telemetry-forget">Удалить</button>`, "статистика телеметрия удалить")}
             ${state.isDeveloper ? `<div class="dev-pill-toggle">${row(ICONS.dev, "Режим разработчика", "Позволяет менять роли, профиль, дату вступления и награды коллег в их карточке", sw("s-dev-mode", isDevModeOn()))}</div>` : ""}
           </div>
@@ -351,14 +352,24 @@ async function openSettings() {
   overlay.querySelector("#s-density").value = currentDensity();
   overlay.querySelector("#s-density").addEventListener("change", e => applyDensity(e.target.value));
   overlay.querySelector("#s-telemetry").addEventListener("change", async e => {
-    try { await setTracking(e.target.checked); toast(e.target.checked ? "Статистика для карты работы включена." : "Статистика выключена — ничего не собирается.", "info"); }
-    catch (err) { toast(`Не удалось сохранить выбор: ${err.message}`, "error"); }
+    const box = e.currentTarget, want = box.checked;
+    box.disabled = true;
+    try { await setTracking(want); toast(want ? "Статистика для карты работы включена." : "Статистика выключена — ничего не собирается.", "info"); }
+    catch (err) { box.checked = !want; toast(`Не удалось сохранить выбор: ${err.message}`, "error"); }
+    finally { box.disabled = false; }
   });
+  overlay.querySelector("#s-telemetry-log").addEventListener("click", () => openTelemetryLog());
   overlay.querySelector("#s-telemetry-forget").addEventListener("click", async e => {
-    e.currentTarget.disabled = true;
-    try { await setTracking(trackingOn(), true); toast("Собранная о вас статистика удалена.", "success"); }
+    const btn = e.currentTarget;
+    if (!await askConfirm("Удалить всю собранную о вас статистику? Экраны, нажатия, ошибки и замеры связи сотрутся с сервера насовсем — вернуть их будет нельзя. Сбор при этом останется как есть.")) return;
+    btn.disabled = true;
+    try {
+      const r = await setTracking(trackingOn(), true);
+      const n = r && Number(r.removed);
+      toast(n ? `Статистика удалена: ${n} ${plural(n, "запись", "записи", "записей")}.` : "Статистика удалена — о вас ничего не хранится.", "success");
+    }
     catch (err) { toast(`Не удалось удалить: ${err.message}`, "error"); }
-    finally { e.currentTarget.disabled = false; }
+    finally { btn.disabled = false; }
   });
   overlay.querySelector("#s-desktop-notify").addEventListener("change", e => setDesktopNotifyEnabled(e.target.checked));
   const tuneNow = () => applyTune({ blur: overlay.querySelector("#s-tune-blur").value, round: overlay.querySelector("#s-tune-round").value });

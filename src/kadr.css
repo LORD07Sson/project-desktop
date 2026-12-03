@@ -4393,3 +4393,16 @@ tr.ls-closed .ls-g b { font-size: 11px; font-weight: 750; letter-spacing: .16em;
 .kd-fr > b, .board-card .ttl, .af-name, .ny-list .ny-title, .ny-list .ny-title em, .rd-tcard-tx b { font-weight: 500; }
 .ny-list .ny-row.seen .ny-title { font-weight: 400; }
 .kd-ttl, .tl-spot-name, .pc-rtitle { font-weight: 600; }
+.sheet.tlog-sheet { width: min(620px, 94vw); max-width: 620px; }
+.tlog-sheet h2 { margin: 0 0 6px; }
+.tlog-sheet h4 { margin: 16px 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-dim); }
+.tlog-sub { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-soft); }
+.tlog-list { display: grid; gap: 2px; max-height: 40vh; overflow-y: auto; padding-right: 4px; }
+.tlog-row, .tlog-now { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 9px; font-size: 12.5px; }
+.tlog-row:nth-child(odd) { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+.tlog-now { grid-template-columns: 92px minmax(0, 1fr); margin-top: 12px; border: 1px solid var(--line); }
+.tlog-k { font-weight: 700; color: var(--ink-soft); }
+.tlog-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.tlog-row small { font: 600 11px var(--mono, ui-monospace); color: var(--ink-dim); }
+.tlog-foot { margin: 14px 0 0; font-size: 11.5px; color: var(--ink-dim); }
+.tlog-sheet .sheet-actions { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
