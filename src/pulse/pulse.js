@@ -92,7 +92,6 @@ export function startPulse(DATA) {
   const MONTH_START = [0], MONTH_IDX = [START.getMonth()];
   for (let d = 1; d < DAYS; d++) { const m = new Date(START.getTime() + d * 86400000); if (m.getDate() === 1) { MONTH_START.push(d); MONTH_IDX.push(m.getMonth()); } }
   const MONTHS = MONTH_IDX.map(i => MONTHS_RU[i]);
-  const MON_GEN = MONTH_IDX.map(i => MONTHS_GEN[i]);
   let titleNodes = [], epNodes = [], trNodes = [], pplNodes = [], lines = [], allNodes = [], links = [], spokes = [];
   let phi = -0.35, rotSpeed = 1, rotTarget = 1;
   const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -190,6 +189,8 @@ export function startPulse(DATA) {
   try { CALM = localStorage.getItem("pulse-bright") !== "1"; } catch (_) { }
   const ME = DATA.me;
   const FILTER = { who: "all", stage: -1 };
+  try { const sf = JSON.parse(localStorage.getItem("pulse-filter") || "{}"); if (["all", "mine", "hot"].includes(sf.who)) FILTER.who = sf.who; if (Number.isInteger(sf.stage) && sf.stage >= -1 && sf.stage <= 4) FILTER.stage = sf.stage; } catch (_) { }
+  const saveFilter = () => { try { localStorage.setItem("pulse-filter", JSON.stringify(FILTER)); } catch (_) { } };
   const airText = d => d <= 0 ? "сегодня" : d === 1 ? "завтра" : `через ${d} дн`;
   const hasAir = tn => tn.air != null && tn.nextEp != null;
   const dueText = d => d >= 99 ? "без срока" : d < 0 ? `просрочен на ${-d} дн` : d === 0 ? "сегодня" : `через ${d} дн`;
@@ -555,7 +556,7 @@ export function startPulse(DATA) {
 
   const TL_TOP = 46, TL_H = 440;
   const dayY = d => TL_TOP + d / (DAYS - 1) * TL_H;
-  const dateLabel = d => { const m = monthOf(d); return `${Math.floor(d - MONTH_START[m]) + 1} ${MON_GEN[m]}`; };
+  const dateLabel = d => { const x = new Date(START.getTime() + Math.floor(d) * 86400000 + 43200000); return `${x.getDate()} ${MONTHS_GEN[x.getMonth()]}`; };
   let dayAct = [];
   const trendByDay = {};
   for (const t of (AN && AN.trend && AN.trend.days) || []) {
@@ -574,10 +575,11 @@ export function startPulse(DATA) {
         if (end - MONTH_START[i] < 6) return "";
         return `<button type="button" class="tl-m" data-m="${i}" style="top:${dayY((MONTH_START[i] + end) / 2)}px">${m}</button>`;
       }).join("") +
-      `<div class="tl-head" id="tlHead"><i></i><span></span></div>`;
+      `<div class="tl-head" id="tlHead"><i></i><span></span><button type="button" class="tl-now" id="tlNow" hidden title="Вернуться к сегодняшнему дню">к сегодня ↓</button></div>`;
     tl.querySelectorAll("[data-m]").forEach(b => b.addEventListener("click", () => { stopAuto(); playing = false; setDay(Math.min(DAYS - 1, (MONTH_START[Number(b.dataset.m) + 1] ?? DAYS) - 1)); }));
     $("#tlc").addEventListener("pointerdown", e => { stopAuto(); playing = false; const r = e.currentTarget.getBoundingClientRect(); setDay(((e.clientY - r.top) / r.height * 500 - TL_TOP) / TL_H * (DAYS - 1)); });
     $("#tlPlay").addEventListener("click", () => { stopAuto(); togglePlay(1); });
+    $("#tlNow").addEventListener("click", () => { stopAuto(); if (playing) togglePlay(1); setDay(DAYS - 1); });
     drawTimeline();
   }
   function startPlay(speed) {
@@ -601,12 +603,14 @@ export function startPulse(DATA) {
     g.fillStyle = "rgba(255,196,106,.9)"; g.fillRect(0, hy - .6, 58, 1.2);
     const head = $("#tlHead");
     head.style.top = `${hy}px`; head.querySelector("span").textContent = dateLabel(day);
+    const nowBtn = $("#tlNow"); if (nowBtn) nowBtn.hidden = playing || day >= DAYS - 1;
     $("#timeline").querySelectorAll("[data-m]").forEach(b => b.classList.toggle("past", MONTH_START[b.dataset.m] <= day));
   }
   let kpiDay = -99;
   function setDay(d, kpi = true) {
     day = clamp(d, 0, DAYS - 1);
     drawTimeline();
+    updateFilterCounts();
     if (kpi && $("#attn")) renderAttn();
     if (kpi) { updateKpis(500); kpiDay = day; }
   }
@@ -668,27 +672,59 @@ export function startPulse(DATA) {
     $("#kpis").style.setProperty("--kx", `${(monthOf(day) % 4) * 138}px`);
   }
 
+  let hitsCur = [], hitSel = 0;
+  function searchHits(qv) {
+    const s2 = qv.trim().toLowerCase();
+    const nums = (s2.match(/\d+/g) || []).map(Number);
+    const words = s2.replace(/\d+/g, " ").split(/[\s—–-]+/).filter(w => w && !/^(серия|серии|серию|эп|ep)$/.test(w));
+    if (!words.length || words.join("").length < 2) return [];
+    const parts = nm => nm.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const has = nm => { const ps = parts(nm); return words.every(w => ps.some(x => x.startsWith(w)) || (w.length >= 4 && nm.includes(w))); };
+    const rankOf = nm => nm.startsWith(words.join(" ")) ? 0 : nm.startsWith(words[0]) ? 1 : 2;
+    const out = [];
+    for (const tn of titleNodes) {
+      const nm = tn.t.name.toLowerCase(); if (!has(nm)) continue;
+      const v = epNodes.filter(x => x.tn === tn && vis(x));
+      const en = v.find(x => nums.includes(x.e.ep)) || epNodes.find(x => x.tn === tn && nums.includes(x.e.ep)) || v[v.length - 1] || epNodes.filter(x => x.tn === tn).slice(-1)[0];
+      if (en) out.push({ kind: "ep", en, rank: rankOf(nm) });
+    }
+    for (const pn of pplNodes) { const nm = pn.p.n.toLowerCase(); if (words.every(w => nm.includes(w))) out.push({ kind: "person", pn, rank: rankOf(nm) }); }
+    return out.sort((a, b) => a.rank - b.rank).slice(0, 6);
+  }
   function showAlerts(qv = "") {
-    const word = qv.trim().toLowerCase().split(/[\s—-]+/)[0] || "";
-    const hits = word.length > 1 ? epNodes.filter(en => en.tn.t.name.toLowerCase().includes(word)).slice(-2).reverse() : [];
+    hitsCur = searchHits(qv); hitSel = 0;
     const box = $("#alerts");
     const had = !!box.firstChild;
-    if (!hits.length) { box.innerHTML = ""; return; }
-    box.innerHTML = `<div class="alerts" style="${had ? "animation:none" : ""}"><div class="alerts-h"><span><b>●</b>&nbsp; НАЙДЕНО</span><span>${hits.length}</span></div>
-      ${hits.map(en => `<button type="button" class="al" data-hit="${en.tn.t.id}:${en.e.ep}" style="animation:none;opacity:1"><div class="al-t">${esc(en.tn.t.name)}${en.e.ep ? ` · ${en.e.ep} серия` : ""}<span>${esc(STAGES[en.e.stage])} ↗</span></div></button>`).join("")}</div>`;
-    box.querySelectorAll("[data-hit]").forEach(b => b.addEventListener("click", () => { stopAuto(); const [id, ep] = b.dataset.hit.split(":"); openBy(id, Number(ep)); }));
+    if (!hitsCur.length) { box.innerHTML = qv.trim().length > 1 ? `<div class="alerts" style="${had ? "animation:none" : ""}"><div class="alerts-h"><span><b>●</b>&nbsp; НИЧЕГО НЕ НАЙДЕНО</span><span>0</span></div><div class="al-d">Ищется по названию тайтла и по имени человека. Номер серии можно дописать: «куруми 7».</div></div>` : ""; return; }
+    box.innerHTML = `<div class="alerts" style="${had ? "animation:none" : ""}"><div class="alerts-h"><span><b>●</b>&nbsp; НАЙДЕНО</span><span>${hitsCur.length}</span></div>
+      ${hitsCur.map((h, i) => h.kind === "ep"
+        ? `<button type="button" class="al${i === hitSel ? " on" : ""}" data-hit="${i}" style="animation:none;opacity:1;${late(h.en) ? "--c:#ff6b7d" : ""}"><div class="al-t">${esc(h.en.tn.t.name)}${h.en.e.ep ? ` · ${h.en.e.ep} серия` : ""}<span>${esc(STAGES[h.en.e.stage])} ↗</span></div></button>`
+        : (ld => `<button type="button" class="al${i === hitSel ? " on" : ""}" data-hit="${i}" style="animation:none;opacity:1;--c:#79f2c6"><div class="al-t">${esc(h.pn.p.n)}<span>человек · в работе ${ld.n}${ld.late ? `, просрочено ${ld.late}` : ""} ↗</span></div></button>`)(personLoad(h.pn))).join("")}
+      <div class="al-d al-keys">↑ ↓ — выбрать · Enter — открыть · Esc — закрыть</div></div>`;
+    box.querySelectorAll("[data-hit]").forEach(b => b.addEventListener("click", () => { stopAuto(); openHit(Number(b.dataset.hit)); }));
   }
-  const hideAlerts = () => { $("#alerts").innerHTML = ""; };
-  const openBy = (id, ep) => { const tn = titleNodes.find(x => x.t.id === id); if (tn) focusOpen(tn, ep); };
+  function markHit() { $("#alerts").querySelectorAll("[data-hit]").forEach(b => b.classList.toggle("on", Number(b.dataset.hit) === hitSel)); }
+  function openHit(i) {
+    const h = hitsCur[i]; if (!h) return;
+    hideAlerts(); q.blur();
+    if (h.kind === "ep") focusOpen(h.en.tn, h.en.e.ep); else openPerson(h.pn.p.n);
+  }
+  const hideAlerts = () => { $("#alerts").innerHTML = ""; hitsCur = []; };
   const q = $("#q");
   q.addEventListener("focus", () => { stopAuto(); showAlerts(q.value); });
   q.addEventListener("input", () => showAlerts(q.value));
+  q.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!hitsCur.length) return;
+      e.preventDefault();
+      hitSel = (hitSel + (e.key === "ArrowDown" ? 1 : -1) + hitsCur.length) % hitsCur.length; markHit();
+    } else if (e.key === "Escape") { e.stopPropagation(); q.value = ""; hideAlerts(); q.blur(); }
+  });
   document.addEventListener("pointerdown", e => { if (!$("#dock").contains(e.target)) hideAlerts(); });
   $("#searchForm").addEventListener("submit", e => {
     e.preventDefault(); stopAuto();
-    const s = q.value.toLowerCase(), nums = (s.match(/\d+/g) || []).map(Number);
-    const tn = titleNodes.find(x => s.includes(x.t.name.toLowerCase().split(" ")[0]));
-    if (tn) focusOpen(tn, (tn.eps.find(e2 => nums.includes(e2.ep)) || tn.eps[tn.eps.length - 1]).ep);
+    if (!hitsCur.length) showAlerts(q.value);
+    if (hitsCur.length) openHit(hitSel);
   });
 
   function pick(e) {
@@ -774,28 +810,33 @@ export function startPulse(DATA) {
   }
   function hideTip(force) { if (force) tipPinned = false; if (!tipPinned) $("#tip").hidden = true; }
 
+  let attnAll = false;
   function attentionItems() {
     const out = [];
     for (const en of epNodes) {
       if (!vis(en)) continue;
       const nm = `${en.tn.t.name} · ${en.e.ep} серия`;
-      if (en.e.stage < 4 && late(en)) out.push({ w: 0, c: "#ff6b7d", t: "Просрочено", nm, d: `срок прошёл ${-en.e.days} дн · ${STAGES[en.e.stage]}`, n: en });
-      else if (en.e.stage < 4 && en.e.stuck) out.push({ w: 1, c: "#f0a063", t: "Застряло", nm, d: `${en.e.stuck} дн на этапе «${STAGES[en.e.stage]}»`, n: en });
+      if (en.e.stage < 4 && late(en)) out.push({ w: 0, k: en.e.days, c: "#ff6b7d", t: "Просрочено", nm, d: `срок прошёл ${-en.e.days} дн · ${STAGES[en.e.stage]}`, n: en });
+      else if (en.e.stage < 4 && en.e.stuck) out.push({ w: 1, k: -en.e.stuck, c: "#f0a063", t: "Застряло", nm, d: `${en.e.stuck} дн на этапе «${STAGES[en.e.stage]}»`, n: en });
     }
     for (const tn of titleNodes) {
       if (!hasAir(tn) || tn.air > 1) continue;
       const lastEp = epNodes.filter(x => x.tn === tn).slice(-1)[0];
       if (!lastEp || lastEp.e.stage >= 3) continue;
       if (out.some(o => o.n === lastEp)) continue;
-      out.push({ w: 2, c: "#ffc46a", t: `Эфир ${airText(tn.air)}`, nm: `${tn.t.name} · ${tn.nextEp} серия`, d: `а наша ${lastEp.e.ep} серия ещё на этапе «${STAGES[lastEp.e.stage]}»`, n: lastEp });
+      out.push({ w: 2, k: tn.air, c: "#ffc46a", t: `Эфир ${airText(tn.air)}`, nm: `${tn.t.name} · ${tn.nextEp} серия`, d: `а наша ${lastEp.e.ep} серия ещё на этапе «${STAGES[lastEp.e.stage]}»`, n: lastEp });
     }
-    return out.sort((a, b) => a.w - b.w).slice(0, 5);
+    return out.sort((a, b) => a.w - b.w || a.k - b.k);
   }
+  const ATTN_SHORT = 5;
   function renderAttn() {
-    const items = attentionItems(), box = $("#attn");
-    box.innerHTML = `<div class="attn-h"><span><b>●</b> ВНИМАНИЕ</span><span>${items.length}</span></div>` +
+    const all = attentionItems(), box = $("#attn"), items = attnAll ? all : all.slice(0, ATTN_SHORT);
+    const cnt = w => all.filter(a => a.w === w).length, sum = [[0, "просрочено"], [1, "застряло ещё"], [2, "эфир скоро"]].filter(([w]) => cnt(w)).map(([w, l]) => `${l} ${cnt(w)}`).join(" · ");
+    box.innerHTML = `<div class="attn-h"><span><b>●</b> ВНИМАНИЕ</span><span>${all.length}</span></div>` + (sum ? `<div class="attn-sum">${esc(sum)}</div>` : "") +
       (items.length ? items.map((a, i) => `<button type="button" class="at" data-at="${i}" style="--c:${a.c}"><b>${a.t}</b><span>${esc(a.nm)}</span><small>${esc(a.d)}</small><i data-open="${i}" role="button" aria-label="Открыть серию">›</i></button>`).join("")
-        : `<div class="attn-empty">Ничего не горит — всё по плану.</div>`) + algoBlock();
+        : `<div class="attn-empty">Ничего не горит — всё по плану.</div>`) +
+      (all.length > ATTN_SHORT ? `<button type="button" class="attn-more" data-attn-more>${attnAll ? "Свернуть" : `Показать все · ещё ${all.length - ATTN_SHORT}`}</button>` : "") + algoBlock();
+    box.querySelector("[data-attn-more]")?.addEventListener("click", () => { attnAll = !attnAll; renderAttn(); });
     box.querySelectorAll("[data-at]").forEach(b => b.addEventListener("click", e => {
       stopAuto();
       const a = items[b.dataset.at];
@@ -825,8 +866,9 @@ export function startPulse(DATA) {
     const perf = Object.fromEntries(((AN && AN.performers) || []).map(p => [p.name, p]));
     const maxDone = Math.max(1, ...Object.values(perf).map(p => p.completed || 0));
     const netBy = Object.fromEntries((((WM && WM.network) || {}).people || []).map(r => [r.who, r]));
-    const rows = pplNodes.map(pn => {
-      const ld = personLoad(pn), pf = perf[pn.p.n] || {}, pi = personInfo(pn.p.n), net = netBy[pn.p.n] || (pi && pi.net);
+    const loads = new Map(pplNodes.map(pn => [pn, personLoad(pn)]));
+    const rows = pplNodes.slice().sort((a, b) => loads.get(b).late - loads.get(a).late || loads.get(b).n - loads.get(a).n || a.p.n.localeCompare(b.p.n, "ru")).map(pn => {
+      const ld = loads.get(pn), pf = perf[pn.p.n] || {}, pi = personInfo(pn.p.n), net = netBy[pn.p.n] || (pi && pi.net);
       const bad = net && (!net.server_ok || net.dns_ok === false);
       return `<button type="button" class="rrow team${ld.late ? " late" : ""}" data-p="${esc(pn.p.n)}" title="Открыть сведения о человеке"><b>${esc(pn.p.n)}</b>
         <span>в работе ${ld.n}${ld.late ? `, просрочено ${ld.late}` : ""} · сдано за 30 дн: ${pf.completed || 0}</span>
@@ -888,7 +930,21 @@ export function startPulse(DATA) {
     el.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => send({ type: "open-report", public_id: b.dataset.open })));
   }
   function closePerson() { const el = $("#pdet"); if (!el) return; el.classList.remove("on"); setTimeout(() => { if (!el.classList.contains("on")) el.hidden = true; }, 250); }
-  document.addEventListener("keydown", e => { if (e.key === "Escape") closePerson(); });
+  const personOpen = () => !$("#pdet").hidden && $("#pdet").classList.contains("on");
+  const zoomBy = k => { if (!F) tweenCam({ s: clamp(cam.s * k, .7, 3) }, 450); };
+  document.addEventListener("keydown", e => {
+    const el = e.target instanceof HTMLElement ? e.target : null;
+    if (el && el.closest("input, textarea, select, [contenteditable]")) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") { if (personOpen()) closePerson(); else if (F) { stopAuto(); focusClose(); } return; }
+    if (e.key === "/") { e.preventDefault(); stopAuto(); q.focus(); return; }
+    if (F || personOpen()) return;
+    if (e.key === "+" || e.key === "=") { stopAuto(); zoomBy(1.3); }
+    else if (e.key === "-" || e.key === "_") { stopAuto(); zoomBy(1 / 1.3); }
+    else if (e.key === "0") { stopAuto(); tweenCam({ x: HOMEX, y: CY, s: HOMES }, 700); }
+    else if (e.key === " " && !(el && el.closest("button, a"))) { e.preventDefault(); stopAuto(); togglePlay(1); }
+    else if (/^[1-4]$/.test(e.key)) setRightTab(["attn", "eta", "team", "log"][Number(e.key) - 1]);
+  });
   document.addEventListener("click", e => {
     const b = e.target.closest("[data-p]");
     if (b) openPerson(b.dataset.p);
@@ -1178,11 +1234,21 @@ export function startPulse(DATA) {
     await tweenCam({ x: HOMEX, y: CY, s: HOMES }, 1200);
   }
   $("#fBack").addEventListener("click", () => { stopAuto(); focusClose(); });
-  document.querySelectorAll("[data-f]").forEach(b => b.addEventListener("click", () => {
-    FILTER.who = b.dataset.f;
-    document.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
-  }));
-  $("#fStage").addEventListener("change", e => { FILTER.stage = Number(e.target.value); });
+  const syncFilterUi = () => {
+    document.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.f === FILTER.who)));
+    $("#fStage").value = String(FILTER.stage);
+  };
+  function updateFilterCounts() {
+    const counts = { mine: epNodes.filter(en => vis(en) && en.e.stage < 4 && en.e.who.some(p => p.n === ME)).length, hot: epNodes.filter(en => vis(en) && epHot(en)).length };
+    document.querySelectorAll("[data-f]").forEach(b => {
+      const n = counts[b.dataset.f]; if (n == null) return;
+      let em = b.querySelector("em"); if (!em) { em = document.createElement("em"); b.appendChild(em); }
+      em.textContent = String(n); b.classList.toggle("zero", !n);
+      b.title = b.dataset.f === "mine" ? `Серий в работе на вас: ${n}` : `Просрочено, застряло или эфир завтра: ${n}`;
+    });
+  }
+  document.querySelectorAll("[data-f]").forEach(b => b.addEventListener("click", () => { FILTER.who = b.dataset.f; syncFilterUi(); saveFilter(); }));
+  $("#fStage").addEventListener("change", e => { FILTER.stage = Number(e.target.value); saveFilter(); });
   function setCalm(v) {
     CALM = v;
     try { localStorage.setItem("pulse-bright", v ? "0" : "1"); } catch (_) { }
@@ -1190,8 +1256,18 @@ export function startPulse(DATA) {
     if (!v) rotTarget = 1;
   }
   $("#calmBtn").addEventListener("click", () => setCalm(!CALM));
-  $("#zIn").addEventListener("click", () => { stopAuto(); if (!F) tweenCam({ s: clamp(cam.s * 1.3, .7, 3) }, 450); });
-  $("#zOut").addEventListener("click", () => { stopAuto(); if (!F) tweenCam({ s: clamp(cam.s / 1.3, .7, 3) }, 450); });
+  $("#zIn").addEventListener("click", () => { stopAuto(); zoomBy(1.3); });
+  $("#zOut").addEventListener("click", () => { stopAuto(); zoomBy(1 / 1.3); });
+  $("#zIn").title = "Приблизить (+, колесо мыши)"; $("#zOut").title = "Отдалить (−, колесо мыши)";
+  cNet.addEventListener("wheel", e => {
+    if (F) return;
+    e.preventDefault(); stopAuto();
+    const r = cNet.getBoundingClientRect(), sc = r.width / W, sx = (e.clientX - r.left) / sc, sy = (e.clientY - r.top) / sc;
+    const w0 = toWorld(sx, sy), ns = clamp(cam.s * Math.exp(-clamp(e.deltaY, -120, 120) * .0016), .7, 3);
+    if (ns === cam.s) return;
+    camTok++;
+    cam.s = ns; cam.x = w0.x - (sx - W / 2) / ns; cam.y = w0.y - (sy - H / 2 + 10) / ns;
+  }, { passive: false });
 
   let last = now(), lastDraw = 0, lastAct = now(), lastScroll = 0, slowN = 0, fastN = 0;
   document.addEventListener("scroll", () => { lastScroll = now(); }, { capture: true, passive: true });
@@ -1264,7 +1340,8 @@ export function startPulse(DATA) {
   $("#replay").addEventListener("click", () => run(true));
   stage.addEventListener("pointerdown", e => { if (!e.target.closest("#replay")) stopAuto(); });
 
-  seedFeed(); labelStages(); build(); prepareEvents(); renderTimeline(); renderLegend(); renderKpis(); initRightColumn(); setCalm(CALM);
+  seedFeed(); labelStages(); build(); prepareEvents(); renderTimeline(); renderLegend(); renderKpis(); initRightColumn(); setCalm(CALM); syncFilterUi(); updateFilterCounts();
+  q.placeholder = "Найти серию или человека…  /";
   HOMES = titleNodes.length <= 2 ? 1.55 : titleNodes.length <= 4 ? 1.25 : 1;
   requestAnimationFrame(frame);
   run();

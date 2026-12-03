@@ -524,3 +524,14 @@ button.rrow.log:hover, button.rrow.team:hover { border-color: rgba(var(--gold-rg
 .tm-d-nav small { min-width: 38px; text-align: center; font: 600 10.5px var(--mono); color: var(--ink-dim); }
 .tm-d-nav button { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink); font-size: 17px; line-height: 1; cursor: pointer; }
 .tm-d-nav button:hover { border-color: rgba(var(--gold-rgb), .5); }
+.tools button em { margin-left: 6px; padding: 1px 6px; border-radius: 99px; font: 700 10px var(--mono); font-style: normal; color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.tools button.zero em { color: var(--ink-dim); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.tools button[aria-pressed="true"] em { color: var(--on-accent); background: rgba(0, 0, 0, .18); }
+.al.on { border-color: rgba(var(--gold-rgb), .55); background: color-mix(in srgb, var(--gold) 10%, var(--surface-2)); }
+.al-keys { margin: 8px 4px 0; font: 600 10px var(--mono); color: var(--ink-dim); }
+.attn-sum { padding: 0 4px 4px; font-size: 10.5px; color: var(--ink-dim); }
+.attn-more { display: block; width: 100%; margin-top: 6px; padding: 6px 8px; border-radius: 10px; border: 1px dashed var(--line-2); background: none; color: var(--ink-soft); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.attn-more:hover { border-color: rgba(var(--gold-rgb), .45); color: var(--ink); }
+.tl-now { pointer-events: auto; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink-soft); font: 700 10px var(--mono); cursor: pointer; white-space: nowrap; }
+.tl-now:hover { color: var(--ink); border-color: rgba(var(--gold-rgb), .55); }
+.tl-now[hidden] { display: none; }
