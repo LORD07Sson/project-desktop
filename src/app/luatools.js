@@ -3021,7 +3021,7 @@ async function openGameDrawer(appId, stepping = false) {
       </div>
       <div class="lt-drawer-pair">
         <button class="lt-btn" data-dr="reveal">${DRAWER_ICONS.folder} Показать .lua</button>
-        <button class="lt-btn" data-dr="detail" title="Источники, история версий, диагностика">${UI_ICONS.chevR} Подробнее</button>
+        <button class="lt-btn" data-dr="detail" title="Источники, история версий, диагностика">${UI_ICONS.chevR.replace("<svg ", '<svg class="lt-icon" ')} Подробнее</button>
       </div>
       <button class="lt-btn lt-btn-danger" data-dr="remove">${DRAWER_ICONS.trash} Удалить этот lua</button>
     </div>`;
