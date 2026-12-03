@@ -1,7 +1,7 @@
 
 import { state } from "./state.js";
 import { apiGet, apiPost, toast } from "./api.js";
-import { $, esc, relTime } from "./utils.js";
+import { $, esc, relTime, fitInViewport } from "./utils.js";
 import { switchTab } from "./tabs.js";
 import { openReportDetail } from "./report-detail.js";
 import { openChatKey } from "./messages.js";
@@ -197,8 +197,9 @@ function init() {
     e.stopPropagation();
     panel.hidden = !panel.hidden;
     bell.setAttribute("aria-expanded", String(!panel.hidden));
-    if (!panel.hidden) refreshInbox();
+    if (!panel.hidden) { fitInViewport(panel); refreshInbox(); }
   });
+  window.addEventListener("resize", () => fitInViewport(panel));
   $("#ib-readall").addEventListener("click", () => {
     const newest = items.reduce((m, it) => (it.when > m ? it.when : m), "");
     saveState({ ids: [], all: newest });

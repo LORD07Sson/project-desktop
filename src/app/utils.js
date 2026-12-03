@@ -2,6 +2,17 @@
 export function $(sel) { return document.querySelector(sel); }
 export function $all(sel) { return Array.from(document.querySelectorAll(sel)); }
 
+export function fitInViewport(el, margin = 8) {
+  if (!el || el.hidden) return;
+  el.style.right = ""; el.style.width = "";
+  const vw = document.documentElement.clientWidth;
+  if (el.offsetWidth > vw - margin * 2) el.style.width = `${Math.max(200, vw - margin * 2)}px`;
+  const base = el.offsetParent ? el.offsetParent.getBoundingClientRect().left : 0;
+  const left = base + el.offsetLeft, right = left + el.offsetWidth;
+  const shift = left < margin ? left - margin : right > vw - margin ? right - (vw - margin) : 0;
+  if (shift) el.style.right = `${parseFloat(getComputedStyle(el).right) + shift}px`;
+}
+
 export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }

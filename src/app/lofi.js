@@ -1,5 +1,5 @@
 
-import { $, esc } from "./utils.js";
+import { $, esc, fitInViewport } from "./utils.js";
 
 const STATIONS = [
   { id: "lofihiphop", name: "Lofi Hip Hop Radio", note: "zeno.fm", url: "https://stream.zeno.fm/0r0xa792kwzuv" },
@@ -212,6 +212,7 @@ function openPanel() {
   panel.hidden = false;
   $("#lofi-btn").setAttribute("aria-expanded", "true");
   render();
+  fitInViewport(panel);
 }
 function closePanel() {
   const panel = $("#lofi-panel");
@@ -225,6 +226,7 @@ $("#lofi-btn")?.addEventListener("click", e => {
   $("#lofi-panel").hidden ? openPanel() : closePanel();
 });
 document.addEventListener("click", e => { if (!e.target.closest(".lr-wrap")) closePanel(); });
+window.addEventListener("resize", () => fitInViewport($("#lofi-panel")));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
 
 export function toggleLofi() { toggle(); }
