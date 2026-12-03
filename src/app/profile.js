@@ -229,20 +229,35 @@ function goalRingHtml(pct, over) {
   </svg>`;
 }
 
+let tbTeamSig = "", tbTeamTimer = 0;
+const tbTeamLive = () => !!state.token && !$("#titlebar-apps")?.hidden;
 export async function loadTitlebarTeam() {
   const el = $("#titlebar-team");
   if (!el) return;
+  if (!tbTeamTimer) {
+    tbTeamTimer = setInterval(() => { if (tbTeamLive() && document.visibilityState === "visible") loadTitlebarTeam(); }, 60_000); // DevSkim: ignore DS172411
+    window.addEventListener("focus", () => { if (tbTeamLive()) loadTitlebarTeam(); });
+  }
   try {
     const d = await apiGet("/team");
     const users = d.users || [];
     if (!users.length) { el.hidden = true; return; }
-    const preview = users.slice(0, 4);
+    const on = users.filter(u => u.online);
+    const preview = (on.length ? on : users).slice(0, 4);
     const overflow = users.length - preview.length;
-    const stack = preview.map(u => avatarHtml(u.telegram_id, u.name, "sm")).join("")
-      + (overflow > 0 ? `<span class="avatar sm avatar-overflow">+${overflow}</span>` : "");
-    el.innerHTML = `<span class="stack">${stack}</span><span class="tt">${users.length} ${pluralColleagues(users.length)}</span>`;
+    const names = on.slice(0, 8).map(u => u.name).join(", ") + (on.length > 8 ? " и др." : "");
+    const head = on.length ? `В сети ${on.length} из ${users.length}: ${names}` : `Сейчас никого в сети · ${users.length} ${pluralColleagues(users.length)}`;
+    el.title = `${head}\nКлик — вся команда`;
+    el.setAttribute("aria-label", `${head}. Клик — вся команда`);
+    const sig = `${preview.map(u => `${u.telegram_id}:${u.online ? 1 : 0}`).join(",")}|${on.length}|${users.length}`;
+    if (sig !== tbTeamSig) {
+      tbTeamSig = sig;
+      const stack = preview.map(u => avatarHtml(u.telegram_id, u.name, "sm").replace('class="avatar', `class="avatar${u.online ? " is-on" : ""}`)).join("")
+        + (overflow > 0 ? `<span class="avatar sm avatar-overflow">+${overflow}</span>` : "");
+      el.innerHTML = `<span class="stack">${stack}</span>${on.length ? `<em class="tb-on" aria-hidden="true">${on.length}</em>` : ""}<span class="tt">${users.length} ${pluralColleagues(users.length)}</span>`;
+      loadAvatars(el);
+    }
     el.hidden = false;
-    loadAvatars(el);
   } catch (_) { }
 }
 $("#titlebar-team")?.addEventListener("click", openTeamSheet);

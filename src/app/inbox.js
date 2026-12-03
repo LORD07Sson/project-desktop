@@ -1,7 +1,7 @@
 
 import { state } from "./state.js";
 import { apiGet, apiPost, toast } from "./api.js";
-import { $, esc, relTime, fitInViewport } from "./utils.js";
+import { $, esc, relTime, fitInViewport, plural } from "./utils.js";
 import { switchTab } from "./tabs.js";
 import { openReportDetail } from "./report-detail.js";
 import { openChatKey } from "./messages.js";
@@ -98,6 +98,8 @@ function paint() {
   badge.textContent = unread > 99 ? "99+" : String(unread);
   badge.hidden = !unread;
   const bell = $("#ib-bell");
+  const bellText = unread ? `Уведомления · ${unread} ${plural(unread, "непрочитанное", "непрочитанных", "непрочитанных")}` : "Уведомления";
+  bell.title = bellText; bell.setAttribute("aria-label", bellText);
   if (unread > lastUnread && lastUnread !== -1) {
     bell.classList.remove("ring");
     void bell.offsetWidth;

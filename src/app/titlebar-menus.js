@@ -2,6 +2,8 @@
 import { state } from "./state.js";
 import { $, $all, esc } from "./utils.js";
 import { loadAvatars } from "./profile.js";
+import { getVersion } from "./tauri.js";
+import { toast } from "./api.js";
 
 const reducedMotion = () => document.documentElement.dataset.motion === "off"
   || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -209,6 +211,19 @@ $("#me-profile")?.addEventListener("click", () => {
 });
 
 $("#more-settings")?.addEventListener("click", () => $("#open-settings")?.click());
+
+getVersion().then(v => {
+  const btn = $("#me-version");
+  if (!btn || !v) return;
+  const short = v.replace(/\+.*$/, "");
+  $("#me-version-n").textContent = short;
+  btn.title = `${v}\nСкопировать — пригодится, когда сообщаете об ошибке`;
+  btn.hidden = false;
+  btn.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(`Project ${v}`); toast(`Версия ${short} скопирована.`, "success"); }
+    catch (_) { toast("Не удалось скопировать.", "error"); }
+  });
+}).catch(() => { });
 
 export function setTitlebarIdentity(name) {
   const av = $("#me-avatar");
