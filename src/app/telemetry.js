@@ -1,7 +1,6 @@
 
 import { invoke, getVersion } from "./tauri.js";
 import { apiGet, apiPost, openSheet, dismissSheet, toast, API_BASE } from "./api.js";
-import { esc, plural } from "./utils.js";
 import stareUrl from "../assets/stare-ji.gif";
 import { state } from "./state.js";
 
@@ -19,13 +18,6 @@ const AFK_MS = 5 * 60_000;
 const AFK_GRACE_MS = 60_000;
 let lastInput = Date.now();
 let afk = false;
-const sentLog = [];
-const stats = { sent: 0, lastAt: 0, failed: 0 };
-
-function logSent(kind, text) {
-  sentLog.unshift({ at: Date.now(), kind, text });
-  if (sentLog.length > 40) sentLog.length = 40;
-}
 
 function step(text) {
   trail.push(text);
@@ -68,10 +60,7 @@ export async function flushTelemetry() {
   const batch = queue.splice(0, 60);
   try {
     await apiPost("/telemetry", { events: batch });
-    stats.sent += batch.length; stats.lastAt = Date.now();
-    batch.forEach(ev => logSent(ev.kind, ev));
   } catch (_) {
-    stats.failed++;
     queue = batch.concat(queue).slice(-MAX_QUEUE);
   }
 }
@@ -168,7 +157,6 @@ async function flushErrors() {
   const batch = errQueue.splice(0, 20);
   try {
     await apiPost("/telemetry/errors", { errors: batch });
-    batch.forEach(er => logSent("error", er));
   } catch (_) {
     errQueue = batch.concat(errQueue).slice(-40);
   }
@@ -221,7 +209,7 @@ export function reportSample({ kind = "dl", bytes, ms, ok = true, error = "", no
   apiPost("/telemetry/net", {
     at: Date.now(), server_ok: true, kind, dl_bytes: Math.round(bytes || 0), dl_ms: Math.max(1, Math.round(ms || 0)),
     dl_ok: !!ok, dl_error: ok ? "" : String(error || "").slice(0, 120), note: String(note || "").slice(0, 60),
-  }).then(() => logSent("sample", { kind, bytes, ms, ok })).catch(() => { });
+  }).catch(() => { });
 }
 export const reportDownload = s => reportSample({ ...s, kind: "dl" });
 
@@ -258,7 +246,7 @@ async function netCheckOnce() {
   }
   const all = queue.concat([result]);
   for (let i = 0; i < all.length; i++) {
-    try { await apiPost("/telemetry/net", all[i]); logSent("net", all[i]); } catch (_) { savePendingNet(all.slice(i)); return; }
+    try { await apiPost("/telemetry/net", all[i]); } catch (_) { savePendingNet(all.slice(i)); return; }
   }
   savePendingNet([]);
 }
@@ -329,36 +317,3 @@ document.addEventListener("media-token-ready", async () => {
   if (trackingOn()) scheduleNetChecks();
 });
 document.addEventListener("project:telemetry-on", () => { if (trackingOn()) scheduleNetChecks(); });
-
-const tabLabel = key => (/^[\w-]+$/.test(String(key)) && document.querySelector(`#tabstrip .tab-btn[data-tab="${key}"] .tab-lbl`)?.textContent.trim()) || key;
-const fmtMs = ms => (ms >= 3600_000 ? `${(ms / 3600_000).toFixed(1).replace(".", ",")} ч` : ms >= 60_000 ? `${Math.round(ms / 60_000)} мин` : `${Math.max(1, Math.round(ms / 1000))} с`);
-const fmtMb = b => `${(b / 1048576).toFixed(b >= 10485760 ? 0 : 1).replace(".", ",")} МБ`;
-function describe(item) {
-  const d = item.text;
-  if (item.kind === "screen") return ["Экран", `«${tabLabel(d.name)}» · ${fmtMs(d.duration_ms)}`];
-  if (item.kind === "action") return ["Кнопка", d.name];
-  if (item.kind === "watch") return ["Просмотр", `${d.target || d.name}${d.duration_ms ? ` · ${fmtMs(d.duration_ms)}` : ""}`];
-  if (item.kind === "error") return ["Ошибка", `${d.message}${d.screen ? ` · ${tabLabel(d.screen)}` : ""}`];
-  if (item.kind === "net") return ["Связь", `${d.server_ok ? `сервер ${d.server_ms} мс` : `нет связи${d.server_error ? ` · ${d.server_error}` : ""}`}${d.dns_provider ? ` · DNS ${d.dns_provider}` : ""}`];
-  if (item.kind === "sample") return [d.kind === "up" ? "Загрузка" : d.kind === "render" ? "Сборка" : "Скачивание", d.kind === "render" ? `${fmtMs(d.bytes)} видео за ${fmtMs(d.ms)}` : `${fmtMb(d.bytes)} за ${fmtMs(d.ms)}${d.ok ? "" : " · обрыв"}`];
-  return [item.kind, String(d.name || "")];
-}
-
-export function openTelemetryLog() {
-  const on = trackingOn();
-  const pendingMs = screenMs + (visibleSince ? Date.now() - visibleSince : 0);
-  const time = t => new Date(t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  const queued = queue.map(ev => ({ at: 0, kind: ev.kind, text: ev }));
-  const rows = list => list.map(it => { const [k, v] = describe(it); return `<div class="tlog-row"><span class="tlog-k">${esc(k)}</span><span class="tlog-v">${esc(v)}</span><small>${it.at ? time(it.at) : "ждёт"}</small></div>`; }).join("");
-  const overlay = openSheet(`
-    <h2>Что отправляет телеметрия</h2>
-    <p class="tlog-sub">${on ? `Сейчас включена. За этот запуск отправлено ${stats.sent} ${plural(stats.sent, "событие", "события", "событий")}${stats.lastAt ? `, последний раз в ${time(stats.lastAt)}` : ""}. Отправка — раз в 30 секунд и при сворачивании окна.` : "Сейчас выключена: ничего не собирается и не отправляется."}</p>
-    ${on && screen ? `<div class="tlog-now"><span class="tlog-k">Сейчас</span><span class="tlog-v">экран «${esc(tabLabel(screen))}» · ${afk ? "вы отошли — время не идёт" : `${fmtMs(pendingMs)}, уйдёт при смене экрана`}</span></div>` : ""}
-    ${queued.length ? `<h4>Ждёт отправки · ${queued.length}</h4><div class="tlog-list">${rows(queued.slice(-15).reverse())}</div>` : ""}
-    <h4>Отправлено за этот запуск</h4>
-    ${sentLog.length ? `<div class="tlog-list">${rows(sentLog)}</div>` : `<p class="tlog-sub">Пока ничего.</p>`}
-    <p class="tlog-foot">Тексты, сообщения, файлы и пароли не собираются. Время на экране не считается, если 5 минут нет ни мыши, ни клавиатуры и не идёт видео.</p>
-    <div class="sheet-actions"><button type="button" class="btn" data-tlog-close>Закрыть</button></div>`);
-  overlay.querySelector(".sheet")?.classList.add("tlog-sheet");
-  overlay.querySelector("[data-tlog-close]").addEventListener("click", () => dismissSheet(overlay));
-}
