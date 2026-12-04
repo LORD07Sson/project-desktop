@@ -36,13 +36,13 @@ export function pipelineCounts(pipeline) {
   return { done, total: pipe.length };
 }
 
-const STAGE_NAMES = ["видео", "озвучка", "финал", "выпуск"];
+const STAGE_NAMES = ["озвучка", "видео", "финал", "выпуск"];
 
 export function overallProgress({ files, pipeline, status }) {
   const c = classifyFiles(files);
   const { done, total } = pipelineCounts(pipeline);
   const voice = total ? done / total : (c.hasAudio || c.hasSubs ? 1 : 0);
-  const stages = [c.hasVideo ? 1 : 0, voice, c.hasFinal ? 1 : 0, status === "completed" ? 1 : 0];
+  const stages = [voice, c.hasVideo ? 1 : 0, c.hasFinal ? 1 : 0, status === "completed" ? 1 : 0];
   const sum = stages.reduce((a, b) => a + b, 0);
   const cur = stages.findIndex(x => x < 1);
   return { percent: Math.round(sum / stages.length * 100), passed: stages.filter(x => x >= 1).length, total: stages.length,
@@ -72,6 +72,7 @@ export function deadlineKpi(deadline, { status = "", overdue = false, now = new 
 export function overviewKpis({ files, pipeline, status, deadline, overdue = false, now = new Date(), nameOf = s => s.user_name || "", rawSubs = 0 }) {
   const c = classifyFiles(files);
   const subsLabel = c.subs ? `${c.subs} субт.` : rawSubs ? `${rawSubs} субт. в равках` : "субтитров нет";
+  const other = c.total - c.audio - c.subs - c.video;
   const { done, total } = pipelineCounts(pipeline);
   const prog = overallProgress({ files, pipeline, status });
   const due = deadlineKpi(deadline, { status, overdue, now });
@@ -82,6 +83,12 @@ export function overviewKpis({ files, pipeline, status, deadline, overdue = fals
     { key: "progress", title: "Прогресс", value: `${prog.percent}%`, sub: prog.current ? `этап ${prog.current.n} из ${prog.total} · ${prog.current.name}` : "все этапы пройдены", bar: prog.percent, tone: "" },
     { key: "deadline", title: "Срок", value: due.label, sub: due.date || "дата не указана", bar: null, tone: due.tone },
     { key: "voice", title: "Озвучка", value: total ? `${done} из ${total}` : "—", sub: voiceSub, bar: total ? Math.round(done / total * 100) : null, tone: "" },
-    { key: "files", title: "Материалы", value: `${c.total} ${pluralFiles(c.total)}`, sub: `${c.audio ? `${c.audio} аудио` : "аудио нет"} · ${subsLabel} · ${c.video ? `${c.video} видео` : "видео нет"}${c.total - c.audio - c.subs - c.video > 0 ? ` · ${c.total - c.audio - c.subs - c.video} прочее` : ""}`, bar: null, tone: "" },
+    { key: "files", title: "Материалы", value: `${c.total} ${pluralFiles(c.total)}`, sub: `${c.audio ? `${c.audio} аудио` : "аудио нет"} · ${subsLabel} · ${c.video ? `${c.video} видео` : "видео нет"}${other > 0 ? ` · ${other} прочее` : ""}`, bar: null, tone: "",
+      parts: [
+        { label: "аудио", n: c.audio },
+        { label: "субт.", n: c.subs || rawSubs, note: !c.subs && rawSubs ? "в равках" : "" },
+        { label: "видео", n: c.video },
+        ...(other > 0 ? [{ label: "прочее", n: other }] : []),
+      ] },
   ];
 }

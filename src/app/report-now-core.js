@@ -1,9 +1,12 @@
-export function productionNow({ hasVideo, hasFinal, pipeLeft = "", hasPipeline = true, canAssemble = false, canPost = false }) {
-  if (!hasVideo) {
-    return { tone: "wait", title: "Сейчас блокирует: нет видео", sub: "Пока видео нет, сборка финала не начнётся.", label: "Добавить видео", act: { jump: ".rd-files" } };
-  }
+export function productionNow({ hasVideo, hasFinal, pipeLeft = "", hasPipeline = true, released = false, canAssemble = false, canPost = false }) {
+  if (released) return null;
   if (pipeLeft) {
-    return { tone: "wait", title: `Сейчас ждём озвучку: ${pipeLeft}`, sub: "Финал соберётся, когда пройдёт весь пайплайн.", label: "К пайплайну", act: { jump: ".rd-pipe" } };
+    return { tone: "wait", title: "Сейчас ждём озвучку", sub: `${pipeLeft[0].toUpperCase()}${pipeLeft.slice(1)} — видео и сборка, когда сдадут все.`, label: "К пайплайну", act: { jump: ".rd-pipe" } };
+  }
+  if (!hasVideo) {
+    return hasPipeline
+      ? { tone: "go", title: "Озвучка собрана — нужно видео", sub: "Добавьте исходник или скачайте его на сервер, и можно собирать финал.", label: "Добавить видео", act: { click: "#report-file-add" } }
+      : { tone: "wait", title: "Сейчас блокирует: нет видео", sub: "Пока видео нет, сборка финала не начнётся.", label: "Добавить видео", act: { click: "#report-file-add" } };
   }
   if (!hasPipeline && !hasFinal) return null;
   if (!hasFinal) {

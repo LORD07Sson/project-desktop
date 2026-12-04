@@ -27,6 +27,7 @@ import { createPlayer, isAudioFile } from "./player.js";
 import { linkifyProject } from "./deeplink-core.js";
 import { titleArt, imgProxy } from "./title-page.js";
 import { artSlidesHtml } from "./art-slides.js";
+import { iconHtml } from "./icons.js";
 import { openTitleDetail } from "./titles.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
@@ -464,13 +465,22 @@ export async function openReportDetail(publicId) {
     const prodHtml = productionHtml(detail, files.files, pipeInner, rawSubs);
     const assigneeNames = new Map((detail.assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
     const submittedRole = new Map((detail.pipeline || []).filter(s => s.telegram_id && (s.submitted_at || s.done)).map(s => [String(s.telegram_id), s.role]));
-    const kpisHtml = `<div class="rd-kpis">${overviewKpis({
+    const kpis = overviewKpis({
       files: files.files, pipeline: detail.pipeline, status: detail.status, deadline: detail.deadline, overdue, rawSubs,
       nameOf: s => (s.telegram_id && assigneeNames.get(String(s.telegram_id))) || s.user_name || "",
-    }).map(k => {
+    }).filter(k => !(prodHtml && k.key === "progress"));
+    const kpiParts = parts => `<span class="rd-kpi-parts">${parts.map(x => x.n
+      ? `<i class="on"><b>${x.n}</b>${esc(x.label)}${x.note ? `<em>${esc(x.note)}</em>` : ""}</i>`
+      : `<i>нет ${esc(x.label === "субт." ? "субтитров" : x.label)}</i>`).join("")}</span>`;
+    const kpisHtml = `<div class="rd-kpis" style="--n:${kpis.length}">${kpis.map(k => {
       const edit = k.key === "deadline" && canEdit;
       const tag = edit ? `button type="button" id="chip-deadline" title="Изменить срок"` : "div";
-      return `<${tag} class="rd-kpi${k.tone ? ` ${k.tone}` : ""}${edit ? " edit" : ""}"><h4>${esc(k.title)}</h4><b>${esc(k.value)}</b><small>${esc(edit && !detail.deadline ? "поставить срок" : k.sub)}</small>${k.bar != null ? `<div class="rd-kpi-bar"><i style="width:${k.bar}%"></i></div>` : ""}</${edit ? "button" : "div"}>`;
+      return `<${tag} class="rd-kpi${k.tone ? ` ${k.tone}` : ""}${edit ? " edit" : ""}">
+        <h4>${esc(k.title)}${edit ? `<span class="rd-kpi-edit">${iconHtml("edit")}</span>` : ""}</h4>
+        <b class="rd-kpi-v">${esc(k.value)}</b>
+        ${k.parts ? kpiParts(k.parts) : `<small>${esc(edit && !detail.deadline ? "поставить срок" : k.sub)}</small>`}
+        ${k.bar != null ? `<div class="rd-kpi-bar"><i style="width:${k.bar}%"></i></div>` : ""}
+      </${edit ? "button" : "div"}>`;
     }).join("")}</div>`;
 
     overlay.querySelector(".sheet").innerHTML = `
@@ -1686,43 +1696,49 @@ function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
   const list = fileList || [];
   const { hasFinal, hasVideo, hasSubs: ownSubs, hasAudio } = classifyFiles(list);
   const hasSubs = ownSubs || rawSubs > 0;
+  const released = detail.status === "completed";
   const pipe = detail.pipeline || [];
   const pipeDone = pipe.filter(s => s.done || s.submitted_at).length;
   const pipeLeft = pipe.length && !pipe.every(s => s.done) ? `сдали ${pipeDone} из ${pipe.length}` : "";
-  const step = (n, title, state, label, body, fill = state === "done" ? 1 : 0, cur = false) => `
-    <div class="rd-fs ${state}${cur ? " cur" : ""}" style="--f:${Math.max(0, Math.min(1, fill)).toFixed(3)}">
-      <span class="rd-fs-n">${state === "done" ? "✓" : n}</span>
-      <b>${title}</b>
-      <small>${label}</small>
-      <div class="rd-fs-act">${body}</div>
-    </div>`;
   const sendFile = [...list].reverse().find(isFinalFile) || [...list].reverse().find(isVideoFile);
-  const sendBtn = sendFile ? `<button class="rd-add" data-send-file="${sendFile.id}" data-file-name="${esc(sendFile.file_name || "видео")}" title="Бот перешлёт видео выбранным людям">📤 Прислать…</button>` : "";
-  const nyaa = can("reports.files") && !detail.dub_only ? `<button class="rd-add rd-nyaa" id="report-nyaa" title="Сервер скачивает видео целиком — это долго и нагружает канал"><span>⬇ Скачать с Nyaa</span><small>качает сервер</small></button>` : "";
-  const missing = [!hasVideo ? "видео" : "", pipeLeft ? `дорожки (${pipeLeft})` : ""].filter(Boolean);
-  const assemble = can("reports.assemble") ? `<button class="rd-add${hasVideo && !hasFinal && !pipeLeft && (detail.pipeline_roles || []).length ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Не хватает: ${esc(missing.join(", "))}"` : ""}>🎬 Собрать финал</button>` : "";
-  const post = can("posts.manage") && hasFinal ? `<button class="rd-add" id="report-post">📣 Пост в канал</button>` : "";
-  const now = detail.dub_only && !hasVideo ? null : productionNow({ hasVideo, hasFinal, pipeLeft, hasPipeline: !!(detail.pipeline_roles && detail.pipeline_roles.length), canAssemble: can("reports.assemble"), canPost: can("posts.manage") });
+  const sendBtn = sendFile ? `<button class="rd-add" data-send-file="${sendFile.id}" data-file-name="${esc(sendFile.file_name || "видео")}" title="Бот перешлёт видео выбранным людям">${iconHtml("mail")}Прислать…</button>` : "";
+  const nyaa = can("reports.files") && !detail.dub_only && !hasVideo ? `<button class="rd-add rd-nyaa" id="report-nyaa" title="Сервер скачивает видео целиком — это долго и нагружает канал">${iconHtml("download")}<span>Скачать с Nyaa<small>качает сервер</small></span></button>` : "";
+  const missing = [pipeLeft ? "озвучку" : "", !hasVideo ? "видео" : ""].filter(Boolean);
+  const ready = hasVideo && !hasFinal && !pipeLeft && (detail.pipeline_roles || []).length;
+  const assemble = can("reports.assemble") ? `<button class="rd-add${ready ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Ждёт: ${esc(missing.join(" и "))}"` : ""}>${iconHtml("film")}${hasFinal ? "Собрать заново" : "Собрать финал"}</button>` : "";
+  const post = can("posts.manage") && hasFinal ? `<button class="rd-add" id="report-post">${iconHtml("megaphone")}Пост в канал</button>` : "";
+  const now = detail.dub_only && !hasVideo ? null : productionNow({ hasVideo, hasFinal, pipeLeft, released, hasPipeline: !!(detail.pipeline_roles && detail.pipeline_roles.length), canAssemble: can("reports.assemble"), canPost: can("posts.manage") });
   const nowAttr = now ? (now.act.jump ? `data-rd-jump="${now.act.jump}"` : `data-rd-click="${now.act.click}"`) : "";
-  const nowHtml = now ? `
-  <div class="rd-now ${now.tone}"><div><b>${now.title}</b>${now.sub ? `<small>${now.sub}</small>` : ""}</div><button type="button" class="rd-now-go" ${nowAttr}>${now.label}</button></div>` : "";
-  const s2state = pipeLeft ? "todo" : hasSubs || hasAudio || pipe.length ? "done" : "opt";
+  const nowHtml = now ? `<div class="rd-now ${now.tone}">
+      <span class="rd-now-ic">${iconHtml(now.tone === "go" ? "checkcircle" : "hourglass")}</span>
+      <div class="rd-now-t"><b>${now.title}</b>${now.sub ? `<small>${now.sub}</small>` : ""}</div>
+      <button type="button" class="rd-now-go" ${nowAttr}>${now.label}</button>
+    </div>` : "";
   const dots = pipe.length ? `<span class="rd-fs-dots">${pipe.map(s => `<i class="${s.done || s.submitted_at ? "on" : ""}" title="${esc((s.user_name || "") + " · " + (s.role || ""))}"></i>`).join("")}</span>` : "";
-  const s2body = `<div class="rd-fs-lines">
+  const voiceBody = `<div class="rd-fs-lines">
       <span class="${hasSubs ? "ok" : ""}"${!ownSubs && rawSubs ? ` title="Файл субтитров лежит в «Равках и субтитрах» — сборка возьмёт его оттуда"` : ""}>Субтитры ${hasSubs ? (ownSubs ? "✓" : "✓ из равок") : "—"}</span>
       ${pipe.length ? `<span class="${pipeLeft ? "" : "ok"}">Озвучка ${pipeDone}/${pipe.length} ${dots}</span>` : `<span class="${hasAudio ? "ok" : ""}">Звук ${hasAudio ? "✓" : "—"}</span>`}
     </div>`;
-  const states = [hasVideo ? "done" : "todo", s2state, hasFinal ? "done" : hasVideo ? "todo" : "wait", hasFinal ? "todo" : "wait"];
-  const curIdx = states.findIndex(x => x === "todo");
-  return `${nowHtml}
-  <div class="rd-sec rd-prod" id="rd-prod">
-    <h3>Производство финала</h3>
-    <div class="rd-flow">
-      ${step(1, "Видео", states[0], hasFinal ? "финал есть" : hasVideo ? "прикреплено" : "видео ещё нет", `${sendBtn}${nyaa}`, hasVideo ? 1 : 0, curIdx === 0)}
-      ${step(2, "Субтитры и звук", s2state, s2state === "opt" ? "необязательно" : "", s2body, pipe.length ? pipeDone / pipe.length : hasSubs || hasAudio ? 1 : 0, curIdx === 1)}
-      ${step(3, "Сборка", states[2], hasFinal ? "готово" : hasVideo ? (missing.length ? `не хватает: ${missing.join(", ")}` : "можно собирать") : "ждёт видео", assemble, hasFinal ? 1 : 0, curIdx === 2)}
-      ${step(4, "Пост", states[3], hasFinal ? "можно готовить" : "после сборки", post, 0, curIdx === 3)}
-    </div>
+  const voiceState = pipeLeft ? "todo" : hasSubs || hasAudio || pipe.length ? "done" : "opt";
+  const steps = [
+    { title: "Субтитры и звук", state: voiceState, label: voiceState === "opt" ? "необязательно" : "", body: voiceBody, f: pipe.length ? pipeDone / pipe.length : hasSubs || hasAudio ? 1 : 0 },
+    { title: "Видео", state: hasVideo ? "done" : pipeLeft ? "wait" : "todo", label: hasFinal ? "финал есть" : hasVideo ? "прикреплено" : pipeLeft ? "после озвучки" : "нужно добавить", body: sendBtn + nyaa, f: hasVideo ? 1 : 0 },
+    { title: "Сборка", state: hasFinal ? "done" : hasVideo && !pipeLeft ? "todo" : "wait", label: hasFinal ? "финал собран" : missing.length ? `ждёт ${missing.join(" и ")}` : "можно собирать", body: assemble, f: hasFinal ? 1 : 0 },
+    { title: "Пост", state: released ? "done" : hasFinal ? "todo" : "wait", label: released ? "серия выпущена" : hasFinal ? "можно готовить" : "после сборки", body: post, f: released ? 1 : 0 },
+  ];
+  const cur = released ? -1 : steps.findIndex(x => x.state === "todo");
+  const doneCount = steps.filter(x => x.state === "done").length;
+  const CHECK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const stepHtml = (x, i) => `<li class="rd-fs ${x.state}${i === cur ? " cur" : ""}" style="--f:${Math.max(0, Math.min(1, x.f)).toFixed(3)}">
+      <div class="rd-fs-rail"><span class="rd-fs-n">${x.state === "done" ? CHECK : i + 1}</span>${i < steps.length - 1 ? `<i class="rd-fs-line"></i>` : ""}</div>
+      <b>${x.title}</b>
+      ${x.label ? `<small>${x.label}</small>` : ""}
+      ${x.body ? `<div class="rd-fs-act">${x.body}</div>` : ""}
+    </li>`;
+  return `<div class="rd-sec rd-prod" id="rd-prod">
+    <h3>Производство финала <span class="n">${released ? "серия выпущена" : `готово ${doneCount} из ${steps.length}`}</span></h3>
+    ${nowHtml}
+    <ol class="rd-flow">${steps.map(stepHtml).join("")}</ol>
     <div id="rd-prod-asm"></div>
     <div id="rd-live" class="rd-live"></div>
     ${pipeInner ? `<div class="rd-pipe">${pipeInner}</div>` : ""}
