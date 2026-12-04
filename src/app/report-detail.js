@@ -979,6 +979,7 @@ export async function openReportDetail(publicId) {
       try {
         const { openAssembleDialog } = await import("./assemble-dialog.js");
         const started = await openAssembleDialog(publicId, {
+          label: (() => { const p = seriesParts(detail); return [p.name, p.ep].filter(Boolean).join(" · "); })(),
           titleId: detail.title_id,
           episode: Number(detail.episode) || Number((seriesParts(detail).ep.match(/\d+/) || [])[0]) || null,
           pipeline: detail.pipeline || [],

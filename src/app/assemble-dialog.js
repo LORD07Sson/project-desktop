@@ -5,6 +5,7 @@ import { can } from "./state.js";
 import { getLocalVideo } from "./local-video.js";
 import { localRenderSupport, prepareLocalRender, describeTools } from "./local-render.js";
 import { isFinalFile } from "./report-overview-core.js";
+import { enhanceSelects } from "./fancy-select.js";
 
 const LAST_PROFILE_KEY = "project-assemble-profile";
 const LAST_WHERE_KEY = "project-assemble-where";
@@ -125,7 +126,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       return `<label class="ar-row ad-pick"><input type="radio" name="ad-video" value="local" checked>
           <b>💻 ${esc(localVideo.name)}</b>${metaSpan(meta)}</label>`;
     };
-    const videoPicker = () => `<span class="ar-label">Видео <small>— исходник серии; готовые финалы прошлых сборок внизу</small></span>
+    const videoPicker = () => `<span class="ar-label">Видео <small>Исходник серии; готовые финалы прошлых сборок внизу</small></span>
       <div class="ar-list">${localRow()}${videoList.map(f => `
         <label class="ar-row ad-pick"><input type="radio" name="ad-video" value="${f.id}"${String(f.id) === videoPick ? " checked" : ""}>
           <b>${esc(f.name)}</b>${metaSpan(fileMeta(f.id, [f.final ? "готовый финал" : ""]))}</label>`).join("")}</div>
@@ -133,72 +134,81 @@ export async function openAssembleDialog(publicId, ctx = {}) {
 
     sheet.classList.add("ad-sheet");
     sheet.innerHTML = `
-      <h2>Собрать финал</h2>
-      <div class="ad-body">
-        ${restored.length ? `<p class="ar-hint ad-memo">Как в прошлый раз для этого тайтла: ${esc(restored.join(", "))}. Проверьте и поменяйте, если нужно.</p>` : ""}
-        ${videoPicker()}
-        <span class="ar-label">Субтитры <small>— вшиваются в картинку, будут видны всегда</small></span>
-        <div class="ar-list">
-          ${opts.subs.map(f => `
-          <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="${f.id}"${String(f.id) === subPick ? " checked" : ""}>
-            <b>${esc(f.name)}</b>${metaSpan(f.id < 0 ? "из равок серии" : fileMeta(f.id))}</label>`).join("")}
-          <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="0"${subPick === "0" ? " checked" : ""}><b>Без субтитров</b>
-            <span class="ar-meta">${opts.subs.length ? "видео без субтитров" : "файла субтитров в отчёте нет — видео будет без них"}</span></label>
-        </div>
-        <p class="ar-hint">Что будет с оригиналом: из mkv всегда убираются его встроенные субтитры, шрифты, главы и названия дорожек — остаётся одна видеодорожка и одна звуковая. Потом в картинку вшиваются выбранные вами субтитры (или ничего, если не выбрали). Субтитры и надписи, которые уже «выжжены» в само изображение оригинала, убрать нельзя.</p>
-        ${opts.audios.length ? `
-        <span class="ar-label">Дорожки <small>— отметьте нужные, звучат вместе</small>${opts.audios.length > 1 ? `<button type="button" class="pf-link ad-label-link" id="ad-audio-all">отметить все</button>` : ""}</span>
-        <div class="ar-list">${opts.audios.map(a => `
-          <label class="ar-row ad-pick"><input type="checkbox" data-ad-audio="${a.id}"${audioPick.has(a.id) ? " checked" : ""}><b>${a.archive ? "📦 " : ""}${esc(a.name)}</b>${metaSpan(fileMeta(a.id, [a.archive ? "архив — возьму все звуковые файлы внутри" : ""]))}</label>`).join("")}</div>
-        <div class="ar-seg" id="ad-mode"${audioPick.size ? "" : " hidden"}>
-          <button type="button" data-v="replace"${mode === "replace" ? ' class="on"' : ""}>Заменить оригинал<small>слышна только дорожка</small></button>
-          <button type="button" data-v="mix"${mode === "mix" ? ' class="on"' : ""}>Смешать с оригиналом<small>оба звука вместе</small></button>
-        </div>` :`<p class="ar-hint" style="margin:10px 0 0;">Своей озвучки в отчёте нет — звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками (раздел «Файлы») — они появятся здесь.</p>`}
-        <span class="ar-label">Где собирать <small>— у себя быстрее: рендер на вашей видеокарте, а не на сервере</small></span>
-        <div class="ar-seg" id="ad-where">
-          <button type="button" class="on" data-where="server">На сервере</button>
-          <button type="button" data-where="local" id="ad-where-local" disabled title="Проверяю видеокарту…">У себя (видеокарта)</button>
-        </div>
-        <p class="ar-hint" id="ad-where-hint"></p>
-        <p class="ar-hint" id="ad-tools-status">Проверяю ffmpeg и видеокарту…</p>
-        <span class="ar-label">Качество и формат <button type="button" class="pf-link ad-label-link" id="ad-prof-edit">изменить свой профиль</button></span>
-        <select class="field-input" id="ad-profile">${opts.profiles.map(p => `<option value="${p.index}"${p.index === defaultProfile(opts.profiles) ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
-        <p class="ar-hint" id="ad-profile-desc"></p>
-        <div class="ad-est" id="ad-est"><span>Считаю примерный размер…</span></div>
-        <span class="ar-label">Название файла <small>— как будет называться готовый видеофайл</small></span>
-        <input class="field-input" id="ad-file-name" maxlength="80" placeholder="${esc(publicId)}" value="${esc(stemPick)}" autocomplete="off">
-        <p class="ar-hint" id="ad-file-name-hint" style="margin:6px 0 0;"></p>
-        <span class="ar-label">Склейка — картинка в начале видео <small>— как карточка с титрами у студии; её кадр станет и превью в Telegram</small></span>
-        <div class="ar-fields" id="ad-cover-img">
-          <button type="button" class="btn" id="ad-cover-pick">Выбрать картинку…</button>
-          <button type="button" class="btn ghost" id="ad-cover-clear" hidden>Убрать</button>
-          <span class="ar-hint" id="ad-cover-name" style="margin:0;">не выбрана — без склейки</span>
-          <img id="ad-cover-thumb" alt="" hidden style="max-height:72px; border-radius:8px;">
-        </div>
-        <div class="ar-fields" id="ad-splice-opts" hidden>
-          <label class="ar-hint" style="margin:0; display:flex; gap:8px; align-items:center;">Показывать
-            <input class="field-input" id="ad-splice-sec" type="number" min="1" max="30" step="1" value="4" style="max-width:80px;"> сек.</label>
-          ${opts.intro ? `<select class="field-input" id="ad-splice-pos" style="max-width:260px;"><option value="start">В самом начале, до интро</option><option value="after_intro">После интро</option></select>` : ""}
-        </div>
-        <label class="ar-row ad-pick" id="ad-up-raw-row" hidden><input type="checkbox" id="ad-up-raw"><b>Загрузить и равку в отчёт после сборки</b>
-          <span class="ar-meta">видео с компьютера уйдёт на сервер отдельным файлом — это долго, зато исходник будет в отчёте</span></label>
-        <details class="ad-to">
-          <summary><span class="ar-label" style="display:inline;">Кому ещё прислать</span> <span class="ad-to-sum" id="ad-to-sum">только мне</span></summary>
-          <p class="ar-hint" style="margin:6px 0;">Готовое видео всегда ложится в отчёт и приходит вам; отметьте, кому ещё прислать в личку.</p>
-          <div class="ar-list" id="ad-recipients">
-            ${people.map(p => `<label class="ar-row ad-pick"><input type="checkbox" data-ad-to="${p.telegram_id}" data-ad-name="${esc(p.name)}"${toPick.has(String(p.telegram_id)) ? " checked" : ""}><b>${esc(p.name)}</b></label>`).join("") || `<p class="ar-hint" style="margin:6px 0 0;">Других участников нет.</p>`}
+      <h2>Собрать финал${ctx.label ? ` <small class="ad-h-sub">${esc(ctx.label)}</small>` : ""}</h2>
+      <div class="ad-grid">
+        <div class="ad-main">
+          ${restored.length ? `<p class="ar-hint ad-memo">Как в прошлый раз для этого тайтла: ${esc(restored.join(", "))}. Проверьте и поменяйте, если нужно.</p>` : ""}
+          ${videoPicker()}
+          <span class="ar-label">Субтитры <small>Вшиваются в картинку, будут видны всегда</small></span>
+          <div class="ar-list">
+            ${opts.subs.map(f => `
+            <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="${f.id}"${String(f.id) === subPick ? " checked" : ""}>
+              <b>${esc(f.name)}</b>${metaSpan(f.id < 0 ? "из равок серии" : fileMeta(f.id))}</label>`).join("")}
+            <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="0"${subPick === "0" ? " checked" : ""}><b>Без субтитров</b>
+              <span class="ar-meta">${opts.subs.length ? "видео без субтитров" : "файла субтитров в отчёте нет — видео будет без них"}</span></label>
           </div>
-        </details>
-        <p class="ar-hint">${opts.intro ? `Интро тайтла: ${esc(opts.intro)}.` : "Интро: нет — соберём без него."} ${opts.watermark ? `Водяной знак: ${esc(opts.watermark)}.` : "Водяной знак: нет."}</p>
+          <details class="ad-to ad-note">
+            <summary><span class="ad-to-sum">Что будет с оригиналом</span></summary>
+            <p class="ar-hint">Из mkv всегда убираются его встроенные субтитры, шрифты, главы и названия дорожек — остаётся одна видеодорожка и одна звуковая. Потом в картинку вшиваются выбранные вами субтитры (или ничего, если не выбрали). Субтитры и надписи, которые уже «выжжены» в само изображение оригинала, убрать нельзя.</p>
+          </details>
+          ${opts.audios.length ? `
+          <span class="ar-label">Дорожки${opts.audios.length > 1 ? `<button type="button" class="pf-link ad-label-link" id="ad-audio-all">отметить все</button>` : ""}<small>Отметьте нужные, звучат вместе</small></span>
+          <div class="ar-list">${opts.audios.map(a => `
+            <label class="ar-row ad-pick"><input type="checkbox" data-ad-audio="${a.id}"${audioPick.has(a.id) ? " checked" : ""}><b>${a.archive ? "📦 " : ""}${esc(a.name)}</b>${metaSpan(fileMeta(a.id, [a.archive ? "архив — возьму все звуковые файлы внутри" : ""]))}</label>`).join("")}</div>
+          <div class="ar-seg" id="ad-mode"${audioPick.size ? "" : " hidden"}>
+            <button type="button" data-v="replace"${mode === "replace" ? ' class="on"' : ""}>Заменить оригинал<small>слышна только дорожка</small></button>
+            <button type="button" data-v="mix"${mode === "mix" ? ' class="on"' : ""}>Смешать с оригиналом<small>оба звука вместе</small></button>
+          </div>` : `<span class="ar-label">Дорожки</span><p class="ar-hint">Своей озвучки в отчёте нет — звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками (раздел «Файлы») — они появятся здесь.</p>`}
+          <span class="ar-label">Склейка — картинка в начале видео <small>Как карточка с титрами у студии; её кадр станет и превью в Telegram</small></span>
+          <div class="ar-fields" id="ad-cover-img">
+            <button type="button" class="btn" id="ad-cover-pick">Выбрать картинку…</button>
+            <button type="button" class="btn ghost" id="ad-cover-clear" hidden>Убрать</button>
+            <span class="ar-hint" id="ad-cover-name" style="margin:0;">не выбрана — без склейки</span>
+            <img id="ad-cover-thumb" alt="" hidden style="max-height:72px; border-radius:8px;">
+          </div>
+          <div class="ar-fields" id="ad-splice-opts" hidden>
+            <label class="ar-hint" style="margin:0; display:flex; gap:8px; align-items:center;">Показывать
+              <input class="field-input" id="ad-splice-sec" type="number" min="1" max="30" step="1" value="4" style="max-width:80px;"> сек.</label>
+            ${opts.intro ? `<select class="field-input" id="ad-splice-pos" style="max-width:260px;"><option value="start">В самом начале, до интро</option><option value="after_intro">После интро</option></select>` : ""}
+          </div>
+          <p class="ar-hint ad-facts">${opts.intro ? `Интро тайтла: ${esc(opts.intro)}.` : "Интро: нет — соберём без него."} ${opts.watermark ? `Водяной знак: ${esc(opts.watermark)}.` : "Водяной знак: нет."}</p>
+        </div>
+        <aside class="ad-side">
+          <span class="ar-label">Где собирать <small>У себя быстрее: рендер на вашей видеокарте, а не на сервере</small></span>
+          <div class="ar-seg" id="ad-where">
+            <button type="button" class="on" data-where="server">На сервере</button>
+            <button type="button" data-where="local" id="ad-where-local" disabled title="Проверяю видеокарту…">У себя (видеокарта)</button>
+          </div>
+          <p class="ar-hint" id="ad-where-hint"></p>
+          <p class="ar-hint" id="ad-tools-status" hidden></p>
+          <label class="ar-row ad-pick ad-up-raw" id="ad-up-raw-row" hidden><input type="checkbox" id="ad-up-raw"><b>Загрузить и равку в отчёт после сборки</b>
+            <span class="ar-meta">видео с компьютера уйдёт на сервер отдельным файлом — это долго, зато исходник будет в отчёте</span></label>
+          <span class="ar-label">Качество и формат <button type="button" class="pf-link ad-label-link" id="ad-prof-edit">изменить свой профиль</button></span>
+          <select class="field-input" id="ad-profile">${opts.profiles.map(p => `<option value="${p.index}"${p.index === defaultProfile(opts.profiles) ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
+          <p class="ar-hint" id="ad-profile-desc"></p>
+          <div class="ad-est" id="ad-est"><span>Считаю примерный размер…</span></div>
+          <span class="ar-label">Название файла <small>Как будет называться готовый видеофайл</small></span>
+          <input class="field-input" id="ad-file-name" maxlength="80" placeholder="${esc(publicId)}" value="${esc(stemPick)}" autocomplete="off">
+          <p class="ar-hint" id="ad-file-name-hint"></p>
+          <details class="ad-to">
+            <summary><span class="ar-label" style="display:inline;">Кому ещё прислать</span> <span class="ad-to-sum" id="ad-to-sum">только мне</span></summary>
+            <p class="ar-hint" style="margin:6px 0;">Готовое видео всегда ложится в отчёт и приходит вам; отметьте, кому ещё прислать в личку.</p>
+            <div class="ar-list" id="ad-recipients">
+              ${people.map(p => `<label class="ar-row ad-pick"><input type="checkbox" data-ad-to="${p.telegram_id}" data-ad-name="${esc(p.name)}"${toPick.has(String(p.telegram_id)) ? " checked" : ""}><b>${esc(p.name)}</b></label>`).join("") || `<p class="ar-hint" style="margin:6px 0 0;">Других участников нет.</p>`}
+            </div>
+          </details>
+        </aside>
       </div>
-      <p class="ar-hint ad-sum" id="ad-sum"></p>
       <div class="sheet-actions">
+        <p class="ar-hint ad-sum" id="ad-sum"></p>
         <button class="btn" data-close>Отмена</button>
         ${can("posts.manage") ? `<button class="btn" id="ad-start-post" title="Соберёт видео и откроет редактор поста для канала — сразу ничего не публикуется">📣 Собрать и сделать пост</button>` : ""}
         <button class="btn primary" id="ad-start">🎬 Собрать финал</button>
       </div>`;
 
     const profileSel = sheet.querySelector("#ad-profile");
+    enhanceSelects(sheet, "#ad-profile");
+    const syncProfileLabel = () => { profileSel.value = profileSel.value; };
     const selVideo = () => { const c = sheet.querySelector('input[name="ad-video"]:checked'); return c ? c.value : ""; };
     const selSub = () => { const c = sheet.querySelector('input[name="ad-sub"]:checked'); return c ? c.value : "0"; };
     const audioBoxes = [...sheet.querySelectorAll("[data-ad-audio]")];
@@ -276,6 +286,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
         const mid = r ? Math.max(1, Math.round((r.low + r.high) / 2 / 60)) : null;
         o.textContent = x && x.low != null ? `${base} · ≈ ${fmtSize(Math.round((x.low + x.high) / 2))}${mid ? ` · ~${mid} мин` : ""}` : base;
       });
+      syncProfileLabel();
     }
     const EST_TRIES = 5;
     let estRun = 0;
@@ -434,16 +445,19 @@ export async function openAssembleDialog(publicId, ctx = {}) {
     syncWhere();
     const toolsLine = sheet.querySelector("#ad-tools-status");
     const checkTools = (force = false) => {
-      toolsLine.innerHTML = "Проверяю ffmpeg и видеокарту…";
+      toolsLine.textContent = "Проверяю ffmpeg и видеокарту…";
+      toolsLine.hidden = !force;
       localInfo = { ok: false, nvenc: false, pending: true };
       syncWhere();
-      const run = force ? prepareLocalRender(p => { toolsLine.textContent = p.label || "Скачиваю ffmpeg…"; }, true).then(st => ({ status: st, ok: !!st.ffmpeg_ok && !!(st.nvenc_h264 || st.nvenc_h265 || st.soft_h264 || st.soft_h265), nvenc: !!(st.nvenc_h264 || st.nvenc_h265) }))
-        : localRenderSupport(p => { toolsLine.textContent = p.label || "Скачиваю ffmpeg…"; });
+      const onProgress = p => { toolsLine.hidden = false; toolsLine.textContent = p.label || "Скачиваю ffmpeg…"; };
+      const run = force ? prepareLocalRender(onProgress, true).then(st => ({ status: st, ok: !!st.ffmpeg_ok && !!(st.nvenc_h264 || st.nvenc_h265 || st.soft_h264 || st.soft_h265), nvenc: !!(st.nvenc_h264 || st.nvenc_h265) }))
+        : localRenderSupport(onProgress);
       run.then(info => {
         localInfo = info;
         if (!wherePicked && info.ok) where = savedWhere === "server" ? "server" : savedWhere === "local" || info.nvenc ? "local" : "server";
-        localBtn.title = info.ok ? "" : "Не найден рабочий кодировщик";
+        localBtn.title = info.ok ? describeTools(info.status) : "Не найден рабочий кодировщик";
         toolsLine.textContent = describeTools(info.status);
+        toolsLine.hidden = info.ok;
         if (!info.ok) {
           const retry = document.createElement("button");
           retry.type = "button"; retry.className = "btn"; retry.style.marginLeft = "8px"; retry.textContent = "Проверить снова";
