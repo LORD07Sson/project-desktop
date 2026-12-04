@@ -1964,7 +1964,13 @@ init 999 python hide:
         v = re.sub(r'\s{2,}', u" ", TAGS.sub(u" ", v)).strip()
         return v or None
 
-    def scan_new(stack, visited, budget, env):
+    def block_key(block):
+        try:
+            return block[0].name
+        except Exception:
+            return id(block)
+
+    def scan_new(stack, visited, budget, env, keys=None):
         seen = renpy.game.persistent._seen_ever
         hub = nav_data().get("hub", {})
         while stack:
@@ -1972,15 +1978,26 @@ init 999 python hide:
             for node in block:
                 budget[0] -= 1
                 if budget[0] <= 0:
-                    return False
+                    return keys or False
+                unseen = None
                 if isinstance(node, ast.Say):
                     if node.name not in seen:
-                        return node.name
+                        unseen = node.name
                 elif isinstance(node, ast.Translate):
                     for inner in node.block or ():
                         if getattr(inner, "name", None) is not None and inner.name not in seen:
-                            return inner.name
-                elif isinstance(node, ast.If):
+                            unseen = inner.name
+                            break
+                if unseen is not None:
+                    if keys is None:
+                        return unseen
+                    keys.add(block_key(block))
+                    if len(keys) >= 60:
+                        return keys
+                    break
+                if isinstance(node, (ast.Say, ast.Translate)):
+                    continue
+                if isinstance(node, ast.If):
                     if any("random" in (c or "") for c, _b in node.entries):
                         break
                     sub = pick_branch(node.entries, env or {})
@@ -2025,14 +2042,14 @@ init 999 python hide:
                         break
                 elif isinstance(node, ast.Return):
                     break
-        return False
+        return keys or False
 
-    def label_new(name, budget, depth=3, env=None):
+    def label_new(name, budget, depth=3, env=None, keys=None):
         try:
             lab = script.lookup(name)
         except Exception:
             return False
-        return scan_new([(getattr(lab, "block", None) or [], depth, True)], set([name]), budget, env)
+        return scan_new([(getattr(lab, "block", None) or [], depth, True)], set([name]), budget, env, keys)
 
     def option_new(node, idx):
         try:
@@ -2044,17 +2061,36 @@ init 999 python hide:
     NEW_CACHE = {}
     NEW_BUDGET = 1200
 
+    def new_keys(name, obj=None):
+        keys = set()
+        label_new(name, [NEW_BUDGET], env={"obj_name": obj} if obj else None, keys=keys)
+        return frozenset(keys)
+
+    def visited_keys(name):
+        done = getattr(renpy.game.persistent, "_pd_visited", None) or {}
+        v = done.get(name)
+        return set(v) if isinstance(v, (list, set, frozenset)) else set()
+
     def is_new(name, obj=None):
-        key = (name, obj, len(renpy.game.persistent._seen_ever), int(_pd_time.time() // 3))
+        key = (name, obj, len(renpy.game.persistent._seen_ever), int(_pd_time.time() // 10))
         if key not in NEW_CACHE:
             if len(NEW_CACHE) > 3000:
                 NEW_CACHE.clear()
-            NEW_CACHE[key] = label_new(name, [NEW_BUDGET], env={"obj_name": obj} if obj else None)
+            NEW_CACHE[key] = new_keys(name, obj)
         found = NEW_CACHE[key]
         if not found:
             return False
-        done = getattr(renpy.game.persistent, "_pd_visited", None) or {}
-        return done.get(name) != found
+        return bool(found - visited_keys(name))
+
+    def drop_new_cache():
+        NEW_CACHE.clear()
+        WHERE["rows"] = None
+        NAV_ROWS["rows"] = None
+
+    try:
+        config.start_interact_callbacks.append(drop_new_cache)
+    except Exception:
+        pass
 
     def remember_visit(name, abnormal=False):
         try:
@@ -2063,15 +2099,20 @@ init 999 python hide:
             sc = nav_data().get("hub", {}).get(name)
             if sc:
                 LAST_HUB[0] = sc
-            found = label_new(name, [NEW_BUDGET])
+            found = new_keys(name)
             if not found:
                 return
+            old = visited_keys(name)
+            if found <= old:
+                return
+            merged = old | found
+            if len(merged) > 300:
+                merged = set(found)
             p = renpy.game.persistent
             if getattr(p, "_pd_visited", None) is None:
                 p._pd_visited = {}
-            if p._pd_visited.get(name) != found:
-                p._pd_visited[name] = found
-                NEW_CACHE.clear()
+            p._pd_visited[name] = list(merged)
+            NEW_CACHE.clear()
         except Exception:
             pass
 
@@ -2376,6 +2417,62 @@ init 999 python hide:
         WHERE.update(t=time.time(), rows=rows, seen=seen_n, here=here)
         return rows
 
+    def screen_alive(sd):
+        if sd is None:
+            return True
+        if getattr(sd, "phase", None) in (3, 4):
+            return False
+        try:
+            return renpy.get_screen(sd.tag or sd.screen_name[0], layer=sd.layer) is sd
+        except Exception:
+            return True
+
+    BOX_CACHE = {}
+
+    def opaque_box(widget):
+        kids = getattr(widget, "state_children", None)
+        img = kids.get("idle_") if hasattr(kids, "get") else None
+        for _i in range(3):
+            if isinstance(img, renpy.display.image.ImageReference):
+                img = renpy.display.image.images.get(img.name)
+            else:
+                break
+        fn = getattr(img, "filename", None)
+        if not isinstance(fn, (text_type, str)) or not hasattr(img, "load"):
+            return None
+        if fn not in BOX_CACHE:
+            BOX_CACHE[fn] = None
+            try:
+                surf = img.load()
+                sw, sh = surf.get_size()
+                sx, sy = max(1, sw // 48), max(1, sh // 48)
+                cols = {}
+                for y in range(0, sh, sy):
+                    for x in range(0, sw, sx):
+                        if surf.get_at((x, y))[3] > 40:
+                            cols.setdefault(x, []).append(y)
+                if cols:
+                    n = sum(len(v) for v in cols.values())
+                    cx = sum(x * len(v) for x, v in cols.items()) / float(n)
+                    near = [y for x, v in cols.items() if abs(x - cx) <= sw * 0.12 for y in v]
+                    ty = min(near) if near else min(min(v) for v in cols.values())
+                    cy = sum(y for v in cols.values() for y in v) / float(n)
+                    BOX_CACHE[fn] = (sw, sh, cx, ty + (cy - ty) * 0.3)
+            except Exception:
+                BOX_CACHE[fn] = None
+        return BOX_CACHE[fn]
+
+    def mark_pos(f):
+        x, y = f.x + f.w - 22, f.y + 2
+        box = opaque_box(f.widget)
+        if box:
+            sw, sh, cx, ty = box
+            x = f.x + cx * float(f.w) / sw - 11
+            y = f.y + ty * float(f.h) / sh - 11
+            x = max(f.x, min(x, f.x + f.w - 22))
+            y = max(f.y, min(y, f.y + f.h - 22))
+        return int(x), int(y)
+
     class NewMarks(renpy.Displayable):
         def __init__(self):
             super(NewMarks, self).__init__()
@@ -2388,6 +2485,13 @@ init 999 python hide:
             r = renpy.Render(width, height)
             if opt("pd_where_off"):
                 return r
+            renpy.redraw(self, 0.1)
+            try:
+                iface = renpy.game.interface
+                if getattr(iface, "ongoing_transition", None) or getattr(iface, "transition", None):
+                    return r
+            except Exception:
+                pass
             try:
                 fl = renpy.display.focus.focus_list
             except Exception:
@@ -2395,16 +2499,15 @@ init 999 python hide:
             dot = None
             for f in fl:
                 try:
-                    if f.x is None or f.w is None:
+                    if f.x is None or f.w is None or not screen_alive(getattr(f, "screen", None)):
                         continue
                     lbl = action_label(getattr(f.widget, "action", None))
                     if lbl and is_new(lbl):
                         if dot is None:
                             dot = renpy.render(self.dot, width, height, st, at)
-                        r.blit(dot, (int(f.x + f.w - 22), int(f.y + 2)))
+                        r.blit(dot, mark_pos(f))
                 except Exception:
                     continue
-            renpy.redraw(self, 0.5)
             return r
 
     store._pd_new_marks = NewMarks()
