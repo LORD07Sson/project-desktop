@@ -1,12 +1,31 @@
 
 import { apiGet, apiPost, apiUpload, openSheet, dismissSheet, toast } from "./api.js";
-import { esc } from "./utils.js";
+import { esc, plural } from "./utils.js";
 import { can } from "./state.js";
 import { getLocalVideo } from "./local-video.js";
 import { localRenderSupport, prepareLocalRender, describeTools } from "./local-render.js";
+import { isFinalFile } from "./report-overview-core.js";
 
 const LAST_PROFILE_KEY = "project-assemble-profile";
 const LAST_WHERE_KEY = "project-assemble-where";
+const TITLE_MEMORY_KEY = "project-assemble-title:";
+const fmtSize = n => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} ГБ` : n >= 1048576 ? `${Math.round(n / 1048576)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
+const namePattern = name => String(name || "").toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+const shortName = (s, n = 36) => { s = String(s || ""); return s.length > n ? `${s.slice(0, n - 13)}…${s.slice(-12)}` : s; };
+function readTitleMemory(titleId) {
+  if (!titleId) return null;
+  try { return JSON.parse(localStorage.getItem(TITLE_MEMORY_KEY + titleId) || "null"); } catch (_) { return null; }
+}
+function writeTitleMemory(titleId, memo) {
+  if (!titleId) return;
+  try { localStorage.setItem(TITLE_MEMORY_KEY + titleId, JSON.stringify(memo)); } catch (_) { }
+}
+function stemTemplate(stem, episode) {
+  if (!stem || !episode) return null;
+  const runs = [...stem.matchAll(/\d+/g)].filter(m => Number(m[0]) === episode);
+  const hit = runs[runs.length - 1];
+  return hit ? { pre: stem.slice(0, hit.index), post: stem.slice(hit.index + hit[0].length), pad: hit[0].length } : null;
+}
 function defaultProfile(profiles) {
   let last = null;
   try { last = JSON.parse(localStorage.getItem(LAST_PROFILE_KEY) || "null"); } catch (_) { }
@@ -19,12 +38,15 @@ function rememberProfile(p) {
   try { if (p) localStorage.setItem(LAST_PROFILE_KEY, JSON.stringify({ name: p.name })); } catch (_) { }
 }
 
-export async function openAssembleDialog(publicId) {
+export async function openAssembleDialog(publicId, ctx = {}) {
   const overlay = openSheet(`<h2>Собрать финал</h2><div class="no-assignee">Загружаю файлы отчёта…</div>`);
   const sheet = overlay.querySelector(".sheet");
-  let opts;
+  let opts, reportFiles;
   try {
-    opts = await apiGet(`/report/${publicId}/assemble-options`);
+    [opts, reportFiles] = await Promise.all([
+      apiGet(`/report/${publicId}/assemble-options`),
+      apiGet(`/report/${publicId}/files`).then(r => r.files || []).catch(() => []),
+    ]);
   } catch (e) {
     sheet.innerHTML = `<h2>Собрать финал</h2><div class="bc-warn">Не удалось загрузить: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
     sheet.querySelector("[data-close]").addEventListener("click", () => dismissSheet(overlay));
@@ -35,9 +57,54 @@ export async function openAssembleDialog(publicId) {
   const hasLocalVideo = !!localVideo && localVideo.state !== "lost";
   if (hasLocalVideo && opts.missing) opts.missing = opts.missing.filter(m => !/видео/i.test(m));
 
+  const fileById = new Map(reportFiles.map(f => [f.id, f]));
+  const rolesByTg = new Map();
+  for (const s of ctx.pipeline || []) {
+    if (!s.telegram_id || !s.role) continue;
+    const list = rolesByTg.get(String(s.telegram_id)) || [];
+    if (!list.includes(s.role)) list.push(s.role);
+    rolesByTg.set(String(s.telegram_id), list);
+  }
+  const byOf = id => (fileById.get(id) || {}).uploaded_by || null;
+  const fileMeta = (id, lead = []) => {
+    const f = fileById.get(id) || {};
+    const by = f.uploaded_by;
+    const roles = by ? rolesByTg.get(String(by.telegram_id)) || [] : [];
+    return [...lead, f.version > 1 ? `v${f.version}` : "", by && by.name, roles.join(", "), f.file_size ? fmtSize(f.file_size) : ""].filter(Boolean).join(" · ");
+  };
+  const videos = opts.videos.map(v => ({ ...v, final: isFinalFile(fileById.get(v.id) || { file_name: v.name }) }));
+  const videoList = [...videos.filter(v => !v.final), ...videos.filter(v => v.final)];
+  const videoPick = hasLocalVideo ? "local" : String((videoList[0] || {}).id || "");
+
+  const episode = Number(ctx.episode) || null;
+  const memo = readTitleMemory(ctx.titleId);
+  const restored = [];
+  let subPick = opts.subs.length ? String(opts.subs[0].id) : "0";
+  if (memo && memo.sub && opts.subs.length) {
+    const hit = memo.sub === "none" ? "0" : (opts.subs.find(s => namePattern(s.name) === memo.sub) || {}).id;
+    if (hit != null) { subPick = String(hit); restored.push("субтитры"); }
+  }
+  const audioPick = new Set();
+  for (const t of (memo && Array.isArray(memo.tracks) ? memo.tracks : [])) {
+    let hits = opts.audios.filter(a => namePattern(a.name) === t.pattern).slice(-1);
+    if (!hits.length && t.by) hits = opts.audios.filter(a => String((byOf(a.id) || {}).telegram_id || "") === String(t.by)).slice(-1);
+    hits.forEach(a => audioPick.add(a.id));
+  }
+  if (audioPick.size) restored.push("дорожки");
+  const lastFinal = reportFiles.filter(isFinalFile).sort((a, b) => b.id - a.id)[0];
+  let stemPick = "";
+  if (lastFinal) stemPick = String(lastFinal.file_name || "").replace(/\.[^.]+$/, "");
+  else if (memo && memo.stem && episode) {
+    stemPick = `${memo.stem.pre}${String(episode).padStart(memo.stem.pad, "0")}${memo.stem.post}`;
+    restored.push("имя файла");
+  }
+  const people = opts.people || [];
+  const toPick = new Set((memo && Array.isArray(memo.send_to) ? memo.send_to : []).map(String).filter(id => people.some(p => String(p.telegram_id) === id)));
+  if (toPick.size) restored.push("кому прислать");
+
   return new Promise(resolve => {
-    let mode = "replace";
-    
+    let mode = memo && memo.mode === "mix" && audioPick.size ? "mix" : "replace";
+    let where = "server";
     let coverImage = null;
     const finish = started => { resolve(started); dismissSheet(overlay); };
     overlay.addEventListener("sheet-dismissed", () => resolve(false));
@@ -50,48 +117,43 @@ export async function openAssembleDialog(publicId) {
       return;
     }
 
-    const radios = (name, items, label) => `
-      <span class="ar-label">${label}</span>
-      <div class="ar-list">${items.map((f, i) => `
-        <label class="ar-row ad-pick"><input type="radio" name="${name}" value="${f.id}" ${i === 0 ? "checked" : ""}>
-          <b>${esc(f.name)}</b>${f.version ? `<span class="ar-meta">v${f.version}</span>` : ""}</label>`).join("")}</div>`;
-
+    const metaSpan = text => (text ? `<span class="ar-meta">${esc(text)}</span>` : "");
     const localRow = () => {
       if (!hasLocalVideo) return "";
       const pct = Math.round((localVideo.progress || 0) * 100);
       const meta = localVideo.state === "downloading" ? `качается: ${pct}% — сборка подождёт` : "на этом компьютере, на сервер не загружается";
       return `<label class="ar-row ad-pick"><input type="radio" name="ad-video" value="local" checked>
-          <b>💻 ${esc(localVideo.name)}</b><span class="ar-meta">${esc(meta)}</span></label>`;
+          <b>💻 ${esc(localVideo.name)}</b>${metaSpan(meta)}</label>`;
     };
-    const videoPicker = () => {
-      if (!hasLocalVideo) return radios("ad-video", opts.videos, "Видео");
-      return `<span class="ar-label">Видео</span><div class="ar-list">${localRow()}${opts.videos.map(f => `
-        <label class="ar-row ad-pick"><input type="radio" name="ad-video" value="${f.id}">
-          <b>${esc(f.name)}</b>${f.version ? `<span class="ar-meta">v${f.version}</span>` : ""}</label>`).join("")}</div>`;
-    };
+    const videoPicker = () => `<span class="ar-label">Видео <small>— исходник серии; готовые финалы прошлых сборок внизу</small></span>
+      <div class="ar-list">${localRow()}${videoList.map(f => `
+        <label class="ar-row ad-pick"><input type="radio" name="ad-video" value="${f.id}"${String(f.id) === videoPick ? " checked" : ""}>
+          <b>${esc(f.name)}</b>${metaSpan(fileMeta(f.id, [f.final ? "готовый финал" : ""]))}</label>`).join("")}</div>
+      <div class="bc-warn ad-warn" id="ad-final-warn" hidden>Это готовый финал прошлой сборки: всё, что в него уже вшито (субтитры, интро, логотип), ляжет второй раз. Для пересборки выберите исходное видео${videoList.some(f => !f.final) ? " выше" : " — прикрепите его к отчёту"}.</div>`;
 
     sheet.classList.add("ad-sheet");
     sheet.innerHTML = `
       <h2>Собрать финал</h2>
       <div class="ad-body">
+        ${restored.length ? `<p class="ar-hint ad-memo">Как в прошлый раз для этого тайтла: ${esc(restored.join(", "))}. Проверьте и поменяйте, если нужно.</p>` : ""}
         ${videoPicker()}
         <span class="ar-label">Субтитры <small>— вшиваются в картинку, будут видны всегда</small></span>
         <div class="ar-list">
-          ${opts.subs.map((f, i) => `
-          <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="${f.id}" ${i === 0 ? "checked" : ""}>
-            <b>${esc(f.name)}</b>${f.version ? `<span class="ar-meta">v${f.version}</span>` : ""}</label>`).join("")}
-          <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="0" ${opts.subs.length ? "" : "checked"}><b>Без субтитров</b>
+          ${opts.subs.map(f => `
+          <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="${f.id}"${String(f.id) === subPick ? " checked" : ""}>
+            <b>${esc(f.name)}</b>${metaSpan(f.id < 0 ? "из равок серии" : fileMeta(f.id))}</label>`).join("")}
+          <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="0"${subPick === "0" ? " checked" : ""}><b>Без субтитров</b>
             <span class="ar-meta">${opts.subs.length ? "видео без субтитров" : "файла субтитров в отчёте нет — видео будет без них"}</span></label>
         </div>
         <p class="ar-hint">Что будет с оригиналом: из mkv всегда убираются его встроенные субтитры, шрифты, главы и названия дорожек — остаётся одна видеодорожка и одна звуковая. Потом в картинку вшиваются выбранные вами субтитры (или ничего, если не выбрали). Субтитры и надписи, которые уже «выжжены» в само изображение оригинала, убрать нельзя.</p>
         ${opts.audios.length ? `
-        <span class="ar-label">Дорожки даббера <small>— отметьте нужные, звучат вместе</small></span>
+        <span class="ar-label">Дорожки <small>— отметьте нужные, звучат вместе</small>${opts.audios.length > 1 ? `<button type="button" class="pf-link ad-label-link" id="ad-audio-all">отметить все</button>` : ""}</span>
         <div class="ar-list">${opts.audios.map(a => `
-          <label class="ar-row ad-pick"><input type="checkbox" data-ad-audio="${a.id}"><b>${a.archive ? "📦 " : ""}${esc(a.name)}</b>${a.archive ? `<span class="ar-meta">архив — возьму все звуковые файлы внутри</span>` : ""}</label>`).join("")}</div>
-        <div class="ar-seg" id="ad-mode" hidden>
-          <button type="button" data-v="replace" class="on">Заменить оригинал<small>слышна только дорожка</small></button>
-          <button type="button" data-v="mix">Смешать с оригиналом<small>оба звука вместе</small></button>
-        </div>` : `<p class="ar-hint" style="margin:10px 0 0;">Своей озвучки в отчёте нет — звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками (раздел «Файлы») — они появятся здесь.</p>`}
+          <label class="ar-row ad-pick"><input type="checkbox" data-ad-audio="${a.id}"${audioPick.has(a.id) ? " checked" : ""}><b>${a.archive ? "📦 " : ""}${esc(a.name)}</b>${metaSpan(fileMeta(a.id, [a.archive ? "архив — возьму все звуковые файлы внутри" : ""]))}</label>`).join("")}</div>
+        <div class="ar-seg" id="ad-mode"${audioPick.size ? "" : " hidden"}>
+          <button type="button" data-v="replace"${mode === "replace" ? ' class="on"' : ""}>Заменить оригинал<small>слышна только дорожка</small></button>
+          <button type="button" data-v="mix"${mode === "mix" ? ' class="on"' : ""}>Смешать с оригиналом<small>оба звука вместе</small></button>
+        </div>` :`<p class="ar-hint" style="margin:10px 0 0;">Своей озвучки в отчёте нет — звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками (раздел «Файлы») — они появятся здесь.</p>`}
         <span class="ar-label">Где собирать <small>— у себя быстрее: рендер на вашей видеокарте, а не на сервере</small></span>
         <div class="ar-seg" id="ad-where">
           <button type="button" class="on" data-where="server">На сервере</button>
@@ -99,12 +161,12 @@ export async function openAssembleDialog(publicId) {
         </div>
         <p class="ar-hint" id="ad-where-hint"></p>
         <p class="ar-hint" id="ad-tools-status">Проверяю ffmpeg и видеокарту…</p>
-        <span class="ar-label">Качество и формат <button type="button" class="pf-link ad-prof-edit" id="ad-prof-edit">изменить свой профиль</button></span>
+        <span class="ar-label">Качество и формат <button type="button" class="pf-link ad-label-link" id="ad-prof-edit">изменить свой профиль</button></span>
         <select class="field-input" id="ad-profile">${opts.profiles.map(p => `<option value="${p.index}"${p.index === defaultProfile(opts.profiles) ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
         <p class="ar-hint" id="ad-profile-desc"></p>
         <div class="ad-est" id="ad-est"><span>Считаю примерный размер…</span></div>
         <span class="ar-label">Название файла <small>— как будет называться готовый видеофайл</small></span>
-        <input class="field-input" id="ad-file-name" maxlength="80" placeholder="${esc(publicId)}" autocomplete="off">
+        <input class="field-input" id="ad-file-name" maxlength="80" placeholder="${esc(publicId)}" value="${esc(stemPick)}" autocomplete="off">
         <p class="ar-hint" id="ad-file-name-hint" style="margin:6px 0 0;"></p>
         <span class="ar-label">Склейка — картинка в начале видео <small>— как карточка с титрами у студии; её кадр станет и превью в Telegram</small></span>
         <div class="ar-fields" id="ad-cover-img">
@@ -124,36 +186,63 @@ export async function openAssembleDialog(publicId) {
           <summary><span class="ar-label" style="display:inline;">Кому ещё прислать</span> <span class="ad-to-sum" id="ad-to-sum">только мне</span></summary>
           <p class="ar-hint" style="margin:6px 0;">Готовое видео всегда ложится в отчёт и приходит вам; отметьте, кому ещё прислать в личку.</p>
           <div class="ar-list" id="ad-recipients">
-            ${(opts.people || []).map(p => `<label class="ar-row ad-pick"><input type="checkbox" data-ad-to="${p.telegram_id}" data-ad-name="${esc(p.name)}"><b>${esc(p.name)}</b></label>`).join("") || `<p class="ar-hint" style="margin:6px 0 0;">Других участников нет.</p>`}
+            ${people.map(p => `<label class="ar-row ad-pick"><input type="checkbox" data-ad-to="${p.telegram_id}" data-ad-name="${esc(p.name)}"${toPick.has(String(p.telegram_id)) ? " checked" : ""}><b>${esc(p.name)}</b></label>`).join("") || `<p class="ar-hint" style="margin:6px 0 0;">Других участников нет.</p>`}
           </div>
         </details>
         <p class="ar-hint">${opts.intro ? `Интро тайтла: ${esc(opts.intro)}.` : "Интро: нет — соберём без него."} ${opts.watermark ? `Водяной знак: ${esc(opts.watermark)}.` : "Водяной знак: нет."}</p>
       </div>
+      <p class="ar-hint ad-sum" id="ad-sum"></p>
       <div class="sheet-actions">
         <button class="btn" data-close>Отмена</button>
         ${can("posts.manage") ? `<button class="btn" id="ad-start-post" title="Соберёт видео и откроет редактор поста для канала — сразу ничего не публикуется">📣 Собрать и сделать пост</button>` : ""}
         <button class="btn primary" id="ad-start">🎬 Собрать финал</button>
       </div>`;
 
+    const profileSel = sheet.querySelector("#ad-profile");
+    const selVideo = () => { const c = sheet.querySelector('input[name="ad-video"]:checked'); return c ? c.value : ""; };
+    const selSub = () => { const c = sheet.querySelector('input[name="ad-sub"]:checked'); return c ? c.value : "0"; };
+    const audioBoxes = [...sheet.querySelectorAll("[data-ad-audio]")];
     const nameInput = sheet.querySelector("#ad-file-name");
     const nameHint = sheet.querySelector("#ad-file-name-hint");
     const cleanStem = raw => String(raw || "").replace(/[\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/^[ .]+|[ .]+$/g, "").slice(0, 80);
+    const outName = () => {
+      const p = opts.profiles.find(x => String(x.index) === profileSel.value);
+      return `${cleanStem(nameInput.value) || publicId}.${/mkv/i.test(p && p.desc || "") ? "mkv" : "mp4"}`;
+    };
+    const sumEl = sheet.querySelector("#ad-sum");
+    const paintSum = () => {
+      const v = selVideo();
+      const video = v === "local" ? localVideo && localVideo.name : (videoList.find(f => String(f.id) === v) || {}).name;
+      const sub = (opts.subs.find(f => String(f.id) === selSub()) || {}).name;
+      const n = audioBoxes.filter(c => c.checked).length;
+      const parts = [esc(shortName(video || "видео")), sub ? esc(shortName(sub)) : "без субтитров",
+        n ? `${n} ${plural(n, "дорожка", "дорожки", "дорожек")} ${mode === "mix" ? "вместе с оригиналом" : "вместо оригинала"}` : "звук из видео"];
+      if (opts.intro) parts.push("интро");
+      if (coverImage) parts.push("склейка");
+      if (opts.watermark) parts.push("логотип");
+      sumEl.innerHTML = `${parts.join(" + ")} → <b>${esc(outName())}</b>, ${where === "local" ? "у себя" : "на сервере"}`;
+    };
     const paintName = () => {
-      const p = opts.profiles.find(x => String(x.index) === sheet.querySelector("#ad-profile").value);
-      const ext = /mkv/i.test(p && p.desc || "") ? "mkv" : "mp4";
-      nameHint.textContent = `Получится: ${cleanStem(nameInput.value) || publicId}.${ext}`;
+      const name = outName();
+      const type = name.endsWith(".mkv") ? "document" : "video";
+      const top = reportFiles.filter(f => f.file_type === type && f.file_name === name).reduce((m, f) => Math.max(m, Number(f.version) || 1), 0);
+      nameHint.textContent = top ? `Получится: ${name} — такой файл в отчёте уже есть (v${top}), сборка ляжет его новой версией v${top + 1}.` : `Получится: ${name}`;
+      paintSum();
     };
     nameInput.addEventListener("input", paintName);
-    sheet.querySelector("#ad-profile").addEventListener("change", paintName);
+    profileSel.addEventListener("change", paintName);
     paintName();
+    const finalWarn = sheet.querySelector("#ad-final-warn");
+    const syncFinalWarn = () => { finalWarn.hidden = !videoList.some(f => f.final && String(f.id) === selVideo()); };
+    syncFinalWarn();
+    sheet.querySelectorAll('input[name="ad-video"]').forEach(r => r.addEventListener("change", syncFinalWarn));
+    sheet.querySelectorAll('input[name="ad-sub"]').forEach(r => r.addEventListener("change", paintSum));
     const descEl = sheet.querySelector("#ad-profile-desc");
-    const profileSel = sheet.querySelector("#ad-profile");
     const refreshDesc = () => { descEl.textContent = (opts.profiles.find(p => String(p.index) === profileSel.value) || {}).desc || ""; };
     profileSel.addEventListener("change", () => { refreshDesc(); paintEstimate(); });
     refreshDesc();
 
     const estBox = sheet.querySelector("#ad-est");
-    const fmtSize = n => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} ГБ` : `${Math.round(n / 1048576)} МБ`);
     const fmtDur = sec => { sec = Math.round(sec || 0); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
     let estimate = null;
     function renderRange(e) {
@@ -188,7 +277,6 @@ export async function openAssembleDialog(publicId) {
         o.textContent = x && x.low != null ? `${base} · ≈ ${fmtSize(Math.round((x.low + x.high) / 2))}${mid ? ` · ~${mid} мин` : ""}` : base;
       });
     }
-    const selVideo = () => { const c = sheet.querySelector('input[name="ad-video"]:checked'); return c ? c.value : ""; };
     const EST_TRIES = 5;
     let estRun = 0;
     async function loadEstimate() {
@@ -228,12 +316,24 @@ export async function openAssembleDialog(publicId) {
     loadEstimate();
 
     const modeBox = sheet.querySelector("#ad-mode");
-    const syncMode = () => { if (modeBox) modeBox.hidden = !sheet.querySelector("[data-ad-audio]:checked"); };
-    sheet.querySelectorAll("[data-ad-audio]").forEach(c => c.addEventListener("change", syncMode));
+    const allBtn = sheet.querySelector("#ad-audio-all");
+    const syncMode = () => {
+      if (modeBox) modeBox.hidden = !audioBoxes.some(c => c.checked);
+      if (allBtn) allBtn.textContent = audioBoxes.every(c => c.checked) ? "снять все" : "отметить все";
+    };
+    audioBoxes.forEach(c => c.addEventListener("change", syncMode));
+    syncMode();
     modeBox?.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
       mode = b.dataset.v;
       modeBox.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+      paintSum();
     }));
+    allBtn?.addEventListener("click", () => {
+      const on = !audioBoxes.every(c => c.checked);
+      audioBoxes.forEach(c => { c.checked = on; });
+      syncMode();
+      syncWhere();
+    });
 
     sheet.querySelector("#ad-cover-pick").addEventListener("click", () => {
       const input = document.createElement("input");
@@ -278,6 +378,7 @@ export async function openAssembleDialog(publicId) {
       toSum.textContent = names.length ? `мне и ${names.length > 2 ? `ещё ${names.length}` : names.join(", ")}` : "только мне";
     };
     sheet.querySelectorAll("[data-ad-to]").forEach(c => c.addEventListener("change", paintTo));
+    paintTo();
 
     sheet.querySelector("#ad-prof-edit").addEventListener("click", () => {
       document.getElementById("open-settings")?.click();
@@ -304,7 +405,6 @@ export async function openAssembleDialog(publicId) {
       } catch (_) { }
     }
 
-    let where = "server";
     let wherePicked = false;
     const savedWhere = (() => { try { return localStorage.getItem(LAST_WHERE_KEY); } catch (_) { return null; } })();
     let localInfo = { ok: false, nvenc: false, pending: true };
@@ -326,6 +426,7 @@ export async function openAssembleDialog(publicId) {
         : !localInfo.ok ? "Сборка у себя недоступна: не нашёлся ffmpeg или рабочий кодировщик (нужна видеокарта NVIDIA). Детали — строкой ниже."
         : where === "local" ? `Рендер пойдёт на этом компьютере (${localInfo.nvenc ? "видеокарта NVIDIA, NVENC" : "процессор"}). Всё то же, что на сервере: интро, склейка, озвучка, логотип. Файлы скачаются с сервера, готовое видео бот отправит в Telegram и прикрепит к отчёту.`
         : "Рендер пойдёт на сервере (2 ядра процессора).";
+      paintSum();
     };
     sheet.querySelectorAll("#ad-where button").forEach(b => b.addEventListener("click", () => { if (!b.disabled) { where = b.dataset.where; wherePicked = true; syncWhere(); } }));
     sheet.querySelectorAll("[data-ad-audio]").forEach(c => c.addEventListener("change", syncWhere));
@@ -354,10 +455,27 @@ export async function openAssembleDialog(publicId) {
     };
     checkTools();
 
+    const rememberTitle = () => {
+      const sub = opts.subs.find(f => String(f.id) === selSub());
+      writeTitleMemory(ctx.titleId, {
+        sub: opts.subs.length ? (sub ? namePattern(sub.name) : "none") : (memo && memo.sub) || null,
+        tracks: opts.audios.length
+          ? audioBoxes.filter(c => c.checked).map(c => {
+            const id = Number(c.dataset.adAudio);
+            return { pattern: namePattern((opts.audios.find(a => a.id === id) || {}).name), by: (byOf(id) || {}).telegram_id || null };
+          })
+          : (memo && memo.tracks) || [],
+        mode: opts.audios.length ? mode : (memo && memo.mode) || "replace",
+        stem: stemTemplate(cleanStem(nameInput.value), episode) || (memo && memo.stem) || null,
+        send_to: [...sheet.querySelectorAll("[data-ad-to]:checked")].map(c => Number(c.dataset.adTo)),
+      });
+    };
+
     const startBtns = () => sheet.querySelectorAll("#ad-start, #ad-start-post");
     const start = async (withPost) => {
       startBtns().forEach(b => { b.disabled = true; });
       rememberProfile(opts.profiles.find(p => String(p.index) === profileSel.value));
+      rememberTitle();
       if (selVideo() !== "local") { try { localStorage.setItem(LAST_WHERE_KEY, where); } catch (_) { } }
       try {
         const body = {
@@ -369,9 +487,9 @@ export async function openAssembleDialog(publicId) {
             position: sheet.querySelector("#ad-splice-pos") ? sheet.querySelector("#ad-splice-pos").value : "start",
           } : null,
           video: selVideo() === "local" ? "local" : Number(selVideo()),
-          sub: Number(sheet.querySelector('input[name="ad-sub"]:checked').value) || null,
+          sub: Number(selSub()) || null,
           inscription: null,
-          audios: [...sheet.querySelectorAll("[data-ad-audio]:checked")].map(c => Number(c.dataset.adAudio)),
+          audios: audioBoxes.filter(c => c.checked).map(c => Number(c.dataset.adAudio)),
           mode,
           profile: Number(profileSel.value),
           send_to: [...sheet.querySelectorAll("[data-ad-to]:checked")].map(c => Number(c.dataset.adTo)),

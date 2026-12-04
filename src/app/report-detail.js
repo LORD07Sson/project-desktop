@@ -978,7 +978,11 @@ export async function openReportDetail(publicId) {
       btn.disabled = true;
       try {
         const { openAssembleDialog } = await import("./assemble-dialog.js");
-        const started = await openAssembleDialog(publicId);
+        const started = await openAssembleDialog(publicId, {
+          titleId: detail.title_id,
+          episode: Number(detail.episode) || Number((seriesParts(detail).ep.match(/\d+/) || [])[0]) || null,
+          pipeline: detail.pipeline || [],
+        });
         if (!started) return;
         track("action", started.local ? "assemble.start_local" : "assemble.start_server", publicId);
         if (started.local) {
