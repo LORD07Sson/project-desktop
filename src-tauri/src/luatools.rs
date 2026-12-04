@@ -650,6 +650,7 @@ pub struct RenpyHintsState {
     pub status: String,
     pub menus: Option<u32>,
     pub choices: Option<u32>,
+    pub places: Option<u32>,
 }
 
 const RENPY_HINTS_PREFIX: &str = "zz_pd_choice_hints.";
@@ -749,7 +750,7 @@ fn renpy_enable(app: &tauri::AppHandle, game: &Path, enable: bool) -> Result<(),
 #[tauri::command]
 pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsState {
     let Some(game) = renpy_game_dir(app_id) else {
-        return RenpyHintsState { renpy: false, enabled: false, version: None, supported: false, status: "off".into(), menus: None, choices: None };
+        return RenpyHintsState { renpy: false, enabled: false, version: None, supported: false, status: "off".into(), menus: None, choices: None, places: None };
     };
     let root = game.parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let ver = renpy_engine_version(&root);
@@ -778,13 +779,15 @@ pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsSta
             "pending"
         }
     };
-    let (mut menus, mut choices) = (None, None);
+    let (mut menus, mut choices, mut places) = (None, None, None);
     if let Ok(text) = std::fs::read_to_string(game.join(RENPY_HINTS_STATUS)) {
         for tok in text.split_whitespace() {
             if let Some(v) = tok.strip_prefix("menus=") {
                 menus = v.parse().ok();
             } else if let Some(v) = tok.strip_prefix("choices=") {
                 choices = v.parse().ok();
+            } else if let Some(v) = tok.strip_prefix("places=") {
+                places = v.parse().ok();
             }
         }
     }
@@ -796,6 +799,7 @@ pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsSta
         status: status.into(),
         menus,
         choices,
+        places,
     }
 }
 

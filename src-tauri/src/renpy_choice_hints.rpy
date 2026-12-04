@@ -24,7 +24,19 @@ init 999 python hide:
     NUM = re.compile(r'^\d+(?:\.\d+)?$')
     NUM_ANY = re.compile(r'^-?\d+(?:\.\d+)?$')
     STR_LIT = re.compile(r'^(["\']).*\1$')
-    BAD = re.compile(r'(?:^|_)(dead|death|game_?over|bad_?end|lose)(?:_|$)', re.I)
+    BAD = re.compile(r'(?:^|_)(dead|death|game_?over|bad_?end|lose|umira\w*|umer\w*|smert\w*|gibel\w*|pogib\w*)(?:_|$)', re.I)
+    FIGHT = re.compile(r'(?:^|_)(fight|battle|combat|duel|boj|bitva|srazhenie|draka)(?:_|\d|$)', re.I)
+    FIGHT_WORD = u"бой"
+    FIGHT_COLOR = u"#f0a35e"
+    ITEM_CALL = re.compile(r'\b(add|give|get|gain|remove|take|del|delete|lose|use)_items?\s*\(\s*([A-Za-z_][\w\.]*)\s*(?:,\s*(\d+))?', re.I)
+    ITEM_LIST = re.compile(r'\b(?:inventory|inv|backpack|bag)\.(append|add|remove|discard)\(\s*([A-Za-z_][\w\.]*)\s*(?:,\s*(\d+))?', re.I)
+    ITEM_WORD = u"предмет"
+    QUEST_LIST = re.compile(r'\b(?:\w*quests?\w*|journal\w*)\.(append|insert|add|remove)\s*\((.*)$', re.I)
+    QUEST_NAME = re.compile(r'["\'](?:name|title)["\']\s*:\s*(["\'])(.+?)\1')
+    QUEST_NEW_WORD = u"новый квест"
+    PURE_CALL = re.compile(r'^[A-Za-z_][\w\.]*\.(?:mod\w*|calc\w*|get\w*|scale\w*|adjust\w*)\(\s*-?\d+(?:\.\d+)?\s*\)$')
+    NEW_WORD = u"новое"
+    NEW_COLOR = u"#ffd23f"
     MONEY = re.compile(r'\b(give|add|gain|take|spend|remove|pay)_?(money|gold|coins?)\s*\(\s*(\d+)', re.I)
     SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest|^v\d+s\d+|^ep?\d+|^ch\d+|progress|once$|^profit|\d|count|visited|^days?$|meter_?value|amount$|^temp)', re.I)
     # points["alexa"] += 1 / stats.love -= 2
@@ -628,6 +640,50 @@ init 999 python hide:
                 return v if len(v) <= 40 else v[:38] + u"…"
         return None
 
+    def item_name(var):
+        obj = resolve(var)[2]
+        if obj is None or isinstance(obj, (int, float, bool)):
+            return None
+        if isinstance(obj, (text_type, str)):
+            cands = [obj]
+        else:
+            cands = []
+            for attr in ("name", "title", "caption", "label", "display_name"):
+                try:
+                    cands.append(getattr(obj, attr, None))
+                except Exception:
+                    pass
+        for v in cands:
+            if isinstance(v, (text_type, str)) and v.strip() and not re.match(r'^[a-z0-9_]+$', v.strip()):
+                v = TAGS.sub(u"", tr(v.strip())).strip()
+                if v:
+                    return v if len(v) <= 32 else v[:30] + u"…"
+        return None
+
+    def item_hint(out, var, qty, gain):
+        name = item_name(var)
+        if name:
+            out.num(u"item:" + var, name, qty if gain else -qty)
+
+    def quest_list_hint(verb, rest):
+        ru = russian()
+        done = verb.lower() == "remove"
+        if ru:
+            word = QUEST_DONE_WORD if done else QUEST_NEW_WORD
+        else:
+            word = u"completes a quest" if done else u"new quest"
+        m = QUEST_NAME.search(rest)
+        if m:
+            title = m.group(2)
+            try:
+                title = renpy.substitute(title)
+            except Exception:
+                pass
+            title = re.sub(r'\s{2,}', u" ", TAGS.sub(u" ", title)).strip(u" :-")
+            if title and not re.match(r'^[a-z0-9_]+$', title):
+                word = word + u" «" + (title if len(title) <= 40 else title[:38] + u"…") + u"»"
+        return (word, u"#7ab8f0")
+
     def quest_hint(obj, verb):
         ru = russian()
         done = verb in ("complete", "finish")
@@ -721,6 +777,19 @@ init 999 python hide:
                 gain = mm.group(1).lower() in ("give", "add", "gain")
                 out.num(u"$money", currency_word(mm.group(2)), int(mm.group(3)) * (1 if gain else -1))
                 continue
+            mi = ITEM_CALL.search(s)
+            if mi:
+                gain = mi.group(1).lower() in ("add", "give", "get", "gain")
+                item_hint(out, mi.group(2), int(mi.group(3) or 1), gain)
+                continue
+            mi = ITEM_LIST.search(s)
+            if mi:
+                item_hint(out, mi.group(2), int(mi.group(3) or 1), mi.group(1).lower() in ("append", "add"))
+                continue
+            mq = QUEST_LIST.search(s)
+            if mq:
+                add(out, quest_list_hint(mq.group(1), mq.group(2)))
+                continue
             ma = ACHIEVE.search(s)
             if ma and not ACHIEVE_NOT.match(ma.group(1).split(".")[-1]):
                 h = ach_hint(ma.group(2), "progress" in ma.group(1).lower())
@@ -773,14 +842,22 @@ init 999 python hide:
             leaf = name.split(".")[-1]
             if SKIP_NAME.search(leaf) or "time" in rhs:
                 continue
-            amount = rhs if NUM.match(rhs) else u""
-            if amount and float(amount) == 0:
+            value = None
+            if NUM.match(rhs):
+                value = float(rhs) if "." in rhs else int(rhs)
+            elif PURE_CALL.match(rhs):
+                try:
+                    v = eval(renpy.python.py_compile(rhs, "eval"), store_ns)
+                    if isinstance(v, (int, float)) and not isinstance(v, bool):
+                        value = int(v) if float(v).is_integer() else round(v, 1)
+                except Exception:
+                    value = None
+            if value is not None and value == 0:
                 continue  # "+= 0" placeholders change nothing
-            if not amount and not re.search(r'money|gold|cash|hp|food', leaf, re.I):
+            if value is None and not re.search(r'money|gold|cash|hp|food', leaf, re.I):
                 continue  # "x += amount" says nothing useful
             label = wallet_word(leaf) if WALLET.match(leaf) else pretty(leaf)
-            if amount:
-                value = float(amount) if "." in amount else int(amount)
+            if value is not None:
                 keyed = m.re is KEYED
                 out.num((u"key:" if keyed else u"var:") + name, label, value if op == "+" else -value, None if keyed else name)
             else:
@@ -812,6 +889,11 @@ init 999 python hide:
                     add(out, (DANGER, BADC))
                 elif ENDING.search(target):
                     add(out, (END_WORD, u"#f0c75e"))
+                elif FIGHT.search(target):
+                    add(out, (FIGHT_WORD, FIGHT_COLOR))
+                    if isinstance(node, ast.Jump):
+                        return True
+                    continue
                 if LEWD.search(target):
                     add(out, (LEWD_WORD, u"#f08ac0"))
                 if depth > 0 and target not in seen:
@@ -984,7 +1066,7 @@ init 999 python hide:
 
     def markup(hints, locked=None):
         if opt("pd_hints_compact"):
-            hints = [h for h in hints if h[0][:1] in (u"+", MINUS) or h[0] in (DANGER, END_WORD)]
+            hints = [h for h in hints if h[0][:1] in (u"+", MINUS) or h[0] in (DANGER, END_WORD, FIGHT_WORD, NEW_WORD)]
         if opt("pd_hints_bright"):
             swap = {GOOD: u"#3dff7a", BADC: u"#ff4d4d"}
             hints = [(t, swap.get(c, c)) for t, c in hints]
@@ -993,7 +1075,7 @@ init 999 python hide:
         if not russian():
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", COIN_WORD: u"coins", CASH_WORD: u"money",
                   LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", CHOSEN_WORD: u"chosen before",
-                  LOCK_WORD: u"needs", LOCK_ANY: u"locked",
+                  LOCK_WORD: u"needs", LOCK_ANY: u"locked", FIGHT_WORD: u"fight", NEW_WORD: u"new", ITEM_WORD: u"item",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
             def to_en(t):
                 if t in en:
@@ -1016,7 +1098,12 @@ init 999 python hide:
         "setting": (u"включается в настройках игры", u"turn it on in the game settings"),
         "quest": (u"нужен активный квест", u"needs an active quest"),
         "item": (u"нужен предмет", u"needs an item"),
+        "have": (u"уже есть", u"already have"),
     }
+    INV_COUNT = re.compile(r'^([A-Za-z_][\w\.]*)\.count\(\s*([A-Za-z_][\w\.]*)\s*\)(?:\s*(>=|>|==|!=|<=|<)\s*(\d+))?$')
+    IN_INV = re.compile(r'^([A-Za-z_][\w\.]*)\s+(not\s+in|in)\s+([A-Za-z_][\w\.]*)$')
+    HAS_ITEM = re.compile(r'^(?:[A-Za-z_][\w\.]*\.)?has_item\(\s*([A-Za-z_][\w\.]*)\s*\)$')
+    PROGRESS_NAME = re.compile(r'mission|quest|kontrakt|contract|stage|chapter|progress|story|plot|episode', re.I)
     NUM_ATOM = re.compile(r'^([A-Za-z_][\w\.]*)\s*(>=|<=|==|!=|>|<)\s*(-?\d+(?:\.\d+)?)$')
     FLAG_ON = re.compile(r'^([A-Za-z_][\w\.]*)(?:\s*(?:==|is)\s*True)?$')
     FLAG_OFF = re.compile(r'^(?:not\s+([A-Za-z_][\w\.]*)|([A-Za-z_][\w\.]*)\s*(?:==|is)\s*(?:False|None))$')
@@ -1075,9 +1162,60 @@ init 999 python hide:
     def readable_stat(leaf):
         return not (SKIP_NAME.search(leaf) or re.search(r'idx|page|stage|step|flag|state', leaf, re.I))
 
+    def item_need(var, need, have, ru):
+        name = item_name(var) or (u"предмет" if ru else u"item")
+        if need <= 1:
+            return name
+        return u"%s ×%d (%s %d)" % (name, need, u"есть" if ru else u"have", have)
+
+    def inventory_like(name, val):
+        return bool(ITEM_NAME.search(name)) or isinstance(val, (list, tuple, set)) or hasattr(val, "count")
+
+    def item_reason(atom, ru):
+        mc = INV_COUNT.match(atom)
+        if mc:
+            holder = resolve(mc.group(1))[2]
+            obj = resolve(mc.group(2))[2]
+            if not inventory_like(mc.group(1), holder):
+                return None
+            try:
+                have = int(holder.count(obj))
+            except Exception:
+                return None
+            op, num = mc.group(3), int(mc.group(4) or 0)
+            if op is None or op in (">=", ">", "!=") and num == 0:
+                return ("item_need", item_need(mc.group(2), 1, have, ru)) if have < 1 else (None, None)
+            if op in (">=", ">"):
+                need = num + (1 if op == ">" else 0)
+                return ("item_need", item_need(mc.group(2), need, have, ru)) if have < need else (None, None)
+            if op in ("==", "<=", "<") and num == 0 or op == "<" and num == 1:
+                return ("have", None) if have > 0 else (None, None)
+            if op == "==" and have < num:
+                return ("item_need", item_need(mc.group(2), num, have, ru))
+            return (None, None)
+        mi = IN_INV.match(atom)
+        if mi:
+            box = resolve(mi.group(3))[2]
+            if not ITEM_NAME.search(mi.group(3)) or not hasattr(box, "__contains__"):
+                return None
+            try:
+                inside = resolve(mi.group(1))[2] in box
+            except Exception:
+                return None
+            if mi.group(2) == "in":
+                return ("item_need", item_need(mi.group(1), 1, 0, ru)) if not inside else (None, None)
+            return ("have", None) if inside else (None, None)
+        mh = HAS_ITEM.match(atom)
+        if mh:
+            return ("item_need", item_need(mh.group(1), 1, 0, ru))
+        return None
+
     def lock_reason(atom, ru):
         if "persistent." in atom:
             return "setting", None
+        found = item_reason(atom, ru)
+        if found is not None:
+            return found
         if QUEST_ON.search(atom):
             return "quest", None
         if FLAG_OFF.match(atom):
@@ -1109,7 +1247,8 @@ init 999 python hide:
             if TIME_NAME.search(leaf):
                 return "time", None
             readable = readable_stat(leaf)
-            if not readable or (op in ("==", "!=") and need in (0, 1)):
+            boolish = now is None or now in (0, 1)
+            if boolish and (not readable or (op in ("==", "!=") and need in (0, 1))):
                 if need == 0 and op in ("==", "<="):
                     return "done", None
                 if (need == 0 and op in (">", "!=")) or (need == 1 and op in ("==", ">=")):
@@ -1130,6 +1269,9 @@ init 999 python hide:
         return None, None
 
     def lock_text(cond):
+        return lock_info(cond)[0]
+
+    def lock_info(cond):
         # "anna_rel >= 5 and money > 100" -> "нужно: Анна ≥ 5, деньги > 100"
         ru = russian()
         atoms = split_and(cond or u"")
@@ -1147,23 +1289,33 @@ init 999 python hide:
                 if len(parts) == 2:
                     break
             if not parts:
-                return LOCK_ANY if ru else u"locked"
-            return (LOCK_WORD if ru else u"needs") + u": " + (u" или " if ru else u" or ").join(parts)
-        needs, reasons = [], []
+                return LOCK_ANY if ru else u"locked", False
+            return (LOCK_WORD if ru else u"needs") + u": " + (u" или " if ru else u" or ").join(parts), False
+        needs, reasons, items = [], [], []
+        gone = False
         for atom in atoms:
             if atom_ok(atom) is True:
                 continue
             kind, text = lock_reason(atom, ru)
+            if kind == "passed" and PROGRESS_NAME.search(atom):
+                gone = True
             if kind == "stat":
                 if len(needs) < 2:
                     needs.append(text)
+            elif kind == "item_need":
+                if len(items) < 2:
+                    items.append(text)
             elif kind and kind not in reasons:
                 reasons.append(kind)
         if needs:
-            return (LOCK_WORD if ru else u"needs") + u": " + u", ".join(needs)
+            return (LOCK_WORD if ru else u"needs") + u": " + u", ".join(needs), gone
+        if items:
+            reasons = [r for r in reasons if r not in ("item", "have")]
         if reasons:
-            return LOCK_REASONS[reasons[0]][0 if ru else 1]
-        return LOCK_ANY if ru else u"locked"
+            return LOCK_REASONS[reasons[0]][0 if ru else 1], gone
+        if items:
+            return (LOCK_WORD if ru else u"needs") + u": " + u", ".join(items), gone
+        return LOCK_ANY if ru else u"locked", gone
 
     game_disabled = [bool(getattr(config, "menu_include_disabled", False))]
 
@@ -1185,6 +1337,14 @@ init 999 python hide:
         if not isinstance(node, ast.Menu):
             return items
         new = []
+        fresh = {}
+        if not opt("pd_where_off"):
+            for label, value in items:
+                idx = getattr(value, "value", value)
+                if label and isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(node.items) and getattr(value, "sensitive", True) is not False:
+                    fresh[idx] = bool(option_new(node, idx))
+            if all(fresh.values()):
+                fresh = {}
         for label, value in items:
             idx = getattr(value, "value", value)
             valid = isinstance(idx, int) and not isinstance(idx, bool)
@@ -1193,7 +1353,9 @@ init 999 python hide:
             if label and valid and 0 <= idx < len(node.items):
                 locked = None
                 if getattr(value, "sensitive", True) is False:
-                    locked = lock_text(node.items[idx][1])
+                    locked, gone = lock_info(node.items[idx][1])
+                    if gone and not game_disabled[0] and not opt("pd_hints_passed_show"):
+                        continue
                 h = hints_for(node, idx, locked is None)
                 # Translate first: Ren'Py looks the caption up by its exact
                 # source text, so an appended hint would otherwise drop the
@@ -1207,6 +1369,8 @@ init 999 python hide:
                         pass
                 notes[idx] = (here, caption, h)
                 shown = list(h)
+                if fresh.get(idx) and not was_chosen(value):
+                    shown.insert(0, (NEW_WORD, NEW_COLOR))
                 if not opt("pd_chosen_off") and was_chosen(value):
                     shown.append((CHOSEN_WORD, CHOSEN_COLOR))
                 if shown or locked:
@@ -1646,16 +1810,165 @@ init 999 python hide:
         renpy.save_persistent()
         renpy.notify(ui_text(u"Галерея и повторы сцен открыты", u"Gallery and replays unlocked"))
 
-    def label_new(name, budget, depth=3, env=None):
-        seen = renpy.game.persistent._seen_ever
+    SCREEN_CALL = re.compile(r'\b(call|show)\s+screen\s+(\w+)|renpy\.(call|show)_screen\(\s*["\'](\w+)')
+    SCREEN_JUMP = re.compile(r'\b(?:Jump|Call)\(\s*["\']([\w\.]+)["\']')
+    STR_CAP = re.compile(r'^\s*(?:_+\s*\(\s*)?[uU]?(["\']).*\1\s*\)?\s*$')
+    BACK_CAP = re.compile(u'^(назад|обратно|вернуться|выйти|выход|уйти|back|go back|return|exit|leave)(?:$|\\W)', re.I | re.U)
+    NAV = {}
+    LAST_HUB = [None]
+
+    def screen_called(block, depth):
+        for node in block or ():
+            src = None
+            if isinstance(node, ast.UserStatement):
+                src = getattr(node, "line", None)
+            elif isinstance(node, ast.Python):
+                src = getattr(node.code, "source", None)
+            if isinstance(src, (text_type, str)):
+                m = SCREEN_CALL.search(src)
+                if m:
+                    return (m.group(2) or m.group(4)), (m.group(1) or m.group(3)) == "call"
+            if isinstance(node, ast.If) and depth < 4:
+                for _c, sub in node.entries:
+                    found = screen_called(sub, depth + 1)
+                    if found:
+                        return found
+        return None
+
+    def sl_buttons(node, conds, out, depth=0):
+        if depth > 40:
+            return
+        if type(node).__name__ in ("SLIf", "SLShowIf"):
+            prev = []
+            for c, sub in node.entries:
+                cc = conds + [u"not (%s)" % p for p in prev]
+                if c and c != "True":
+                    cc = cc + [c]
+                sl_buttons(sub, cc, out, depth + 1)
+                if c:
+                    prev.append(c)
+            return
         try:
-            lab = script.lookup(name)
+            kw = dict(getattr(node, "keyword", None) or ())
+        except Exception:
+            kw = {}
+        act = kw.get("action")
+        if act:
+            m = SCREEN_JUMP.search(text_type(act))
+            if m:
+                cap = kw.get("tooltip") or kw.get("alt")
+                if not cap and getattr(getattr(node, "displayable", None), "__name__", "") == "_textbutton":
+                    pos = getattr(node, "positional", None) or ()
+                    cap = pos[0] if pos else None
+                out.append((tuple(conds), text_type(cap) if cap else None, m.group(1)))
+        for ch in getattr(node, "children", None) or ():
+            sl_buttons(ch, conds, out, depth + 1)
+
+    def nav_data():
+        if "ready" in NAV:
+            return NAV
+        NAV["ready"] = True
+        hub = {}
+        try:
+            for name, node in list(script.namemap.items()):
+                if isinstance(name, (text_type, str)) and isinstance(node, ast.Label) and not name.startswith("_"):
+                    found = screen_called(node.block, 0)
+                    if found:
+                        hub[name] = found[0]
+        except Exception:
+            pass
+        screens = {}
+        for sname in set(hub.values()):
+            if sname.startswith("pd_"):
+                continue
+            try:
+                sl = getattr(renpy.display.screen.get_screen_variant(sname), "ast", None)
+            except Exception:
+                sl = None
+            if sl is None:
+                continue
+            out = []
+            try:
+                sl_buttons(sl, [], out)
+            except Exception:
+                continue
+            if out:
+                screens[sname] = out
+        hub_targets = {}
+        for bl in screens.values():
+            for conds, cap, tgt in bl:
+                if cap and tgt in hub:
+                    hub_targets.setdefault(cap, set()).add(tgt)
+        generic = set(c for c, t in hub_targets.items() if (len(t) >= 3 and not STR_CAP.match(c)) or BACK_CAP.match(cap_text(c) or u""))
+        nav = {}
+        for sname, bl in screens.items():
+            named = [b for b in bl if b[1] and b[1] not in generic]
+            if len([b for b in bl if b[1]]) >= 2 and named:
+                nav[sname] = [(c, None if cap in generic else cap, t) for c, cap, t in bl]
+        NAV["hub"] = dict((l, sc) for l, sc in hub.items() if sc in nav)
+        NAV["screens"] = nav
+        title = {}
+        for sname, bl in nav.items():
+            for c, cap, t in bl:
+                sc = NAV["hub"].get(t)
+                if cap and sc and sc != sname:
+                    title.setdefault(sc, cap)
+        NAV["title"] = title
+        adj = dict((sc, set()) for sc in nav)
+        for sname, bl in nav.items():
+            for c, cap, t in bl:
+                sc = NAV["hub"].get(t)
+                if sc and sc != sname:
+                    adj[sname].add(sc)
+                    adj[sc].add(sname)
+        comp = {}
+        for sc in nav:
+            if sc in comp:
+                continue
+            todo = [sc]
+            while todo:
+                x = todo.pop()
+                if x in comp:
+                    continue
+                comp[x] = sc
+                todo.extend(adj[x])
+        NAV["comp"] = comp
+        return NAV
+
+    def cond_ok(cond, env=None):
+        if not cond or cond == "True":
+            return True
+        try:
+            return bool(eval(renpy.python.py_compile(cond, "eval"), store_ns, env or {}))
         except Exception:
             return False
-        visited = set([name])
-        stack = [(getattr(lab, "block", None) or [], depth)]
+
+    def nav_buttons(sname, env=None):
+        out = []
+        for conds, cap, tgt in nav_data().get("screens", {}).get(sname, ()):
+            if cap and all(cond_ok(c, env) for c in conds):
+                out.append((cap, tgt))
+        return out
+
+    def cap_text(expr):
+        try:
+            v = eval(renpy.python.py_compile(expr, "eval"), store_ns)
+        except Exception:
+            return None
+        if not isinstance(v, (text_type, str)):
+            return None
+        try:
+            v = renpy.substitute(v)
+        except Exception:
+            pass
+        v = re.sub(r'\s{2,}', u" ", TAGS.sub(u" ", v)).strip()
+        return v or None
+
+    def scan_new(stack, visited, budget, env):
+        seen = renpy.game.persistent._seen_ever
+        hub = nav_data().get("hub", {})
         while stack:
-            block, d = stack.pop()
+            block, d, menus = stack.pop()
             for node in block:
                 budget[0] -= 1
                 if budget[0] <= 0:
@@ -1672,34 +1985,71 @@ init 999 python hide:
                         break
                     sub = pick_branch(node.entries, env or {})
                     if sub:
-                        stack.append((sub, d))
+                        stack.append((sub, d, menus))
                 elif isinstance(node, ast.Menu):
+                    if menus:
+                        for item in reversed(node.items):
+                            if item[2] and cond_ok(item[1], env):
+                                stack.append((item[2], d, True))
                     break
+                elif isinstance(node, (ast.UserStatement, ast.Python)):
+                    found = screen_called([node], 4)
+                    if not found:
+                        continue
+                    if found[0] not in nav_data().get("screens", {}):
+                        continue
+                    if d > 0:
+                        for cap, tgt in nav_buttons(found[0], env):
+                            if tgt in visited:
+                                continue
+                            visited.add(tgt)
+                            try:
+                                sub = getattr(script.lookup(tgt), "block", None)
+                            except Exception:
+                                sub = None
+                            if sub:
+                                stack.append((sub, d - 1, True))
+                    if found[1]:
+                        break
                 elif isinstance(node, (ast.Jump, ast.Call)):
                     target = node.target if isinstance(node, ast.Jump) else node.label
-                    if not node.expression and isinstance(target, (text_type, str)) and d > 0 and target not in visited:
+                    if not node.expression and isinstance(target, (text_type, str)) and target not in hub and d > 0 and target not in visited:
                         visited.add(target)
                         try:
                             sub = getattr(script.lookup(target), "block", None)
                         except Exception:
                             sub = None
                         if sub:
-                            stack.append((sub, d - 1))
+                            stack.append((sub, d - 1, False))
                     if isinstance(node, ast.Jump):
                         break
                 elif isinstance(node, ast.Return):
                     break
         return False
 
+    def label_new(name, budget, depth=3, env=None):
+        try:
+            lab = script.lookup(name)
+        except Exception:
+            return False
+        return scan_new([(getattr(lab, "block", None) or [], depth, True)], set([name]), budget, env)
+
+    def option_new(node, idx):
+        try:
+            return scan_new([(node.items[idx][2] or [], 2, True)], set(), [400], None)
+        except Exception:
+            return False
+
     import time as _pd_time
     NEW_CACHE = {}
+    NEW_BUDGET = 1200
 
     def is_new(name, obj=None):
         key = (name, obj, len(renpy.game.persistent._seen_ever), int(_pd_time.time() // 3))
         if key not in NEW_CACHE:
             if len(NEW_CACHE) > 3000:
                 NEW_CACHE.clear()
-            NEW_CACHE[key] = label_new(name, [500], env={"obj_name": obj} if obj else None)
+            NEW_CACHE[key] = label_new(name, [NEW_BUDGET], env={"obj_name": obj} if obj else None)
         found = NEW_CACHE[key]
         if not found:
             return False
@@ -1710,7 +2060,10 @@ init 999 python hide:
         try:
             if name.startswith("_") or not renpy.has_label(name):
                 return
-            found = label_new(name, [500])
+            sc = nav_data().get("hub", {}).get(name)
+            if sc:
+                LAST_HUB[0] = sc
+            found = label_new(name, [NEW_BUDGET])
             if not found:
                 return
             p = renpy.game.persistent
@@ -1916,10 +2269,82 @@ init 999 python hide:
 
     WHERE = {"t": 0, "rows": None, "seen": -1}
 
+    NAV_ROWS = {"t": 0, "rows": None, "seen": -1}
+
+    def screen_title(sname):
+        expr = nav_data().get("title", {}).get(sname)
+        cap = cap_text(expr) if expr else None
+        if cap:
+            return cap
+        if re.search(r'(?:^|_)(map|karta|world)(?:_|$)', sname, re.I):
+            return ui_text(u"Карта", u"Map")
+        return sname.replace("_", " ").strip().capitalize()
+
+    def nav_rows():
+        nav = nav_data().get("screens")
+        if not nav:
+            return None
+        import time
+        seen_n = len(renpy.game.persistent._seen_ever)
+        shown = [sc for sc in nav if renpy.get_screen(sc)]
+        if NAV_ROWS["rows"] is not None and NAV_ROWS["seen"] == seen_n and NAV_ROWS.get("here") == shown and time.time() - NAV_ROWS["t"] < 5:
+            return NAV_ROWS["rows"]
+        hub = nav_data()["hub"]
+        comp = nav_data()["comp"]
+        anchor = shown[0] if shown else LAST_HUB[0]
+        if anchor not in comp:
+            sizes = {}
+            for sc, root in comp.items():
+                sizes[root] = sizes.get(root, 0) + 1
+            anchor = max(sizes, key=lambda r: sizes[r]) if sizes else None
+        part = comp.get(anchor)
+        nav = dict((sc, bl) for sc, bl in nav.items() if comp.get(sc) == part)
+        links = {}
+        incoming = set()
+        for sc, bl in nav.items():
+            links[sc] = nav_buttons(sc)
+            for conds, cap, tgt in bl:
+                if cap and hub.get(tgt) and hub[tgt] != sc:
+                    incoming.add(hub[tgt])
+        reach = [sc for sc in nav if sc not in incoming] + shown
+        done = set()
+        while reach:
+            sc = reach.pop()
+            if sc in done:
+                continue
+            done.add(sc)
+            for cap, tgt in links.get(sc, ()):
+                if hub.get(tgt) and hub[tgt] not in done:
+                    reach.append(hub[tgt])
+        people = {}
+        for sc in done:
+            names = []
+            for cap, tgt in links[sc]:
+                if tgt in hub or not is_new(tgt):
+                    continue
+                text = cap_text(cap)
+                if text and text not in names:
+                    names.append(text)
+            if names:
+                people[sc] = names
+        rows = []
+        for sc in done:
+            exits = []
+            for cap, tgt in links[sc]:
+                if hub.get(tgt) in people and hub[tgt] != sc:
+                    text = cap_text(cap) or screen_title(hub[tgt])
+                    if text not in exits:
+                        exits.append(text)
+            if sc in people or exits:
+                rows.append((sc in shown, screen_title(sc), u", ".join(people.get(sc, ())), u", ".join(exits)))
+        rows.sort(key=lambda r: (not r[0], not r[2], r[1]))
+        NAV_ROWS.update(t=time.time(), rows=rows, seen=seen_n, here=shown)
+        return rows
+
     def where_rows():
         sd = getattr(store, "scenes_data", None)
         if not hasattr(sd, "get") or not hasattr(sd.get("hooks"), "items"):
-            return None
+            return nav_rows()
         import time
         seen_n = len(renpy.game.persistent._seen_ever)
         here = getattr(store, "api_scene_name", None) or getattr(store, "scene_name", None)
@@ -2016,7 +2441,11 @@ init 999 python hide:
 
 
     # Report to project-desktop that the mod loaded and on which engine.
-    menus = choices = 0
+    menus = choices = places = 0
+    try:
+        places = len(nav_data().get("screens", {}))
+    except Exception:
+        pass
     try:
         for node in script.all_stmts:
             if isinstance(node, ast.Menu):
@@ -2026,7 +2455,7 @@ init 999 python hide:
         pass
     try:
         with io.open(mod_path(".status"), "w", encoding="utf-8") as f:
-            f.write(u"ok %s menus=%d choices=%d" % (getattr(renpy, "version_only", ""), menus, choices))
+            f.write(u"ok %s menus=%d choices=%d places=%d" % (getattr(renpy, "version_only", ""), menus, choices, places))
     except Exception:
         pass
 
@@ -2398,8 +2827,9 @@ screen pd_tab_settings():
             use pd_toggle_row("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True, "+1 персонаж, −1 мораль, деньги, достижения, сцены", "+1 character, −1 morality, money, achievements, scenes")
             use pd_toggle_row("pd_hints_compact", "Коротко: только цифры", "Compact: numbers only", False, "Без названий параметров", "Without stat names")
             use pd_toggle_row("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True, "Серым, с тем, чего не хватает", "Greyed out, with what is missing")
+            use pd_toggle_row("pd_hints_passed_show", "Показывать прошедшие шаги квестов", "Show finished quest steps", False, "Закрытые варианты, которые уже не откроются", "Locked choices that will never open again")
             use pd_toggle_row("pd_hints_bright", "Яркие цвета подсказок", "Bright hint colors", False)
             use pd_toggle_row("pd_chosen_off", "Отмечать варианты, которые уже выбирали", "Mark options chosen before", True, "Серой пометкой «выбирали» — из прошлых прохождений", "A grey «chosen before» note from earlier playthroughs")
-            use pd_toggle_row("pd_where_off", "Отмечать новые сцены значком «!»", "Mark new scenes with «!»", True, "На кнопках, за которыми сцена, которую вы не видели", "On buttons that lead to a scene you have not seen")
+            use pd_toggle_row("pd_where_off", "Отмечать новые сцены", "Mark new scenes", True, "Значок «!» на кнопках и «новое» у вариантов ответа, за которыми то, что вы не видели", "A «!» badge on buttons and «new» on choices that lead to something you have not seen")
             use pd_toggle_row("pd_where_panel", "Короткий список новых сцен поверх игры", "Short list of new scenes over the game")
             use pd_toggle_row("pd_stats_panel", "Параметры поверх игры", "Stats over the game")
