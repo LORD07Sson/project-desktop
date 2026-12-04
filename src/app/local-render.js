@@ -314,7 +314,7 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
       monitor.label = label;
       monitor.fraction = fraction;
       paintMonitor();
-      shareProgress(p);
+      shareProgress(p, stepChanged || fraction >= 1);
     });
   } catch (_) { }
   let plan = null;
@@ -349,7 +349,9 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     if (monitor) monitor.active = false;
     if (stallTimer) clearInterval(stallTimer);
     phase = "загрузка финала на сервер";
+    shareProgress({ stage: "render", label: "Рендер готов — готовлю отправку на сервер" }, true);
     if (await askSaveCopy(done)) await saveCopy(done);
+    shareProgress({ stage: "render", label: `Отправляю готовое видео на сервер: ${(done.size / 1048576).toFixed(0)} МБ` }, true);
     paint(el, { title: "⬆ Отправляю готовое видео на сервер", label: `${done.out_name} · ${(done.size / 1048576).toFixed(0)} МБ · ${done.encoder}`, fraction: 1, cancel: false });
     journalAdd("step", `Отправляю на сервер: ${done.out_name}, ${(done.size / 1048576).toFixed(0)} МБ (${done.encoder})`);
     if (done.render_seconds) reportSample({ kind: "render", bytes: (done.media_seconds || 0) * 1000, ms: done.render_seconds * 1000, note: done.encoder });
