@@ -8,7 +8,7 @@ import { enhanceSelects } from "./fancy-select.js";
 import { loadWatermark, watermarkSectionHtml, wireWatermarkSection } from "./watermark-editor.js";
 import { invoke, pickOutputFile } from "./tauri.js";
 import { decodeSubs } from "./subs-core.js";
-import { assActors, planImport, applyDubbers, countDubberLines, assSkippedLines, assTimedLines, missCandidates } from "./subs-actors-core.js";
+import { assActors, planImport, applyDubbers, countDubberLines, assSkippedLines, assTimedLines, compareTally } from "./subs-actors-core.js";
 import { artSlidesHtml } from "./art-slides.js";
 
 function seriesCount(n) {
@@ -631,30 +631,33 @@ export async function markAssWithDubbers(characters, users, file = null, attach 
 export function showDubberLines(characters, users, file, post = null, aliases = {}, tally = null) {
   const r = countDubberLines(file.text, characters, users, aliases);
   const counted = r.total - r.signs - r.empty;
-  const max = Math.max(1, ...r.people.map(p => p.lines), ...r.groups.map(g => g.lines), ...r.unknown.map(u => u.lines));
-  const pct = n => counted ? Math.round(n / counted * 100) : 0;
+  const voiced = r.total - r.signs;
+  const max = Math.max(1, ...r.people.map(p => p.lines), ...r.groups.map(g => g.lines));
+  const share = n => { const v = counted ? n / counted * 100 : 0; return v > 0 && v < 1 ? "<1%" : `${Math.round(v)}%`; };
+  const bar = n => `<span class="nt-bar"><i style="width:${(n / max * 100).toFixed(1)}%"></i></span>`;
+  const team = new Set((users || []).map(u => String(u.telegram_id)));
   const tile = p => {
-    // Every character this person voices in the roll, most lines first: several → slideshow.
     const arts = p.characters.filter(c => c.image_url && !c.image_url.includes("/missing")).map(c => imgProxy(c.image_url));
     const cast = p.characters.map(c => `${c.name} · ${c.lines}`).join("\n");
     return `<div class="dl-tile${arts.length ? " art" : ""}" title="${esc(cast)}">${artSlidesHtml(arts)}
-      <span class="avatar-bubble" ${p.telegram_id.startsWith("name:") ? "" : `data-avatar-for="${esc(p.telegram_id)}"`}>${esc((p.name || "?").slice(0, 1).toUpperCase())}</span>
+      ${dlAvatar(p.telegram_id, p.name)}
       <span class="dl-name">${esc(p.name || "без имени")}</span>
       ${p.characters.length ? `<span class="dl-cast">${esc(p.characters.slice(0, 2).map(c => c.name).join(", "))}${p.characters.length > 2 ? ` +${p.characters.length - 2}` : ""}</span>` : ""}
-      <b>${p.lines}</b><small>${pct(p.lines)}%${p.joint ? ` · ещё вместе ${p.joint}` : ""}</small>
-      <span class="nt-bar"><i style="width:${(p.lines / max * 100).toFixed(1)}%"></i></span>
+      <b>${p.lines}</b>
+      <span class="dl-meta"><small>${share(p.lines)}</small>${team.has(p.telegram_id) ? "" : `<span class="dl-chip dim" title="В Actor указан человек, которого нет в команде">не в команде</span>`}${p.joint ? `<span class="dl-chip" title="Ещё ${p.joint} ${plural(p.joint, "реплика", "реплики", "реплик")} вместе с другими — в плитке «вместе»">+${p.joint} вместе</span>` : ""}</span>
+      ${bar(p.lines)}
     </div>`;
   };
-  // Lines said together: own tile with stacked faces, like group tiles in tally notes.
   const groupTile = g => {
     const shown = g.members.length > 3 ? g.members.slice(0, 2) : g.members;
     const names = g.members.map(m => m.name || "?").join(", ");
     return `<div class="dl-tile dl-group" title="${esc(names)}">
-      <span class="nt-avs">${shown.map(m => `<span class="avatar-bubble" ${m.telegram_id.startsWith("name:") ? "" : `data-avatar-for="${esc(m.telegram_id)}"`}>${esc((m.name || "?").slice(0, 1).toUpperCase())}</span>`).join("")}${g.members.length > 3 ? `<span class="avatar-bubble nt-more">+${g.members.length - 2}</span>` : ""}</span>
+      <span class="nt-avs">${shown.map(m => dlAvatar(m.telegram_id, m.name)).join("")}${g.members.length > 3 ? `<span class="avatar-bubble nt-more">+${g.members.length - 2}</span>` : ""}</span>
       <span class="dl-name">${esc(names)}</span>
       <span class="dl-cast">вместе</span>
-      <b>${g.lines}</b><small>${pct(g.lines)}%</small>
-      <span class="nt-bar"><i style="width:${(g.lines / max * 100).toFixed(1)}%"></i></span>
+      <b>${g.lines}</b>
+      <span class="dl-meta"><small>${share(g.lines)}</small></span>
+      ${bar(g.lines)}
     </div>`;
   };
   const unknownLines = r.unknown.reduce((a, u) => a + u.lines, 0);
@@ -664,36 +667,66 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
     ...r.groups.map(g => `${g.members.map(m => noteName(m.name)).join(" и ")} вместе - ${g.lines}`),
   ].join(", ");
   // Why there is nothing to show, in plain words: a signs-only file, an empty file, or Actor filled in a way we can't read.
-  const voiced = r.total - r.signs - r.empty;
   const emptyText = !r.total
     ? "В файле нет ни одной строки с репликами (Dialogue). Похоже, это не субтитры или файл пустой."
-    : !voiced && (r.signs || /надпис|sign/i.test(file.name))
+    : !counted && (r.signs || /надпис|sign/i.test(file.name))
       ? `Это файл надписей: в нём ${r.signs || r.total} ${plural(r.signs || r.total, "надпись", "надписи", "надписей")} и ни одной реплики для озвучки. Реплики считаются по файлу росписи — обычно он называется «… - Роли.ass» или «… - Роспись.ass».`
-      : !voiced
+      : !counted
         ? `У всех ${r.empty} ${plural(r.empty, "строки", "строк", "строк")} пустое поле Actor (Name) — неизвестно, кто их озвучивает. Распишите роли в Aegisub: в поле Actor укажите «Даббер - Персонаж».`
         : `Не узнали, кто озвучивает: ${unknownLines} ${plural(unknownLines, "реплика", "реплики", "реплик")} без знакомых имён. В поле Actor пишут «Даббер - Персонаж», «Персонаж (Даббер)» или только персонажа, если в тайтле ему назначен даббер. Ники, которых нет в команде, можно привязать к людям в заметке с подсчётом.`;
-  // Lines left out of the tally, with timecodes, so they can be found and fixed in Aegisub.
+  const any = r.people.length || r.groups.length;
+  const stats = any || unknownLines ? `<div class="dl-stats">
+      <span class="dl-stat"><b>${voiced}</b> ${plural(voiced, "реплика", "реплики", "реплик")}</span>
+      <span class="dl-stat"><b>${r.people.length}</b> ${plural(r.people.length, "даббер", "даббера", "дабберов")}</span>
+      ${r.joint ? `<span class="dl-stat"><b>${r.joint}</b> вместе</span>` : ""}
+      ${r.signs ? `<span class="dl-stat dim"><b>${r.signs}</b> ${plural(r.signs, "надпись", "надписи", "надписей")} — не в счёте</span>` : ""}
+      ${r.empty ? `<span class="dl-stat warn"><b>${r.empty}</b> без Actor</span>` : ""}
+      ${unknownLines ? `<span class="dl-stat bad"><b>${unknownLines}</b> не узнали</span>` : ""}
+    </div>` : "";
+  const timed = assTimedLines(file.text);
+  const check = compareTally(r, tally, timed);
+  const okHtml = check && check.same ? `<div class="dl-ok">${DL_OK_ICON}<span>Совпадает с заметкой${tally.author ? ` ${esc(tally.author)}` : ""}${tally.when ? ` · ${esc(tally.when)}` : ""}</span></div>` : "";
+  const checkHtml = check && !check.same ? tallyCheckHtml(check, tally, timed) : "";
+  const unknownHtml = r.unknown.length || r.partial.length ? `<section class="dl-sec">
+      <div class="ar-label">Не узнали <span class="dl-sec-n">${unknownLines}</span></div>
+      <div class="dl-unk">${r.unknown.slice(0, 60).map(u => `<div class="dl-unk-row"><span class="dl-unk-a">${esc(u.actor)}</span><span class="dl-unk-n">${u.lines}</span>
+        <small>${u.reason === "unvoiced" ? `персонажу «${esc(u.character)}» не назначен даббер` : "нет такого даббера или персонажа"}</small></div>`).join("")}
+        ${r.partial.map(u => `<div class="dl-unk-row part"><span class="dl-unk-a">${esc(u.actor)}</span><span class="dl-unk-n">${u.lines}</span><small>из «${esc(u.of)}» — сама реплика засчитана</small></div>`).join("")}
+      </div>
+      <div class="dl-sec-hint">Ники, которых нет в команде, привязываются к людям в заметке с подсчётом.</div>
+    </section>` : "";
   const skipped = assSkippedLines(file.text, r.unknown);
-  const WHY = { empty: "без Actor", sign: "надпись", unknown: "не узнали" };
-  const skippedHtml = skipped.length ? `<details class="detail-section dl-skip"${skipped.length <= 8 ? " open" : ""}>
-      <summary>Пропущено (${skipped.length})</summary>
+  const WHY = { empty: "без Actor", sign: "надпись", unknown: "не узнали", unvoiced: "нет даббера" };
+  const skippedHtml = skipped.length ? `<details class="dl-sec dl-skip"${skipped.length <= 8 ? " open" : ""}>
+      <summary class="ar-label">Не в счёте <span class="dl-sec-n">${skipped.length}</span></summary>
       <div class="dl-skip-list">${skipped.slice(0, 200).map(x => `<div class="dl-skip-row ${x.reason}">
-        <span class="dl-skip-t">${esc(x.start)}</span><span class="dl-skip-why">${WHY[x.reason]}${x.actor && x.reason !== "empty" ? ` · ${esc(x.actor)}` : ""}</span>
+        <button type="button" class="dl-tc" data-tc="${esc(x.start)}">${esc(x.start)}</button><span class="dl-skip-why">${WHY[x.reason]}${x.actor && x.reason !== "empty" ? ` · ${esc(x.actor)}` : ""}</span>
         <span class="dl-skip-txt">${esc(x.text) || "—"}</span></div>`).join("")}${skipped.length > 200 ? `<div class="no-assignee">и ещё ${skipped.length - 200}</div>` : ""}</div>
     </details>` : "";
-  const diffHtml = tallyDiffHtml(r, tally, file.text);
-  const overlay = openSheet(`<h2>Реплики · ${esc(file.name)}</h2>
-    ${r.people.length || r.groups.length ? `<div class="dl-tiles">${r.people.map(tile).join("")}${r.groups.map(groupTile).join("")}</div>` : `<div class="no-assignee">${emptyText}</div>`}
-    <div class="nt-sum"${r.people.length || r.groups.length || unknownLines ? "" : " hidden"}>всего реплик ${r.total - r.signs}${r.signs ? ` · надписей ${r.signs} (не считаем)` : ""}${r.empty ? ` · без Actor ${r.empty}` : ""}${unknownLines ? ` · не узнали ${unknownLines}` : ""}${r.joint ? ` · из них вместе ${r.joint}` : ""}</div>
-    ${r.unknown.length ? `<details class="detail-section"><summary>Не узнали (${r.unknown.length})</summary><div class="no-assignee">${r.unknown.slice(0, 60).map(u => `«${esc(u.actor)}» — ${u.lines}`).join(", ")}${r.unknown.length > 60 ? " …" : ""}</div></details>` : ""}
-    ${diffHtml}
-    ${skippedHtml}
+  const side = checkHtml + unknownHtml + skippedHtml;
+  const overlay = openSheet(`<h2>Реплики <small class="ad-h-sub">${esc(file.name)}</small></h2>
+    <div class="dl-grid${side ? "" : " solo"}">
+      <div class="dl-main">
+        ${stats}
+        ${any ? `<div class="dl-tiles">${r.people.map(tile).join("")}${r.groups.map(groupTile).join("")}</div>` : `<div class="no-assignee">${emptyText}</div>`}
+        ${okHtml}
+      </div>
+      ${side ? `<aside class="dl-side">${side}</aside>` : ""}
+    </div>
     <div class="sheet-actions">
       <button class="btn" data-close>Закрыть</button>
       ${post && r.people.length >= 2 ? `<button class="btn primary" id="dl-post">Опубликовать в заметки</button>` : ""}
     </div>`, "wide");
   const sheet = overlay.querySelector(".sheet");
+  sheet.classList.add("dl-sheet");
+  if (side) sheet.classList.add("dl-wide");
   sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
+  sheet.addEventListener("click", async e => {
+    const tc = e.target.closest("[data-tc]");
+    if (!tc || !tc.dataset.tc) return;
+    try { await navigator.clipboard.writeText(tc.dataset.tc); toast(`Таймкод ${tc.dataset.tc} скопирован.`, "success"); }
+    catch (_) { toast("Не удалось скопировать таймкод.", "error"); }
+  });
   sheet.querySelector("#dl-post")?.addEventListener("click", async e => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -703,76 +736,47 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   return overlay;
 }
 
-// Note vs file: per person "в заметке 61 → по файлу 62", plus that person's numbered lines to find the drift.
-function tallyDiffHtml(r, tally, text) {
-  if (!tally || !tally.rows || !tally.rows.length) return "";
-  const noted = new Map();
-  for (const row of tally.rows) if (row.telegram_id) noted.set(String(row.telegram_id), (noted.get(String(row.telegram_id)) || 0) + row.n);
-  const timed = assTimedLines(text);
-  // Someone who left the team is a by-name guest in the file but their account in the note: same person.
-  const nameKey = s => String(s || "").toLowerCase().replace(/^@/, "").trim();
-  const idOfName = new Map(tally.rows.filter(x => x.telegram_id).map(x => [nameKey(x.name), String(x.telegram_id)]));
-  const canon = id => {
-    if (!String(id).startsWith("name:")) return String(id);
-    const g = r.people.find(q => q.telegram_id === id);
-    return (g && idOfName.get(nameKey(g.name))) || String(id);
-  };
-  const byId = new Map();
-  for (const p of r.people) {
-    const id = canon(p.telegram_id);
-    const cur = byId.get(id);
-    if (cur) { cur.lines += p.lines; cur.actors = [...cur.actors, ...(p.actors || [])]; } else byId.set(id, { ...p, telegram_id: id, actors: [...(p.actors || [])] });
-  }
-  const people = [...byId.values()];
-  const diffs = [];
-  for (const p of people) {
-    const was = noted.get(p.telegram_id);
-    if (was == null || was === p.lines) continue;
-    diffs.push({ p, was });
-  }
-  const missing = tally.rows.filter(row => row.telegram_id && !people.some(p => p.telegram_id === String(row.telegram_id)));
-  const groupKey = ids => [...new Set(ids.map(id => canon(id)))].sort().join(",");
-  const fileGroups = new Map(r.groups.map(g => [groupKey(g.members.map(m => m.telegram_id)), g]));
-  const groupDiffs = [];
-  for (const row of tally.rows.filter(x => x.group)) {
-    const g = fileGroups.get(groupKey(row.group));
-    const inFile = g ? g.lines : 0;
-    if (inFile !== row.n) groupDiffs.push({ name: g ? g.members.map(m => m.name).join(", ") : row.name, was: row.n, now: inFile });
-  }
-  const isSigns = row => /^(надпис|sign)/i.test(String(row.name).trim());
-  const unmatched = tally.rows.filter(row => !row.telegram_id && !row.group && !isSigns(row));
-  const noteSum = tally.rows.filter(row => !isSigns(row)).reduce((a, row) => a + row.n, 0);
-  const fileSum = r.people.reduce((a, p) => a + p.lines, 0) + r.groups.reduce((a, g) => a + g.lines, 0);
-  const head = `Сверка с заметкой${tally.author ? ` ${esc(tally.author)}` : ""}${tally.when ? ` · ${esc(tally.when)}` : ""}`;
-  if (!diffs.length && !missing.length && !groupDiffs.length) {
-    return `<div class="dl-diff ok">${head}: совпадает${noteSum !== fileSum && unmatched.length ? ` (кроме не узнанных: ${unmatched.map(x => esc(x.name)).join(", ")})` : ""}</div>`;
-  }
-  // Rank each short person's lines by how easily a hand count loses them; signs that the people whose
-  // count matched also have are weighted down (missCandidates).
-  const shorts = diffs.filter(x => x.p.lines > x.was);
-  const okPeople = people.filter(p => noted.get(p.telegram_id) === p.lines).map(p => ({ actors: p.actors || [] }));
-  const ranked = missCandidates(timed, shorts.map(x => ({ actors: x.p.actors || [], d: x.p.lines - x.was })), okPeople);
-  const rankOf = new Map(shorts.map((x, k) => [x.p.telegram_id, ranked[k]]));
-  const person = ({ p, was }) => {
-    const own = new Set(p.actors || []);
+const DL_OK_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
+const dlAvatar = (id, name) => `<span class="avatar-bubble" ${String(id).startsWith("name:") ? "" : `data-avatar-for="${esc(id)}"`}>${esc((name || "?").slice(0, 1).toUpperCase())}</span>`;
+const dlSigned = d => (d > 0 ? `+${d}` : `${d}`);
+
+function tallyCheckHtml(c, tally, timed) {
+  const who = [tally.author, tally.when].filter(Boolean).map(esc).join(" · ");
+  const delta = c.fileSum - c.noteSum;
+  const person = x => {
+    const own = new Set(x.actors);
     const lines = timed.filter(l => own.has(l.actor));
-    const d = p.lines - was;
-    const best = (rankOf.get(p.telegram_id) || []).filter(c => c.score >= 1).slice(0, Math.max(3, d));
-    // "Скорее всего" when the top d candidates clearly stand out from the rest.
-    const sure = d > 0 && best.length >= d && (best.length === d || best[d - 1].score >= 1.5 * best[d].score);
-    const picked = new Set(best.map(c => c.line));
-    const guess = best.length ? `<div class="dl-diff-guess">${sure ? "Скорее всего пропущено" : "Возможно, пропущено"}:${best.map((c, k) => `<div class="dl-guess-row${sure && k < d ? " top" : ""}"><b>${esc(c.line.start)}</b> «${esc(c.line.text)}» <small>${esc(c.why.join(", "))}</small></div>`).join("")}</div>` : "";
-    return `<details class="dl-diff-p"${best.length ? " open" : ""}>
-      <summary><b>${esc(p.name || "?")}</b> в заметке ${was} → по файлу ${p.lines} <span class="${d > 0 ? "dl-d-up" : "dl-d-down"}">${d > 0 ? "+" : ""}${d}</span></summary>
-      ${guess}
-      <div class="dl-skip-list">${lines.map((l, i) => `<div class="dl-skip-row${picked.has(l) ? " sus" : ""}"><span class="dl-skip-n">${i + 1}</span><span class="dl-skip-t">${esc(l.start)}</span><span class="dl-skip-txt">${esc(l.text) || "—"}</span></div>`).join("")}</div>
+    const picked = new Set((x.candidates || []).map(cd => cd.line));
+    const guess = x.candidates && x.candidates.length ? `<div class="dl-guess">
+        <div class="dl-guess-h">${x.sure ? "Скорее всего пропущено" : "Возможно, пропущено"}</div>
+        ${x.candidates.map((cd, k) => `<button type="button" class="dl-guess-row${x.sure && k < x.d ? " top" : ""}" data-tc="${esc(cd.line.start)}" title="Скопировать таймкод">
+          <b>${esc(cd.line.start)}</b><span>«${esc(cd.line.text) || "—"}»</span><small>${esc(cd.why.join(" · "))}</small></button>`).join("")}
+      </div>` : "";
+    const hint = x.hint ? `<div class="dl-dp-hint">${esc(x.hint)}</div>` : "";
+    return `<details class="dl-dp"${guess || hint ? " open" : ""}>
+      <summary>${dlAvatar(x.p.telegram_id, x.p.name)}<b>${esc(x.p.name || "?")}</b><span class="dl-dp-n">${x.was} → ${x.now}</span><span class="dl-delta">${dlSigned(x.d)}</span></summary>
+      ${hint}${guess}
+      <details class="dl-dp-all">
+        <summary>Все реплики по порядку · ${lines.length}</summary>
+        <div class="dl-skip-list">${lines.map((l, i) => `<div class="dl-skip-row${picked.has(l) ? " sus" : ""}"><span class="dl-skip-n">${i + 1}</span><button type="button" class="dl-tc" data-tc="${esc(l.start)}">${esc(l.start)}</button><span class="dl-skip-txt">${esc(l.text) || "—"}</span></div>`).join("")}</div>
+      </details>
     </details>`;
   };
-  return `<div class="detail-section dl-diff">
-    <div class="dl-diff-h">${head}: в заметке ${noteSum}, по файлу ${fileSum}${fileSum !== noteSum ? ` (${fileSum > noteSum ? "+" : ""}${fileSum - noteSum})` : ""}</div>
-    ${diffs.map(person).join("")}
-    ${groupDiffs.map(x => `<div class="dl-diff-miss"><b>${esc(x.name)}</b> вместе: в заметке ${x.was} → по файлу ${x.now}</div>`).join("")}
-    ${missing.map(row => `<div class="dl-diff-miss">${esc(row.name)}: в заметке ${row.n}, в файле реплик нет</div>`).join("")}
-    <div class="dl-diff-hint">Номера идут по порядку реплик человека в файле — по ним видно, где ручной счёт разошёлся.</div>
-  </div>`;
+  const row = (name, text) => `<div class="dl-dp-row"><b>${esc(name)}</b><span>${text}</span></div>`;
+  return `<section class="dl-sec dl-check">
+    <div class="ar-label">Сверка с заметкой${who ? ` <span class="dl-sec-who">${who}</span>` : ""}</div>
+    <div class="dl-check-sum">
+      <span><small>в заметке</small><b>${c.noteSum}</b></span>
+      <i>→</i>
+      <span><small>по файлу</small><b>${c.fileSum}</b></span>
+      ${delta ? `<span class="dl-delta">${dlSigned(delta)}</span>` : ""}
+    </div>
+    ${c.perMember ? `<div class="dl-sec-hint">В заметке совместные реплики посчитаны каждому участнику — сравниваю так же.</div>` : ""}
+    ${c.diffs.map(person).join("")}
+    ${c.groupDiffs.map(g => row(`${g.name} вместе`, `в заметке ${g.was} → по файлу ${g.now}`)).join("")}
+    ${c.extra.map(x => row(x.p.name, `нет в заметке, по файлу ${x.now}`)).join("")}
+    ${c.absent.map(x => row(x.name, `в заметке ${x.n}, в файле реплик нет`)).join("")}
+    ${c.unmatched.length ? row("В заметке не узнали", c.unmatched.map(x => `${esc(x.name)} — ${x.n}`).join(", ")) : ""}
+    <div class="dl-sec-hint">Номера идут по порядку реплик человека в файле. Таймкод копируется по клику.</div>
+  </section>`;
 }

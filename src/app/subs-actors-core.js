@@ -51,13 +51,19 @@ export function assActors(text) {
 }
 
 /** "Персонаж (Даббер)", "Персонаж - Даббер", "Персонаж | Даббер", "Персонаж / Даббер" or just one name. */
+const ACTOR_FORMS = [
+  ["dash", /^(.+?)(?:\s+[-–—]\s*|\s*[-–—]\s+)(.+)$/],
+  ["bar", /^(.+?)\s*[|/]\s*(.+)$/],
+  ["paren", /^(.+?)\s*[([]\s*([^)\]]+?)\s*[)\]]\s*$/],
+];
+const balanced = s => (s.match(/[([]/g) || []).length === (s.match(/[)\]]/g) || []).length;
 export function splitActor(actor) {
   const s = String(actor || "").trim();
-  let m = /^(.+?)\s*[([]\s*([^)\]]+?)\s*[)\]]\s*$/.exec(s);
-  if (m) return { left: m[1].trim(), right: m[2].trim() };
-  m = /^(.+?)\s+[-–—|/]\s+(.+)$/.exec(s) || /^(.+?)\s*[|/]\s*(.+)$/.exec(s);
-  if (m) return { left: m[1].trim(), right: m[2].trim() };
-  return { left: s, right: "" };
+  for (const [form, re] of ACTOR_FORMS) {
+    const m = re.exec(s);
+    if (m && balanced(m[1])) return { left: m[1].trim(), right: m[2].trim(), form };
+  }
+  return { left: s, right: "", form: "" };
 }
 
 function characterIndex(characters) {
@@ -108,7 +114,10 @@ function fuzzyCharacter(idx, n) {
 }
 const findCharacter = (idx, name) => {
   const n = normName(name);
-  return n ? idx.get(n) || idx.get(`~${n}`) || idx.get(`~${n.split(" ")[0]}`) || fuzzyCharacter(idx, n) : null;
+  if (!n) return null;
+  const bare = n.replace(/\s*[([][^)\]]*[)\]]\s*$/, "") || n;
+  const direct = k => idx.get(k) || idx.get(`~${k}`) || idx.get(`~${k.split(" ")[0]}`);
+  return direct(n) || direct(bare) || fuzzyCharacter(idx, bare);
 };
 
 function userLabels(u) {
@@ -181,9 +190,10 @@ export function applyDubbers(text, characters, mode = "both") {
 
 /**
  * Dialogue lines per dubber, from the Actor field.
- * Actor may be "Персонаж (Даббер)", just "Персонаж" (dubber from the title's casting) or just "Даббер".
+ * Actor may be "Даббер - Персонаж", "Персонаж (Даббер)", just "Персонаж" (dubber from the title's casting) or just "Даббер".
  * users: [{telegram_id, name, username}].
- * Returns { total, empty, people: [{telegram_id, name, lines, characters: [{id, name, image_url, lines}]}], unknown: [{actor, lines}] },
+ * Returns { total, empty, signs, joint, people: [{telegram_id, name, lines, joint, nicks, actors, characters: [{id, name, image_url, lines}]}],
+ * groups: [{members, lines, actors}], unknown: [{actor, lines, reason: "unknown" | "unvoiced"}], partial: [{actor, of, lines}] },
  * people and their characters sorted by lines, most first.
  */
 // Actor values that mark on-screen text, not a voiced line.
@@ -191,20 +201,34 @@ const SIGN_ACTOR_RE = /^(надпис[ьи]|надпись \d+|sign|signs|text|t
 
 // Separators between several speakers of one line, and "together" fillers.
 const JOIN_ACTOR_RE = /\s*(?:[,;&+]|\s(?:и|and|with|с)\s)\s*/i;
-const TOGETHER_RE = /\s*[([]?\s*(?:вместе|хором|together)\s*[)\]]?\s*$/i;
 const EVERYONE_WORDS = new Set(["все", "всё", "вместе", "хором", "толпа", "all", "everyone", "together", "crowd"]);
 const isEveryone = n => { const w = n.replace(/[^a-zа-я0-9 ]+/gi, " ").split(" ").filter(Boolean); return w.length > 0 && w.every(x => EVERYONE_WORDS.has(x)); };
+const FILLERS = ["вместе", "хором", "together", "толпа", "массовка", "все", "всё"];
+const REMARKS = new Set(["голос", "за кадром", "закадр", "мысли", "мысль", "шепот", "шепотом", "крик", "эхо", "флешбек", "флэшбек", "в прошлом", "в детстве", "по телефону", "по рации", "off", "voice", "vo", "thoughts", "flashback"]);
+const fillerWord = w => {
+  const x = normName(w).replace(/[^a-zа-я]/g, "");
+  return !!x && FILLERS.some(f => x === f || (f.length >= 5 && x.length >= 5 && editDistance(x, f) <= 1));
+};
+function stripFiller(s) {
+  let name = String(s || "").trim(), together = false;
+  for (;;) {
+    const m = /^(.*?)[\s([]*([^\s()[\]]+)[)\]]*\s*$/.exec(name);
+    if (!m || !m[1].trim() || !fillerWord(m[2])) break;
+    name = m[1].trim();
+    together = true;
+  }
+  return { name, together };
+}
 
 /**
  * Dialogue lines the tally skips, in file order, so the roll can be fixed in Aegisub:
  * empty Actor, signs, and Actor values that matched nobody (pass countDubberLines(...).unknown).
- * → [{ start: "0:03:12", reason: "empty" | "sign" | "unknown", actor, text }]
+ * → [{ start: "0:03:12", reason: "empty" | "sign" | "unknown" | "unvoiced", actor, text }]
  */
 export function assSkippedLines(text, unknown = []) {
   const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/);
   const layout = dialogueLayout(lines);
-  // "Part (из «Actor»)" entries only partly failed; the line itself was still counted.
-  const bad = new Set(unknown.filter(u => !/ \(из «.+»\)$/.test(u.actor)).map(u => u.actor.trim()));
+  const bad = new Map(unknown.map(u => [u.actor.trim(), u.reason === "unvoiced" ? "unvoiced" : "unknown"]));
   const out = [];
   lines.forEach((line, i) => {
     const l = layout[i];
@@ -212,7 +236,7 @@ export function assSkippedLines(text, unknown = []) {
     const d = splitDialogue(line, l.fields.length);
     if (!d) return;
     const actor = d.parts[l.actor].trim();
-    const reason = !actor ? "empty" : SIGN_ACTOR_RE.test(normName(actor)) ? "sign" : bad.has(actor) ? "unknown" : "";
+    const reason = !actor ? "empty" : SIGN_ACTOR_RE.test(normName(actor)) ? "sign" : bad.get(actor) || "";
     if (!reason) return;
     const si = l.fields.indexOf("start");
     const start = si >= 0 ? d.parts[si].trim().replace(/\.\d+$/, "") : "";
@@ -249,156 +273,194 @@ export function assTimedLines(text) {
 export function countDubberLines(text, characters, users, aliases = {}) {
   const { total, empty, actors } = assActors(text);
   const idx = characterIndex(characters);
-  const byTid = new Map((users || []).map(u => [String(u.telegram_id), u]));
-  // Nicknames bound to people in tally notes ("Ewaii" → Ren), keys normalized like normName.
+  const voices = new Map((users || []).map(u => [String(u.telegram_id), u]));
+  for (const c of characters || []) {
+    const tid = c.voiced_by && String(c.voiced_by.telegram_id || "");
+    if (tid && !voices.has(tid)) voices.set(tid, { telegram_id: tid, name: String(c.voiced_by.name || c.voiced_by.username || "").replace(/^@/, ""), username: c.voiced_by.username || "" });
+  }
+  const labels = new Map([...voices.values()].map(u => [u, userLabels(u).map(l => l.replace(/^@/, ""))]));
   const alias = new Map(Object.entries(aliases || {}).map(([k, v]) => [normName(k), String(v)]));
+  const key = s => normName(s).replace(/^@/, "");
   const person = name => {
-    const n = normName(name);
+    const n = key(name);
     if (!n) return null;
     const tid = alias.get(n);
-    if (tid) return byTid.get(tid) || { telegram_id: tid, name };
-    const one = test => { const hit = (users || []).filter(u => userLabels(u).some(test)); return hit.length === 1 ? hit[0] : null; };
-    // Exact name, then first word of a name or username ("Ewaii" ~ "Ewaii_Ren"),
-    // then a unique prefix of 3+ letters ("Богдан" ~ "богданчик <3").
-    return findUser(users, name)
+    if (tid) return voices.get(tid) || { telegram_id: tid, name: String(name).trim() };
+    const one = test => { const hit = [...labels].filter(([, ls]) => ls.some(test)); return hit.length === 1 ? hit[0][0] : null; };
+    const loose = n.length >= 5 && !idx.has(n) && !idx.has(`~${n}`);
+    return one(l => l === n)
       || one(l => l.split(/[_\s.-]+/)[0] === n)
-      || (n.length >= 3 ? one(l => l.startsWith(n)) : null);
+      || (n.length >= 3 ? one(l => l.startsWith(n)) : null)
+      || (loose ? one(l => editDistance(l, n) <= (n.length >= 9 ? 2 : 1)) : null);
   };
-  // One Actor value → {user, character} or null.
-  const resolve = actor => {
-    const { left, right } = splitActor(actor);
-    let character = findCharacter(idx, left), dubber = right;
-    if (!character && right) { character = findCharacter(idx, right); dubber = left; }
-    let user = dubber ? person(dubber) : null;
-    if (!user && character && character.voiced_by) {
-      const tid = String(character.voiced_by.telegram_id || "");
-      user = byTid.get(tid) || (tid ? { telegram_id: tid, name: character.voiced_by.name || character.voiced_by.username || "" } : null);
+  const guests = new Map();
+  const knownGuest = name => {
+    const k = key(name);
+    if (guests.has(k)) return guests.get(k);
+    if (k.length < 5) return null;
+    const near = [...guests].filter(([g]) => g.length >= 5 && editDistance(g, k) <= 1);
+    return near.length === 1 ? near[0][1] : null;
+  };
+  const guestable = name => {
+    const k = key(name);
+    return k.length >= 2 && /[a-zа-я]/i.test(k) && !REMARKS.has(k) && !isEveryone(k) && !SIGN_ACTOR_RE.test(k) && !findCharacter(idx, name);
+  };
+  const who = name => person(name) || knownGuest(name);
+  const expand = name => {
+    const u = who(name);
+    if (u) return [{ user: u, nick: name }];
+    const words = name.split(/\s+/).filter(Boolean);
+    if (words.length < 2) return null;
+    const hit = words.map(who);
+    if (hit.every(Boolean)) return hit.map((user, i) => ({ user, nick: words[i] }));
+    if (hit[0] && !hit.slice(1).some(Boolean) && !findCharacter(idx, name)) return [{ user: hit[0], nick: words[0] }];
+    return null;
+  };
+  const crew = (side, open = false) => {
+    let together = false;
+    const names = side.split(JOIN_ACTOR_RE).map(x => { const f = stripFiller(x); together = together || f.together; return f.name; }).filter(Boolean);
+    if (!names.length) return null;
+    const got = names.map(expand);
+    const loose = open || together || got.some(Boolean);
+    const out = [], fresh = [];
+    for (let i = 0; i < names.length; i++) {
+      if (got[i]) { out.push(...got[i]); continue; }
+      if (!loose || !guestable(names[i]) || (!open && /\s/.test(names[i]))) return null;
+      fresh.push(names[i]);
+      out.push({ guest: names[i], nick: names[i] });
     }
-    // No such character in the title: "Даббер - Персонаж" or "Персонаж - Даббер", or just the dubber.
-    if (!user && !character) user = person(left) || (right ? person(right) : null);
-    return user ? { user, character } : null;
+    for (const name of fresh) if (!knownGuest(name)) guests.set(key(name), { telegram_id: `name:${key(name)}`, name: name.trim().replace(/^@/, "") });
+    return out.map(x => (x.guest ? { user: knownGuest(x.guest), nick: x.nick } : x));
   };
-  // Dubbers who aren't in the team (guests, ex-members) still get a tile by name. Which side of "A - B" is the
-  // dubber is learned from this roll's own lines that resolved ("Даббер - Персонаж" or "Персонаж - Даббер").
+  const cast = character => {
+    const tid = character.voiced_by && String(character.voiced_by.telegram_id || "");
+    return tid ? { crew: [{ user: voices.get(tid) || { telegram_id: tid, name: character.voiced_by.name || "" }, nick: "" }], character } : { unvoiced: character };
+  };
   let dubLeft = 0, dubRight = 0;
   for (const { actor, lines } of actors) {
     const { left, right } = splitActor(actor);
     if (!right) continue;
-    if (person(left)) dubLeft += lines;
-    else if (person(right)) dubRight += lines;
+    const strict = side => side.split(JOIN_ACTOR_RE).map(x => stripFiller(x).name).filter(Boolean).every(n => person(n));
+    if (strict(left)) dubLeft += lines;
+    else if (strict(right)) dubRight += lines;
   }
-  const guests = new Map();
-  const dubberSide = actor => {
-    const { left, right } = splitActor(actor);
-    if (!right || (!dubLeft && !dubRight)) return null;
-    return dubLeft >= dubRight ? [left, right] : [right, left];
-  };
-  for (const { actor } of actors) {
+  const single = actor => {
     const n = normName(actor);
-    if (SIGN_ACTOR_RE.test(n) || isEveryone(n) || resolve(actor) || JOIN_ACTOR_RE.test(actor)) continue;
-    const side = dubberSide(actor);
-    const key = side && normName(side[0]);
-    if (key && key.length >= 2 && !findCharacter(idx, side[0]) && !isEveryone(key)) {
-      if (!guests.has(key)) guests.set(key, { telegram_id: `name:${key}`, name: side[0].trim() });
+    const exact = idx.get(n) || idx.get(`~${n}`);
+    if (exact) return cast(exact);
+    const team = crew(actor);
+    if (team) return { crew: team, character: null };
+    const parts = actor.split(JOIN_ACTOR_RE).map(x => stripFiller(x).name).filter(Boolean);
+    if (parts.length > 1) {
+      const hits = [], missed = [];
+      for (const part of parts) {
+        const r = single(part);
+        if (r && r.crew) hits.push(...r.crew); else missed.push(part);
+      }
+      if (hits.length) return { crew: hits, character: null, partial: missed };
     }
-  }
-  const resolveOrGuest = actor => {
-    const r = resolve(actor);
-    if (r) return r;
-    const side = dubberSide(actor);
-    if (side) {
-      const g = guests.get(normName(side[0]));
-      return g ? { user: g, character: findCharacter(idx, side[1]) } : null;
-    }
-    const g = guests.get(normName(actor));
-    return g ? { user: g, character: null } : null;
+    const near = findCharacter(idx, actor);
+    return near ? cast(near) : null;
   };
-  const people = new Map(), groups = new Map(), unknown = [], everyone = [];
+  const resolve = actor => {
+    const { left, right, form } = splitActor(actor);
+    if (!right) return single(actor);
+    const order = dubRight > dubLeft ? [[right, left], [left, right]] : [[left, right], [right, left]];
+    if (form === "bar") {
+      const a = crew(left), b = a && crew(right);
+      if (a && b && !findCharacter(idx, left) && !findCharacter(idx, right)) return { crew: [...a, ...b], character: null };
+    }
+    for (const [dub, role] of order) {
+      const team = crew(dub);
+      if (team) return { crew: team, character: findCharacter(idx, role) };
+    }
+    const lc = findCharacter(idx, left), rc = findCharacter(idx, right);
+    let dub = null, role = null;
+    if (rc && !lc) [dub, role] = [left, right];
+    else if (lc && !rc) [dub, role] = [right, left];
+    else if (!lc && !rc && (dubLeft || dubRight)) [dub, role] = order[0];
+    const nick = dub && !REMARKS.has(key(dub)) && (form !== "paren" || /^[A-ZА-ЯЁ@]/.test(dub.trim()));
+    if (nick) {
+      const team = crew(dub, true);
+      if (team) return { crew: team, character: findCharacter(idx, role) };
+    }
+    const ch = lc || rc;
+    return ch ? cast(ch) : single(actor);
+  };
+  const people = new Map(), groups = new Map(), unknown = [], partial = [], everyone = [];
   let signs = 0, joint = 0;
-  // A line several people say together goes to their group, not to each of them, so the tiles add up to the total.
-  const together = (members, lines) => {
-    const list = [...new Map(members.map(u => [String(u.telegram_id), u])).values()];
-    if (list.length < 2) { credit({ user: list[0], character: null }, lines); return; }
-    joint += lines;
-    const key = list.map(u => String(u.telegram_id)).sort().join(",");
-    const g = groups.get(key) || { members: list.map(u => ({ telegram_id: String(u.telegram_id), name: u.name || u.username || "" })), lines: 0 };
-    g.lines += lines;
-    groups.set(key, g);
-  };
-  let current = "";
-  const credit = ({ user, character }, lines) => {
-    const key = String(user.telegram_id);
-    const p = people.get(key) || { telegram_id: key, name: user.name || user.username || "", lines: 0, joint: 0, chars: new Map(), actors: new Set() };
+  const credit = ({ user, nick }, character, lines, actor) => {
+    const id = String(user.telegram_id);
+    const p = people.get(id) || { telegram_id: id, name: user.name || user.username || "", lines: 0, joint: 0, chars: new Map(), actors: new Set(), nicks: new Set() };
     p.lines += lines;
-    if (current) p.actors.add(current);
+    if (actor) p.actors.add(actor);
+    if (nick) p.nicks.add(nick.trim());
     if (character) {
       const c = p.chars.get(character.id) || { id: character.id, name: character.name, image_url: character.image_url || "", lines: 0 };
       c.lines += lines;
       p.chars.set(character.id, c);
     }
-    people.set(key, p);
+    people.set(id, p);
   };
+  const together = (members, lines, actor) => {
+    const list = [...new Map(members.map(m => [String(m.user.telegram_id), m])).values()];
+    if (list.length < 2) { credit(list[0], null, lines, actor); return; }
+    joint += lines;
+    const id = list.map(m => String(m.user.telegram_id)).sort().join(",");
+    const g = groups.get(id) || { members: list.map(m => ({ telegram_id: String(m.user.telegram_id), name: m.user.name || m.user.username || "", nick: m.nick || "" })), lines: 0, actors: new Set() };
+    g.lines += lines;
+    g.actors.add(actor);
+    groups.set(id, g);
+  };
+  for (const { actor } of actors) if (!SIGN_ACTOR_RE.test(normName(actor)) && !isEveryone(normName(actor))) resolve(actor);
   for (const { actor, lines } of actors) {
     const n = normName(actor);
     if (SIGN_ACTOR_RE.test(n)) { signs += lines; continue; }
     if (isEveryone(n)) { everyone.push({ actor, lines }); continue; }
-    current = actor;
-    // Several speakers in one line: "Мэбуки и Ясуко", "Oni, Совесть - толпа", "Куруми + Мотико вместе".
-    // Split before matching the whole value: the first-word match would take "Мэбуки и Мотико" for Мэбуки alone.
-    // A character literally named with "и"/a comma stays whole.
-    const parts = idx.has(n) ? [] : actor.split(JOIN_ACTOR_RE).map(x => x.replace(TOGETHER_RE, "").trim()).filter(Boolean);
-    if (parts.length < 2) {
-      const whole = resolveOrGuest(actor);
-      if (whole) { credit(whole, lines); continue; }
-      // Just listed with spaces: "Ewaii Богдан вместе". Only when every word is a person of the team.
-      const words = actor.replace(TOGETHER_RE, "").split(/\s+/).filter(Boolean);
-      const who = words.length > 1 ? words.map(w => person(w) || guests.get(normName(w)) || null) : [];
-      const ids = new Set(who.filter(Boolean).map(u => String(u.telegram_id)));
-      if (who.length && who.every(Boolean) && ids.size > 1) together(who, lines);
-      else unknown.push({ actor, lines });
-      continue;
-    }
-    const hits = new Map(), missed = [];
-    for (const part of parts) {
-      const r = resolveOrGuest(part);
-      if (r) { if (!hits.has(String(r.user.telegram_id))) hits.set(String(r.user.telegram_id), r); } else missed.push(part);
-    }
-    if (!hits.size) { unknown.push({ actor, lines }); continue; }
-    if (hits.size === 1) hits.forEach(r => credit(r, lines));
-    else together([...hits.values()].map(r => r.user), lines);
-    missed.forEach(part => unknown.push({ actor: `${part} (из «${actor}»)`, lines }));
+    const r = resolve(actor);
+    if (!r || r.unvoiced) { unknown.push({ actor, lines, reason: r ? "unvoiced" : "unknown", character: r ? r.unvoiced.name : "" }); continue; }
+    const ids = new Set(r.crew.map(m => String(m.user.telegram_id)));
+    if (ids.size === 1) credit(r.crew[0], r.character, lines, actor);
+    else together(r.crew, lines, actor);
+    for (const part of r.partial || []) partial.push({ actor: part, of: actor, lines });
   }
-  // "Все вместе" / "хором": everyone who speaks in this episode says it.
   for (const { actor, lines } of everyone) {
-    if (people.size < 2) { unknown.push({ actor, lines }); continue; }
-    together([...people.values()], lines);
+    if (people.size < 2) { unknown.push({ actor, lines, reason: "unknown", character: "" }); continue; }
+    together([...people.values()].map(p => ({ user: p, nick: "" })), lines, actor);
   }
-  const groupList = [...groups.values()].sort((a, b) => b.lines - a.lines);
+  const groupList = [...groups.values()].map(g => ({ ...g, actors: [...g.actors] })).sort((a, b) => b.lines - a.lines);
   for (const g of groupList) for (const m of g.members) { const p = people.get(m.telegram_id); if (p) p.joint += g.lines; }
-  const list = [...people.values()].map(({ chars, actors, ...p }) => ({ ...p, actors: [...actors], characters: [...chars.values()].sort((a, b) => b.lines - a.lines) }));
-  return { total, empty, signs, joint, people: list.sort((a, b) => b.lines - a.lines), groups: groupList, unknown };
+  const list = [...people.values()].map(({ chars, actors, nicks, ...p }) => ({ ...p, actors: [...actors], nicks: [...nicks], characters: [...chars.values()].sort((a, b) => b.lines - a.lines) }));
+  return { total, empty, signs, joint, people: list.sort((a, b) => b.lines - a.lines), groups: groupList, unknown, partial };
 }
 
-// Why a hand count tends to lose a line, with a base weight. Weights drop for a sign that also occurs
-// in the lines of people whose hand count matched the file: that counter evidently handles it fine.
+// Why a hand count tends to lose a line, with a base weight. A sign the counter evidently handles (lines with it
+// in the counts that matched the file) weighs less, the more such lines there are.
 const MISS_SIGNS = [
-  { key: "repeat", label: "повтор предыдущей строки", w: 5 },
-  { key: "sametime", label: "тот же тайминг, что у предыдущей своей строки", w: 4 },
-  { key: "overlap", label: "звучит одновременно с другой репликой", w: 3 },
-  { key: "cont", label: "продолжение фразы без паузы", w: 2 },
-  { key: "style", label: "редкий стиль", w: 2 },
-  { key: "short", label: "очень короткая", w: 1 },
+  { key: "repeat", label: () => "повтор предыдущей строки", w: 5 },
+  { key: "rolegap", label: l => `вся роль «${l.role}» — ровно разница`, w: 3 },
+  { key: "joint", label: l => `совместная «${l.role}» — могли не засчитать каждому`, w: 3 },
+  { key: "sametime", label: () => "тот же тайминг, что у предыдущей своей строки", w: 4 },
+  { key: "overlap", label: () => "звучит одновременно с другой репликой", w: 3 },
+  { key: "rare", label: l => `редкая роль «${l.role}»`, w: 1.5 },
+  { key: "cont", label: () => "продолжение фразы без паузы", w: 2 },
+  { key: "style", label: () => "редкий стиль", w: 2 },
+  { key: "short", label: () => "очень короткая", w: 1 },
 ];
+const EVIDENCE = 20;
 
 /**
  * Lines a hand count most likely missed.
- * timed: assTimedLines(text); missing: [{ actors: [...], d }] people whose note is short by d lines;
- * matched: [{ actors: [...] }] people whose note matched. → per person [{ line, score, why: [labels] }], best first.
+ * timed: assTimedLines(text); missing: [{ actors: [...], joint: [...], d }] people whose note is short by d lines
+ * (joint: Actor values of lines said together, part of actors); matched: [{ actors, joint }] people whose note matched. → per person [{ line, score, why: [labels] }], best first.
  */
 export function missCandidates(timed, missing, matched = []) {
   const flat = s => String(s || "").toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "");
-  const styleUse = new Map();
-  for (const l of timed) styleUse.set(l.style, (styleUse.get(l.style) || 0) + 1);
+  const styleUse = new Map(), actorUse = new Map();
+  for (const l of timed) {
+    styleUse.set(l.style, (styleUse.get(l.style) || 0) + 1);
+    actorUse.set(l.actor, (actorUse.get(l.actor) || 0) + 1);
+  }
   const signs = (l, i) => {
     const prev = timed[i - 1];
     const out = new Set();
@@ -411,19 +473,118 @@ export function missCandidates(timed, missing, matched = []) {
     return out;
   };
   const all = timed.map(signs);
-  const okActors = new Set(matched.flatMap(p => p.actors));
-  const handled = new Set();
-  timed.forEach((l, i) => { if (okActors.has(l.actor)) all[i].forEach(k => handled.add(k)); });
-  const weight = k => { const s = MISS_SIGNS.find(x => x.key === k); return s ? s.w * (handled.has(k) ? 0.25 : 1) : 0; };
+  const seen = new Map();
+  const add = k => seen.set(k, (seen.get(k) || 0) + 1);
+  const roleCount = p => new Set(p.actors.filter(a => actorUse.has(a) && !(p.joint || []).includes(a))).size;
+  for (const p of matched) {
+    const own = new Set(p.actors), shared = new Set(p.joint || []), many = roleCount(p) > 1;
+    timed.forEach((l, i) => {
+      if (!own.has(l.actor)) return;
+      all[i].forEach(add);
+      if (shared.has(l.actor)) add("joint");
+      else if (many && actorUse.get(l.actor) <= 3) { add("rare"); add("rolegap"); }
+    });
+  }
+  const factor = k => EVIDENCE / (EVIDENCE + (seen.get(k) || 0));
+  const roleOf = actor => { const { right, left } = splitActor(actor); return right || left; };
   return missing.map(p => {
-    const own = new Set(p.actors);
+    const own = new Set(p.actors), shared = new Set(p.joint || []), many = roleCount(p) > 1;
     const list = [];
     timed.forEach((l, i) => {
-      if (!own.has(l.actor) || !all[i].size) return;
-      const keys = [...all[i]];
-      const score = keys.reduce((a, k) => a + weight(k), 0);
-      list.push({ line: l, score, why: keys.sort((a, b) => weight(b) - weight(a)).map(k => MISS_SIGNS.find(x => x.key === k).label) });
+      if (!own.has(l.actor)) return;
+      const keys = new Set(all[i]);
+      const uses = actorUse.get(l.actor) || 0;
+      if (shared.has(l.actor)) keys.add("joint");
+      else if (many && uses <= 3 && uses === p.d) keys.add("rolegap");
+      else if (many && uses <= 2) keys.add("rare");
+      if (!keys.size) return;
+      const info = { role: shared.has(l.actor) ? l.actor : roleOf(l.actor) };
+      const weight = k => MISS_SIGNS.find(x => x.key === k).w * factor(k);
+      const sorted = [...keys].sort((a, b) => weight(b) - weight(a));
+      list.push({ line: l, score: sorted.reduce((a, k) => a + weight(k), 0), why: sorted.map(k => MISS_SIGNS.find(x => x.key === k).label(info)) });
     });
     return list.sort((a, b) => b.score - a.score);
   });
+}
+
+export function compareTally(r, tally, timed) {
+  if (!tally || !tally.rows || !tally.rows.length) return null;
+  const key = s => normName(s).replace(/^@/, "");
+  const isSigns = row => /^(надпис|sign)/i.test(String(row.name).trim());
+  const rows = tally.rows.filter(row => !isSigns(row));
+  const people = r.people.map(p => ({ ...p, noted: null }));
+  const byTid = new Map(people.map(p => [p.telegram_id, p]));
+  const names = p => new Set([p.name, ...(p.nicks || [])].map(key).filter(Boolean));
+  const byName = name => {
+    const k = key(name);
+    if (!k) return null;
+    const exact = people.filter(p => names(p).has(k));
+    if (exact.length === 1) return exact[0];
+    const near = k.length >= 3 ? people.filter(p => [...names(p)].some(x => x.length >= 3 && (x.startsWith(k) || k.startsWith(x)))) : [];
+    return near.length === 1 ? near[0] : null;
+  };
+  const canon = new Map();
+  const groupRows = [], unmatched = [], absent = [];
+  for (const row of rows) {
+    if (row.group) { groupRows.push({ ...row, ids: row.group.map(String) }); continue; }
+    const parts = row.telegram_id ? [] : String(row.name).split(/\s*(?:[;,/&+]|\s(?:и|and)\s)\s*/i).map(x => stripFiller(x).name).filter(Boolean);
+    if (parts.length > 1) {
+      const members = parts.map(byName);
+      if (members.every(Boolean)) groupRows.push({ ...row, ids: members.map(m => m.telegram_id) }); else unmatched.push(row);
+      continue;
+    }
+    const p = (row.telegram_id && byTid.get(String(row.telegram_id))) || byName(row.name);
+    if (p) {
+      p.noted = (p.noted || 0) + row.n;
+      if (row.telegram_id) canon.set(String(row.telegram_id), p.telegram_id);
+      continue;
+    }
+    if (row.telegram_id) absent.push(row);
+    else unmatched.push(row);
+  }
+  const gkey = ids => [...new Set(ids.map(id => canon.get(String(id)) || String(id)))].sort().join(",");
+  const matched = people.filter(p => p.noted != null);
+  const noteSum = rows.reduce((a, row) => a + row.n, 0);
+  const sumOf = each => r.people.reduce((a, p) => a + p.lines, 0) + r.groups.reduce((a, g) => a + g.lines * (each ? g.members.length : 1), 0);
+  const fit = each => [matched.filter(p => p.noted === p.lines + (each ? p.joint : 0)).length, -Math.abs(noteSum - sumOf(each))];
+  const [mFit, mSum] = fit(true), [sFit, sSum] = fit(false);
+  const perMember = !groupRows.length && r.groups.length > 0 && (mFit > sFit || (mFit === sFit && mSum >= sSum));
+  const expected = p => p.lines + (perMember ? p.joint : 0);
+  const diffs = matched.filter(p => p.noted !== expected(p)).map(p => ({ p, was: p.noted, now: expected(p), d: expected(p) - p.noted }));
+  const extra = people.filter(p => p.noted == null).map(p => ({ p, now: expected(p) }));
+  const fileGroups = new Map(r.groups.map(g => [gkey(g.members.map(m => m.telegram_id)), g]));
+  const groupDiffs = [];
+  if (!perMember) {
+    const noted = new Set();
+    for (const row of groupRows) {
+      const k = gkey(row.ids);
+      noted.add(k);
+      const g = fileGroups.get(k);
+      if ((g ? g.lines : 0) !== row.n) groupDiffs.push({ name: g ? g.members.map(m => m.name).join(", ") : row.name, ids: g ? g.members.map(m => m.telegram_id) : [], was: row.n, now: g ? g.lines : 0 });
+    }
+    for (const [k, g] of fileGroups) if (!noted.has(k)) groupDiffs.push({ name: g.members.map(m => m.name).join(", "), ids: g.members.map(m => m.telegram_id), was: 0, now: g.lines });
+  }
+  const fileSum = sumOf(perMember);
+  const jointActors = p => r.groups.filter(g => g.members.some(m => m.telegram_id === p.telegram_id)).flatMap(g => g.actors);
+  const ownActors = p => [...(p.actors || []), ...(perMember ? jointActors(p) : [])];
+  const shorts = diffs.filter(x => x.d > 0);
+  const shared = p => (perMember ? jointActors(p) : []);
+  const ok = matched.filter(p => p.noted === expected(p)).map(p => ({ actors: ownActors(p), joint: shared(p) }));
+  const ranked = missCandidates(timed, shorts.map(x => ({ actors: ownActors(x.p), joint: shared(x.p), d: x.d })), ok);
+  shorts.forEach((x, k) => {
+    const best = ranked[k].slice(0, Math.max(3, x.d));
+    x.candidates = best;
+    x.sure = best.length >= x.d && best[x.d - 1].score >= 4 && (best.length === x.d || best[x.d - 1].score >= 2 * best[x.d].score);
+  });
+  for (const x of diffs) {
+    x.actors = ownActors(x.p);
+    if (x.d < 0 && !perMember && x.p.joint >= -x.d) {
+      x.hint = `в заметке, похоже, посчитаны и совместные реплики (вместе ${x.p.joint})`;
+      x.actors = [...x.actors, ...jointActors(x.p)];
+    }
+  }
+  const explained = new Set(diffs.filter(x => x.hint).map(x => x.p.telegram_id));
+  const groups = groupDiffs.filter(g => !(g.was === 0 && g.ids.some(id => explained.has(id))));
+  const same = !diffs.length && !groups.length && !absent.length && !extra.length;
+  return { same, perMember, noteSum, fileSum, diffs, groupDiffs: groups, absent, extra, unmatched };
 }
