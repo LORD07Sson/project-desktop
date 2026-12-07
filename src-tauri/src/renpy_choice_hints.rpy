@@ -1562,6 +1562,18 @@ init 999 python hide:
         except Exception:
             return False
 
+    def choice_cond(node, idx):
+        parts = []
+        raw = node.items[idx][1]
+        if raw and raw != "True":
+            parts.append(raw)
+        iargs = getattr(node, "item_arguments", None)
+        if iargs and idx < len(iargs) and iargs[idx]:
+            for kw, expr in getattr(iargs[idx], "arguments", ()) or ():
+                if kw == "sensitive" and expr and expr != "True":
+                    parts.append(expr)
+        return u" and ".join(u"(%s)" % p for p in parts) if len(parts) > 1 else (parts[0] if parts else u"True")
+
     def hint_items(items, notes):
         if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
             # Ren'Py hides options whose condition is false; with this on it
@@ -1585,12 +1597,14 @@ init 999 python hide:
         for label, value in items:
             idx = getattr(value, "value", value)
             valid = isinstance(idx, int) and not isinstance(idx, bool)
-            if getattr(value, "sensitive", True) is False and opt("pd_hints_locked_off"):
+            kw_sens = (getattr(value, "kwargs", None) or {}).get("sensitive", True)
+            insensitive = getattr(value, "sensitive", True) is False or kw_sens is False
+            if insensitive and opt("pd_hints_locked_off"):
                 continue
             if label and valid and 0 <= idx < len(node.items):
                 locked = None
-                if getattr(value, "sensitive", True) is False:
-                    locked, gone = lock_info(node.items[idx][1])
+                if insensitive:
+                    locked, gone = lock_info(choice_cond(node, idx))
                     if gone and not game_disabled[0] and not opt("pd_hints_passed_show"):
                         continue
                 h = hints_for(node, idx, locked is None)
@@ -2038,10 +2052,22 @@ init 999 python hide:
         except Exception:
             pass
         try:
+            mark_lbl = getattr(renpy, "mark_label_seen", None)
             seen = renpy.game.persistent._seen_ever
             for name in list(script.namemap.keys()):
                 if isinstance(name, (text_type, str)) and not name.startswith("_"):
-                    seen[name] = True
+                    if mark_lbl is not None:
+                        mark_lbl(name)
+                    else:
+                        seen[name] = True
+        except Exception:
+            pass
+        try:
+            mark_aud = getattr(renpy, "mark_audio_seen", None)
+            if mark_aud is not None:
+                for fn in renpy.list_files():
+                    if fn.lower().endswith((".ogg", ".mp3", ".opus", ".wav", ".flac")):
+                        mark_aud(fn)
         except Exception:
             pass
         renpy.save_persistent()
@@ -2072,6 +2098,22 @@ init 999 python hide:
                         return found
         return None
 
+    SCREEN_IF_ACT = re.compile(r'\bIf\(\s*([^,]+?)\s*,\s*(?:true\s*=\s*)?([^,\)]+)(?:\s*,\s*(?:false\s*=\s*)?([^\)]+))?\)')
+
+    def sl_child_text(node, depth=0):
+        if depth > 4:
+            return None
+        dname = getattr(getattr(node, "displayable", None), "__name__", "")
+        if dname in ("_text", "Text"):
+            pos = getattr(node, "positional", None) or ()
+            if pos:
+                return text_type(pos[0])
+        for ch in getattr(node, "children", None) or ():
+            found = sl_child_text(ch, depth + 1)
+            if found:
+                return found
+        return None
+
     def sl_buttons(node, conds, out, depth=0):
         if depth > 40:
             return
@@ -2091,13 +2133,29 @@ init 999 python hide:
             kw = {}
         act = kw.get("action")
         if act:
-            m = SCREEN_JUMP.search(text_type(act))
-            if m:
-                cap = kw.get("tooltip") or kw.get("alt")
-                if not cap and getattr(getattr(node, "displayable", None), "__name__", "") == "_textbutton":
-                    pos = getattr(node, "positional", None) or ()
-                    cap = pos[0] if pos else None
-                out.append((tuple(conds), text_type(cap) if cap else None, m.group(1)))
+            act_s = text_type(act)
+            cap = kw.get("tooltip") or kw.get("alt")
+            dname = getattr(getattr(node, "displayable", None), "__name__", "")
+            if not cap and dname == "_textbutton":
+                pos = getattr(node, "positional", None) or ()
+                cap = pos[0] if pos else None
+            if not cap and dname in ("_button", "Button", "_hotspot", "Hotspot"):
+                cap = sl_child_text(node)
+            cap_s = text_type(cap) if cap else None
+            mif = SCREEN_IF_ACT.search(act_s)
+            if mif:
+                icond, itrue, ifalse = mif.group(1).strip(), mif.group(2), mif.group(3)
+                mt = SCREEN_JUMP.search(itrue)
+                if mt:
+                    out.append((tuple(conds + [icond]), cap_s, mt.group(1)))
+                if ifalse:
+                    mf = SCREEN_JUMP.search(ifalse)
+                    if mf:
+                        out.append((tuple(conds + [u"not (%s)" % icond]), cap_s, mf.group(1)))
+            else:
+                m = SCREEN_JUMP.search(act_s)
+                if m:
+                    out.append((tuple(conds), cap_s, m.group(1)))
         for ch in getattr(node, "children", None) or ():
             sl_buttons(ch, conds, out, depth + 1)
 
@@ -2324,8 +2382,17 @@ init 999 python hide:
         WHERE["rows"] = None
         NAV_ROWS["rows"] = None
 
+    def on_after_load():
+        drop_new_cache()
+        LAST_HUB[0] = None
+        del JOURNAL[:]
+
     try:
         config.start_interact_callbacks.append(drop_new_cache)
+    except Exception:
+        pass
+    try:
+        config.after_load_callbacks.append(on_after_load)
     except Exception:
         pass
 
@@ -2371,6 +2438,8 @@ init 999 python hide:
                     return found
             return None
         cls = type(act).__name__
+        if cls == "Confirm":
+            return action_label(getattr(act, "yes", None))
         if cls in ("Jump", "Call", "ShowMenu") or cls.endswith("Jump"):
             lbl = getattr(act, "label", None) or getattr(act, "screen", None)
             if isinstance(lbl, (text_type, str)) and renpy.has_label(lbl):
