@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 const RENPY_TL_MOD: &str = include_str!("renpy_translate.rpy");
+const RENPY_BASE_DICT: &str = include_str!("renpy_base_dict.tsv");
 const RENPY_TL_FILE: &str = "zz_pd_translate.rpy";
 const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
@@ -36,6 +37,8 @@ pub struct RenpyTlConfig {
     pub workers: usize,
     #[serde(default = "default_true")]
     pub auto_glossary: bool,
+    #[serde(default = "default_true")]
+    pub colloquial: bool,
 }
 
 impl Default for RenpyTlConfig {
@@ -47,6 +50,7 @@ impl Default for RenpyTlConfig {
             custom_key: String::new(),
             workers: DEFAULT_WORKERS,
             auto_glossary: true,
+            colloquial: true,
         }
     }
 }
@@ -84,6 +88,7 @@ pub struct RenpyTlState {
     pub speed: f32,
     pub eta_sec: u64,
     pub error: Option<String>,
+    pub base_dict_size: usize,
 }
 
 struct JobTracker {
@@ -149,6 +154,7 @@ impl JobTracker {
             speed,
             eta_sec,
             error: self.error.lock().ok().and_then(|e| e.clone()),
+            base_dict_size: base_dict().len(),
         }
     }
 }
@@ -156,6 +162,396 @@ impl JobTracker {
 fn jobs_map() -> &'static Mutex<HashMap<String, Arc<JobTracker>>> {
     static JOBS: OnceLock<Mutex<HashMap<String, Arc<JobTracker>>>> = OnceLock::new();
     JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn base_dict() -> &'static HashMap<&'static str, &'static str> {
+    static DICT: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    DICT.get_or_init(|| {
+        let mut m = HashMap::with_capacity(20000);
+        for line in RENPY_BASE_DICT.lines() {
+            if let Some((k, v)) = line.split_once('\t') {
+                if !k.is_empty() && !v.is_empty() {
+                    m.insert(k, v);
+                }
+            }
+        }
+        m
+    })
+}
+
+fn match_case(orig: &str, ru: &str) -> String {
+    let trimmed = orig.trim();
+    if trimmed.is_empty() || ru.is_empty() {
+        return ru.to_string();
+    }
+    let alpha: Vec<char> = trimmed.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+    if !alpha.is_empty() && alpha.iter().all(|c| c.is_ascii_uppercase()) && alpha.len() >= 2 {
+        return ru.to_uppercase();
+    }
+    if alpha.first().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
+        let mut chs = ru.chars();
+        if let Some(first) = chs.next() {
+            let mut out = String::with_capacity(ru.len() + 2);
+            for up in first.to_uppercase() {
+                out.push(up);
+            }
+            out.push_str(chs.as_str());
+            return out;
+        }
+    }
+    ru.to_string()
+}
+
+fn base_dict_lookup(s: &str) -> Option<String> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() || trimmed.len() > 28 || trimmed.contains(' ') {
+        return None;
+    }
+    let clean = trimmed.trim_matches(|c: char| matches!(c, '.' | ',' | '!' | '?' | ':' | ';'));
+    if clean.is_empty() {
+        return None;
+    }
+    let dict = base_dict();
+    let lower = clean.to_ascii_lowercase();
+    let hit = dict.get(lower.as_str()).copied().or_else(|| {
+        let stem = lower.strip_suffix("'s").or_else(|| lower.strip_suffix("’s")).unwrap_or(&lower);
+        if let Some(&v) = dict.get(stem) {
+            return Some(v);
+        }
+        let mut candidates: Vec<String> = Vec::new();
+        if let Some(b) = stem.strip_suffix("ies") {
+            if b.len() >= 2 {
+                candidates.push(format!("{b}y"));
+            }
+        }
+        if let Some(b) = stem.strip_suffix("ied") {
+            if b.len() >= 2 {
+                candidates.push(format!("{b}y"));
+            }
+        }
+        if let Some(b) = stem.strip_suffix("ves") {
+            if b.len() >= 2 {
+                candidates.push(format!("{b}f"));
+                candidates.push(format!("{b}fe"));
+            }
+        }
+        if let Some(b) = stem.strip_suffix("es") {
+            if b.len() >= 2 {
+                candidates.push(b.to_string());
+            }
+        }
+        if let Some(b) = stem.strip_suffix('s') {
+            if b.len() >= 3 && !b.ends_with('s') {
+                candidates.push(b.to_string());
+            }
+        }
+        if let Some(b) = stem.strip_suffix("ing") {
+            if b.len() >= 3 {
+                candidates.push(b.to_string());
+                candidates.push(format!("{b}e"));
+                let bs = b.as_bytes();
+                if bs.len() >= 2 && bs[bs.len() - 1] == bs[bs.len() - 2] {
+                    candidates.push(b[..b.len() - 1].to_string());
+                }
+            }
+        }
+        if let Some(b) = stem.strip_suffix("ed") {
+            if b.len() >= 3 {
+                candidates.push(b.to_string());
+                candidates.push(format!("{b}e"));
+                let bs = b.as_bytes();
+                if bs.len() >= 2 && bs[bs.len() - 1] == bs[bs.len() - 2] {
+                    candidates.push(b[..b.len() - 1].to_string());
+                }
+            }
+        }
+        for suf in ["ly", "er", "est", "ness", "ment"] {
+            if let Some(b) = stem.strip_suffix(suf) {
+                if b.len() >= 3 {
+                    candidates.push(b.to_string());
+                }
+            }
+        }
+        for cand in candidates {
+            if let Some(&v) = dict.get(cand.as_str()) {
+                return Some(v);
+            }
+        }
+        None
+    })?;
+    let cased = match_case(clean, hit);
+    if clean == trimmed {
+        Some(cased)
+    } else {
+        Some(trimmed.replacen(clean, &cased, 1))
+    }
+}
+
+fn is_cyrillic_char(c: char) -> bool {
+    ('\u{0400}'..='\u{04FF}').contains(&c)
+}
+
+fn replace_ru_word(text: &str, from: &str, to: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let needle: Vec<char> = from.chars().collect();
+    let nlen = needle.len();
+    let len = chars.len();
+    if nlen == 0 || len < nlen {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let mut in_tag = false;
+    let mut changed = false;
+    while i < len {
+        if chars[i] == '{' || chars[i] == '[' {
+            in_tag = true;
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if in_tag {
+            if chars[i] == '}' || chars[i] == ']' {
+                in_tag = false;
+            }
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if i + nlen <= len {
+            let prev_ok = i == 0 || !is_cyrillic_char(chars[i - 1]);
+            let next_ok = i + nlen == len || !is_cyrillic_char(chars[i + nlen]);
+            if prev_ok && next_ok {
+                let mut eq = true;
+                for k in 0..nlen {
+                    if chars[i + k].to_lowercase().next() != needle[k].to_lowercase().next() {
+                        eq = false;
+                        break;
+                    }
+                }
+                if eq {
+                    let cap = chars[i].is_uppercase();
+                    if cap {
+                        let mut tc = to.chars();
+                        if let Some(f) = tc.next() {
+                            for up in f.to_uppercase() {
+                                out.push(up);
+                            }
+                            out.push_str(tc.as_str());
+                        }
+                    } else {
+                        out.push_str(to);
+                    }
+                    i += nlen;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    if changed { out } else { text.to_string() }
+}
+
+fn contains_en_word(haystack_lower: &str, word: &str) -> bool {
+    let bytes = haystack_lower.as_bytes();
+    let wb = word.as_bytes();
+    if wb.is_empty() || bytes.len() < wb.len() {
+        return false;
+    }
+    let mut start = 0;
+    while let Some(pos) = haystack_lower[start..].find(word) {
+        let idx = start + pos;
+        let prev_ok = idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric();
+        let end = idx + wb.len();
+        let next_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if prev_ok && next_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
+    let mut s = tr.trim().to_string();
+    if s.is_empty() {
+        return s;
+    }
+    while s.contains("  ") {
+        s = s.replace("  ", " ");
+    }
+    for (bad, good) in [
+        (" ,", ","),
+        (" .", "."),
+        (" !", "!"),
+        (" ?", "?"),
+        (" :", ":"),
+        (" ;", ";"),
+        (" . . .", "..."),
+        (" -- ", " — "),
+        (" - ", " — "),
+    ] {
+        if s.contains(bad) {
+            s = s.replace(bad, good);
+        }
+    }
+
+    const YO_RULES: &[(&str, &str)] = &[
+        ("еще", "ещё"),
+        ("черт", "чёрт"),
+        ("чертов", "чёртов"),
+        ("чертова", "чёртова"),
+        ("чертово", "чёртово"),
+        ("чертовы", "чёртовы"),
+        ("пошел", "пошёл"),
+        ("пришел", "пришёл"),
+        ("ушел", "ушёл"),
+        ("нашел", "нашёл"),
+        ("прошел", "прошёл"),
+        ("дошел", "дошёл"),
+        ("зашел", "зашёл"),
+        ("отошел", "отошёл"),
+        ("идет", "идёт"),
+        ("идешь", "идёшь"),
+        ("берет", "берёт"),
+        ("берешь", "берёшь"),
+        ("живет", "живёт"),
+        ("живешь", "живёшь"),
+        ("зовет", "зовёт"),
+        ("зовешь", "зовёшь"),
+        ("ждет", "ждёт"),
+        ("ждешь", "ждёшь"),
+        ("врет", "врёт"),
+        ("врешь", "врёшь"),
+        ("пойдет", "пойдёт"),
+        ("придет", "придёт"),
+        ("уйдет", "уйдёт"),
+        ("найдет", "найдёт"),
+        ("возьмет", "возьмёт"),
+        ("возьмешь", "возьмёшь"),
+        ("поймет", "поймёт"),
+        ("поймешь", "поймёшь"),
+        ("вернется", "вернётся"),
+        ("вернешься", "вернёшься"),
+        ("начнется", "начнётся"),
+        ("произойдет", "произойдёт"),
+        ("теплый", "тёплый"),
+        ("темный", "тёмный"),
+        ("зеленый", "зелёный"),
+        ("желтый", "жёлтый"),
+        ("черный", "чёрный"),
+        ("серьезно", "серьёзно"),
+        ("серьезный", "серьёзный"),
+        ("надежный", "надёжный"),
+        ("легкий", "лёгкий"),
+        ("тяжелый", "тяжёлый"),
+        ("веселый", "весёлый"),
+        ("дешевый", "дешёвый"),
+        ("причем", "причём"),
+        ("ничем", "ничём"),
+        ("ебаный", "ёбаный"),
+        ("ебаная", "ёбаная"),
+        ("ебаное", "ёбаное"),
+        ("ебаные", "ёбаные"),
+        ("долбоеб", "долбоёб"),
+        ("уебок", "уёбок"),
+    ];
+    for &(from, to) in YO_RULES {
+        if s.to_lowercase().contains(from) {
+            s = replace_ru_word(&s, from, to);
+        }
+    }
+
+    if colloquial {
+        const CALQUES: &[(&str, &str)] = &[
+            ("Что вверх", "Как дела"),
+            ("что вверх", "как дела"),
+            ("Мой плохой", "Мой косяк"),
+            ("мой плохой", "мой косяк"),
+            ("Нет проблем", "Без проблем"),
+            ("нет проблем", "без проблем"),
+            ("О боже мой", "Боже мой"),
+            ("о боже мой", "боже мой"),
+            ("Держи своих лошадей", "Притормози"),
+            ("держи своих лошадей", "притормози"),
+        ];
+        for &(bad, good) in CALQUES {
+            if s.contains(bad) {
+                s = s.replace(bad, good);
+            }
+        }
+
+        let en_low = orig.to_ascii_lowercase();
+        if contains_en_word(&en_low, "fucking") || contains_en_word(&en_low, "motherfucking") {
+            for &(from, to) in &[
+                ("чёртов", "ёбаный"),
+                ("чёртова", "ёбаная"),
+                ("чёртово", "ёбаное"),
+                ("чёртовы", "ёбаные"),
+                ("грёбаный", "ёбаный"),
+                ("грёбаная", "ёбаная"),
+                ("грёбаное", "ёбаное"),
+                ("грёбаные", "ёбаные"),
+                ("проклятый", "ёбаный"),
+                ("проклятая", "ёбаная"),
+            ] {
+                s = replace_ru_word(&s, from, to);
+            }
+        }
+        if contains_en_word(&en_low, "bullshit") || contains_en_word(&en_low, "horseshit") {
+            for &from in &["чушь", "ерунда", "чепуха", "фигня", "бред"] {
+                s = replace_ru_word(&s, from, "хуйня");
+            }
+        }
+        if contains_en_word(&en_low, "shit") {
+            for &from in &["блин", "фигня"] {
+                s = replace_ru_word(&s, from, "дерьмо");
+            }
+        }
+        if contains_en_word(&en_low, "fuck") {
+            s = s.replace("Чёрт побери", "Блядь").replace("чёрт побери", "блядь");
+            s = replace_ru_word(&s, "блин", "блядь");
+        }
+        if contains_en_word(&en_low, "asshole") || contains_en_word(&en_low, "dickhead") {
+            for &from in &["придурок", "козёл", "козел", "задница"] {
+                s = replace_ru_word(&s, from, "мудак");
+            }
+        }
+        if contains_en_word(&en_low, "dumbass") || contains_en_word(&en_low, "dipshit") {
+            for &from in &["придурок", "тупица", "идиот"] {
+                s = replace_ru_word(&s, from, "долбоёб");
+            }
+        }
+        if contains_en_word(&en_low, "motherfucker") {
+            s = s.replace("Сукин сын", "Уёбок").replace("сукин сын", "уёбок");
+            for &from in &["ублюдок", "мерзавец", "подонок"] {
+                s = replace_ru_word(&s, from, "уёбок");
+            }
+        }
+    }
+
+    let orig_first_upper = orig
+        .trim_start_matches(|c: char| matches!(c, '"' | '\'' | '(' | ' ' | '\t'))
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_uppercase())
+        .unwrap_or(false);
+    if orig_first_upper {
+        let mut chs = s.chars();
+        if let Some(f) = chs.next() {
+            if is_cyrillic_char(f) && f.is_lowercase() {
+                let mut cap = String::with_capacity(s.len() + 2);
+                for up in f.to_uppercase() {
+                    cap.push(up);
+                }
+                cap.push_str(chs.as_str());
+                s = cap;
+            }
+        }
+    }
+    s
 }
 
 fn job_key(game: &Path) -> String {
@@ -1063,6 +1459,7 @@ fn state_from_disk(game: &Path) -> RenpyTlState {
         speed: 0.0,
         eta_sec: 0,
         error: None,
+        base_dict_size: base_dict().len(),
     }
 }
 
@@ -1097,6 +1494,7 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
         speed: 0.0,
         eta_sec: 0,
         error: None,
+        base_dict_size: base_dict().len(),
     })
 }
 
@@ -1225,6 +1623,7 @@ pub fn lt_renpy_tl_glossary_apply(
 
 fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: usize) -> Vec<String> {
     let existing: HashSet<String> = glossary.iter().map(|g| g.src.to_lowercase()).collect();
+    let base = base_dict();
     let stats = analyze_top_words(strings, glossary, max_words.saturating_add(existing.len()));
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -1236,14 +1635,14 @@ fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: 
             && trimmed.chars().all(|c| c.is_ascii_alphabetic())
         {
             let lw = trimmed.to_ascii_lowercase();
-            if !is_stop_word(&lw) && !existing.contains(&lw) && seen.insert(lw) {
+            if !is_stop_word(&lw) && !existing.contains(&lw) && !base.contains_key(lw.as_str()) && seen.insert(lw) {
                 out.push(trimmed.to_string());
             }
         }
     }
     for st in stats {
         let lw = st.word.to_ascii_lowercase();
-        if !existing.contains(&lw) && seen.insert(lw) {
+        if !existing.contains(&lw) && !base.contains_key(lw.as_str()) && seen.insert(lw) {
             out.push(st.word);
             if out.len() >= max_words {
                 break;
@@ -1499,6 +1898,9 @@ pub async fn lt_renpy_tl_start(
                     } else if let Some(hit) = tm_guard.get(s) {
                         ru_map.insert(s.clone(), hit.clone());
                         cached_count += 1;
+                    } else if let Some(base_hit) = base_dict_lookup(s) {
+                        ru_map.insert(s.clone(), base_hit);
+                        cached_count += 1;
                     } else {
                         let (mut shielded, mut tokens) = shield_text(s);
                         shielded = shield_glossary(&shielded, &mut tokens, &glossary);
@@ -1556,8 +1958,9 @@ pub async fn lt_renpy_tl_start(
                                 let mut tm = tm_c.lock().unwrap();
                                 for ((orig, _, tokens), tr) in batch.into_iter().zip(translated_lines.into_iter()) {
                                     let restored = unshield_text(&tr, &tokens, &orig);
-                                    tm.insert(orig.clone(), restored.clone());
-                                    rm.insert(orig, restored);
+                                    let polished = postprocess_ru(&orig, &restored, cfg_c.colloquial);
+                                    tm.insert(orig.clone(), polished.clone());
+                                    rm.insert(orig, polished);
                                 }
                             }
                             tracker_c.translated.fetch_add(count, Ordering::Relaxed);

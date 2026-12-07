@@ -3299,6 +3299,7 @@ async function renderRenpyTlCard(box, appId) {
               </select>
             </label>
             <label><input type="checkbox" id="lt-tl-autogl"${cfg.auto_glossary !== false ? " checked" : ""}> Авто-добавлять новые слова в словарь</label>
+            <label><input type="checkbox" id="lt-tl-colloq"${cfg.colloquial !== false ? " checked" : ""}> Разговорный стиль, маты и правила русского языка</label>
           </div>
           <div class="lt-tl-cfg-row" id="lt-tl-custom-row"${cfg.engine === "custom" ? "" : " hidden"}>
             <input type="text" id="lt-tl-url" placeholder="http://127.0.0.1:11434/v1/chat/completions" value="${esc(cfg.custom_url || "")}">
@@ -3312,8 +3313,9 @@ async function renderRenpyTlCard(box, appId) {
         ${glOpen ? (() => {
           const manualGl = glossary.filter(g => !g.auto);
           const autoGl = glossary.filter(g => g.auto);
+          const baseCnt = Number(tl.base_dict_size || 0);
           return `<div class="lt-tl-cfg">
-          <div class="lt-tl-meta"><span>Своих правил: ${manualGl.length.toLocaleString("ru-RU")} · Авто-слов: ${autoGl.length.toLocaleString("ru-RU")} · Формат: <code>Home -> Дом</code></span></div>
+          <div class="lt-tl-meta"><span>База: ${baseCnt.toLocaleString("ru-RU")} слов · Своих правил: ${manualGl.length.toLocaleString("ru-RU")} · Авто-слов: ${autoGl.length.toLocaleString("ru-RU")} · Формат: <code>Home -> Дом</code></span></div>
           ${topWords.length ? `<div class="lt-tl-words">${topWords.map(w => `<button type="button" class="lt-tl-word${w.translation ? " is-set" : ""}" data-gl-word="${esc(w.word)}" title="${w.translation ? `${esc(w.word)} → ${esc(w.translation)}` : "Нажмите, чтобы добавить в словарь"}">${esc(w.word)}${w.translation ? ` → ${esc(w.translation)}` : ""} <b>${w.count}</b></button>`).join("")}</div>` : `<div class="lt-tl-meta"><span>Нажмите «Авто-добавить новые слова» или «Перевести», чтобы проанализировать слова игры</span></div>`}
           <textarea class="lt-tl-glossary-ta" id="lt-tl-gl-ta" placeholder="Home -> Дом&#10;Loner -> Одинокий&#10;По одной паре на строку (поддерживает ->, =>, =)">${esc(formatGlossaryText(manualGl))}</textarea>
           <div class="lt-tl-cfg-row">
@@ -3329,7 +3331,7 @@ async function renderRenpyTlCard(box, appId) {
           ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cancel">Пауза</button>`
           : `<button class="lt-btn lt-btn-accent" id="lt-tl-start">${startLabel}</button>`}
         ${!tl.running && tl.total > 0 ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-toggle">${tl.enabled ? "Выключить" : "Включить"}</button>` : ""}
-        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-gl-btn" title="Свой словарь замен и частые слова игры">Словарь${glossary.length ? ` (${glossary.length})` : ""}</button>` : ""}
+        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-gl-btn" title="Свой словарь замен, база слов и частые слова игры">Словарь (${((tl.base_dict_size || 0) + glossary.length).toLocaleString("ru-RU")})</button>` : ""}
         ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cfg-btn" title="Настройки движка и потоков">Настройки</button>` : ""}
         ${!tl.running && tl.total > 0 ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-tl-clear" title="Удалить словарь перевода этой игры">${UI_ICONS.trash}</button>` : ""}
       </div>
@@ -3432,6 +3434,7 @@ async function renderRenpyTlCard(box, appId) {
           custom_model: box.querySelector("#lt-tl-model")?.value?.trim() || "",
           custom_key: box.querySelector("#lt-tl-key")?.value?.trim() || "",
           auto_glossary: Boolean(box.querySelector("#lt-tl-autogl")?.checked),
+          colloquial: Boolean(box.querySelector("#lt-tl-colloq")?.checked),
         };
         await invoke("lt_renpy_tl_config_set", { config: cfg });
         cfgOpen = false;
