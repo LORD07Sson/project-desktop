@@ -5258,6 +5258,10 @@ button.pr-engine.on small { color: color-mix(in srgb, var(--on-accent, #1a0f2e) 
 .pc-empty { padding: 24px; text-align: center; color: var(--ink-dim); }
 .pc-empty-act { margin-top: 12px; display: flex; justify-content: center; gap: 8px; }
 .pc-head-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.pc-embed-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+.pc-embed-url { font-size: 12px; color: var(--ink-soft); font-family: var(--mono, ui-monospace, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pc-embed-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.pc-embed-host { width: 100%; height: max(540px, calc(100vh - 230px)); border-radius: 10px; border: 1px solid var(--line); background: var(--surface); overflow: hidden; }
 .pc-pager { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
 .pc-page { min-width: 34px; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
 .pc-page.on { background: var(--fire); border-color: var(--fire); color: #fff; font-weight: 700; }

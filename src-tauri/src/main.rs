@@ -1554,9 +1554,14 @@ async fn error_detail(resp: reqwest::Response, fallback: &str) -> String {
 }
 
 const SOURCE_WINDOW_LABEL: &str = "source-browser";
+const SOURCE_EMBED_LABEL: &str = "source-embed";
 
 #[tauri::command]
 async fn open_source_window(app: tauri::AppHandle, url: String, title: Option<String>) -> Result<(), String> {
+    if let Some(wv) = app.get_webview(SOURCE_EMBED_LABEL) {
+        let _ = wv.close();
+        let _ = app.emit("source-embed-closed", ());
+    }
     let parsed = tauri::Url::parse(url.trim()).map_err(|_| "Неверная ссылка".to_string())?;
     if parsed.scheme() != "http" && parsed.scheme() != "https" {
         return Err("Поддерживаются только http/https ссылки".into());
@@ -1616,6 +1621,86 @@ async fn close_source_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(SOURCE_WINDOW_LABEL) {
         let _ = win.close();
     }
+    Ok(())
+}
+
+#[tauri::command]
+async fn embed_source_webview(
+    app: tauri::AppHandle,
+    url: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(SOURCE_WINDOW_LABEL) {
+        let _ = win.close();
+    }
+    let parsed = tauri::Url::parse(url.trim()).map_err(|_| "Неверная ссылка".to_string())?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("Поддерживаются только http/https ссылки".into());
+    }
+    let pos = tauri::LogicalPosition::new(x, y);
+    let size = tauri::LogicalSize::new(width.max(100.0), height.max(100.0));
+
+    if let Some(wv) = app.get_webview(SOURCE_EMBED_LABEL) {
+        let _ = wv.set_position(pos);
+        let _ = wv.set_size(size);
+        wv.navigate(parsed.clone()).map_err(|e| e.to_string())?;
+        let _ = wv.show();
+        let _ = app.emit("source-embed-nav", serde_json::json!({ "url": parsed.as_str() }));
+        return Ok(());
+    }
+
+    let main_win = app.get_window("main").ok_or("Главное окно не найдено")?;
+    let app_for_nav = app.clone();
+    let mut builder = tauri::webview::WebviewBuilder::new(
+        SOURCE_EMBED_LABEL,
+        tauri::WebviewUrl::External(parsed.clone()),
+    )
+    .on_navigation(move |nav_url| {
+        if nav_url.scheme() == "http" || nav_url.scheme() == "https" {
+            let _ = app_for_nav.emit("source-embed-nav", serde_json::json!({ "url": nav_url.as_str() }));
+        }
+        true
+    });
+
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        builder = builder.data_directory(dir.join("source-browser"));
+    }
+
+    main_win.add_child(builder, pos, size).map_err(|e| e.to_string())?;
+    let _ = app.emit("source-embed-nav", serde_json::json!({ "url": parsed.as_str() }));
+    Ok(())
+}
+
+#[tauri::command]
+async fn move_source_webview(
+    app: tauri::AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    visible: bool,
+) -> Result<(), String> {
+    if let Some(wv) = app.get_webview(SOURCE_EMBED_LABEL) {
+        if visible && width > 20.0 && height > 20.0 {
+            let _ = wv.set_position(tauri::LogicalPosition::new(x, y));
+            let _ = wv.set_size(tauri::LogicalSize::new(width, height));
+            let _ = wv.show();
+        } else {
+            let _ = wv.hide();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_source_webview(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(wv) = app.get_webview(SOURCE_EMBED_LABEL) {
+        let _ = wv.close();
+    }
+    let _ = app.emit("source-embed-closed", ());
     Ok(())
 }
 
@@ -1842,6 +1927,9 @@ fn main() {
             nyaa::open_magnet,
             open_source_window,
             close_source_window,
+            embed_source_webview,
+            move_source_webview,
+            close_source_webview,
             library::library_pick,
             library::library_rescan,
             library::library_clear,
