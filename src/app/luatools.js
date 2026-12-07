@@ -3275,10 +3275,17 @@ async function renderRenpyTlCard(box, appId, sec = null) {
   if (sec) sec.hidden = false;
   let cfgOpen = false;
   let glOpen = false;
+  let editOpen = false;
+  let editQuery = "";
+  let editHits = [];
+  let editTimer = null;
   let wordsLoaded = false;
   const loadWords = async () => {
     try { topWords = await invoke("lt_renpy_tl_words", { appId, limit: 60 }); } catch { topWords = []; }
     wordsLoaded = true;
+  };
+  const runSearch = async (q) => {
+    try { editHits = await invoke("lt_renpy_tl_search", { appId, query: q, limit: 30 }); } catch { editHits = []; }
   };
   const drawTl = () => {
     if (!box.isConnected) return;
@@ -3356,12 +3363,27 @@ async function renderRenpyTlCard(box, appId, sec = null) {
           </div>
         </div>`;
         })() : ""}
+        ${editOpen ? `<div class="lt-tl-cfg">
+          <div class="lt-tl-cfg-row">
+            <input type="text" class="lt-input" id="lt-tl-search-q" placeholder="Поиск по EN или RU строке…" value="${esc(editQuery)}" style="flex:1">
+          </div>
+          <div id="lt-tl-edit-list" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;margin-top:8px">
+            ${editHits.length ? editHits.map((h, idx) => `<div style="display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03)">
+              <div class="lt-muted" style="font-size:12px;word-break:break-word">${esc(h.orig)}</div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <input type="text" class="lt-input" data-tl-edit-in="${idx}" value="${esc(h.tr)}" style="flex:1">
+                <button type="button" class="lt-btn lt-btn-sm lt-btn-accent" data-tl-edit-save="${idx}">OK</button>
+              </div>
+            </div>`).join("") : `<div class="lt-muted" style="font-size:12px">${editQuery ? "Ничего не найдено" : "Введите кусок английской или русской фразы для правки"}</div>`}
+          </div>
+        </div>` : ""}
       </div>
       <div class="lt-row-gap">
         ${tl.running
           ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cancel">Пауза</button>`
           : `<button class="lt-btn lt-btn-accent" id="lt-tl-start">${startLabel}</button>`}
         ${canToggle ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-toggle">${tl.enabled ? "Выключить" : "Включить"}</button>` : ""}
+        ${canToggle ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-edit-btn" title="Найти и поправить любую строку перевода (запоминается в общей базе)">Правка строк</button>` : ""}
         ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-gl-btn" title="Свой словарь замен, база слов и частые слова игры">Словарь (${((tl.base_dict_size || 0) + glossary.length).toLocaleString("ru-RU")})</button>` : ""}
         ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cfg-btn" title="Настройки потоков и стиля">Настройки</button>` : ""}
         ${canToggle ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-tl-clear" title="Удалить файлы перевода из игры">${UI_ICONS.trash}</button>` : ""}
@@ -3397,15 +3419,55 @@ async function renderRenpyTlCard(box, appId, sec = null) {
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
-    box.querySelector("#lt-tl-cfg-btn")?.addEventListener("click", () => { cfgOpen = !cfgOpen; if (cfgOpen) glOpen = false; drawTl(); });
+    box.querySelector("#lt-tl-cfg-btn")?.addEventListener("click", () => { cfgOpen = !cfgOpen; if (cfgOpen) { glOpen = false; editOpen = false; } drawTl(); });
     box.querySelector("#lt-tl-gl-btn")?.addEventListener("click", async () => {
       glOpen = !glOpen;
       if (glOpen) {
         cfgOpen = false;
+        editOpen = false;
         if (!wordsLoaded) await loadWords();
       }
       drawTl();
     });
+    box.querySelector("#lt-tl-edit-btn")?.addEventListener("click", async () => {
+      editOpen = !editOpen;
+      if (editOpen) {
+        cfgOpen = false;
+        glOpen = false;
+        await runSearch(editQuery);
+      }
+      drawTl();
+      if (editOpen) box.querySelector("#lt-tl-search-q")?.focus();
+    });
+    const searchInp = box.querySelector("#lt-tl-search-q");
+    searchInp?.addEventListener("input", () => {
+      editQuery = searchInp.value;
+      if (editTimer) clearTimeout(editTimer);
+      editTimer = setTimeout(async () => {
+        await runSearch(editQuery);
+        drawTl();
+        const inp = box.querySelector("#lt-tl-search-q");
+        if (inp) { inp.focus(); inp.setSelectionRange(editQuery.length, editQuery.length); }
+      }, 180);
+    });
+    const saveEditRow = async (idx, btn) => {
+      const hit = editHits[idx];
+      const inp = box.querySelector(`[data-tl-edit-in="${idx}"]`);
+      if (!hit || !inp) return;
+      const val = inp.value.trim();
+      if (!val) return;
+      await withBusy(btn || inp, async () => {
+        try {
+          await invoke("lt_renpy_tl_edit", { appId, orig: hit.orig, newTr: val });
+          hit.tr = val;
+          toast(eng === "renpy" ? "Сохранено — в игре подхватится на лету (или F8)" : "Сохранено в игре и общей базе", "ok");
+        } catch (err) { toast(errMsg(err), "error"); }
+      });
+    };
+    box.querySelectorAll("[data-tl-edit-save]").forEach(btn => btn.addEventListener("click", () => saveEditRow(Number(btn.dataset.tlEditSave), btn)));
+    box.querySelectorAll("[data-tl-edit-in]").forEach(inp => inp.addEventListener("keydown", e => {
+      if (e.key === "Enter") saveEditRow(Number(inp.dataset.tlEditIn), box.querySelector(`[data-tl-edit-save="${inp.dataset.tlEditIn}"]`));
+    }));
     box.querySelectorAll("[data-gl-word]").forEach(btn => btn.addEventListener("click", () => {
       const ta = box.querySelector("#lt-tl-gl-ta");
       if (!ta) return;

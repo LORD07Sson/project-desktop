@@ -406,7 +406,77 @@ UseStaticTranslations=True\r\n\
 OverrideFont=Arial\r\n\
 HandleRichText=True\r\n\
 HtmlEntityPreprocessing=True\r\n";
-    fs::write(cfg_dir.join("AutoTranslatorConfig.ini"), ini).map_err(|e| e.to_string())
+    fs::write(cfg_dir.join("AutoTranslatorConfig.ini"), ini).map_err(|e| e.to_string())?;
+    let regex_txt = "\
+r:\"^Page (\\d+|[AQ])$\"=Страница $1\r\n\
+r:\"^Slot (\\d+)$\"=Слот $1\r\n\
+r:\"^Day (\\d+)$\"=День $1\r\n\
+r:\"^Week (\\d+)$\"=Неделя $1\r\n\
+r:\"^Chapter (\\d+)$\"=Глава $1\r\n\
+r:\"^Episode (\\d+)$\"=Эпизод $1\r\n\
+r:\"^Part (\\d+)$\"=Часть $1\r\n\
+r:\"^Act (\\d+)$\"=Акт $1\r\n\
+r:\"^Scene (\\d+)$\"=Сцена $1\r\n\
+r:\"^Level (\\d+)$\"=Уровень $1\r\n\
+r:\"^Lv\\.?\\s*(\\d+)$\"=Ур. $1\r\n\
+r:\"^Stage (\\d+)$\"=Этап $1\r\n\
+r:\"^Round (\\d+)$\"=Раунд $1\r\n\
+r:\"^Turn (\\d+)$\"=Ход $1\r\n\
+r:\"^Floor (\\d+)$\"=Этаж $1\r\n\
+r:\"^Rank (\\d+)$\"=Ранг $1\r\n\
+r:\"^Save (\\d+)$\"=Сохранение $1\r\n\
+r:\"^Quest (\\d+)$\"=Задание $1\r\n\
+r:\"^You gained (\\+?\\d+) (.+)$\"=Вы получили $1 $2\r\n\
+r:\"^You received (\\+?\\d+) (.+)$\"=Вы получили $1 $2\r\n\
+r:\"^You lost (\\d+) (.+)$\"=Вы потеряли $1 $2\r\n";
+    let _ = fs::write(tl_dir.join("_Regex.txt"), regex_txt);
+    Ok(())
+}
+
+pub fn unity_read_translations(root: &Path) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Ok(text) = fs::read_to_string(unity_tl_file(root)) else {
+        return out;
+    };
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if !k.trim().is_empty() {
+                out.push((k.to_string(), v.to_string()));
+            }
+        }
+    }
+    out
+}
+
+pub fn unity_edit_translation(root: &Path, orig: &str, new_tr: &str) -> Result<(), String> {
+    let tl_path = unity_tl_file(root);
+    if let Some(p) = tl_path.parent() {
+        fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    let clean_orig = orig.replace('\r', "").replace('\n', "\\n");
+    let clean_tr = new_tr.replace('\r', "").replace('\n', "\\n");
+    let mut out = Vec::new();
+    let mut replaced = false;
+    if let Ok(text) = fs::read_to_string(&tl_path) {
+        for line in text.lines() {
+            if let Some((k, _)) = line.split_once('=') {
+                if k == clean_orig || k == orig {
+                    out.push(format!("{clean_orig}={clean_tr}"));
+                    replaced = true;
+                    continue;
+                }
+            }
+            out.push(line.to_string());
+        }
+    }
+    if !replaced {
+        out.push(format!("{clean_orig}={clean_tr}"));
+    }
+    fs::write(&tl_path, out.join("\r\n") + "\r\n").map_err(|e| e.to_string())
 }
 
 pub async fn unity_install_and_sync(
@@ -415,6 +485,8 @@ pub async fn unity_install_and_sync(
     root: &Path,
     il2cpp: bool,
     x64: bool,
+    shared_tm: &mut HashMap<String, String>,
+    seed_pairs: &[(String, String)],
     polish: impl Fn(&str, &str) -> String,
 ) -> Result<usize, String> {
     let cache = cache_dir(app)?;
@@ -462,8 +534,9 @@ pub async fn unity_install_and_sync(
 
     let tl_path = unity_tl_file(root);
     let mut count = 0usize;
+    let mut seen_keys = std::collections::HashSet::new();
+    let mut out = Vec::new();
     if let Ok(text) = fs::read_to_string(&tl_path) {
-        let mut out = Vec::new();
         for line in text.lines() {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with("//") {
@@ -471,15 +544,28 @@ pub async fn unity_install_and_sync(
                 continue;
             }
             if let Some((k, v)) = line.split_once('=') {
+                seen_keys.insert(k.to_string());
                 let polished = polish(k, v);
                 if !polished.trim().is_empty() && polished.trim() != k.trim() {
                     count += 1;
+                    if !k.contains("\\n") && k.len() <= 300 {
+                        shared_tm.insert(k.to_string(), polished.clone());
+                    }
                 }
                 out.push(format!("{k}={polished}"));
             } else {
                 out.push(line.to_string());
             }
         }
+    }
+    for (k, v) in seed_pairs {
+        if !k.is_empty() && !v.is_empty() && !k.contains('\n') && !k.contains('=') && !seen_keys.contains(k) {
+            seen_keys.insert(k.clone());
+            out.push(format!("{k}={v}"));
+            count += 1;
+        }
+    }
+    if !out.is_empty() {
         let _ = fs::write(&tl_path, out.join("\r\n") + "\r\n");
     }
     Ok(count)

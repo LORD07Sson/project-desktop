@@ -66,6 +66,12 @@ pub struct WordStat {
 }
 
 #[derive(Clone, Serialize)]
+pub struct TlSearchHit {
+    pub orig: String,
+    pub tr: String,
+}
+
+#[derive(Clone, Serialize)]
 pub struct RenpyTlState {
     pub enabled: bool,
     pub running: bool,
@@ -1536,6 +1542,14 @@ fn renpy_tl_mod_body() -> String {
 
 fn tm_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_memory.json"))
+}
+
+fn overrides_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_overrides.json"))
+}
+
+fn load_overrides(app: &AppHandle) -> HashMap<String, String> {
+    overrides_path(app).as_deref().map(read_json_map).unwrap_or_default()
 }
 
 fn config_path(app: &AppHandle) -> Option<PathBuf> {
@@ -3316,6 +3330,75 @@ fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: 
     let stats = analyze_top_words(strings, glossary, max_words.saturating_add(existing.len()));
     let mut out = Vec::new();
     let mut seen = HashSet::new();
+
+    let mut proper_counts: HashMap<String, usize> = HashMap::new();
+    let mut bigram_counts: HashMap<String, usize> = HashMap::new();
+    for s in strings {
+        let mut prev_word: Option<String> = None;
+        let mut after_punct = true;
+        let mut in_tag = false;
+        let mut cur = String::new();
+        for c in s.chars().chain(std::iter::once(' ')) {
+            if c == '{' || c == '[' {
+                in_tag = true;
+                cur.clear();
+                prev_word = None;
+                continue;
+            }
+            if in_tag {
+                if c == '}' || c == ']' {
+                    in_tag = false;
+                }
+                continue;
+            }
+            if c.is_ascii_alphabetic() || c == '\'' || c == '-' {
+                cur.push(c);
+            } else {
+                if !cur.is_empty() {
+                    let clean = cur.trim_matches(|ch: char| ch == '\'' || ch == '-');
+                    if clean.len() >= 3 && clean.len() <= 24 && clean.chars().all(|ch| ch.is_ascii_alphabetic() || ch == '-') {
+                        let first_up = clean.chars().next().map(|ch| ch.is_ascii_uppercase()).unwrap_or(false);
+                        let rest_low = clean.chars().skip(1).any(|ch| ch.is_ascii_lowercase());
+                        let lw = clean.to_ascii_lowercase();
+                        if !after_punct && first_up && rest_low && !is_stop_word(&lw) && !base.contains_key(lw.as_str()) && !names.contains_key(clean) {
+                            *proper_counts.entry(clean.to_string()).or_insert(0) += 1;
+                        }
+                        if !is_stop_word(&lw) && clean.len() >= 3 {
+                            if let Some(ref pw) = prev_word {
+                                let pair = format!("{pw} {lw}");
+                                if pair.len() <= 32 {
+                                    *bigram_counts.entry(pair).or_insert(0) += 1;
+                                }
+                            }
+                            prev_word = Some(lw);
+                        } else {
+                            prev_word = None;
+                        }
+                    } else {
+                        prev_word = None;
+                    }
+                    cur.clear();
+                    after_punct = false;
+                }
+                if matches!(c, '.' | '!' | '?' | '\n' | '"' | '—' | ':') {
+                    after_punct = true;
+                    prev_word = None;
+                } else if !c.is_whitespace() {
+                    prev_word = None;
+                }
+            }
+        }
+    }
+
+    let mut propers: Vec<(String, usize)> = proper_counts.into_iter().filter(|(_, c)| *c >= 3).collect();
+    propers.sort_by(|a, b| b.1.cmp(&a.1));
+    for (w, _) in propers {
+        let lw = w.to_ascii_lowercase();
+        if !existing.contains(&lw) && seen.insert(lw) {
+            out.push(w);
+        }
+    }
+
     for s in strings {
         let trimmed = s.trim();
         if !trimmed.contains(' ')
@@ -3336,6 +3419,16 @@ fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: 
             if out.len() >= max_words {
                 break;
             }
+        }
+    }
+    let mut bigrams: Vec<(String, usize)> = bigram_counts.into_iter().filter(|(_, c)| *c >= 4).collect();
+    bigrams.sort_by(|a, b| b.1.cmp(&a.1));
+    for (bg, _) in bigrams.into_iter().take(200) {
+        if out.len() >= max_words {
+            break;
+        }
+        if !existing.contains(&bg) && seen.insert(bg.clone()) {
+            out.push(bg);
         }
     }
     out.truncate(max_words);
@@ -3468,6 +3561,119 @@ pub fn lt_renpy_tl_words(
 }
 
 #[tauri::command]
+pub fn lt_renpy_tl_search(
+    app: AppHandle,
+    app_id: Option<u64>,
+    path: Option<String>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<TlSearchHit>, String> {
+    let (_root, eng) = resolve_engine(&app, app_id, path)?;
+    let q = query.trim().to_lowercase();
+    let max_hits = limit.unwrap_or(30).clamp(1, 100);
+    let mut hits = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push_if = |k: String, v: String| {
+        if hits.len() >= max_hits {
+            return;
+        }
+        if !q.is_empty() && !k.to_lowercase().contains(&q) && !v.to_lowercase().contains(&q) {
+            return;
+        }
+        if seen.insert(k.clone()) {
+            hits.push(TlSearchHit { orig: k, tr: v });
+        }
+    };
+    match eng {
+        crate::game_translate_engines::GameEngine::RenPy { game_dirs } => {
+            for g in game_dirs {
+                let map = read_json_map(&g.join(RENPY_TL_RU));
+                for (k, v) in map {
+                    push_if(k, v);
+                    if hits.len() >= max_hits {
+                        break;
+                    }
+                }
+            }
+        }
+        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
+            for (k, v) in crate::game_translate_engines::unity_read_translations(&root) {
+                push_if(k, v);
+                if hits.len() >= max_hits {
+                    break;
+                }
+            }
+        }
+        crate::game_translate_engines::GameEngine::Unreal { .. } => {
+            let ov = load_overrides(&app);
+            for (k, v) in ov {
+                push_if(k, v);
+            }
+            if hits.len() < max_hits {
+                if let Some(tp) = tm_path(&app) {
+                    for (k, v) in read_json_map(&tp) {
+                        push_if(k, v);
+                        if hits.len() >= max_hits {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(hits)
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_edit(
+    app: AppHandle,
+    app_id: Option<u64>,
+    path: Option<String>,
+    orig: String,
+    new_tr: String,
+) -> Result<(), String> {
+    let (_root, eng) = resolve_engine(&app, app_id, path)?;
+    let trimmed_new = new_tr.trim().to_string();
+    if orig.is_empty() || trimmed_new.is_empty() {
+        return Err("Пустая строка перевода".into());
+    }
+    if let Some(op) = overrides_path(&app) {
+        let mut ov = read_json_map(&op);
+        ov.insert(orig.clone(), trimmed_new.clone());
+        let _ = write_json_atomic(&op, &ov);
+    }
+    if let Some(tp) = tm_path(&app) {
+        let mut tm = read_json_map(&tp);
+        tm.insert(orig.clone(), trimmed_new.clone());
+        let _ = write_json_atomic(&tp, &tm);
+    }
+    match eng {
+        crate::game_translate_engines::GameEngine::RenPy { game_dirs } => {
+            for g in game_dirs {
+                let rp = g.join(RENPY_TL_RU);
+                let mut map = read_json_map(&rp);
+                map.insert(orig.clone(), trimmed_new.clone());
+                write_json_atomic(&rp, &map)?;
+            }
+        }
+        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
+            crate::game_translate_engines::unity_edit_translation(&root, &orig, &trimmed_new)?;
+        }
+        crate::game_translate_engines::GameEngine::Unreal { paks_dir, game_dir, .. } => {
+            if let Ok(locres_files) = crate::game_translate_engines::extract_unreal_locres(&paks_dir, &game_dir) {
+                let mut merged = tm_path(&app).as_deref().map(read_json_map).unwrap_or_default();
+                for (k, v) in load_overrides(&app) {
+                    merged.insert(k, v);
+                }
+                merged.insert(orig, trimmed_new);
+                let _ = crate::game_translate_engines::write_unreal_patch_pak(&paks_dir, &locres_files, &merged);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn lt_renpy_tl_start(
     app: AppHandle,
     app_id: Option<u64>,
@@ -3498,6 +3704,7 @@ pub async fn lt_renpy_tl_start(
             emit_progress(&app, &key, &initial);
             let cfg = load_config(&app);
             let glossary = load_glossary(&app);
+            let overrides = load_overrides(&app);
             let app_bg = app.clone();
             let key_bg = key.clone();
             let tracker_bg = tracker.clone();
@@ -3506,13 +3713,46 @@ pub async fn lt_renpy_tl_start(
                     .timeout(Duration::from_secs(60))
                     .build()
                     .unwrap_or_else(|_| reqwest::Client::new());
+                let tm_file = tm_path(&app_bg);
+                let mut tm_map = tauri::async_runtime::spawn_blocking({
+                    let tp = tm_file.clone();
+                    move || tp.as_deref().map(read_json_map).unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default();
+                let mut seed_pairs: Vec<(String, String)> = Vec::new();
+                for (k, v) in &overrides {
+                    seed_pairs.push((k.clone(), v.clone()));
+                }
+                for g in &glossary {
+                    if !g.auto {
+                        seed_pairs.push((g.src.clone(), g.dst.clone()));
+                    }
+                }
+                for key_ui in [
+                    "Start", "New Game", "Continue", "Load", "Save", "Options", "Settings",
+                    "Preferences", "Back", "Return", "Quit", "Exit", "Yes", "No", "Cancel",
+                    "Confirm", "Close", "Apply", "Reset", "Default", "Defaults", "On", "Off",
+                    "Enabled", "Disabled", "Gallery", "Music", "Help", "About", "Credits",
+                    "Extras", "History", "Skip", "Auto", "Main Menu", "Fullscreen", "Window",
+                    "Display", "Audio", "Sound Volume", "Music Volume", "Voice Volume", "Mute All",
+                ] {
+                    if let Some(ru_ui) = builtin_ui_lookup(key_ui) {
+                        seed_pairs.push((key_ui.to_string(), ru_ui.to_string()));
+                    }
+                }
                 let res = crate::game_translate_engines::unity_install_and_sync(
                     &app_bg,
                     &client,
                     &root,
                     il2cpp,
                     x64,
+                    &mut tm_map,
+                    &seed_pairs,
                     |src, dst| {
+                        if let Some(ov) = overrides.get(src) {
+                            return ov.clone();
+                        }
                         if let Some(gl) = glossary_exact_match(src, &glossary) {
                             return gl.to_string();
                         }
@@ -3526,6 +3766,12 @@ pub async fn lt_renpy_tl_start(
                         p
                     },
                 )
+                .await;
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    if let Some(tp) = tm_file {
+                        let _ = write_json_atomic(&tp, &tm_map);
+                    }
+                })
                 .await;
                 match res {
                     Ok(cnt) => {
@@ -3609,6 +3855,7 @@ pub async fn lt_renpy_tl_start(
                 .unwrap_or_default();
                 let shared_tm = Arc::new(Mutex::new(tm_map));
                 let glossary = load_glossary(&app_bg);
+                let overrides = load_overrides(&app_bg);
                 let client = reqwest::Client::builder()
                     .timeout(Duration::from_secs(25))
                     .build()
@@ -3625,7 +3872,10 @@ pub async fn lt_renpy_tl_start(
                 {
                     let tm_guard = shared_tm.lock().unwrap();
                     for s in &unique_strings {
-                        if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
+                        if let Some(ov_hit) = overrides.get(s) {
+                            ru_map.insert(s.clone(), ov_hit.clone());
+                            cached_count += 1;
+                        } else if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
                             ru_map.insert(s.clone(), gl_hit.to_string());
                             cached_count += 1;
                         } else if let Some(ui_hit) = builtin_ui_lookup(s) {
@@ -3850,6 +4100,7 @@ pub async fn lt_renpy_tl_start(
         .unwrap_or_default();
         let shared_tm = Arc::new(Mutex::new(tm_map));
         let glossary = load_glossary(&app_bg);
+        let overrides = load_overrides(&app_bg);
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(25))
             .build()
@@ -3880,7 +4131,10 @@ pub async fn lt_renpy_tl_start(
                 for item in &items {
                     let s = &item.t;
                     let gender = speaker_gender(&item.w);
-                    if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
+                    if let Some(ov_hit) = overrides.get(s) {
+                        ru_map.insert(s.clone(), ov_hit.clone());
+                        cached_count += 1;
+                    } else if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
                         ru_map.insert(s.clone(), gl_hit.to_string());
                         cached_count += 1;
                     } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {

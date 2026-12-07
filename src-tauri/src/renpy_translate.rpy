@@ -299,6 +299,26 @@ init 998 python hide:
     RE_CYRILLIC = re.compile(u"[\u0410-\u042f\u0430-\u044f\u0401\u0451]")
     RE_PAGE = re.compile(r"^Page\s+(\d+|[AQ])$", re.I)
     RE_SLOT = re.compile(r"^Slot\s+(\d+)$", re.I)
+    RE_DYNAMIC_NUM = (
+        (re.compile(r"^Day\s+(\d+)$", re.I), u"День", u"ДЕНЬ", u"день"),
+        (re.compile(r"^Week\s+(\d+)$", re.I), u"Неделя", u"НЕДЕЛЯ", u"неделя"),
+        (re.compile(r"^Chapter\s+(\d+)$", re.I), u"Глава", u"ГЛАВА", u"глава"),
+        (re.compile(r"^Episode\s+(\d+)$", re.I), u"Эпизод", u"ЭПИЗОД", u"эпизод"),
+        (re.compile(r"^Part\s+(\d+)$", re.I), u"Часть", u"ЧАСТЬ", u"часть"),
+        (re.compile(r"^Act\s+(\d+)$", re.I), u"Акт", u"АКТ", u"акт"),
+        (re.compile(r"^Scene\s+(\d+)$", re.I), u"Сцена", u"СЦЕНА", u"сцена"),
+        (re.compile(r"^Level\s+(\d+)$", re.I), u"Уровень", u"УРОВЕНЬ", u"уровень"),
+        (re.compile(r"^Lv\.?\s*(\d+)$", re.I), u"Ур.", u"УР.", u"ур."),
+        (re.compile(r"^Stage\s+(\d+)$", re.I), u"Этап", u"ЭТАП", u"этап"),
+        (re.compile(r"^Round\s+(\d+)$", re.I), u"Раунд", u"РАУНД", u"раунд"),
+        (re.compile(r"^Turn\s+(\d+)$", re.I), u"Ход", u"ХОД", u"ход"),
+        (re.compile(r"^Floor\s+(\d+)$", re.I), u"Этаж", u"ЭТАЖ", u"этаж"),
+        (re.compile(r"^Rank\s+(\d+)$", re.I), u"Ранг", u"РАНГ", u"ранг"),
+        (re.compile(r"^Save\s+(\d+)$", re.I), u"Сохранение", u"СОХРАНЕНИЕ", u"сохранение"),
+        (re.compile(r"^Quest\s+(\d+)$", re.I), u"Задание", u"ЗАДАНИЕ", u"задание"),
+    )
+    RE_GAINED = re.compile(r"^You\s+(gained|received)\s+(\+?\d+)\s+(.+)$", re.I)
+    RE_LOST = re.compile(r"^You\s+lost\s+(\d+)\s+(.+)$", re.I)
 
     BUILTIN_UI = {
         u"Back": u"Назад",
@@ -433,6 +453,18 @@ init 998 python hide:
         u"Saving...": u"Сохранение...",
         u"Syncing...": u"Синхронизация...",
         u"Synchronization complete.": u"Синхронизация завершена.",
+        u"Morning": u"Утро",
+        u"Afternoon": u"День",
+        u"Evening": u"Вечер",
+        u"Night": u"Ночь",
+        u"Midnight": u"Полночь",
+        u"Monday": u"Понедельник",
+        u"Tuesday": u"Вторник",
+        u"Wednesday": u"Среда",
+        u"Thursday": u"Четверг",
+        u"Friday": u"Пятница",
+        u"Saturday": u"Суббота",
+        u"Sunday": u"Воскресенье",
     }
 
     TL_MAP = json.loads("{}")
@@ -523,6 +555,24 @@ init 998 python hide:
             if t[0].isupper():
                 return u"Слот " + m.group(1)
             return u"слот " + m.group(1)
+        for rx, cap, up, low in RE_DYNAMIC_NUM:
+            m = rx.match(t)
+            if m:
+                if t.isupper():
+                    return up + u" " + m.group(1)
+                if t[0].isupper():
+                    return cap + u" " + m.group(1)
+                return low + u" " + m.group(1)
+        m = RE_GAINED.match(t)
+        if m:
+            tail = m.group(3)
+            tail_tr = TL_MAP.get(tail) or BUILTIN_UI.get(tail) or tail
+            return u"Вы получили " + m.group(2) + u" " + tail_tr
+        m = RE_LOST.match(t)
+        if m:
+            tail = m.group(2)
+            tail_tr = TL_MAP.get(tail) or BUILTIN_UI.get(tail) or tail
+            return u"Вы потеряли " + m.group(1) + u" " + tail_tr
         return None
 
     def _lookup_one(t, ui_first):
