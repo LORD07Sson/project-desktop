@@ -2,7 +2,7 @@ import brandLogoUrl from "../assets/brand-logo.png";
 
 import { invoke, listen, sendNotification } from "./tauri.js";
 import { state, can } from "./state.js";
-import { apiGet, askConfirm, openSheet, toast, dismissSheet, API_BASE } from "./api.js";
+import { apiGet, askConfirm, openSheet, toast, dismissSheet, API_BASE, mediaUrl } from "./api.js";
 import { $, esc, plural } from "./utils.js";
 import { applyTheme, applyLook } from "./theme.js";
 import { applyDensity, currentDensity } from "./density.js";
@@ -33,6 +33,85 @@ const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev
 function commitFromVersion(version) {
   const m = /\+([0-9a-f]{6,40})$/i.exec(version || "");
   return m ? m[1] : null;
+}
+
+const SETTINGS_JP = {
+  "st-acc": "アカウント",
+  "st-look": "外観・テーマ",
+  "st-notif": "通知設定",
+  "st-behave": "動作・起動",
+  "st-keys": "ショートカット",
+  "st-update": "アップデート",
+  "st-learn": "チュートリアル",
+  "st-diag": "システム診断",
+  "st-av": "セキュリティ",
+  "st-mcp": "AIエージェント",
+  "st-studio": "チーム管理",
+  "st-assemble": "エンコード",
+  "st-auto": "自動化ボット",
+  "st-perms": "権限マトリクス",
+};
+
+let settingsBannerCache = null;
+
+function domBannerUrls() {
+  const seen = new Set();
+  const list = [];
+  document.querySelectorAll(".kd-slide-ban").forEach(img => {
+    if (!img.complete || img.naturalWidth < 800 || img.naturalHeight < 200) return;
+    let src = img.src;
+    try {
+      const u = new URL(src);
+      if (u.searchParams.has("w")) u.searchParams.set("w", "2560");
+      src = u.toString();
+    } catch (_) {}
+    if (!seen.has(src)) {
+      seen.add(src);
+      list.push(src);
+    }
+  });
+  return list;
+}
+
+async function fetchStudioBanners() {
+  if (settingsBannerCache && settingsBannerCache.length) return settingsBannerCache;
+  const seen = new Set(domBannerUrls());
+  try {
+    const sRes = await apiGet("/public/seasons");
+    const seasons = Array.isArray(sRes?.seasons) ? sRes.seasons.slice(0, 3) : [];
+    const results = await Promise.all(
+      seasons.map(s => apiGet(`/public/seasons/${s.id}/titles`).catch(() => null))
+    );
+    for (const r of results) {
+      const titles = Array.isArray(r?.titles) ? r.titles : [];
+      for (const t of titles) {
+        if (t && t.id != null) {
+          seen.add(mediaUrl(`/titles/${t.id}/art/banner`, { w: 2560 }));
+        }
+      }
+    }
+  } catch (_) {}
+  const list = [...seen];
+  if (list.length) settingsBannerCache = list;
+  return list;
+}
+
+function shuffleList(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function preloadBanner(src) {
+  return new Promise(resolve => {
+    const im = new Image();
+    im.onload = () => resolve(im.naturalWidth >= 800);
+    im.onerror = () => resolve(false);
+    im.src = src;
+  });
 }
 
 async function openSettings() {
@@ -135,11 +214,6 @@ async function openSettings() {
     <div class="st-layout">
       <nav class="st-nav" aria-label="Разделы настроек">
         <div class="st-nav-title">Настройки</div>
-        <div class="st-modes" role="group" aria-label="Вид настроек">
-          <button type="button" data-st-mode="list" title="Список слева">Список</button>
-          <button type="button" data-st-mode="tiles" title="Плитки">Плитки</button>
-          <button type="button" data-st-mode="cards" title="Карточки">Карточки</button>
-        </div>
         <label class="st-find">${ic(ICONS.search)}<input type="search" id="st-find" placeholder="Найти настройку…" autocomplete="off"></label>
         ${NAV.map(([group, items]) => `<div class="st-nav-grp">${group}</div>` + items.map(([id, label, i], n) => `<button type="button" class="st-nav-btn${id === "st-acc" && n === 0 ? " on" : ""}" data-st-go="${id}">${ic(i)}<span>${label}</span></button>`).join("")).join("")}
       </nav>
@@ -330,20 +404,91 @@ async function openSettings() {
       </div>
     </div>
   `, "wide");
+  const headStages = [];
   for (const [group, items] of NAV) {
     for (const [id, , icon] of items) {
       const h = overlay.querySelector(`#${id} > h3`);
       if (!h) continue;
       const head = document.createElement("header");
       head.className = "st-sec-head";
-      head.innerHTML = `${ic(icon)}<div class="st-sec-title"><small>${esc(group)}</small></div>`;
+      const jp = SETTINGS_JP[id] || "設定";
+      head.dataset.jp = jp;
+      head.innerHTML = `<div class="st-head-stage"><div class="st-head-layer on"></div><div class="st-head-layer"></div></div>${ic(icon)}<div class="st-sec-title"><small data-jp-sub="${jp}">${esc(group)}</small></div>`;
       h.before(head);
       const title = head.lastElementChild;
       const lead = h.nextElementSibling;
       title.append(h);
       if (lead && lead.classList.contains("st-lead")) title.append(lead);
+      const layers = [...head.querySelectorAll(".st-head-layer")];
+      headStages.push({ active: 0, layers });
     }
   }
+  let bannerPool = settingsBannerCache ? settingsBannerCache.slice() : domBannerUrls();
+  let bannerBag = shuffleList(bannerPool);
+  let lastBannerSrc = "";
+  const nextBanner = () => {
+    if (!bannerPool.length) return "";
+    if (!bannerBag.length) bannerBag = shuffleList(bannerPool);
+    let pick = bannerBag.pop();
+    if (bannerPool.length > 1 && pick === lastBannerSrc) {
+      if (!bannerBag.length) bannerBag = shuffleList(bannerPool);
+      const alt = bannerBag.pop();
+      bannerBag.unshift(pick);
+      pick = alt;
+    }
+    lastBannerSrc = pick;
+    return pick;
+  };
+  const showBanner = src => {
+    if (!src || !overlay.isConnected) return;
+    const html = `<img class="st-head-layer-hd" src="${esc(src)}" alt="" draggable="false">`;
+    headStages.forEach(s => {
+      const nextIdx = s.active === 0 ? 1 : 0;
+      const incoming = s.layers[nextIdx];
+      const outgoing = s.layers[s.active];
+      incoming.innerHTML = html;
+      incoming.classList.remove("on");
+      void incoming.offsetWidth;
+      incoming.classList.add("on");
+      outgoing.classList.remove("on");
+      s.active = nextIdx;
+    });
+  };
+  let bannerBusy = false;
+  const rotateBanner = async () => {
+    if (!overlay.isConnected) {
+      clearInterval(bannerTimer);
+      return;
+    }
+    if (bannerBusy) return;
+    bannerBusy = true;
+    try {
+      let tries = Math.min(bannerPool.length, 10);
+      while (tries-- > 0 && overlay.isConnected) {
+        const src = nextBanner();
+        if (!src) break;
+        if (await preloadBanner(src)) {
+          showBanner(src);
+          break;
+        }
+        bannerPool = bannerPool.filter(x => x !== src);
+        bannerBag = bannerBag.filter(x => x !== src);
+        if (settingsBannerCache) settingsBannerCache = settingsBannerCache.filter(x => x !== src);
+      }
+    } finally {
+      bannerBusy = false;
+    }
+  };
+  if (bannerPool.length) rotateBanner();
+  fetchStudioBanners().then(list => {
+    if (!overlay.isConnected || !list.length) return;
+    const hadShown = !!lastBannerSrc;
+    bannerPool = list;
+    bannerBag = shuffleList(bannerPool.filter(x => x !== lastBannerSrc));
+    if (!hadShown) rotateBanner();
+  });
+  const bannerTimer = setInterval(rotateBanner, 60_000);
+  overlay.addEventListener("sheet-dismissed", () => clearInterval(bannerTimer), { once: true });
   overlay.querySelector(".sheet").classList.add("st-sheet");
   overlay.querySelector("[data-close]").addEventListener("click", () => dismissSheet(overlay));
   overlay.querySelector("#s-theme").value = document.documentElement.dataset.theme || "dark";
@@ -564,14 +709,8 @@ async function openSettings() {
 
   const body = overlay.querySelector("#st-body");
   const layout = overlay.querySelector(".st-layout");
-  const MODE_KEY = "st-layout";
   const SECTION_KEY = "st-last-section";
-  let mode = "list";
-  try { const saved = localStorage.getItem(MODE_KEY); if (saved === "tiles" || saved === "cards") mode = saved; } catch (_) {}
-  const goHome = () => {
-    layout.classList.add("st-at-home");
-    body.scrollTop = 0;
-  };
+  layout.classList.add("st-mode-list");
   const showSection = id => {
     layout.classList.remove("st-at-home");
     overlay.querySelectorAll(".st-sec").forEach(sec => sec.classList.toggle("on", sec.id === id));
@@ -579,19 +718,6 @@ async function openSettings() {
     body.scrollTop = 0;
     try { localStorage.setItem(SECTION_KEY, id); } catch (_) {}
   };
-  const applyMode = (next, save = true) => {
-    mode = next;
-    layout.classList.remove("st-mode-list", "st-mode-tiles", "st-mode-cards");
-    layout.classList.add(`st-mode-${mode}`);
-    overlay.querySelectorAll("[data-st-mode]").forEach(b => b.classList.toggle("on", b.dataset.stMode === mode));
-    if (save) { try { localStorage.setItem(MODE_KEY, mode); } catch (_) {} }
-    if (mode === "list") {
-      layout.classList.remove("st-at-home");
-      if (!overlay.querySelector(".st-sec.on")) showSection("st-acc");
-    } else goHome();
-  };
-  overlay.querySelectorAll("[data-st-mode]").forEach(b => b.addEventListener("click", () => applyMode(b.dataset.stMode)));
-  overlay.querySelector("#st-back").addEventListener("click", goHome);
   overlay.querySelectorAll("[data-st-go]").forEach(b => b.addEventListener("click", () => {
     const find = overlay.querySelector("#st-find");
     if (find.value) { find.value = ""; applyFind(""); }
@@ -624,19 +750,17 @@ async function openSettings() {
     });
     overlay.querySelector("#st-find-empty").hidden = !q || any;
     if (!q) {
-      if (mode !== "list") goHome();
-      else showSection(overlay.querySelector(".st-nav-btn[data-st-go].on")?.dataset.stGo || "st-acc");
+      showSection(overlay.querySelector(".st-nav-btn[data-st-go].on")?.dataset.stGo || "st-acc");
     }
   };
   overlay.querySelector("#st-find").addEventListener("input", e => applyFind(e.target.value));
-  applyMode(mode, false);
-  if (mode === "list") {
-    let last = "";
-    try { last = localStorage.getItem(SECTION_KEY) || ""; } catch (_) {}
-    if (/^st-[a-z-]+$/.test(last) && overlay.querySelector(`.st-sec#${last}`)) {
-      showSection(last);
-      overlay.querySelector(`.st-nav-btn[data-st-go="${last}"]`)?.scrollIntoView({ block: "nearest" });
-    }
+  let last = "";
+  try { last = localStorage.getItem(SECTION_KEY) || ""; } catch (_) {}
+  if (/^st-[a-z-]+$/.test(last) && overlay.querySelector(`.st-sec#${last}`)) {
+    showSection(last);
+    overlay.querySelector(`.st-nav-btn[data-st-go="${last}"]`)?.scrollIntoView({ block: "nearest" });
+  } else {
+    showSection("st-acc");
   }
 
   overlay.querySelector("#s-acc-profile").addEventListener("click", () => {
