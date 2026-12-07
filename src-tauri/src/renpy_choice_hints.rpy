@@ -1016,7 +1016,7 @@ init 999 python hide:
                 if name and not keyed:
                     ok_v, v = eval_safe(st.value, env)
                     if ok_v:
-                        cur = read_target_num(t, env)
+                        cur = read_target_num(name, env)
                         if "." not in name:
                             env[name] = v
                         if cur is not None and isinstance(v, (int, float)) and not isinstance(v, bool) and v != cur:
