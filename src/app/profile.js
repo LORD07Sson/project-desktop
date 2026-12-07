@@ -102,7 +102,7 @@ function wireBannerAdjust(el, img) {
       el.setPointerCapture(ev.pointerId);
       el.classList.add("grabbing");
     };
-    const move = ev => { if (drag) set(drag.pos - (ev.clientY - drag.y) / spare() * 100); };
+    const move = ev => { if (!drag) return; const sp = spare(); if (sp) set(drag.pos - (ev.clientY - drag.y) / sp * 100); };
     const up = () => { drag = null; el.classList.remove("grabbing"); };
     const wheel = ev => { ev.preventDefault(); set(pos + Math.sign(ev.deltaY) * 4); };
     el.addEventListener("pointerdown", down);

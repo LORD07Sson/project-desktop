@@ -585,6 +585,12 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     const cached = !focusSnap ? getView(vkey) : null;
     if (cached) {
       box.replaceChildren(cached.el);
+      const rcat = cached.el.querySelector("[data-pc-rcat]");
+      if (rcat) rcat.value = rs.category;
+      const rsort = cached.el.querySelector("[data-pc-rsort]");
+      if (rsort) rsort.value = rs.sort;
+      const rsearch = cached.el.querySelector(".pc-search");
+      if (rsearch) rsearch.value = rs.q;
       bindReleases(cached.data);
       return;
     }
@@ -700,6 +706,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     </div>`;
     box.querySelectorAll(".pc-gallery img").forEach(img => img.addEventListener("error", () => img.remove()));
     cget(`/parser/access/release-cover/${encodeURIComponent(x.id)}`).then(c => {
+      if (my !== seq) return;
       const slot = box.querySelector(".pc-dcover");
       if (!c?.url || !slot) { slot?.remove(); return; }
       const img = document.createElement("img");
@@ -707,7 +714,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       img.addEventListener("error", () => slot.remove());
       img.src = pcImg(c.url);
       slot.replaceChildren(img);
-    }).catch(() => box.querySelector(".pc-dcover")?.remove());
+    }).catch(() => { if (my === seq) box.querySelector(".pc-dcover")?.remove(); });
     const boxes = [...box.querySelectorAll("[data-pc-file]")];
     const all = box.querySelector("[data-pc-fall]");
     const get = box.querySelector("[data-pc-get]");
@@ -932,7 +939,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         main.querySelector("img").src = pcImg(imgs[i].full || imgs[i].thumb);
         main.style.setProperty("--pp-bg", cssUrl(pcImg(imgs[i].thumb)));
         main.dataset.ppZoom = String(i);
-        box.querySelectorAll(".pp-th").forEach((t, k) => t.classList.toggle("on", k === i));
+        box.querySelectorAll(".pp-th").forEach(t => t.classList.toggle("on", +t.dataset.ppPick === i));
         return;
       }
       if (el.dataset.ppZoom) {
@@ -1062,6 +1069,10 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     const cached = !focusSnap && !flipNext ? getView(vkey) : null;
     if (cached) {
       box.replaceChildren(cached.el);
+      const per = cached.el.querySelector("[data-pc-period]");
+      if (per) per.value = fs.period;
+      const fsearch = cached.el.querySelector(".pc-search:not([data-pc-tagq])");
+      if (fsearch) fsearch.value = fs.q;
       syncSeen(cached.el);
       upgradeProxied(cached.el);
       bindFeedClick();
@@ -1165,6 +1176,12 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     const cached = !focusSnap && !flipNext ? getView(vkey) : null;
     if (cached) {
       box.replaceChildren(cached.el);
+      const svc = cached.el.querySelector("[data-pc-service]");
+      if (svc) svc.value = st.service;
+      const srt = cached.el.querySelector("[data-pc-sort]");
+      if (srt) srt.value = st.sort;
+      const asearch = cached.el.querySelector(".pc-search");
+      if (asearch) asearch.value = st.q;
       const shelvesEl = cached.el.querySelector("[data-pc-shelves]");
       const sig = shelfSig();
       if (shelvesEl && cached.el.dataset.shelfSig !== sig) {

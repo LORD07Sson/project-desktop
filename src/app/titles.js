@@ -524,9 +524,11 @@ function renderTitlesBody(wrap) {
   const search = wrap.querySelector("[data-titles-search]");
   if (search) {
     let timer = null;
+    const searchSeq = titlesRequestSeq;
     search.addEventListener("input", () => {
-      clearTimeout(timer); // DevSkim: ignore DS172411
-      timer = setTimeout(() => { // DevSkim: ignore DS172411
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!search.isConnected || searchSeq !== titlesRequestSeq) return;
         titlesQuery = search.value;
         renderTitlesBody(wrap);
         const again = wrap.querySelector("[data-titles-search]");
@@ -606,11 +608,15 @@ function renderTitlesForSeason(seasons) {
   });
 
   const seq = ++titlesRequestSeq;
+  currentTitles = [];
+  currentSeasonName = "";
   const seasonId = state.titleSeasonId;
   apiGet(`/public/seasons/${seasonId}/titles`).then(d => {
     const wrap = $("#titles-grid");
     if (!wrap || seq !== titlesRequestSeq) return;
     if (!d.titles.length) {
+      currentTitles = [];
+      currentSeasonName = "";
       wrap.innerHTML = `<div class="empty-state"><div style="font-size:34px; margin-bottom:8px;">🎬</div>Тайтлов в этом сезоне пока нет.</div>`;
       return;
     }

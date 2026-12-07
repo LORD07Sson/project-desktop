@@ -191,9 +191,14 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
         document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId } }));
         // С журналом проверки звука карточка остаётся до закрытия отчёта — чтобы его успели прочитать.
         if (!st.audio_check && !st.audio_log?.length) timer = setTimeout(stop, 6000);
+        else assemblyWatchers.delete(publicId);
         return;
       }
-      if (st.stage === "error") { if (!st.audio_check && !st.audio_log?.length) timer = setTimeout(stop, 20000); return; }
+      if (st.stage === "error") {
+        if (!st.audio_check && !st.audio_log?.length) timer = setTimeout(stop, 20000);
+        else assemblyWatchers.delete(publicId);
+        return;
+      }
       if (st.stage === "cancelled") { toast("Сборка отменена.", "info"); timer = setTimeout(stop, 5000); return; }
     } else if (!seenActive) {
       if (waitForStart && Date.now() - startedAt > 10 * 60 * 1000) { stop(); return; }
@@ -350,8 +355,10 @@ export async function openReportDetail(publicId) {
   let replyTo = null;
   let editingNote = null;
   let pipeEdit = null;
+  let renderSeq = 0;
 
   async function render() {
+    const mySeq = ++renderSeq;
     let detail, notes, checklist, files, roles, assignable, raws, roster;
     const canEdit = can("reports.manage");
     try {
@@ -366,17 +373,20 @@ export async function openReportDetail(publicId) {
         apiGet("/roster/aliases").catch(() => ({ aliases: {} })),
       ]);
     } catch (e) {
+      if (!overlay.isConnected || mySeq !== renderSeq) return;
       if (e.status === 404 || e.status === 403) forgetRecentReport(publicId);
       overlay.querySelector(".sheet").innerHTML = `<div style="color:var(--s-stop);">Не удалось загрузить карточку: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
       overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
       return;
     }
+    if (!overlay.isConnected || mySeq !== renderSeq) return;
     // Tally notes ("Имя - 12, ...") show the dubber's character art behind the tile. Taken from the episode's roll
     // (.ass with roles) by the same algorithm as the line-count window; without a roll, from the title's casting.
     const hasTally = detail.title_id && notes.notes.some(n => tallyHtml(n.text || ""));
     const castArt = hasTally
       ? (await rollArt(publicId, detail.title_id, raws, files, roster.aliases || {})) || await titleCastArt(detail.title_id)
       : null;
+    if (!overlay.isConnected || mySeq !== renderSeq) return;
     if (!recentRecorded) {
       recentRecorded = true;
       recordRecentReport(publicId, (() => { const p = seriesParts(detail); return [p.name, p.ep].filter(Boolean).join(" · "); })());
@@ -837,11 +847,11 @@ export async function openReportDetail(publicId) {
         el.classList.remove("late");
         if (own === "-") return;
         const raw = own || detail.deadline;
-        const m = String(raw || "").match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/);
+        const m = String(raw || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
         if (!m) return;
-        const end = new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 23, m[5] ? +m[5] : 59);
-        const days = Math.floor((Date.now() - end.getTime()) / 86400000);
-        if (Date.now() > end.getTime()) {
+        const endMs = Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4] ? `${m[4]}:${m[5]}:00` : "23:59:59"}+03:00`);
+        const days = Math.floor((Date.now() - endMs) / 86400000);
+        if (Date.now() > endMs) {
           el.textContent = days >= 1 ? `просрочено ${days} дн.` : "просрочено";
           el.classList.add("late");
         } else el.textContent = `до ${m[3]}.${m[2]}`;

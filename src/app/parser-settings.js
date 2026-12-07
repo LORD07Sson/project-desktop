@@ -42,12 +42,16 @@ export function formSheet({ title, sub, fields, submit, onSubmit }) {
 }
 
 async function post(path, body, extra = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...clientHeaders(), ...extra },
-    body: JSON.stringify(body || {}),
-  });
-  return res.ok ? "" : errorText(res);
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...clientHeaders(), ...extra },
+      body: JSON.stringify(body || {}),
+    });
+    return res.ok ? "" : errorText(res);
+  } catch (e) {
+    return e?.message || "Ошибка сети";
+  }
 }
 
 export function askCatalogLogin() {

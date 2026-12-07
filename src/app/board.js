@@ -59,7 +59,10 @@ function writeSort(value) {
   try { localStorage.setItem(sortKey(), value); } catch (_) { }
 }
 
+let lastSortOwner = null;
 const boardView = { sort: readSort(), query: "", seasonId: 0, titleId: 0, month: "", quick: "" };
+let boardLoadSeq = 0;
+let boardRenderSeq = 0;
 
 const isMine = c => (Array.isArray(c.assignees) ? c.assignees : []).some(a => String(a.telegram_id) === String(state.telegramId));
 const QUICK_FILTERS = [
@@ -487,13 +490,16 @@ function monthOptionsHtml(selected) {
 
 async function renderBoard(root) {
   if (!lastBoardData) return;
+  const mySeq = ++boardRenderSeq;
   let layout;
   try {
     layout = await layoutRequest(lastBoardData.statuses);
   } catch (e) {
+    if (mySeq !== boardRenderSeq) return;
     root.innerHTML = `<div class="bento-empty">Не удалось разложить доску: ${esc(e.message || e)}</div>`;
     return;
   }
+  if (mySeq !== boardRenderSeq) return;
   if (!layout || !Array.isArray(layout.columns)) {
     root.innerHTML = `<div class="bento-empty">Доска вернулась в непонятном виде — попробуйте обновить.</div>`;
     return;
@@ -576,8 +582,9 @@ function wireBoardToolbar(root) {
   if (search) {
     let timer = null;
     search.addEventListener("input", () => {
-      clearTimeout(timer); // DevSkim: ignore DS172411
-      timer = setTimeout(async () => { // DevSkim: ignore DS172411
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (!search.isConnected) return;
         boardView.query = search.value;
         await renderBoard(root);
         const again = root.querySelector("#board-search");
@@ -677,13 +684,18 @@ async function purgeColumn(root, btn) {
     + "Вместе с каждой серией удалятся её файлы, заметки, роли и чек-листы. "
     + "Удалённое 7 дней лежит в корзине, потом стирается навсегда.", { yes: `Удалить ${ids.length}`, danger: true });
   if (!ok) return;
+  btn.disabled = true;
   let deleted = 0, pending = 0, failed = 0;
-  for (const [i, id] of ids.entries()) {
-    btn.title = `Удаляю ${i + 1} из ${ids.length}…`;
-    try {
-      const res = await apiPost(`/report/${encodeURIComponent(id)}/delete`, {});
-      if (res.deleted) deleted++; else if (res.pending_approval) pending++; else failed++;
-    } catch { failed++; }
+  try {
+    for (const [i, id] of ids.entries()) {
+      btn.title = `Удаляю ${i + 1} из ${ids.length}…`;
+      try {
+        const res = await apiPost(`/report/${encodeURIComponent(id)}/delete`, {});
+        if (res.deleted) deleted++; else if (res.pending_approval) pending++; else failed++;
+      } catch { failed++; }
+    }
+  } finally {
+    btn.disabled = false;
   }
   const parts = [deleted && `удалено ${deleted}`, pending && `на подтверждение владельцу ${pending}`, failed && `не вышло ${failed}`].filter(Boolean);
   toast(`Готово: ${parts.join(", ")}.`, failed ? "error" : "success");
@@ -785,16 +797,26 @@ function wireBoardHeaderActions(root) {
 }
 
 export async function loadBoard() {
+  const mySeq = ++boardLoadSeq;
+  const owner = state.telegramId || "anon";
+  if (lastSortOwner !== owner) {
+    lastSortOwner = owner;
+    boardView.sort = readSort();
+  }
   const root = $("#board-body");
   tabSkeleton(root, dialogSkeletonHtml(5, "cards"));
   await ensureSeasonsLoaded();
+  if (mySeq !== boardLoadSeq) return false;
   try {
-    lastBoardData = await apiGet("/board", {
+    const data = await apiGet("/board", {
       season_id: boardView.seasonId || undefined,
       title_id: boardView.titleId || undefined,
       month: boardView.month || undefined,
     });
+    if (mySeq !== boardLoadSeq) return false;
+    lastBoardData = data;
   } catch (e) {
+    if (mySeq !== boardLoadSeq) return false;
     root.innerHTML = `<div class="bento-empty">Не удалось загрузить доску: ${esc(e.message)}</div>`;
     return false;
   }

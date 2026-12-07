@@ -332,12 +332,16 @@ export function deadlineCellHtml(r, overdue) {
     : Date.parse(`${dateKey}T23:59:59+03:00`);
   const lateDays = time ? Math.floor((Date.now() - dueAt) / 86400000) : -days;
   const [txt, cls] = overdue ? [lateDays > 0 ? `просрочено ${lateDays} дн.` : "просрочено", "late"]
+    : days < 0 ? ["срок снят", "ok"]
     : days === 0 ? ["сегодня", "late"] : days === 1 ? ["завтра", "soon"] : days <= 3 ? [`через ${days} дн.`, "soon"] : [`через ${days} дн.`, "ok"];
   const short = overdue ? (lateDays > 0 ? `−${lateDays} дн.` : "просрочено") : txt;
   return `<span class="ls-dl-pill ${cls}" title="Срок: ${date}${overdue ? ` · ${txt}` : ""}">${short}</span><span class="ls-dl-date">${dateKey.slice(8, 10)}.${dateKey.slice(5, 7)}</span>`;
 }
 
+let reportsLoadSeq = 0;
+
 export async function loadReports() {
+  const mySeq = ++reportsLoadSeq;
   const statusbar = $("#statusbar");
   const skeleton = $("#skeleton");
   const table = $(".content table");
@@ -354,6 +358,7 @@ export async function loadReports() {
   let ok = true;
   try {
     const r = await apiGet("/reports", currentFilters());
+    if (mySeq !== reportsLoadSeq) return false;
     let reports = r.reports || [];
     let total = r.total || 0;
     const local = localQuickFilter();
@@ -367,20 +372,24 @@ export async function loadReports() {
     renderReports();
     refreshQuickCounts(SERVER_QUICK.has(state.quickFilter) ? null : r.reports || []);
   } catch (e) {
+    if (mySeq !== reportsLoadSeq) return false;
     ok = false;
     toast(`Не удалось загрузить список: ${e.message}`, "error");
     statusbar.textContent = "Ошибка загрузки.";
   } finally {
     clearTimeout(skeletonTimer);
-    skeleton.classList.remove("visible");
-    setTimeout(() => { skeleton.hidden = true; }, 180); // DevSkim: ignore DS172411
-    table.classList.remove("loading");
+    if (mySeq === reportsLoadSeq) {
+      skeleton.classList.remove("visible");
+      setTimeout(() => { skeleton.hidden = true; }, 180); // DevSkim: ignore DS172411
+      table.classList.remove("loading");
+    }
   }
   return ok;
 }
 
 export async function loadMoreReports() {
   const btn = $("#list-more");
+  const prevText = btn.textContent;
   btn.disabled = true;
   btn.textContent = "Загрузка…";
   try {
@@ -395,6 +404,7 @@ export async function loadMoreReports() {
     sortLocally();
     renderReports();
   } catch (e) {
+    btn.textContent = prevText;
     toast(`Не удалось догрузить список: ${e.message}`, "error");
   } finally {
     btn.disabled = false;
@@ -407,9 +417,12 @@ export function sortLocally() {
   const closed = r => r.status === "completed" || r.status === "cancelled";
   state.reports.sort((a, b) => {
     if (field === "public_id" && dir === "asc" && closed(a) !== closed(b)) return closed(a) ? 1 : -1;
-    let av = a[field], bv = b[field];
-    if (av == null) av = "";
-    if (bv == null) bv = "";
+    const av = a[field], bv = b[field];
+    const aEmpty = av == null || av === "";
+    const bEmpty = bv == null || bv === "";
+    if (aEmpty && bEmpty) return 0;
+    if (aEmpty) return 1;
+    if (bEmpty) return -1;
     if (av < bv) return -1 * mul;
     if (av > bv) return 1 * mul;
     return 0;
@@ -667,12 +680,13 @@ export function renderReports() {
       }
       lastCheckedIndex = i;
     });
-    tr.querySelector("[data-fav]").addEventListener("click", e => {
-      e.stopPropagation();
+    const applyFavToggle = btnEl => {
       const on = toggleFavorite(r.public_id);
-      e.target.classList.toggle("on", on);
-      e.target.textContent = on ? "★" : "☆";
-      e.target.title = on ? "Убрать из избранного" : "В избранное";
+      if (btnEl) {
+        btnEl.classList.toggle("on", on);
+        btnEl.textContent = on ? "★" : "☆";
+        btnEl.title = on ? "Убрать из избранного" : "В избранное";
+      }
       if (typeof quickCounts.favorites === "number") {
         quickCounts.favorites = Math.max(0, quickCounts.favorites + (on ? 1 : -1));
         renderQuickCounts();
@@ -681,7 +695,13 @@ export function renderReports() {
         state.reports = state.reports.filter(x => x.public_id !== r.public_id);
         state.total = state.reports.length;
         renderReports();
+      } else if (!btnEl && state.activeTab === "list") {
+        renderReports();
       }
+    };
+    tr.querySelector("[data-fav]").addEventListener("click", e => {
+      e.stopPropagation();
+      applyFavToggle(e.target);
     });
     tr.querySelector("[data-quick-assign]").addEventListener("click", e => {
       e.stopPropagation();
@@ -697,10 +717,7 @@ export function renderReports() {
       const favNow = isFavorite(r.public_id);
       showContextMenu(e.clientX, e.clientY, [
         { label: "Открыть карточку", action: () => openReportDetail(r.public_id) },
-        { label: favNow ? "Убрать из избранного" : "В избранное", action: () => {
-          toggleFavorite(r.public_id);
-          if (state.activeTab === "list") renderReports();
-        } },
+        { label: favNow ? "Убрать из избранного" : "В избранное", action: () => applyFavToggle(null) },
         { label: "Сменить статус", action: () => changeStatusDialog([r.public_id], () => loadReports(), r.status) },
         { label: "Назначить исполнителя", action: () => assignDialog([r.public_id], () => loadReports()) },
         { label: "Приоритет", action: () => priorityDialog(r.public_id, () => loadReports(), r.priority) },
