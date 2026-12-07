@@ -849,19 +849,15 @@ init 999 python hide:
 
     def pick_branch(entries, env):
         # Evaluate conditions like Ren'Py would, so only the branch that would
-        # actually run contributes hints. Unknown state -> fall through to else.
-        fallback = None
+        # actually run contributes hints. Unknown state -> no branch.
         for cond, sub in entries:
-            if cond == "True":
-                fallback = sub
-                continue
             try:
                 code = renpy.python.py_compile(cond, "eval")
                 if eval(code, store_ns, env):
                     return sub
             except Exception:
-                continue
-        return fallback
+                return None
+        return None
 
     SAFE_BUILTINS = {"min": min, "max": max, "abs": abs, "int": int, "float": float, "round": round, "len": len, "bool": bool}
     SAFE_METHOD = re.compile(r'^(?:mod\w*|calc\w*|get\w*|scale\w*|adjust\w*|clamp\w*|count|has_item)$', re.I)
@@ -1205,7 +1201,7 @@ init 999 python hide:
             add(out, (LOOP_WORD, LOOP_COLOR))
         elif EXIT_LBL.search(target):
             add(out, (EXIT_WORD, EXIT_COLOR))
-        else:
+        elif is_jump:
             add(out, (BRANCH_WORD, BRANCH_COLOR))
         if depth > 0 and target not in seen:
             seen.add(target)
@@ -1436,7 +1432,8 @@ init 999 python hide:
         return bool(getattr(store.persistent, name, None)) if getattr(store.persistent, name, None) is not None else default
 
     def fmt(hints, locked=None):
-        return u"  {size=-6}{font=DejaVuSans.ttf}" + markup(hints, locked) + u"{/font}{/size}"
+        m = markup(hints, locked)
+        return (u"  {size=-6}{font=DejaVuSans.ttf}" + m + u"{/font}{/size}") if m else u""
 
     def markup(hints, locked=None):
         if opt("pd_hints_compact"):
@@ -1787,18 +1784,20 @@ init 999 python hide:
                     parts.append(expr)
         return u" and ".join(u"(%s)" % p for p in parts) if len(parts) > 1 else (parts[0] if parts else u"True")
 
-    def hint_items(items, notes):
+    def sync_menu_disabled():
         if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
-            # Ren'Py hides options whose condition is false; with this on it
-            # shows them greyed out so the hint can say what they need.
-            config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
+            show_locked = not opt("pd_hints_locked_off") or opt("pd_hints_unlock_all")
+            config.menu_include_disabled = show_locked and not opt("pd_choice_hints_off")
+
+    def hint_items(items, notes):
+        show_locked = not opt("pd_hints_locked_off") or opt("pd_hints_unlock_all")
+        sync_menu_disabled()
         if opt("pd_choice_hints_off"):
             return items
         here = renpy.game.context().current
         node = script.lookup(here)
         if not isinstance(node, ast.Menu):
             return items
-        new = []
         fresh = {}
         if not opt("pd_where_off"):
             for label, value in items:
@@ -1807,18 +1806,19 @@ init 999 python hide:
                     fresh[idx] = bool(option_new(node, idx))
             if all(fresh.values()):
                 fresh = {}
+        staged = []
         for label, value in items:
             idx = getattr(value, "value", value)
             valid = isinstance(idx, int) and not isinstance(idx, bool)
             kw_sens = (getattr(value, "kwargs", None) or {}).get("sensitive", True)
             insensitive = getattr(value, "sensitive", True) is False or kw_sens is False
-            if insensitive and opt("pd_hints_locked_off"):
+            if insensitive and not show_locked:
                 continue
             if label and valid and 0 <= idx < len(node.items):
                 locked = None
                 if insensitive:
                     locked, gone = lock_info(choice_cond(node, idx))
-                    if gone and not game_disabled[0] and not opt("pd_hints_passed_show"):
+                    if gone and not game_disabled[0] and not opt("pd_hints_passed_show") and not opt("pd_hints_unlock_all"):
                         continue
                     if opt("pd_hints_unlock_all"):
                         try:
@@ -1839,34 +1839,23 @@ init 999 python hide:
                     except Exception:
                         pass
                 notes[idx] = (here, caption, h)
-                shown = list(h)
+                staged.append((True, idx, caption, h, locked, value))
+            else:
+                staged.append((False, None, label, None, None, value))
+        with_h = [e for e in staged if e[0]]
+        drop_subm = len(with_h) > 1 and all(e[3] and all(x[0] == SUBMENU_WORD for x in e[3]) for e in with_h)
+        new = []
+        for is_opt, idx, caption, h, locked, value in staged:
+            if is_opt:
+                shown = [x for x in h if not (drop_subm and x[0] == SUBMENU_WORD)]
                 if fresh.get(idx) and not was_chosen(value):
                     shown.insert(0, (NEW_WORD, NEW_COLOR))
                 if not opt("pd_chosen_off") and was_chosen(value):
                     shown.append((CHOSEN_WORD, CHOSEN_COLOR))
-                if shown or locked:
-                    label = caption + fmt(shown, locked)
+                label = caption + fmt(shown, locked) if (shown or locked) else caption
+            else:
+                label = caption
             new.append((label, value))
-        if new and all(SUBMENU_WORD in (l or u"") for l, _v in new):
-            cleaned = []
-            for label, value in items:
-                idx = getattr(value, "value", value)
-                valid = isinstance(idx, int) and not isinstance(idx, bool)
-                kw_sens = (getattr(value, "kwargs", None) or {}).get("sensitive", True)
-                insensitive = getattr(value, "sensitive", True) is False or kw_sens is False
-                if insensitive and opt("pd_hints_locked_off"):
-                    continue
-                if label and valid and 0 <= idx < len(node.items) and idx in notes:
-                    _here, caption, h = notes[idx]
-                    locked = lock_info(choice_cond(node, idx))[0] if insensitive else None
-                    shown = [x for x in h if x[0] != SUBMENU_WORD]
-                    if fresh.get(idx) and not was_chosen(value):
-                        shown.insert(0, (NEW_WORD, NEW_COLOR))
-                    if not opt("pd_chosen_off") and was_chosen(value):
-                        shown.append((CHOSEN_WORD, CHOSEN_COLOR))
-                    label = caption + fmt(shown, locked) if (shown or locked) else caption
-                cleaned.append((label, value))
-            return cleaned
         return new
 
     JOURNAL = []
@@ -1888,7 +1877,8 @@ init 999 python hide:
                     else:
                         del JOURNAL[0]
                     break
-        line = markup(h) if h else u""
+        meaningful = [x for x in h if x[0] != DIALOG_WORD]
+        line = markup(meaningful) if meaningful else u""
         key = (here, rv)
         if JOURNAL and JOURNAL[0][0] == key:
             JOURNAL[0][3] += 1
@@ -1959,8 +1949,7 @@ init 999 python hide:
     if callable(getattr(store, "nvl_menu", None)):
         store.nvl_menu = hinted(store.nvl_menu, "nvl_menu")
     store._pd_choice_hints_for = hints_for
-    if hasattr(config, "menu_include_disabled") and not game_disabled[0]:
-        config.menu_include_disabled = not opt("pd_hints_locked_off") and not opt("pd_choice_hints_off")
+    sync_menu_disabled()
 
     THRESH = {}
     THRESH_READY = []
@@ -2115,6 +2104,7 @@ init 999 python hide:
 
     def toggle(name):
         setattr(store.persistent, name, not opt(name))
+        sync_menu_disabled()
         renpy.restart_interaction()
 
     # ── Cheats ───────────────────────────────────────────────────────────
