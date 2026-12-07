@@ -3,7 +3,33 @@ import { invoke, openExternal } from "./tauri.js";
 import { imgProxy } from "./title-page.js";
 
 const proxied = new WeakMap();
+const PROXY_HOSTS_KEY = "pc-proxy-hosts";
+const PROXY_HOST_TTL_MS = 24 * 60 * 60 * 1000;
 const proxyHosts = new Set();
+const loadProxyHosts = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROXY_HOSTS_KEY) || "{}");
+    const now = Date.now();
+    let changed = false;
+    for (const [h, t] of Object.entries(raw || {})) {
+      if (typeof t === "number" && now - t < PROXY_HOST_TTL_MS) proxyHosts.add(h);
+      else changed = true;
+    }
+    if (changed) {
+      const clean = {};
+      for (const h of proxyHosts) clean[h] = raw[h];
+      localStorage.setItem(PROXY_HOSTS_KEY, JSON.stringify(clean));
+    }
+  } catch (_) { }
+};
+const saveProxyHost = h => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROXY_HOSTS_KEY) || "{}");
+    raw[h] = Date.now();
+    localStorage.setItem(PROXY_HOSTS_KEY, JSON.stringify(raw));
+  } catch (_) { }
+};
+loadProxyHosts();
 const hostOf = u => {
   try { return new URL(u).hostname.toLowerCase(); } catch (_) { return ""; }
 };
@@ -44,6 +70,7 @@ document.addEventListener("load", e => {
   delete im.dataset.pcDirectHost;
   if (proxyHosts.has(h)) return;
   proxyHosts.add(h);
+  saveProxyHost(h);
   document.querySelectorAll("#pr-results .pc-wrap img, .pp-zoom img").forEach(other => {
     if (other === im || (other.complete && other.naturalWidth > 0)) return;
     const osrc = other.currentSrc || other.src;
@@ -59,8 +86,66 @@ document.addEventListener("load", e => {
   });
 }, true);
 
-const CACHE_MS = 5 * 60 * 1000;
+const CACHE_MS = 60 * 60 * 1000;
 const memo = new Map();
+const IDB_NAME = "pc-catalog-cache";
+const IDB_STORE = "api";
+let idbPromise = null;
+function openCacheDb() {
+  if (idbPromise) return idbPromise;
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  idbPromise = new Promise(resolve => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE, { keyPath: "k" });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) { resolve(null); }
+  });
+  return idbPromise;
+}
+function idbPut(k, t, v) {
+  openCacheDb().then(db => {
+    if (!db) return;
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put({ k, t, v });
+    } catch (_) { }
+  });
+}
+const idbReady = openCacheDb().then(db => {
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      const store = tx.objectStore(IDB_STORE);
+      const now = Date.now();
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) { resolve(); return; }
+        const row = cur.value;
+        if (row && typeof row.t === "number" && now - row.t < CACHE_MS) {
+          const existing = memo.get(row.k);
+          if (!existing) {
+            if (memo.size < 1000) memo.set(row.k, { t: row.t, p: Promise.resolve(row.v), v: row.v, ok: true });
+          } else if (!existing.ok) {
+            existing.t = row.t;
+            existing.v = row.v;
+            existing.ok = true;
+          }
+        } else {
+          try { cur.delete(); } catch (_) { }
+        }
+        cur.continue();
+      };
+      req.onerror = () => resolve();
+    } catch (_) { resolve(); }
+  });
+});
 let fastBroken = false;
 async function fastGet(path, q) {
   const tauri = window.__TAURI_INTERNALS__;
@@ -87,11 +172,20 @@ function cget(path, q) {
   const hit = memo.get(key);
   if (hit && Date.now() - hit.t < CACHE_MS) return hit.p;
   const entry = { t: Date.now(), p: null, v: undefined, ok: false };
-  const p = fastGet(path, q).then(v => { entry.v = v; entry.ok = true; return v; });
+  const p = idbReady.then(() => {
+    if (entry.ok) return entry.v;
+    return fastGet(path, q).then(v => {
+      entry.t = Date.now();
+      entry.v = v;
+      entry.ok = true;
+      idbPut(key, entry.t, v);
+      return v;
+    });
+  });
   entry.p = p;
   memo.set(key, entry);
   p.catch(() => { if (memo.get(key) === entry) memo.delete(key); });
-  if (memo.size > 400) memo.delete(memo.keys().next().value);
+  if (memo.size > 1000) memo.delete(memo.keys().next().value);
   return p;
 }
 function markQueued(btn, jobId, html) {
@@ -119,7 +213,47 @@ document.addEventListener("parser:jobs", ev => {
     delete b.dataset.jobId;
   });
 });
-const prefetch = (path, q) => { cget(path, q).catch(() => { }); };
+const warmedImgs = new Set();
+function warmImgUrls(urls, limit = 16) {
+  let n = 0;
+  for (const raw of urls) {
+    if (n >= limit) break;
+    if (!raw) continue;
+    const src = pcImg(raw);
+    if (!src || warmedImgs.has(src)) continue;
+    warmedImgs.add(src);
+    if (warmedImgs.size > 1500) warmedImgs.delete(warmedImgs.keys().next().value);
+    const im = new Image();
+    im.referrerPolicy = "no-referrer";
+    im.decoding = "async";
+    im.src = src;
+    n++;
+  }
+}
+const prefetch = (path, q) => {
+  cget(path, q).then(d => {
+    if (!d || typeof d !== "object") return;
+    if (path.startsWith("/parser/access/creator/")) {
+      const list = [];
+      if (d.icon) list.push(d.icon);
+      if (d.banner) list.push(d.banner);
+      for (const p of d.items || []) if (p.thumb) list.push(p.thumb);
+      warmImgUrls(list, 18);
+    } else if (path === "/parser/access/posts") {
+      warmImgUrls((d.items || []).map(p => p.thumb), 16);
+    } else if (path === "/parser/access/catalog") {
+      const list = [];
+      for (const a of (d.items || []).slice(0, 12)) {
+        if (a.icon) list.push(a.icon);
+        if (a.banner) list.push(a.banner);
+      }
+      warmImgUrls(list, 20);
+    } else if (path === "/parser/access/post") {
+      const imgs = (d.images || []).slice(0, 3).map(im => im.full || im.thumb);
+      warmImgUrls(imgs, 3);
+    }
+  }).catch(() => { });
+};
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cssUrl = u => `url("${String(u || "").replace(/["\\\n\r]/g, encodeURIComponent)}")`;
@@ -288,7 +422,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   let hoverTimer = 0;
   let searchTimer = 0;
   let activeIo = null;
-  const VIEW_CACHE_MAX = 8;
+  const VIEW_CACHE_MAX = 24;
   const viewCache = new Map();
   const getView = key => {
     const hit = viewCache.get(key);
@@ -356,7 +490,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       const [svc, id] = splitPair(el.dataset.pcAuthor);
       if (!svc || !id) return;
       prefetch(`/parser/access/creator/${encodeURIComponent(svc)}/${encodeURIComponent(id)}`, { page: 1, site });
-    }, 120);
+    }, 50);
   };
 
   const toTop = () => box.scrollIntoView({ block: "start" });
