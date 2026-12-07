@@ -1506,10 +1506,12 @@ function noteHtml(n, ctx = {}) {
   const text = editing
     ? `<div class="note-edit"><textarea rows="2">${esc(n.text)}</textarea><div class="note-edit-act"><button type="button" class="btn ghost" data-note-act="cancel">Отмена</button><button type="button" class="btn" data-note-act="save">Сохранить</button></div></div>`
     : tally || (body ? `<span class="note-text">${decorateNote(linkifyProject(esc(body)))}</span>` : "");
-  const acts = ctx.canEdit && !editing ? `<span class="note-acts">
-      <button type="button" data-note-act="reply">Ответить</button>
+  const canDelete = n.can_delete !== undefined ? !!n.can_delete : (ctx.canEdit && (mine || ctx.owner));
+  const acts = !editing && (ctx.canEdit || canDelete) ? `<span class="note-acts">
+      ${ctx.canEdit ? `<button type="button" data-note-act="reply">Ответить</button>
       ${n.parent_id ? "" : `<button type="button" data-note-act="resolve" title="${n.resolved_at ? "Вернуть в открытые правки" : "Отметить правку исправленной"}">${n.resolved_at ? "Вернуть" : "✓ Исправлено"}</button>`}
-      ${mine || ctx.owner ? `<button type="button" data-note-act="edit">Изменить</button><button type="button" class="danger" data-note-act="delete">Удалить</button>` : ""}
+      ${mine || ctx.owner ? `<button type="button" data-note-act="edit">Изменить</button>` : ""}` : ""}
+      ${canDelete ? `<button type="button" class="danger" data-note-act="delete">Удалить</button>` : ""}
     </span>` : "";
   return `<div class="note-item${t ? " timed" : ""}${n.resolved_at ? " resolved" : ""}${n.parent_id ? " reply" : ""}" data-note-id="${n.id}">
     <div class="meta">

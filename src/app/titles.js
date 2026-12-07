@@ -5,7 +5,8 @@ import { $, esc } from "./utils.js";
 import { devModeActive, appendTitleDevPanel } from "./devmode.js";
 import { openSeasonsAdminSheet } from "./titles-admin.js";
 import { clearTitleHoverCache } from "./title-hover.js";
-import { imgProxy, hdPosterAttrs, titleArt, titlePageHtml, wireTitlePage } from "./title-page.js";
+import { imgProxy, hdPosterAttrs, titleArt, titlePageHtml, wireTitlePage, sheetRoleVotesHtml } from "./title-page.js";
+import { loadAvatars } from "./profile.js";
 import { openTakeWork } from "./take-work.js";
 import { loadRospisTitles, openNewEpisodeSheet } from "./rospis.js";
 
@@ -55,10 +56,45 @@ function cardMetaText(det) {
 const LIKE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2.2 2.6L12.6 10H19a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.8 20H7"/></svg>';
 const DISLIKE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 13V4h3v9zM17 13l-4 7c-1.5 0-2.5-1-2.2-2.6l.6-3.4H5a2 2 0 0 1-2-2.3l1.2-6A2 2 0 0 1 6.2 4H17"/></svg>';
 
+const ROLE_META = [
+  ["dub", "Даб", "Дабберы"],
+  ["sound", "Звук", "Звукари"],
+  ["subs", "Саб", "Сабберы"],
+  ["other", "Без роли", "Без роли"],
+];
+
+export function roleVotesHtml(vr, mode = "card") {
+  const data = vr || {};
+  const total = (data.dub || 0) + (data.sound || 0) + (data.subs || 0) + (data.other || 0);
+  if (!total) return mode === "table" ? `<span class="tt-dim">—</span>` : "";
+  const items = ROLE_META.map(([k, short, full]) => {
+    const n = Number(data[k]) || 0;
+    if (!n && (mode === "card" || k === "other")) return "";
+    const list = Array.isArray(data[`${k}_names`]) ? data[`${k}_names`] : [];
+    const tip = list.length ? `${full}: ${list.join(", ")}` : `${full}: пока никого`;
+    return `<span class="vr-pill vr-${k}${n ? "" : " is-zero"}" data-vr-tip="${esc(tip)}">${short} <b>${n}</b></span>`;
+  }).filter(Boolean).join("");
+  if (mode === "sheet") {
+    const lines = ROLE_META.map(([k, , full]) => {
+      const list = Array.isArray(data[`${k}_names`]) ? data[`${k}_names`] : [];
+      if (!list.length) return "";
+      return `<div class="vr-line vr-${k}"><span>${full}:</span> <b>${esc(list.join(", "))}</b></div>`;
+    }).filter(Boolean).join("");
+    return `${items ? `<div class="vr-row vr-sheet">${items}</div>` : ""}${lines ? `<div class="vr-who">${lines}</div>` : ""}`;
+  }
+  return items ? `<div class="vr-row vr-${mode}">${items}</div>` : "";
+}
+
+function roleVoteScore(t) {
+  const v = t.votes_by_role;
+  return v ? (v.dub || 0) + (v.sound || 0) + (v.subs || 0) + (v.other || 0) : 0;
+}
+
 const TABLE_SORTS = {
   rank: (a, b) => (b.likes - b.dislikes) - (a.likes - a.dislikes) || voteActivity(b) - voteActivity(a),
   name: (a, b) => a.name.localeCompare(b.name, "ru"),
   votes: (a, b) => voteActivity(b) - voteActivity(a),
+  roles: (a, b) => roleVoteScore(b) - roleVoteScore(a) || ((b.votes_by_role?.dub || 0) - (a.votes_by_role?.dub || 0)),
   approval: (a, b) => (approvalPct(b) ?? -1) - (approvalPct(a) ?? -1),
   dub: (a, b) => dubShare(b) - dubShare(a) || (b.reports_total || 0) - (a.reports_total || 0),
 };
@@ -120,6 +156,7 @@ function titleRowHtml(t, rank) {
       </td>
       ${detailCellsHtml(det)}
       <td class="tt-dub">${dubProgressHtml(t, "tt-prog") || `<span class="tt-dim">—</span>`}</td>
+      <td class="tt-roles-cell">${roleVotesHtml(t.votes_by_role, "table")}</td>
       <td class="tt-approval-cell">${approvalCellHtml(t)}</td>
       <td class="tt-vote">
         <div class="vote-actions tt-vote-actions">
@@ -142,7 +179,7 @@ function titlesTableHtml(titles) {
       <table class="tt-table">
         <thead><tr>
           ${th("rank", "#", "tt-rank")}${th("name", "Тайтл")}${th(null, "Формат")}${th(null, "Эп.", "tt-num")}
-          ${th(null, "Студия")}${th(null, "Жанры")}${th("dub", "Озвучка")}${th("approval", "Одобрение")}${th("votes", "Голос")}
+          ${th(null, "Студия")}${th(null, "Жанры")}${th("dub", "Озвучка")}${th("roles", "По ролям")}${th("approval", "Одобрение")}${th("votes", "Голос")}
         </tr></thead>
         <tbody>${rows.map(t => titleRowHtml(t, rankOf.get(t.id))).join("")}</tbody>
       </table>
@@ -210,6 +247,7 @@ function heroBodyHtml(t, seasonName) {
       <div class="tl-spot-big">${pct == null ? "—" : `${pct}%`}<small>${pct == null ? "нет голосов" : "одобрения"}</small></div>
       <div class="tl-spot-bar"><i style="width:${pct ?? 0}%"></i></div>
       <div class="tl-spot-split"><span class="like">👍 ${t.likes} за</span><span class="dislike">👎 ${t.dislikes} против</span></div>
+      ${roleVotesHtml(t.votes_by_role, "hero")}
       <div class="tl-spot-mine">${myVoteText(t)}${total ? ` · всего ${total}` : ""}</div>
     </div>`;
 }
@@ -261,6 +299,7 @@ function voteCardHtml(t, rank, isLeader, showWork = true) {
         <h3 class="af-name">${esc(t.name)}</h3>
         <div class="af-meta" data-card-meta="${t.id}">${esc(cardMetaText(detailsCache.get(t.id)))}</div>
         ${dubProgressHtml(t)}
+        ${roleVotesHtml(t.votes_by_role, "card")}
         <div class="af-votes${thin ? " thin" : ""}" title="${esc(barTitle)}">
           <span class="af-bar"><i style="width:${pct ?? 0}%"></i></span>
           <div class="vote-actions af-acts">
@@ -295,7 +334,12 @@ async function castVote(titleId, choice, btn) {
     setCount(likeBtn.querySelector("span"), r.likes);
     setCount(dislikeBtn.querySelector("span"), r.dislikes);
     const t = currentTitles.find(x => x.id === titleId);
-    if (t) { t.likes = r.likes; t.dislikes = r.dislikes; t.my_vote = r.my_vote; }
+    if (t) {
+      t.likes = r.likes;
+      t.dislikes = r.dislikes;
+      t.my_vote = r.my_vote;
+      if (r.votes_by_role) t.votes_by_role = r.votes_by_role;
+    }
     document.querySelectorAll(`[data-vote-title="${titleId}"]`).forEach(b => {
       if (b === likeBtn || b === dislikeBtn) return;
       const like = b.dataset.voteChoice === "1";
@@ -303,11 +347,16 @@ async function castVote(titleId, choice, btn) {
       setCount(b.querySelector("span"), like ? r.likes : r.dislikes);
     });
     const row = document.querySelector(`[data-title-row="${titleId}"]`);
-    if (row && t) row.querySelector(".tt-approval-cell").innerHTML = approvalCellHtml(t);
+    if (row && t) {
+      const ac = row.querySelector(".tt-approval-cell");
+      if (ac) ac.innerHTML = approvalCellHtml(t);
+      const rc = row.querySelector(".tt-roles-cell");
+      if (rc) rc.innerHTML = roleVotesHtml(t.votes_by_role, "table");
+    }
     const hero = document.querySelector("#titles-grid [data-hero]");
     if (hero && hero._refresh) hero._refresh(titleId);
-    const grid = btn.closest("#titles-grid");
-    if (grid && btn.closest(".af-card")) renderTitlesBody(grid);
+    const grid = document.querySelector("#titles-grid");
+    if (grid && getView() !== "table") renderTitlesBody(grid);
     const sheet = btn.closest(".sheet");
     if (sheet) {
       setCount(sheet.querySelector(".td-stat-pill.like"), `👍 ${r.likes}`);
@@ -316,6 +365,11 @@ async function castVote(titleId, choice, btn) {
       const total = r.likes + r.dislikes;
       if (bar) bar.style.width = `${total ? Math.round((r.likes / total) * 100) : 0}%`;
       setCount(bar && bar.closest(".tpg-card").querySelector(".tpg-score-row b"), total ? `${Math.round((r.likes / total) * 100)}%` : "—");
+      const vrHost = sheet.querySelector("[data-tpg-vr]");
+      if (vrHost && r.votes_by_role) {
+        vrHost.innerHTML = sheetRoleVotesHtml(r.votes_by_role);
+        loadAvatars(vrHost);
+      }
     }
   } catch (e) {
     toast(e.message, "error");

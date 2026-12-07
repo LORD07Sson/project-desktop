@@ -294,6 +294,262 @@ function pumpkin(id, x, y, k = 0.62) {
     + `<path class="sg-face" d="M-4.2 7.6 L-2.6 5.6 L-1.2 7.6Z M1.2 7.6 L2.6 5.6 L4.2 7.6Z M-.6 9.6 L0 8.4 L.6 9.6Z M-4.4 10.8 L-3.3 12.4 L-2.2 11.4 L-1.1 13 L0 11.6 L1.1 13 L2.2 11.4 L3.3 12.4 L4.4 10.8 Q0 12 -4.4 10.8Z"/></g>`;
 }
 
+const FROST_IN = ["#open-cmdk", "#open-watch"];
+const frostState = new WeakMap();
+let frostTimer = 0;
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function paintFrostCanvas(cv, w, h, seed) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.max(1, Math.round(w * dpr));
+  cv.height = Math.max(1, Math.round(h * dpr));
+  const c = cv.getContext("2d");
+  if (!c) return;
+  c.scale(dpr, dpr);
+  const rnd = seeded(seed);
+
+  const gR = c.createRadialGradient(w + 6, h * 0.48, 2, w - 4, h * 0.5, Math.min(96, w * 0.34));
+  gR.addColorStop(0, "rgba(232, 245, 255, .36)");
+  gR.addColorStop(0.42, "rgba(195, 224, 248, .15)");
+  gR.addColorStop(1, "rgba(180, 218, 255, 0)");
+  c.fillStyle = gR;
+  c.fillRect(0, 0, w, h);
+
+  const gL = c.createRadialGradient(-4, h + 4, 2, 4, h - 2, Math.min(54, w * 0.22));
+  gL.addColorStop(0, "rgba(228, 243, 255, .32)");
+  gL.addColorStop(0.5, "rgba(190, 222, 248, .11)");
+  gL.addColorStop(1, "rgba(180, 218, 255, 0)");
+  c.fillStyle = gL;
+  c.fillRect(0, 0, w, h);
+
+  const feather = (ox, oy, ang, len, depth) => {
+    if (depth <= 0 || len < 2.2) return;
+    const ex = ox + Math.cos(ang) * len;
+    const ey = oy + Math.sin(ang) * len;
+    c.beginPath();
+    c.moveTo(ox, oy);
+    c.lineTo(ex, ey);
+    c.lineWidth = depth === 3 ? 0.7 : depth === 2 ? 0.45 : 0.3;
+    c.strokeStyle = `rgba(232, 246, 255, ${(0.08 + depth * 0.08).toFixed(2)})`;
+    c.stroke();
+    const branches = depth === 3 ? 4 : 2;
+    for (let i = 1; i <= branches; i++) {
+      const t = i / (branches + 0.6);
+      const bx = ox + (ex - ox) * t;
+      const by = oy + (ey - oy) * t;
+      const side = (i % 2 === 0 ? 1 : -1) * (0.45 + rnd() * 0.25);
+      feather(bx, by, ang + side, len * (0.42 + rnd() * 0.14), depth - 1);
+    }
+  };
+
+  const rSpan = Math.min(72, w * 0.26);
+  for (let i = 0; i < 9; i++) {
+    const ox = w - rnd() * 6;
+    const oy = rnd() * h;
+    const ang = Math.PI + (rnd() - 0.5) * 1.15;
+    feather(ox, oy, ang, 10 + rnd() * (rSpan * 0.45), 3);
+  }
+  for (let i = 0; i < 4; i++) {
+    const ox = rnd() * 14;
+    const oy = h - rnd() * 4;
+    const ang = -Math.PI * 0.35 - rnd() * 0.75;
+    feather(ox, oy, ang, 7 + rnd() * 13, 2);
+  }
+
+  const grainR = Math.min(260, Math.round(w * 0.7));
+  for (let i = 0; i < grainR; i++) {
+    const u = Math.pow(rnd(), 2.2);
+    const gx = w - u * Math.min(92, w * 0.34);
+    const gy = rnd() * h;
+    const a = (1 - u) * (0.14 + rnd() * 0.38);
+    const sz = 0.55 + rnd() * 1.15;
+    c.fillStyle = `rgba(236, 247, 255, ${a.toFixed(2)})`;
+    c.fillRect(gx, gy, sz, sz);
+  }
+  const grainL = Math.min(95, Math.round(w * 0.3));
+  for (let i = 0; i < grainL; i++) {
+    const u = Math.pow(rnd(), 2.1);
+    const gx = u * Math.min(48, w * 0.2);
+    const gy = h - Math.pow(rnd(), 1.6) * h * 0.85;
+    const a = (1 - u) * (0.12 + rnd() * 0.32);
+    const sz = 0.55 + rnd() * 1.05;
+    c.fillStyle = `rgba(236, 247, 255, ${a.toFixed(2)})`;
+    c.fillRect(gx, gy, sz, sz);
+  }
+}
+
+function paintCapCanvas(cv, w, seed) {
+  const h = 14;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.max(1, Math.round(w * dpr));
+  cv.height = Math.round(h * dpr);
+  const c = cv.getContext("2d");
+  if (!c) return;
+  c.scale(dpr, dpr);
+  const rnd = seeded(seed + 77);
+  const baseY = h - 1;
+  const pad = 7;
+  const pts = [];
+  const step = 3;
+  for (let x = pad; x <= w - pad; x += step) {
+    const edge = Math.min((x - pad) / 14, (w - pad - x) / 14, 1);
+    const bump = 3.2
+      + Math.sin(x * 0.19 + 0.7) * 1.15
+      + Math.sin(x * 0.43 + 2.1) * 0.85
+      + Math.sin(x * 0.87 + 0.3) * 0.5
+      + (rnd() - 0.5) * 0.9;
+    const thick = Math.max(1.2, bump * Math.pow(edge, 0.55));
+    pts.push([x, baseY - thick]);
+  }
+  if (!pts.length) return;
+  c.beginPath();
+  c.moveTo(pad - 3, baseY);
+  c.quadraticCurveTo(pad, pts[0][1], pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    const mx = (pts[i - 1][0] + pts[i][0]) / 2;
+    const my = (pts[i - 1][1] + pts[i][1]) / 2;
+    c.quadraticCurveTo(pts[i - 1][0], pts[i - 1][1], mx, my);
+  }
+  const last = pts[pts.length - 1];
+  c.quadraticCurveTo(w - pad, last[1], w - pad + 3, baseY);
+  c.closePath();
+
+  const grad = c.createLinearGradient(0, baseY - 6.5, 0, baseY);
+  grad.addColorStop(0, "#ffffff");
+  grad.addColorStop(0.55, "#e6f1fc");
+  grad.addColorStop(1, "#bdd4ec");
+  c.fillStyle = grad;
+  c.fill();
+
+  c.lineWidth = 0.7;
+  c.strokeStyle = "rgba(255, 255, 255, .85)";
+  c.stroke();
+}
+
+function applyFrostLevel(el, lv) {
+  const v = Math.max(0, Math.min(1, lv));
+  el.style.setProperty("--sf-lv", v.toFixed(3));
+  el.classList.toggle("sf-melted", v <= 0.02);
+}
+
+function spawnCrumbs(x, y) {
+  if (root.dataset.motion === "off") return;
+  for (let i = 0; i < 7; i++) {
+    const dot = document.createElement("span");
+    dot.className = "sf-crumb";
+    const dx = (Math.random() - 0.5) * 44;
+    const dy = 14 + Math.random() * 26;
+    const sz = 2.5 + Math.random() * 3.5;
+    dot.style.left = `${x}px`;
+    dot.style.top = `${y}px`;
+    dot.style.width = `${sz}px`;
+    dot.style.height = `${sz}px`;
+    dot.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+    dot.style.setProperty("--dy", `${dy.toFixed(1)}px`);
+    document.body.appendChild(dot);
+    setTimeout(() => dot.remove(), 520);
+  }
+}
+
+function meltFrost(el, ev, step = 0.28) {
+  const st = frostState.get(el);
+  if (!st || st.lv <= 0.02) return;
+  st.lv = Math.max(0, st.lv - step);
+  st.touched = Date.now();
+  applyFrostLevel(el, st.lv);
+  if (ev && typeof ev.clientX === "number") spawnCrumbs(ev.clientX, ev.clientY);
+}
+
+function ensureFrostLoop() {
+  if (frostTimer) return;
+  frostTimer = window.setInterval(() => {
+    if (kind !== "winter" || !seasonFxOn()) {
+      window.clearInterval(frostTimer);
+      frostTimer = 0;
+      return;
+    }
+    const now = Date.now();
+    for (const sel of FROST_IN) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const st = frostState.get(el);
+      if (!st || st.lv >= 1) continue;
+      if (now - st.touched < 12000) continue;
+      st.lv = Math.min(1, st.lv + 0.025);
+      applyFrostLevel(el, st.lv);
+    }
+  }, 1000);
+}
+
+function drawSnowCaps() {
+  const on = kind === "winter" && seasonFxOn();
+  FROST_IN.forEach((sel, idx) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    const oldCap = el.querySelector(":scope > .sf-cap");
+    const oldIce = el.querySelector(":scope > .sf-ice");
+    if (!on) {
+      if (oldCap) oldCap.remove();
+      if (oldIce) oldIce.remove();
+      el.classList.remove("sf-frosted", "sf-melted");
+      el.style.removeProperty("--sf-lv");
+      return;
+    }
+    const w = el.clientWidth, h = el.clientHeight;
+    if (w < 64 || h < 20) {
+      if (oldCap) oldCap.remove();
+      if (oldIce) oldIce.remove();
+      return;
+    }
+    el.classList.add("sf-frosted");
+    let st = frostState.get(el);
+    if (!st) {
+      st = { lv: 1, touched: 0, bound: false };
+      frostState.set(el, st);
+    }
+    if (!st.bound) {
+      st.bound = true;
+      el.addEventListener("click", ev => {
+        if (kind === "winter" && seasonFxOn()) meltFrost(el, ev, 0.25);
+      });
+    }
+    let cap = oldCap;
+    if (!cap) {
+      cap = document.createElement("span");
+      cap.className = "sf-cap";
+      cap.title = "Смахнуть снег";
+      cap.addEventListener("click", ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        meltFrost(el, ev, 0.34);
+      });
+      const capCv = document.createElement("canvas");
+      capCv.className = "sf-cap-cv";
+      cap.appendChild(capCv);
+      el.appendChild(cap);
+    }
+    const capCv = cap.querySelector("canvas");
+    if (capCv) paintCapCanvas(capCv, w, 101 + idx * 31);
+    let ice = oldIce;
+    if (!ice) {
+      ice = document.createElement("canvas");
+      ice.className = "sf-ice";
+      ice.setAttribute("aria-hidden", "true");
+      el.appendChild(ice);
+    }
+    paintFrostCanvas(ice, w, h, 211 + idx * 53);
+    applyFrostLevel(el, st.lv);
+  });
+  if (on) ensureFrostLoop();
+}
+
 function drawGarland() {
   const pal = PALETTE[kind];
   HANG_IN.forEach((sel, n) => {
@@ -329,7 +585,7 @@ function drawGarland() {
 
 function watchHangers() {
   if (hangObs || typeof ResizeObserver === "undefined") return;
-  hangObs = new ResizeObserver(() => drawGarland());
+  hangObs = new ResizeObserver(() => { drawGarland(); drawSnowCaps(); });
   for (const sel of HANG_IN) { const el = document.querySelector(sel); if (el) hangObs.observe(el); }
 }
 
@@ -370,6 +626,7 @@ function putHat() {
 
 function resize() {
   drawGarland();
+  drawSnowCaps();
   if (!canvas) return;
   const w = window.innerWidth, h = window.innerHeight;
   canvas.width = Math.round(w * window.devicePixelRatio);
@@ -390,7 +647,7 @@ function stop() {
 function restart() {
   stop();
   kind = root.dataset.season || "";
-  if (!kind) { if (layer) layer.hidden = true; drawGarland(); return; }
+  if (!kind) { if (layer) layer.hidden = true; drawGarland(); drawSnowCaps(); return; }
   if (!layer) {
     layer = document.createElement("div");
     layer.className = "season-fx";
@@ -406,11 +663,12 @@ function restart() {
     document.addEventListener("visibilitychange", wake);
   }
   putHat();
-  if (!seasonFxOn()) { layer.hidden = true; kind = ""; drawGarland(); return; }
+  if (!seasonFxOn()) { layer.hidden = true; kind = ""; drawGarland(); drawSnowCaps(); return; }
   layer.hidden = false;
   watchHangers();
   drawGarland();
-  setTimeout(drawGarland, 1500);
+  drawSnowCaps();
+  setTimeout(() => { drawGarland(); drawSnowCaps(); }, 1500);
   if (root.dataset.motion === "off") return;
   sprites ||= makeSprites();
   resize();

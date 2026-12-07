@@ -86,6 +86,61 @@ function scoreTile(score) {
     </div>`;
 }
 
+function findVoterUser(name) {
+  const key = String(name || "").trim().toLowerCase();
+  if (!key) return null;
+  return (state.users || []).find(u =>
+    String(u.name || "").trim().toLowerCase() === key
+    || String(u.first_name || "").trim().toLowerCase() === key
+    || String(u.username || "").trim().replace(/^@/, "").toLowerCase() === key.replace(/^@/, "")
+  ) || null;
+}
+
+function voterInitial(name) {
+  return String(name || "?").trim().slice(0, 1).toUpperCase() || "?";
+}
+
+export function sheetRoleVotesHtml(vr) {
+  if (!vr) return "";
+  const total = (vr.dub || 0) + (vr.sound || 0) + (vr.subs || 0) + (vr.other || 0);
+  if (!total) return "";
+  const meta = [
+    ["dub", "Даб", "Даббер"],
+    ["sound", "Звук", "Звукарь"],
+    ["subs", "Саб", "Саббер"],
+    ["other", "Без роли", "Без роли"],
+  ];
+  const parts = meta.map(([k, short, full]) => {
+    const n = Number(vr[k]) || 0;
+    if (!n && k === "other") return "";
+    const list = Array.isArray(vr[`${k}_names`]) ? vr[`${k}_names`] : [];
+    const tip = list.length ? `${full}: ${list.join(", ")}` : `${full}: пока никого`;
+    return `<span class="vr-pill vr-${k}${n ? "" : " is-zero"}" data-vr-tip="${esc(tip)}">${short} <b>${n}</b></span>`;
+  }).filter(Boolean).join("");
+  const people = [];
+  for (const [k, , roleLabel] of meta) {
+    const list = Array.isArray(vr[`${k}_names`]) ? vr[`${k}_names`] : [];
+    for (const nm of list) {
+      const u = findVoterUser(nm);
+      people.push({ name: nm, role: roleLabel, kind: k, id: u && u.telegram_id ? String(u.telegram_id) : "" });
+    }
+  }
+  const bubble = p => `<span class="avatar-bubble"${p.id ? ` data-avatar-for="${esc(p.id)}"` : ""}>${esc(voterInitial(p.name))}</span>`;
+  const shown = people.length > 3 ? people.slice(0, 2) : people;
+  const more = people.length > 3 ? `<span class="avatar-bubble nt-more">+${people.length - 2}</span>` : "";
+  const fan = people.length ? `<div class="nt-fan vr-fan" style="--n:${people.length}">${people.map((p, i) => `
+    <div class="nt-fan-row" style="--i:${i}">
+      ${bubble(p)}
+      <span class="nt-fan-txt"><b>${esc(p.name)}</b><small class="vr-role-${p.kind}">${esc(p.role)}</small></span>
+    </div>`).join("")}</div>` : "";
+  const stack = people.length ? `<div class="vr-stack">
+    <span class="nt-avs">${shown.map(bubble).join("")}${more}</span>
+    <span class="vr-stack-lbl">${esc(people.map(p => p.name).join(", "))}</span>
+    ${fan}
+  </div>` : "";
+  return `<div class="vr-row vr-sheet">${parts}</div>${stack}`;
+}
+
 function approvalTile(d) {
   const total = d.likes + d.dislikes;
   const pct = total ? Math.round((d.likes / total) * 100) : null;
@@ -95,6 +150,7 @@ function approvalTile(d) {
       <span class="tpg-tile-value tpg-score-row"><b>${pct == null ? "—" : `${pct}%`}</b></span>
       <span class="tpg-approval"><i style="width:${pct ?? 0}%"></i></span>
       <span class="tpg-tile-sub tpg-votes"><span class="td-stat-pill like">👍 ${d.likes}</span><span class="td-stat-pill dislike">👎 ${d.dislikes}</span><span>${total ? `${total} ${plural(total, "голос", "голоса", "голосов")}` : "голосов пока нет"}</span></span>
+      <div data-tpg-vr>${sheetRoleVotesHtml(d.votes_by_role)}</div>
     </div>`;
 }
 
