@@ -29,7 +29,7 @@ init 998 python hide:
     RE_IDENT = re.compile(r"^[a-z0-9_]+(?:_[a-z0-9_]+)+$")
     RE_CAMEL_IDENT = re.compile(r"^[a-z]+[A-Z][A-Za-z0-9]*$")
     RE_PY_STR = re.compile(
-        r'(?:renpy\.notify|Character|DynamicCharacter|Notify|Confirm)\s*\(\s*(?:_\(\s*)?(["\'])((?:\\.|(?!\1).){2,400})\1'
+        r'(?:renpy\.notify|Notify|Confirm)\s*\(\s*(?:_\(\s*)?(["\'])((?:\\.|(?!\1).){2,400})\1'
     )
     RE_SL_STR = re.compile(r'^(?:_\(\s*)?(["\'])((?:\\.|(?!\1).)+)\1\s*\)?$')
 
@@ -180,16 +180,6 @@ init 998 python hide:
                         add(_unescape_py(m.group(2)))
             elif isinstance(stmt, ast.TranslateString):
                 add(getattr(stmt, "old", None))
-
-        try:
-            for k, v in list(store.__dict__.items()):
-                if k.startswith("_"):
-                    continue
-                nm = getattr(v, "name", None)
-                if isinstance(nm, (str, text_type)) and getattr(v, "kind", None) is not None:
-                    add(nm)
-        except Exception:
-            pass
 
         TL_META["extracted"] = len(result)
         try:

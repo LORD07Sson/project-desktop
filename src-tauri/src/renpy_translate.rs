@@ -213,72 +213,7 @@ fn base_dict_lookup(s: &str) -> Option<String> {
     }
     let dict = base_dict();
     let lower = clean.to_ascii_lowercase();
-    let hit = dict.get(lower.as_str()).copied().or_else(|| {
-        let stem = lower.strip_suffix("'s").or_else(|| lower.strip_suffix("’s")).unwrap_or(&lower);
-        if let Some(&v) = dict.get(stem) {
-            return Some(v);
-        }
-        let mut candidates: Vec<String> = Vec::new();
-        if let Some(b) = stem.strip_suffix("ies") {
-            if b.len() >= 2 {
-                candidates.push(format!("{b}y"));
-            }
-        }
-        if let Some(b) = stem.strip_suffix("ied") {
-            if b.len() >= 2 {
-                candidates.push(format!("{b}y"));
-            }
-        }
-        if let Some(b) = stem.strip_suffix("ves") {
-            if b.len() >= 2 {
-                candidates.push(format!("{b}f"));
-                candidates.push(format!("{b}fe"));
-            }
-        }
-        if let Some(b) = stem.strip_suffix("es") {
-            if b.len() >= 2 {
-                candidates.push(b.to_string());
-            }
-        }
-        if let Some(b) = stem.strip_suffix('s') {
-            if b.len() >= 3 && !b.ends_with('s') {
-                candidates.push(b.to_string());
-            }
-        }
-        if let Some(b) = stem.strip_suffix("ing") {
-            if b.len() >= 3 {
-                candidates.push(b.to_string());
-                candidates.push(format!("{b}e"));
-                let bs = b.as_bytes();
-                if bs.len() >= 2 && bs[bs.len() - 1] == bs[bs.len() - 2] {
-                    candidates.push(b[..b.len() - 1].to_string());
-                }
-            }
-        }
-        if let Some(b) = stem.strip_suffix("ed") {
-            if b.len() >= 3 {
-                candidates.push(b.to_string());
-                candidates.push(format!("{b}e"));
-                let bs = b.as_bytes();
-                if bs.len() >= 2 && bs[bs.len() - 1] == bs[bs.len() - 2] {
-                    candidates.push(b[..b.len() - 1].to_string());
-                }
-            }
-        }
-        for suf in ["ly", "er", "est", "ness", "ment"] {
-            if let Some(b) = stem.strip_suffix(suf) {
-                if b.len() >= 3 {
-                    candidates.push(b.to_string());
-                }
-            }
-        }
-        for cand in candidates {
-            if let Some(&v) = dict.get(cand.as_str()) {
-                return Some(v);
-            }
-        }
-        None
-    })?;
+    let hit = dict.get(lower.as_str()).copied()?;
     let cased = match_case(clean, hit);
     if clean == trimmed {
         Some(cased)
@@ -450,16 +385,13 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         ("веселый", "весёлый"),
         ("дешевый", "дешёвый"),
         ("причем", "причём"),
-        ("ничем", "ничём"),
         ("ебаный", "ёбаный"),
         ("ебаная", "ёбаная"),
         ("ебаное", "ёбаное"),
         ("ебаные", "ёбаные"),
         ("долбоеб", "долбоёб"),
         ("уебок", "уёбок"),
-        ("всегда", "всегда"),
         ("вперед", "вперёд"),
-        ("наперекор", "наперекор"),
         ("принес", "принёс"),
         ("унес", "унёс"),
         ("понес", "понёс"),
@@ -467,7 +399,6 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         ("увез", "увёз"),
         ("повез", "повёз"),
         ("повезет", "повезёт"),
-        ("повезло", "повезло"),
         ("проведет", "проведёт"),
         ("приведет", "приведёт"),
         ("уведет", "уведёт"),
@@ -482,7 +413,6 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         ("разберешься", "разберёшься"),
         ("разберется", "разберётся"),
         ("соберемся", "соберёмся"),
-        ("посмотрим", "посмотрим"),
         ("живем", "живём"),
         ("идем", "идём"),
         ("пойдем", "пойдём"),
@@ -491,22 +421,10 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         ("вернемся", "вернёмся"),
         ("ждем", "ждём"),
         ("пьем", "пьём"),
-        ("поем", "поём"),
         ("даем", "даём"),
         ("встаем", "встаём"),
-        ("узнаем", "узнаём"),
         ("ребенок", "ребёнок"),
-        ("девчонка", "девчонка"),
-        ("сестра", "сестра"),
-        ("сестры", "сёстры"),
-        ("слезы", "слёзы"),
-        ("звезды", "звёзды"),
-        ("щеки", "щёки"),
         ("щеку", "щёку"),
-        ("плечо", "плечо"),
-        ("горячо", "горячо"),
-        ("еще", "ещё"),
-        ("ничего", "ничего"),
         ("свое", "своё"),
         ("мое", "моё"),
         ("твое", "твоё"),
@@ -514,13 +432,8 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         ("ее", "её"),
         ("вдвоем", "вдвоём"),
         ("втроем", "втроём"),
-        ("вчетвером", "вчетвером"),
-        ("причем", "причём"),
-        ("ощущение", "ощущение"),
         ("удивлен", "удивлён"),
         ("влюблен", "влюблён"),
-        ("расстроен", "расстроен"),
-        ("уверен", "уверен"),
         ("смущен", "смущён"),
         ("возбужден", "возбуждён"),
         ("разозлен", "разозлён"),
@@ -529,7 +442,6 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         ("потрясен", "потрясён"),
         ("напряжен", "напряжён"),
         ("привлечен", "привлечён"),
-        ("облегчение", "облегчение"),
         ("пощечина", "пощёчина"),
         ("намек", "намёк"),
         ("прием", "приём"),
@@ -570,17 +482,12 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("Ты шутишь надо мной", "Ты прикалываешься"),
             ("ты шутишь надо мной", "ты прикалываешься"),
             ("Вы шутите надо мной", "Вы прикалываетесь"),
-            ("Ни за что", "Да ладно"),
             ("Расслабься, чувак", "Не парься, чувак"),
-            ("В любом случае,", "Короче,"),
-            ("Как бы то ни было,", "Короче,"),
             ("Позволь мне", "Дай мне"),
             ("позволь мне", "дай мне"),
-            ("Я собираюсь", "Я щас"),
             ("Не могу поверить в это", "Не могу в это поверить"),
             ("Увидимся позже", "Ещё увидимся"),
             ("увидимся позже", "ещё увидимся"),
-            ("Береги себя", "Давай, береги себя"),
         ];
         for &(bad, good) in CALQUES {
             if s.contains(bad) {
@@ -2004,7 +1911,7 @@ pub async fn lt_renpy_tl_start(
                         ru_map.insert(s.clone(), hit.clone());
                         cached_count += 1;
                     } else if let Some(base_hit) = base_dict_lookup(s) {
-                        ru_map.insert(s.clone(), base_hit);
+                        ru_map.insert(s.clone(), postprocess_ru(s, &base_hit, cfg.colloquial));
                         cached_count += 1;
                     } else {
                         let (mut shielded, mut tokens) = shield_text(s);
