@@ -112,11 +112,14 @@ init 999 python hide:
                         pnames = [p for p in pnames if p]
                         fmap[st.name] = (pnames, st.body, slines)
             for node in script.all_stmts:
+                if "zz_pd_choice_hints" in (getattr(node, "filename", "") or ""):
+                    continue
                 if isinstance(node, (ast.Python, getattr(ast, "EarlyPython", ast.Python))):
-                    scan_py(getattr(getattr(node, "code", None), "source", "") or "")
+                    if not getattr(node, "hide", False):
+                        scan_py(getattr(getattr(node, "code", None), "source", "") or "")
                 elif isinstance(node, ast.Init):
                     for sub in getattr(node, "block", ()) or ():
-                        if isinstance(sub, (ast.Python, getattr(ast, "EarlyPython", ast.Python))):
+                        if isinstance(sub, (ast.Python, getattr(ast, "EarlyPython", ast.Python))) and not getattr(sub, "hide", False):
                             scan_py(getattr(getattr(sub, "code", None), "source", "") or "")
         except Exception:
             pass
@@ -887,9 +890,10 @@ init 999 python hide:
                 py_ast.fix_missing_locations(tree)
             if not ast_safe(tree.body):
                 return False, None
-            ns = dict(store_ns)
-            ns.update(SAFE_BUILTINS)
-            return True, eval(compile(tree, "<pd>", "eval"), ns, env)
+            loc = dict(SAFE_BUILTINS)
+            if env:
+                loc.update(env)
+            return True, eval(compile(tree, "<pd>", "eval"), store_ns, loc)
         except Exception:
             return False, None
 
@@ -1814,12 +1818,19 @@ init 999 python hide:
     IN_MENU = [0]
 
     try:
-        orig_timer = renpy.display.behavior.Timer
-        def pd_timer(*args, **kwargs):
+        _Timer = renpy.display.behavior.Timer
+        _orig_timer_render = _Timer.render
+        _orig_timer_event = _Timer.event
+        def _pd_timer_render(self, width, height, st, at):
             if IN_MENU[0] > 0 and opt("pd_hints_no_timer"):
-                return renpy.display.layout.Null()
-            return orig_timer(*args, **kwargs)
-        renpy.display.behavior.Timer = pd_timer
+                return renpy.Render(0, 0)
+            return _orig_timer_render(self, width, height, st, at)
+        def _pd_timer_event(self, ev, x, y, st):
+            if IN_MENU[0] > 0 and opt("pd_hints_no_timer"):
+                return None
+            return _orig_timer_event(self, ev, x, y, st)
+        _Timer.render = _pd_timer_render
+        _Timer.event = _pd_timer_event
     except Exception:
         pass
 
@@ -2155,6 +2166,30 @@ init 999 python hide:
 
     CHEAT_ORIG = {}
     FROZEN = {}
+    CHEAT_UI = {"q": u""}
+
+    _BaseInput = getattr(store, "InputValue", object)
+    class CheatSearchInput(_BaseInput):
+        def __init__(self):
+            self.editable = True
+            self.default = False
+        def get_text(self):
+            return CHEAT_UI["q"]
+        def set_text(self, s):
+            CHEAT_UI["q"] = s
+            renpy.restart_interaction()
+        def enter(self):
+            renpy.run(self.Disable())
+            raise renpy.IgnoreEvent()
+
+    CHEAT_SEARCH_INPUT = CheatSearchInput()
+
+    def cheat_query():
+        return CHEAT_UI["q"]
+
+    def cheat_clear_q():
+        CHEAT_UI["q"] = u""
+        renpy.restart_interaction()
 
     def set_resolved(holder, key, val):
         if hasattr(holder, "keys") and not isinstance(holder, type):
@@ -2343,7 +2378,47 @@ init 999 python hide:
                         return found
         return None
 
-    SCREEN_IF_ACT = re.compile(r'\bIf\(\s*([^,]+?)\s*,\s*(?:true\s*=\s*)?([^,\)]+)(?:\s*,\s*(?:false\s*=\s*)?([^\)]+))?\)')
+    def parse_if_action(act_s):
+        idx = act_s.find("If(")
+        if idx < 0:
+            return None
+        if idx > 0 and (act_s[idx - 1].isalnum() or act_s[idx - 1] == "_"):
+            return None
+        pos = idx + 3
+        parts, buf, depth, quote = [], [], 0, None
+        while pos < len(act_s):
+            ch = act_s[pos]
+            if quote:
+                buf.append(ch)
+                if ch == "\\" and pos + 1 < len(act_s):
+                    pos += 1
+                    buf.append(act_s[pos])
+                elif ch == quote:
+                    quote = None
+            elif ch in ("'", '"'):
+                quote = ch
+                buf.append(ch)
+            elif ch in "([{":
+                depth += 1
+                buf.append(ch)
+            elif ch in ")]}":
+                if depth == 0:
+                    parts.append(u"".join(buf).strip())
+                    break
+                depth -= 1
+                buf.append(ch)
+            elif ch == "," and depth == 0:
+                parts.append(u"".join(buf).strip())
+                buf = []
+            else:
+                buf.append(ch)
+            pos += 1
+        if len(parts) < 2:
+            return None
+        icond = parts[0]
+        itrue = re.sub(r'^true\s*=\s*', '', parts[1])
+        ifalse = re.sub(r'^false\s*=\s*', '', parts[2]) if len(parts) >= 3 else None
+        return icond, itrue, ifalse
 
     def sl_child_text(node, depth=0):
         if depth > 4:
@@ -2387,9 +2462,9 @@ init 999 python hide:
             if not cap and dname in ("_button", "Button", "_hotspot", "Hotspot"):
                 cap = sl_child_text(node)
             cap_s = text_type(cap) if cap else None
-            mif = SCREEN_IF_ACT.search(act_s)
-            if mif:
-                icond, itrue, ifalse = mif.group(1).strip(), mif.group(2), mif.group(3)
+            parsed_if = parse_if_action(act_s)
+            if parsed_if:
+                icond, itrue, ifalse = parsed_if
                 mt = SCREEN_JUMP.search(itrue)
                 if mt:
                     out.append((tuple(conds + [icond]), cap_s, mt.group(1)))
@@ -3081,7 +3156,9 @@ init 999 python hide:
     store._pd_cheat_frozen = cheat_frozen
     store._pd_cheat_bool = cheat_toggle_bool
     store._pd_cheat_search = cheat_search_rows
-    store._pd_cheat_q = u""
+    store._pd_cheat_q = cheat_query
+    store._pd_cheat_q_clear = cheat_clear_q
+    store._pd_cheat_q_input = CHEAT_SEARCH_INPUT
     store._pd_journal_rows = journal_rows
     store._pd_cheat_console = cheat_console
     store._pd_cheat_skip = cheat_skip
@@ -3421,21 +3498,21 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None,
     frame:
         style "pd_card"
         xfill True
-        padding (16, 8)
+        padding (14, 8)
         side "l r":
           xfill True
           hbox:
             spacing 8
-            text pd_label style "pd_text" size 16 min_width 300 yalign 0.5
-            text pd_val style "pd_head" size 18 color pd_color min_width 70 yalign 0.5
+            text pd_label style "pd_text" size 15 min_width 220 yalign 0.5 substitute False
+            text pd_val style "pd_head" size 17 color pd_color min_width 64 yalign 0.5 substitute False
             if pd_was is not None:
-                text (_pd_ui("было ", "was ") + pd_was) style "pd_dim" size 13 yalign 0.5
+                text (_pd_ui("было ", "was ") + pd_was) style "pd_dim" size 13 yalign 0.5 substitute False
           hbox:
-            spacing 8
+            spacing 6
             if pd_next is not None:
                 textbutton (_pd_ui("до порога ", "to ") + pd_next):
                     style "pd_button"
-                    padding (10, 5)
+                    padding (8, 5)
                     action Function(_pd_cheat_set, pd_name, pd_target)
                     text_color "#ffd23f"
                     text_hover_color "#ffffff"
@@ -3443,7 +3520,7 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None,
             for pd_d in pd_steps:
                 textbutton ("%+d" % pd_d):
                     style "pd_button"
-                    padding (10, 5)
+                    padding (8, 5)
                     action Function(_pd_cheat_add, pd_name, pd_d)
                     text_color ("#ef8a8a" if pd_d < 0 else "#8fe0b0")
                     text_hover_color "#ffffff"
@@ -3451,7 +3528,7 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None,
             $ pd_frz = _pd_cheat_frozen(pd_name)
             textbutton _pd_ui("Замор.", "Freeze"):
                 style "pd_button"
-                padding (10, 5)
+                padding (8, 5)
                 action Function(_pd_cheat_freeze, pd_name)
                 selected pd_frz
                 text_color ("#7cc4fa" if pd_frz else "#9d93b8")
@@ -3462,7 +3539,8 @@ screen pd_tab_cheats():
     $ pd_rows = _pd_cheat_rows()
     $ pd_money = _pd_money_rows()
     $ pd_changed = _pd_cheat_changed()
-    $ pd_found = _pd_cheat_search(_pd_cheat_q)
+    $ pd_q = _pd_cheat_q()
+    $ pd_found = _pd_cheat_search(pd_q)
     text _pd_ui("Меняют значения прямо в текущей игре. Перед этим лучше сохраниться.", "Change values in the current game. Save first.") style "pd_dim"
     hbox:
         spacing 8
@@ -3477,19 +3555,26 @@ screen pd_tab_cheats():
         padding (14, 6)
         hbox:
             spacing 10
+            xfill True
             text _pd_ui("Поиск переменной:", "Search variable:") style "pd_dim" yalign 0.5
-            input value VariableInputValue("_pd_cheat_q") length 40 style "pd_text" size 15 yalign 0.5
-            if _pd_cheat_q:
-                textbutton "×" style "pd_button" padding (8, 2) action SetVariable("_pd_cheat_q", u"") yalign 0.5
+            button:
+                background "#ffffff08"
+                hover_background "#a77bff22"
+                padding (8, 4)
+                xfill True
+                action _pd_cheat_q_input.Toggle()
+                input value _pd_cheat_q_input length 40 style "pd_text" size 15 yalign 0.5
+            if pd_q:
+                textbutton u"×" style "pd_button" padding (8, 2) action Function(_pd_cheat_q_clear) yalign 0.5
     viewport:
-        ysize 450
+        ysize 420
         mousewheel True
         draggable True
         scrollbars "vertical"
         side_spacing 8
         vbox:
             spacing 6
-            if _pd_cheat_q and len(_pd_cheat_q.strip()) >= 2:
+            if pd_q and len(pd_q.strip()) >= 2:
                 for pd_kind, pd_item in pd_found:
                     if pd_kind == u"num":
                         $ pd_n, pd_l, pd_v, pd_w = pd_item
@@ -3500,23 +3585,23 @@ screen pd_tab_cheats():
                         frame:
                             style "pd_card"
                             xfill True
-                            padding (16, 8)
+                            padding (14, 8)
                             side "l r":
                               xfill True
                               hbox:
                                 spacing 8
-                                text pd_l style "pd_text" size 16 min_width 360 yalign 0.5
-                                text ("True" if pd_v else "False") style "pd_head" size 16 color ("#8fe0b0" if pd_v else "#ef8a8a") yalign 0.5
+                                text pd_l style "pd_text" size 15 min_width 340 yalign 0.5 substitute False
+                                text ("True" if pd_v else "False") style "pd_head" size 15 color ("#8fe0b0" if pd_v else "#ef8a8a") yalign 0.5 substitute False
                               hbox:
-                                spacing 8
+                                spacing 6
                                 textbutton _pd_ui("Переключить", "Toggle"):
                                     style "pd_button"
-                                    padding (10, 5)
+                                    padding (8, 5)
                                     action Function(_pd_cheat_bool, pd_n)
                                     yalign 0.5
                                 textbutton _pd_ui("Замор.", "Freeze"):
                                     style "pd_button"
-                                    padding (10, 5)
+                                    padding (8, 5)
                                     action Function(_pd_cheat_freeze, pd_n)
                                     selected pd_frz
                                     text_color ("#7cc4fa" if pd_frz else "#9d93b8")
