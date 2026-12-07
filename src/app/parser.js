@@ -1,7 +1,7 @@
 import { can, state } from "./state.js";
 import { clientHeaders, API_BASE, toast } from "./api.js";
 import { $ } from "./utils.js";
-import { pickOutputDir, pickOutputFile } from "./tauri.js";
+import { invoke, listen, pickOutputDir, pickOutputFile } from "./tauri.js";
 import { downloadWithCard } from "./download-card.js";
 import { notifyDesktop } from "./desktop-notify.js";
 import { openCatalog } from "./parser-catalog.js";
@@ -159,6 +159,26 @@ function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; }
 }
 
+function needsManualWindow(msg, reason) {
+  if (reason?.code === "blocked") return true;
+  return /защит|бот|403|429|503|challenge|капч|не пустил|недоступ|не отвечает|доступ закрыт|проверк/i.test(String(msg || ""));
+}
+
+async function openSourceWindow(url, title = "") {
+  const clean = normalizeInputUrl(url);
+  if (!clean) {
+    toast("Сначала введите ссылку", "info");
+    return false;
+  }
+  try {
+    await invoke("open_source_window", { url: clean, title: title || hostOf(clean) || "Окно источника" });
+    return true;
+  } catch (e) {
+    toast(`Окно источника: ${e?.message || e}`, "error");
+    return false;
+  }
+}
+
 function layout() {
   return `
     <div class="pr-wrap">
@@ -189,7 +209,7 @@ function layout() {
           </form>
           <div class="pr-hints">
             <span class="pr-hints-l">
-              <span>Не нашлось видео? <button type="button" class="pr-link" id="pr-deep" title="Открыть страницу в браузере на сервере и перехватить сеть">Глубокий анализ</button></span>
+              <span>Не нашлось видео? <button type="button" class="pr-link" id="pr-deep" title="Открыть страницу в браузере на сервере и перехватить сеть">Глубокий анализ</button> · <button type="button" class="pr-link" id="pr-open-win" title="Открыть ссылку в отдельном окне приложения для ручной проверки">Открыть в окне</button></span>
               <button type="button" class="pr-set-pill" id="pr-set-pill" hidden title="Активные настройки загрузчика — нажмите, чтобы открыть"></button>
             </span>
           </div>
@@ -219,7 +239,14 @@ function layout() {
           </div>
         </div>
       </section>
-      <div class="pr-status" id="pr-status" hidden><span id="pr-status-text"></span><button type="button" class="btn sm" id="pr-analyze-cancel" hidden>Отмена</button></div>
+      <div class="pr-win-bar" id="pr-win-bar" hidden>
+        <span class="pr-win-meta"><b>Окно источника открыто</b><small id="pr-win-url"></small></span>
+        <span class="pr-win-acts">
+          <button type="button" class="btn sm primary" id="pr-win-take">Разобрать эту страницу</button>
+          <button type="button" class="btn sm" id="pr-win-close">Закрыть окно</button>
+        </span>
+      </div>
+      <div class="pr-status" id="pr-status" hidden><span id="pr-status-text"></span><span class="pr-status-acts"><button type="button" class="btn sm primary" id="pr-status-open" hidden>Открыть в окне</button><button type="button" class="btn sm" id="pr-analyze-cancel" hidden>Отмена</button></span></div>
       <div class="pr-results" id="pr-results"></div>
       <div class="pr-history" id="pr-history"></div>
       <div class="pr-empty" id="pr-empty">
@@ -274,7 +301,10 @@ export async function loadParser() {
   const deepBtn = $("#pr-deep");
   const status = $("#pr-status");
   const statusText = $("#pr-status-text");
+  const statusOpenBtn = $("#pr-status-open");
   const cancelAnalyzeBtn = $("#pr-analyze-cancel");
+  const winBar = $("#pr-win-bar");
+  const winUrlEl = $("#pr-win-url");
   const results = $("#pr-results");
   const setPill = $("#pr-set-pill");
 
@@ -284,11 +314,17 @@ export async function loadParser() {
   let closeCatalogFn = null;
   let savingAll = null;
   let lastHadActive = false;
+  let statusOpenUrl = "";
+  let sourceWinUrl = "";
+  let unlistenNav = null;
+  let unlistenClose = null;
 
-  function setStatus(text, { err = false, cancellable = false } = {}) {
+  function setStatus(text, { err = false, cancellable = false, openUrl = "" } = {}) {
     status.hidden = false;
     status.classList.toggle("is-err", err);
     statusText.textContent = text;
+    statusOpenUrl = openUrl || "";
+    statusOpenBtn.hidden = !statusOpenUrl;
     cancelAnalyzeBtn.hidden = !cancellable;
     cancelAnalyzeBtn.disabled = false;
   }
@@ -297,8 +333,41 @@ export async function loadParser() {
     status.hidden = true;
     status.classList.remove("is-err");
     statusText.textContent = "";
+    statusOpenUrl = "";
+    statusOpenBtn.hidden = true;
     cancelAnalyzeBtn.hidden = true;
   }
+
+  statusOpenBtn.addEventListener("click", () => { if (statusOpenUrl) openSourceWindow(statusOpenUrl); });
+  $("#pr-open-win").addEventListener("click", () => openSourceWindow(input.value));
+  $("#pr-win-take").addEventListener("click", () => {
+    if (!sourceWinUrl) return;
+    if (closeCatalogFn) {
+      closeCatalogFn();
+      closeCatalogFn = null;
+      hero.hidden = false;
+      results.onclick = null;
+      results.onpointerover = null;
+    }
+    input.value = sourceWinUrl;
+    syncUrl();
+    analyze(false);
+  });
+  $("#pr-win-close").addEventListener("click", () => { invoke("close_source_window").catch(() => {}); });
+
+  Promise.resolve().then(() => listen("source-window-nav", ev => {
+    const u = String(ev?.payload?.url || "").trim();
+    if (!u || !winBar.isConnected) return;
+    sourceWinUrl = u;
+    winUrlEl.textContent = u;
+    winUrlEl.title = u;
+    winBar.hidden = false;
+  })).then(fn => { if (winBar.isConnected) unlistenNav = fn; else fn?.(); }).catch(() => {});
+
+  Promise.resolve().then(() => listen("source-window-closed", () => {
+    sourceWinUrl = "";
+    if (winBar.isConnected) winBar.hidden = true;
+  })).then(fn => { if (winBar.isConnected) unlistenClose = fn; else fn?.(); }).catch(() => {});
 
   function cancelAnalyze(silent = false) {
     const hadRunning = !!analyzeAbort;
@@ -402,6 +471,7 @@ export async function loadParser() {
         setBackdrop(null);
       },
       onQueued: () => loadHistory(true),
+      onOpenWindow: openSourceWindow,
       labels: access.labels || {},
     });
   });
@@ -663,9 +733,10 @@ export async function loadParser() {
       if (found) rememberRecent(url, st.result?.title);
     } catch (err) {
       if (err?.name === "AbortError" || my !== analyzeSeq) return;
+      const msg = err.message || String(err);
       results.innerHTML = "";
-      setStatus(`Ошибка: ${err.message || err}`, { err: true });
-      toast(`Загрузчик: ${err.message || err}`, "error");
+      setStatus(`Ошибка: ${msg}`, { err: true, openUrl: needsManualWindow(msg) ? url : "" });
+      toast(`Загрузчик: ${msg}`, "error");
     } finally {
       if (my === analyzeSeq) {
         activeAnalysisId = null;
@@ -752,9 +823,10 @@ export async function loadParser() {
         </div>`;
     }).join("");
 
+    const manualHint = needsManualWindow(r.reason?.message, r.reason);
     const candidatesBlock = (r.candidates && r.candidates.length)
       ? (pickHtml ? `<details class="pr-reqs pr-all"><summary>Все потоки (${count}) — выбрать вручную</summary><div class="pr-list">${rowsHtml}</div></details>` : `<div class="pr-list">${rowsHtml}</div>`)
-      : `<div class="empty">${esc(r.reason?.message || "Видео не нашлось даже глубоким анализом.")} Проверьте, что ссылка открывает страницу с плеером, или выберите поток вручную из сетевых запросов ниже.${!r.deep ? `<div class="pr-empty-act"><button type="button" class="btn sm primary" data-retry-deep>Запустить глубокий анализ</button></div>` : ""}</div>`;
+      : `<div class="empty">${esc(r.reason?.message || "Видео не нашлось даже глубоким анализом.")} Проверьте, что ссылка открывает страницу с плеером, или выберите поток вручную из сетевых запросов ниже.<div class="pr-empty-act">${!r.deep ? `<button type="button" class="btn sm${manualHint ? "" : " primary"}" data-retry-deep>Запустить глубокий анализ</button>` : ""}<button type="button" class="btn sm${manualHint ? " primary" : ""}" data-open-win>Открыть в окне</button></div></div>`;
 
     const allReqs = (r.requests || []).filter(x => x.status && x.status < 400);
     const reqs = [
@@ -795,6 +867,10 @@ export async function loadParser() {
 
     const origin = pageOrigin(analyzedUrl);
     results.onclick = async ev => {
+      if (ev.target.closest("[data-open-win]")) {
+        openSourceWindow(analyzedUrl);
+        return;
+      }
       if (ev.target.closest("[data-retry-deep]")) {
         input.value = analyzedUrl;
         syncUrl();
@@ -1209,6 +1285,10 @@ export async function loadParser() {
     closeOwner = null;
     pageListeners?.abort();
     pageListeners = null;
+    unlistenNav?.();
+    unlistenNav = null;
+    unlistenClose?.();
+    unlistenClose = null;
   };
 
   return true;

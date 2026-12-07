@@ -1553,6 +1553,72 @@ async fn error_detail(resp: reqwest::Response, fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_string())
 }
 
+const SOURCE_WINDOW_LABEL: &str = "source-browser";
+
+#[tauri::command]
+async fn open_source_window(app: tauri::AppHandle, url: String, title: Option<String>) -> Result<(), String> {
+    let parsed = tauri::Url::parse(url.trim()).map_err(|_| "Неверная ссылка".to_string())?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("Поддерживаются только http/https ссылки".into());
+    }
+    let title_text = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("{s} — Project"))
+        .unwrap_or_else(|| "Окно источника — Project".to_string());
+
+    if let Some(win) = app.get_webview_window(SOURCE_WINDOW_LABEL) {
+        let _ = win.set_title(&title_text);
+        win.navigate(parsed.clone()).map_err(|e| e.to_string())?;
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        let _ = app.emit("source-window-nav", serde_json::json!({ "url": parsed.as_str() }));
+        return Ok(());
+    }
+
+    let app_for_nav = app.clone();
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        &app,
+        SOURCE_WINDOW_LABEL,
+        tauri::WebviewUrl::External(parsed.clone()),
+    )
+    .title(&title_text)
+    .inner_size(1180.0, 820.0)
+    .min_inner_size(720.0, 520.0)
+    .center()
+    .decorations(true)
+    .on_navigation(move |nav_url| {
+        if nav_url.scheme() == "http" || nav_url.scheme() == "https" {
+            let _ = app_for_nav.emit("source-window-nav", serde_json::json!({ "url": nav_url.as_str() }));
+        }
+        true
+    });
+
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        builder = builder.data_directory(dir.join("source-browser"));
+    }
+
+    let win = builder.build().map_err(|e| e.to_string())?;
+    let app_for_close = app.clone();
+    win.on_window_event(move |ev| {
+        if matches!(ev, tauri::WindowEvent::Destroyed) {
+            let _ = app_for_close.emit("source-window-closed", ());
+        }
+    });
+    let _ = app.emit("source-window-nav", serde_json::json!({ "url": parsed.as_str() }));
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_source_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(SOURCE_WINDOW_LABEL) {
+        let _ = win.close();
+    }
+    Ok(())
+}
+
 #[cfg(windows)]
 fn apply_windows_11_chrome(win: &tauri::WebviewWindow) {
     use windows::Win32::Graphics::Dwm::{
@@ -1774,6 +1840,8 @@ fn main() {
             nyaa::meta_get,
             nyaa::anilist_query,
             nyaa::open_magnet,
+            open_source_window,
+            close_source_window,
             library::library_pick,
             library::library_rescan,
             library::library_clear,

@@ -286,7 +286,10 @@ let tabLabels = {};
 const TABS = [["authors", "Авторы", "Профили авторов с постами и файлами"], ["posts", "Посты", "Лента: новые, популярные, теги"], ["releases", "Раздачи", "Торренты: качает сервер — можно закрыть вкладку"]];
 const tabs = active => `<div class="pc-top">
   <div class="pc-headline"><span><b>Каталог</b><small>${esc((TABS.find(t => t[0] === active) || TABS[0])[2])}</small></span>
-    <button type="button" class="btn sm" data-pc-close title="Вернуться к поиску по ссылке">✕ Закрыть</button></div>
+    <span class="pc-head-acts">
+      <button type="button" class="btn sm" data-pc-open-win title="Открыть источник в отдельном окне для ручной проверки">В окне</button>
+      <button type="button" class="btn sm" data-pc-close title="Вернуться к поиску по ссылке">✕ Закрыть</button>
+    </span></div>
   <div class="pc-tabs">${TABS.map(([id, n]) =>
     `<button type="button" class="pc-tab${id === active ? " on" : ""}" data-pc-tab="${id}">${srcChip(id)}${esc(tabLabels[id] || n)}</button>`).join("")}</div></div>`;
 
@@ -405,8 +408,9 @@ function openZoom(list, start = 0) {
   document.body.append(ov);
 }
 
-export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
+export function openCatalog(box, { onPick, onClose, onQueued, onOpenWindow, labels }) {
   tabLabels = labels || {};
+  let activeTab = "authors";
   let seq = 0;
   let keys = null;
   detachKeys?.();
@@ -494,9 +498,27 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   };
 
   const toTop = () => box.scrollIntoView({ block: "start" });
+  const errEmpty = (text, directUrl = "") => `<div class="pc-empty"><div>${esc(text)}</div><div class="pc-empty-act"><button type="button" class="btn sm primary" data-pc-open-win="${esc(directUrl)}">Открыть в окне</button></div></div>`;
+
+  async function openCurrentInWindow(directUrl = "") {
+    if (directUrl) {
+      await onOpenWindow?.(directUrl);
+      return;
+    }
+    const targetSite = activeTab === "releases" ? "r" : site;
+    try {
+      const d = await fastGet("/parser/access/open-url", { site: targetSite });
+      if (d?.url) await onOpenWindow?.(d.url, tabLabels.sources?.[site] || "Каталог");
+      else toast("Не удалось получить адрес источника", "error");
+    } catch (e) {
+      toast(`Окно источника: ${e?.message || e}`, "error");
+    }
+  }
 
   function tabClick(ev) {
     if (ev.target.closest("[data-pc-close]")) { cleanup(); onClose(); return true; }
+    const ow = ev.target.closest("[data-pc-open-win]");
+    if (ow) { openCurrentInWindow(ow.dataset.pcOpenWin || ""); return true; }
     const sw = ev.target.closest("[data-pc-src]");
     if (sw) {
       const srcKeys = Object.keys(tabLabels.sources || {});
@@ -520,6 +542,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   }
 
   async function showReleases(focusSnap = null) {
+    activeTab = "releases";
     stopView();
     const my = ++seq;
     keys = null;
@@ -595,7 +618,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       try {
         d = await cget("/parser/access/releases", reqQ);
       } catch (e) {
-        if (my === seq) box.innerHTML = `<div class="pc-wrap">${tabs("releases")}<div class="pc-empty">Раздачи недоступны: ${esc(e.message || e)}</div></div>`;
+        if (my === seq) box.innerHTML = `<div class="pc-wrap">${tabs("releases")}${errEmpty(`Раздачи недоступны: ${e.message || e}`)}</div>`;
         return;
       }
       if (my !== seq) return;
@@ -654,6 +677,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
 
   async function showRelease(x) {
     if (!x) return;
+    activeTab = "releases";
     stopView();
     const toList = keepPlace(showReleases);
     const my = ++seq;
@@ -667,7 +691,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       try {
         d = await cget(relPath);
       } catch (e) {
-        if (my === seq) box.innerHTML = `<div class="pc-wrap">${tabs("releases")}<div class="pc-bar">${back}</div><div class="pc-empty">Раздача недоступна: ${esc(e.message || e)}</div></div>`;
+        if (my === seq) box.innerHTML = `<div class="pc-wrap">${tabs("releases")}<div class="pc-bar">${back}</div>${errEmpty(`Раздача недоступна: ${e.message || e}`)}</div>`;
         return;
       }
       if (my !== seq) return;
@@ -803,12 +827,15 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     let d = cpeek("/parser/access/post", { url });
     if (!d) {
       box.innerHTML = `<div class="pc-wrap"><div class="pc-bar">${backBtn}</div>${skel("pc-pp-skel", 2)}</div>`;
-      box.onclick = ev => { if (ev.target.closest("[data-pp-back]")) back(); };
+      box.onclick = ev => {
+        if (tabClick(ev)) return;
+        if (ev.target.closest("[data-pp-back]")) back();
+      };
       keys = ev => { if (ev.key === "Escape" || ev.key === "Backspace") { ev.preventDefault(); back(); } };
       try {
         d = await cget("/parser/access/post", { url });
       } catch (e) {
-        if (my === seq) box.innerHTML = `<div class="pc-wrap"><div class="pc-bar">${backBtn}</div><div class="pc-empty">Пост недоступен: ${esc(e.message || e)}</div></div>`;
+        if (my === seq) box.innerHTML = `<div class="pc-wrap"><div class="pc-bar">${backBtn}</div>${errEmpty(`Пост недоступен: ${e.message || e}`, url)}</div>`;
         return;
       }
       if (my !== seq) return;
@@ -1038,6 +1065,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   };
 
   async function showFeed(focusSnap = null) {
+    activeTab = "posts";
     stopView();
     const my = ++seq;
     keys = null;
@@ -1082,7 +1110,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       try {
         d = await cget(reqPath, reqQ);
       } catch (e) {
-        if (my === seq) box.innerHTML = head(`<div class="pc-empty">Посты недоступны: ${esc(e.message || e)}</div></div>`);
+        if (my === seq) box.innerHTML = head(`${errEmpty(`Посты недоступны: ${e.message || e}`)}</div>`);
         return;
       }
       if (my !== seq) return;
@@ -1148,6 +1176,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   }
 
   async function showAuthors(focusSnap = null) {
+    activeTab = "authors";
     stopView();
     const my = ++seq;
     keys = null;
@@ -1198,7 +1227,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       try {
         d = await cget("/parser/access/catalog", reqQ);
       } catch (e) {
-        if (my === seq) box.innerHTML = `<div class="pc-wrap">${tabs("authors")}<div class="pc-empty">Каталог недоступен: ${esc(e.message || e)}</div></div>`;
+        if (my === seq) box.innerHTML = `<div class="pc-wrap">${tabs("authors")}${errEmpty(`Каталог недоступен: ${e.message || e}`)}</div>`;
         return;
       }
       if (my !== seq) return;
@@ -1298,8 +1327,11 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         d = await cget(reqPath, { page, site });
       } catch (e) {
         if (my === seq) {
-          box.innerHTML = `<div class="pc-wrap"><button type="button" class="btn sm" data-pc-back>← К авторам</button><div class="pc-empty">Посты недоступны: ${esc(e.message || e)}</div></div>`;
-          box.onclick = ev => { if (ev.target.closest("[data-pc-back]")) (authorsBack || showAuthors)(); };
+          box.innerHTML = `<div class="pc-wrap"><button type="button" class="btn sm" data-pc-back>← К авторам</button>${errEmpty(`Посты недоступны: ${e.message || e}`)}</div>`;
+          box.onclick = ev => {
+            if (tabClick(ev)) return;
+            if (ev.target.closest("[data-pc-back]")) (authorsBack || showAuthors)();
+          };
         }
         return;
       }
