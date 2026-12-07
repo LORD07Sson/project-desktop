@@ -636,7 +636,7 @@ fn has_plural_or_formal_en(orig: &str) -> bool {
     let low = orig.to_ascii_lowercase();
     for w in [
         "guys", "everyone", "everybody", "ladies", "gentlemen", "folks", "people", "boys",
-        "girls", "kids", "students", "class", "team", "bitches", "sluts", "losers", "idiots",
+        "girls", "kids", "students", "team", "bitches", "sluts", "losers", "idiots",
         "sir", "ma'am", "madam", "professor", "officer", "detective", "judge", "dean",
         "principal", "doctor", "y'all", "ya'll",
     ] {
@@ -644,7 +644,11 @@ fn has_plural_or_formal_en(orig: &str) -> bool {
             return true;
         }
     }
-    for ph in ["you two", "you both", "you three", "you all", "all of you", "mr.", "mrs.", "ms.", "dr.", "your honor"] {
+    for ph in [
+        "you two", "you both", "you three", "you all", "all of you",
+        "alright class", "listen class", "good morning class", "hello class",
+        "mr.", "mrs.", "ms.", "dr.", "your honor",
+    ] {
         if low.contains(ph) {
             return true;
         }
@@ -736,6 +740,40 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
     for &(from, to) in PAIRS {
         if s.contains(from) {
             s = s.replace(from, to);
+        }
+    }
+    let has_ty = s
+        .split(|c: char| !is_cyrillic_char(c))
+        .any(|w| {
+            matches!(
+                w.to_lowercase().as_str(),
+                "ты" | "тебя" | "тебе" | "тобой" | "тобою" | "твой" | "твоя" | "твоё" | "твое"
+                    | "твои" | "твоего" | "твоей" | "твоему" | "твою" | "твоим" | "твоих" | "твоими"
+            )
+        });
+    if has_ty {
+        let orig_low = orig.to_ascii_lowercase();
+        let collective = ["your team", "your group", "your club", "your gang", "your squad", "your family", "your parents", "your company"]
+            .iter()
+            .any(|p| orig_low.contains(p));
+        if !collective {
+            for &(from, to) in &[
+                ("ваш", "твой"),
+                ("ваша", "твоя"),
+                ("ваше", "твоё"),
+                ("ваши", "твои"),
+                ("вашего", "твоего"),
+                ("вашей", "твоей"),
+                ("вашему", "твоему"),
+                ("вашу", "твою"),
+                ("вашим", "твоим"),
+                ("ваших", "твоих"),
+                ("вашими", "твоими"),
+            ] {
+                if s.to_lowercase().contains(from) {
+                    s = replace_ru_word(&s, from, to);
+                }
+            }
         }
     }
     s
@@ -1311,6 +1349,22 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         for &(bad, good) in CALQUES {
             if s.contains(bad) {
                 s = s.replace(bad, good);
+            }
+        }
+        let orig_trim = orig.trim();
+        for &(en_end, ru_bad, ru_good) in &[
+            ("Move.", " Двигаться.", " Шевелись."),
+            ("Move!", " Двигаться!", " Шевелись!"),
+            ("Move it.", " Двигаться.", " Шевелись."),
+            ("Move it!", " Двигаться!", " Шевелись!"),
+            ("Stop.", " Остановиться.", " Стой."),
+            ("Stop!", " Остановиться!", " Стой!"),
+            ("Wait.", " Ждать.", " Подожди."),
+            ("Wait!", " Ждать!", " Подожди!"),
+        ] {
+            if orig_trim.ends_with(en_end) && s.ends_with(ru_bad) {
+                let cut = s.len() - ru_bad.len();
+                s = format!("{}{}", &s[..cut], ru_good);
             }
         }
 
@@ -3425,7 +3479,15 @@ pub async fn lt_renpy_tl_start(
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;
                     } else if let Some(hit) = tm_guard.get(s) {
-                        let fixed = if gender == 'F' { fix_female_first_person(hit) } else { hit.clone() };
+                        let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
+                        if gender == 'F' {
+                            fixed = fix_female_first_person(&fixed);
+                        }
+                        if item.k == "menu" {
+                            fixed = fix_menu_choice(s, &fixed);
+                        } else if cfg.colloquial {
+                            fixed = fix_dialogue_ty(s, &fixed);
+                        }
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else if let Some(name_hit) = name_dict_lookup(s) {

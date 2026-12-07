@@ -438,6 +438,7 @@ init 998 python hide:
     TL_MAP = json.loads("{}")
     TL_META = json.loads('{"extracted": 0, "translated": 0, "mtime": 0.0, "checked": 0.0}')
     ORIG_FONTS = json.loads("{}")
+    ORIG_SIZES = json.loads("{}")
 
     def _to_text(v):
         if v is None:
@@ -578,6 +579,21 @@ init 998 python hide:
                         if attr not in ORIG_FONTS:
                             ORIG_FONTS[attr] = getattr(gui_ns, attr)
                         setattr(gui_ns, attr, "DejaVuSans.ttf" if use_cyr else ORIG_FONTS[attr])
+            try:
+                say_style = getattr(style, "say_dialogue", None)
+                if say_style is not None:
+                    if "say_dialogue" not in ORIG_SIZES:
+                        ORIG_SIZES["say_dialogue"] = getattr(say_style, "size", None)
+                    orig_sz = ORIG_SIZES["say_dialogue"]
+                    base_sz = orig_sz
+                    if not isinstance(base_sz, (int, float)) and gui_ns is not None:
+                        base_sz = getattr(gui_ns, "text_size", None)
+                    if use_cyr and isinstance(base_sz, (int, float)) and base_sz > 16:
+                        say_style.size = max(14, int(round(base_sz * 0.86)))
+                    elif not use_cyr:
+                        say_style.size = orig_sz
+            except Exception:
+                pass
             try:
                 style.rebuild()
             except Exception:
