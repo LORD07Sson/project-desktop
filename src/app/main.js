@@ -49,6 +49,30 @@ document.addEventListener("contextmenu", e => {
 startEmojiIcons();
 startAntivirusAuto();
 
+const pausedAnims = new Set();
+const syncAnimPause = () => {
+  const paused = document.hidden || !document.hasFocus();
+  if (paused) {
+    document.documentElement.dataset.paused = "1";
+    for (const a of document.getAnimations({ subtree: true })) {
+      if (a.playState === "running" && a.effect?.getTiming?.().iterations === Infinity) {
+        a.pause();
+        pausedAnims.add(a);
+      }
+    }
+  } else {
+    delete document.documentElement.dataset.paused;
+    for (const a of pausedAnims) {
+      if (a.playState === "paused") a.play();
+    }
+    pausedAnims.clear();
+  }
+};
+window.addEventListener("blur", syncAnimPause);
+window.addEventListener("focus", syncAnimPause);
+document.addEventListener("visibilitychange", syncAnimPause);
+syncAnimPause();
+
 tryRestoreSession();
 setTimeout(() => appWindow.show(), 0); // DevSkim: ignore DS172411
 setTimeout(maybeAutoCheckUpdates, 3000); // DevSkim: ignore DS172411

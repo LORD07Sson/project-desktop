@@ -644,7 +644,6 @@ button.kd-sb-sm:hover { border-color: rgba(255, 255, 255, .14); }
 .board-col {
   width: 268px; padding: 12px 10px 10px; gap: 0; position: relative;
   background: var(--glass-bg); border-radius: var(--radius-lg);
-  backdrop-filter: blur(26px) saturate(1.2);
   box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95), inset 0 0 0 1px rgba(255, 255, 255, .06);
 }
 :root[data-theme="light"] .board-col { background: rgba(255, 255, 255, .62); box-shadow: 0 20px 40px -28px rgba(60, 25, 10, .3), inset 0 0 0 1px rgba(255, 255, 255, .8); }
@@ -769,7 +768,7 @@ button.kd-sb-sm:hover { border-color: rgba(255, 255, 255, .14); }
 .list-view-actions #list-view-reset { margin-right: auto; }
 .tab-panel[data-panel="list"] .content {
   border-radius: var(--radius-lg); padding: 0; overflow: auto;
-  background: var(--glass-bg); backdrop-filter: blur(26px) saturate(1.2);
+  background: var(--glass-bg);
   border: 1px solid var(--glass-border); box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .035);
 }
 :root[data-theme="light"] .tab-panel[data-panel="list"] .content { background: rgba(255, 255, 255, .7); box-shadow: 0 20px 40px -28px rgba(60, 25, 10, .3), inset 0 0 0 1px rgba(255, 255, 255, .8); }
@@ -3109,13 +3108,13 @@ td.row-actions { opacity: 1; transition: none; }
 .kc-lurk { top: 12%; gap: 7px; opacity: 0; animation: kc-lurk 9s var(--ld) infinite; }
 .kc-lurk i { width: 7px; height: 3px; }
 @keyframes kc-lurk { 0%, 30%, 100% { opacity: 0; } 42%, 70% { opacity: .85; } 72% { opacity: 0; } 74% { opacity: .85; } 86% { opacity: 0; } }
-.board-card.dead .ttl { animation: kc-glitch 5.3s infinite; }
+.board-card.dead .ttl { text-shadow: 1px 0 rgba(255, 0, 40, .55), -1px 0 rgba(0, 220, 255, .35); animation: kc-glitch 5.3s infinite; }
 @keyframes kc-glitch {
-  0%, 88%, 100% { transform: none; text-shadow: none; }
-  89% { transform: translateX(-2px) skewX(-8deg); text-shadow: 2px 0 rgba(255, 0, 40, .9), -2px 0 rgba(0, 220, 255, .55); }
-  90% { transform: translateX(2px); text-shadow: -3px 0 rgba(255, 0, 40, .9), 2px 0 rgba(0, 220, 255, .55); }
-  91% { transform: none; text-shadow: 1px 0 rgba(255, 0, 40, .7); }
-  92% { transform: translateY(-1px) skewX(6deg); text-shadow: -2px 0 rgba(255, 0, 40, .9); } }
+  0%, 88%, 100% { transform: none; opacity: 1; }
+  89% { transform: translateX(-2px) skewX(-8deg); opacity: .88; }
+  90% { transform: translateX(2px); opacity: 1; }
+  91% { transform: none; opacity: .92; }
+  92% { transform: translateY(-1px) skewX(6deg); opacity: .85; } }
 .board-card.dead .kc-sg .hot { color: #ff3b30; text-shadow: 0 0 8px rgba(255, 30, 20, .75); animation: kc-vein var(--beat, 1s) infinite; }
 .board-card.dead .kc-doom > img.kc-ghost { opacity: .22; filter: grayscale(1) brightness(.6) sepia(1) hue-rotate(-30deg) saturate(4) blur(1px); }
 :root[data-motion="off"] .board-card.dead, :root[data-motion="off"] .board-card.dead *, :root[data-motion="off"] .kc-dead-fx::after { animation: none !important; }
@@ -3133,7 +3132,7 @@ td.row-actions { opacity: 1; transition: none; }
 .kd-slide.dead { --beat: 1.05s; }
 .kd-slide.dead .kc-dead-fx path, .kd-slide.dead .kc-dead-fx > b, .kd-slide.dead .kc-dead-fx > b::after { animation-play-state: paused; }
 .kd-slide.dead.on .kc-dead-fx path, .kd-slide.dead.on .kc-dead-fx > b, .kd-slide.dead.on .kc-dead-fx > b::after { animation-play-state: running; }
-.kd-slide.dead .kd-ttl { animation: kc-glitch 5.3s infinite; }
+.kd-slide.dead .kd-ttl { text-shadow: 1px 0 rgba(255, 0, 40, .55), -1px 0 rgba(0, 220, 255, .35); animation: kc-glitch 5.3s infinite; }
 .kd-slide.dead .kd-strip { background: linear-gradient(180deg, rgba(70, 2, 2, .62), rgba(28, 0, 0, .78));
   box-shadow: inset 0 0 0 1px rgba(210, 24, 20, .42), inset 0 -12px 26px rgba(150, 0, 0, .4), 0 0 26px rgba(160, 0, 0, .28); }
 .kd-slide.dead .kd-strip > div { border-left-color: rgba(210, 30, 24, .28); }
@@ -3145,8 +3144,8 @@ td.row-actions { opacity: 1; transition: none; }
 .kd-btn-crack .dk { stroke: rgba(0, 0, 0, .4); stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
 .kd-btn-crack .lt { stroke: rgba(255, 255, 255, .75); stroke-width: .7px; vector-effect: non-scaling-stroke; transform: translate(.4px, -.4px); }
 .kd-btn-crack .chip { fill: rgba(8, 4, 4, .82); stroke: rgba(255, 255, 255, .55); stroke-width: .8px; vector-effect: non-scaling-stroke; }
-.kd-slide.dead .kd-kick { color: #ff3b30; animation: kd-kick-beat var(--beat) infinite; }
-@keyframes kd-kick-beat { 0%, 40%, 100% { text-shadow: 0 0 6px rgba(255, 30, 20, .4); } 8% { text-shadow: 0 0 14px rgba(255, 30, 20, 1), 0 0 2px #fff; } 26% { text-shadow: 0 0 10px rgba(255, 30, 20, .75); } }
+.kd-slide.dead .kd-kick { color: #ff3b30; text-shadow: 0 0 12px rgba(255, 30, 20, .85); animation: kd-kick-beat var(--beat) infinite; }
+@keyframes kd-kick-beat { 0%, 40%, 100% { opacity: .72; } 8% { opacity: 1; } 26% { opacity: .88; } }
 .kd-slide.dead .kd-kick i { background: #ff2a1f; box-shadow: 0 0 0 4px rgba(255, 30, 20, .2), 0 0 12px rgba(255, 30, 20, .8); }
 :root[data-motion="off"] .kd-slide.dead .kd-ttl, :root[data-motion="off"] .kd-slide.dead .kd-kick, :root[data-motion="off"] .kd-dead * { animation: none !important; }
 .kd-slide { --gloom: 0; }
@@ -3186,8 +3185,31 @@ td.row-actions { opacity: 1; transition: none; }
 .sg-led { animation: sg-twinkle 4s steps(3) infinite; }
 @keyframes sg-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .75; } }
 :root[data-motion="off"] .sg-led, :root[data-motion="off"] .sg-pumpkin { animation: none; }
+:root[data-paused="1"] .sg-led,
+:root[data-paused="1"] .sg-pumpkin,
+:root[data-paused="1"] .kc-chip,
+:root[data-paused="1"] .kc-eyes i,
+:root[data-paused="1"] .board-card.dread::after,
+:root[data-paused="1"] .board-card.flicker::before,
+:root[data-paused="1"] .kc-dead-fx::after,
+:root[data-paused="1"] .kc-dead-fx path,
+:root[data-paused="1"] .kc-dead-fx > b,
+:root[data-paused="1"] .kc-dead-fx > b::after,
+:root[data-paused="1"] .kc-lurk,
+:root[data-paused="1"] .board-card.dead .ttl,
+:root[data-paused="1"] .board-card.dead .kc-sg .hot,
+:root[data-paused="1"] .kd-slide.dead .kd-ttl,
+:root[data-paused="1"] .kd-slide.dead .kd-kick,
+:root[data-paused="1"] .kd-slide.flicker .kd-gloom::after,
+:root[data-paused="1"] .kd-dread,
+:root[data-paused="1"] .kd-slide.on .kd-slide-art.creak,
+:root[data-paused="1"] .kd-slide.on .kd-pieces em,
+:root[data-paused="1"] .lr-vinyl,
+:root[data-paused="1"] .lr-eq i,
+:root[data-paused="1"] .lofi-eq i,
+:root[data-paused="1"] .aw-col { animation-play-state: paused !important; }
 .sg-pumpkin { animation: sg-glow 4s ease-in-out infinite; }
-@keyframes sg-glow { 0%, 100% { filter: brightness(1.05); } 50% { filter: brightness(.85); } }
+@keyframes sg-glow { 0%, 100% { opacity: 1; } 50% { opacity: .8; } }
 .sg-face { fill: #fff1a8; filter: drop-shadow(0 0 1.2px #ffd04d) drop-shadow(0 0 3px #ff9a1f); }
 :root[data-season="halloween"] .sg-wire { stroke: #0d0d0d; stroke-width: 1.1; }
 :root[data-theme="light"] .sg-wire { stroke: #6a7a8c; }
