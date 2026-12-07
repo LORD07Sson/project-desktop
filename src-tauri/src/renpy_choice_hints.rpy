@@ -84,6 +84,68 @@ init 999 python hide:
     LATER_KEY = re.compile(r'(?:^|_)(?:disappoint|angry|upset|remember|path|route|love|like|trust|hate|kiss|date|refus|accept|betray|saved|rescued|helped|lied|cheat|jealous|mad|forgiv|insult|flirt)', re.I)
     LATER_SKIP = re.compile(r'once|seen|explored|asked|done|daily|visited|shown|unlock|gallery|replay|tutorial|_\d+$', re.I)
     LATER_WORD = u"запомнится"
+    AFFECTS_WORD = u"влияет дальше"
+    PY_FUNCS = {}
+    FLAG_USED = []
+
+    def py_func_index():
+        if "ready" in PY_FUNCS:
+            return PY_FUNCS["map"]
+        PY_FUNCS["ready"] = True
+        fmap = {}
+        try:
+            def scan_py(src):
+                if "def " not in src:
+                    return
+                try:
+                    tree = py_ast.parse(src)
+                except Exception:
+                    return
+                slines = src.splitlines()
+                for st in tree.body:
+                    if isinstance(st, py_ast.FunctionDef) and not st.name.startswith("_") and len(st.body) <= 60:
+                        args = getattr(st.args, "args", ()) or ()
+                        pnames = [getattr(a, "arg", getattr(a, "id", None)) for a in args]
+                        pnames = [p for p in pnames if p]
+                        fmap[st.name] = (pnames, st.body, slines)
+            for node in script.all_stmts:
+                if isinstance(node, (ast.Python, getattr(ast, "EarlyPython", ast.Python))):
+                    scan_py(getattr(getattr(node, "code", None), "source", "") or "")
+                elif isinstance(node, ast.Init):
+                    for sub in getattr(node, "block", ()) or ():
+                        if isinstance(sub, (ast.Python, getattr(ast, "EarlyPython", ast.Python))):
+                            scan_py(getattr(getattr(sub, "code", None), "source", "") or "")
+        except Exception:
+            pass
+        PY_FUNCS["map"] = fmap
+        return fmap
+
+    FLAG_ID = re.compile(r'\b([A-Za-z][A-Za-z0-9_]{2,})\b')
+    FLAG_KW = set(("and", "not", "True", "False", "None", "for", "len", "int", "str", "abs", "min", "max", "renpy", "store", "persistent", "config", "return", "else", "elif"))
+
+    def flag_uses():
+        if FLAG_USED:
+            return FLAG_USED[0]
+        used = set()
+        try:
+            for node in script.all_stmts:
+                if isinstance(node, ast.If):
+                    for cond, _sub in node.entries:
+                        if cond and cond != "True":
+                            for w in FLAG_ID.findall(cond):
+                                if w not in FLAG_KW:
+                                    used.add(w)
+                elif isinstance(node, ast.Menu):
+                    for item in node.items:
+                        cond = item[1]
+                        if cond and cond != "True":
+                            for w in FLAG_ID.findall(cond):
+                                if w not in FLAG_KW:
+                                    used.add(w)
+        except Exception:
+            pass
+        FLAG_USED.append(used)
+        return used
     # Option conditions, for locked choices: anna_rel >= 5 and not met_bob
     COND_CMP = re.compile(r'([A-Za-z_][\w\.]*)\s*(>=|<=|==|!=|>|<)\s*(-?\d+)')
     COND_OPS = {">=": u"≥", "<=": u"≤", "==": u"=", "!=": u"≠", ">": u">", "<": u"<"}
@@ -928,8 +990,12 @@ init 999 python hide:
                 continue
             ml = LATER.match(s)
             if ml:
-                if LATER_KEY.search(ml.group(1)) and not LATER_SKIP.search(ml.group(1)):
-                    add(out, (later_text(ml.group(1)), LATER_COLOR))
+                fname = ml.group(1)
+                if not LATER_SKIP.search(fname):
+                    if LATER_KEY.search(fname):
+                        add(out, (later_text(fname), LATER_COLOR))
+                    elif not SKIP_NAME.search(fname) and fname in flag_uses():
+                        add(out, (AFFECTS_WORD, LATER_COLOR))
                 continue
             mc = CALL_DELTA.search(s)
             if mc and CALL_VERB.search(mc.group(1)) and not SKIP_NAME.search(mc.group(2)):
@@ -990,13 +1056,13 @@ init 999 python hide:
             else:
                 add(out, ((u"+" if op == "+" else MINUS) + u" " + label, GOOD if op == "+" else BADC))
 
-    def py_stmts_hints(stmts, lines, out, env, jumps):
+    def py_stmts_hints(stmts, lines, out, env, jumps, fdepth=0):
         for st in stmts:
             if isinstance(st, py_ast.If):
                 ok, cond_val = eval_safe(st.test, env)
                 if ok:
                     branch = st.body if cond_val else st.orelse
-                    py_stmts_hints(branch, lines, out, env, jumps)
+                    py_stmts_hints(branch, lines, out, env, jumps, fdepth)
                 continue
             if isinstance(st, py_ast.AugAssign) and isinstance(st.op, (py_ast.Add, py_ast.Sub)):
                 name, keyed = ast_target_name(st.target)
@@ -1025,8 +1091,27 @@ init 999 python hide:
                                 emit_num_delta(out, name, False, v - cur)
                                 continue
             ln = getattr(st, "lineno", 0)
+            before = len(out) + len(out.sums)
             if 1 <= ln <= len(lines):
                 line_hints(lines[ln - 1], out, env, jumps)
+            if fdepth < 1 and len(out) + len(out.sums) == before and isinstance(st, py_ast.Expr) and isinstance(st.value, py_ast.Call):
+                fn_node = st.value.func
+                if isinstance(fn_node, py_ast.Name):
+                    finfo = py_func_index().get(fn_node.id)
+                    if finfo:
+                        pnames, fbody, flines = finfo
+                        cenv = dict(env)
+                        for idx_a, a in enumerate(st.value.args):
+                            if idx_a < len(pnames):
+                                ok_a, va = eval_safe(a, env)
+                                if ok_a:
+                                    cenv[pnames[idx_a]] = va
+                        for kw in st.value.keywords:
+                            if kw.arg:
+                                ok_a, va = eval_safe(kw.value, env)
+                                if ok_a:
+                                    cenv[kw.arg] = va
+                        py_stmts_hints(fbody, flines, out, cenv, jumps, fdepth + 1)
 
     def py_block_hints(source, out, env, jumps):
         try:
@@ -1283,9 +1368,10 @@ init 999 python hide:
             hints = list(hints) + [(locked, u"#9a9a9a")]
         if not russian():
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", COIN_WORD: u"coins", CASH_WORD: u"money",
-                  LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", CHOSEN_WORD: u"chosen before",
-                  LOCK_WORD: u"needs", LOCK_ANY: u"locked", FIGHT_WORD: u"fight", NEW_WORD: u"new", ITEM_WORD: u"item",
-                  RNG_WORD: u"RNG", u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
+                  LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", AFFECTS_WORD: u"affects later",
+                  CHOSEN_WORD: u"chosen before", LOCK_WORD: u"needs", LOCK_ANY: u"locked", FIGHT_WORD: u"fight",
+                  NEW_WORD: u"new", ITEM_WORD: u"item", RNG_WORD: u"RNG",
+                  u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
             def to_en(t):
                 if t in en:
                     return en[t]
@@ -1505,6 +1591,27 @@ init 999 python hide:
             return "item", None
         return None, None
 
+    def split_or(cond):
+        s = cond.strip()
+        while s.startswith("(") and s.endswith(")") and balanced(s[1:-1]):
+            s = s[1:-1].strip()
+        parts, buf, depth, i = [], [], 0, 0
+        while i < len(s):
+            ch = s[i]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            if depth == 0 and s.startswith(" or ", i):
+                parts.append(u"".join(buf).strip())
+                buf = []
+                i += 4
+                continue
+            buf.append(ch)
+            i += 1
+        parts.append(u"".join(buf).strip())
+        return parts if len(parts) > 1 else None
+
     def lock_text(cond):
         return lock_info(cond)[0]
 
@@ -1513,6 +1620,30 @@ init 999 python hide:
         ru = russian()
         atoms = split_and(cond or u"")
         if atoms is None:
+            or_parts = split_or(cond or u"")
+            if or_parts:
+                or_stats, or_reasons, or_items = [], [], []
+                for br in or_parts:
+                    if atom_ok(br) is True:
+                        continue
+                    sub_atoms = split_and(br) or [br]
+                    for sa in sub_atoms:
+                        if atom_ok(sa) is True:
+                            continue
+                        k, tx = lock_reason(sa, ru)
+                        if k == "stat" and tx not in or_stats and len(or_stats) < 2:
+                            or_stats.append(tx)
+                        elif k == "item_need" and tx not in or_items and len(or_items) < 2:
+                            or_items.append(tx)
+                        elif k and k not in or_reasons:
+                            or_reasons.append(k)
+                        break
+                if or_stats:
+                    return (LOCK_WORD if ru else u"needs") + u": " + (u" или " if ru else u" or ").join(or_stats), False
+                if or_items:
+                    return (LOCK_WORD if ru else u"needs") + u": " + (u" или " if ru else u" or ").join(or_items), False
+                if or_reasons:
+                    return LOCK_REASONS[or_reasons[0]][0 if ru else 1], False
             parts = []
             for name, op, num in COND_CMP.findall(cond or ""):
                 leaf = name.split(".")[-1]
@@ -1607,6 +1738,13 @@ init 999 python hide:
                     locked, gone = lock_info(choice_cond(node, idx))
                     if gone and not game_disabled[0] and not opt("pd_hints_passed_show"):
                         continue
+                    if opt("pd_hints_unlock_all"):
+                        try:
+                            value.sensitive = True
+                            if isinstance(getattr(value, "kwargs", None), dict) and "sensitive" in value.kwargs:
+                                value.kwargs["sensitive"] = True
+                        except Exception:
+                            pass
                 h = hints_for(node, idx, locked is None)
                 # Translate first: Ren'Py looks the caption up by its exact
                 # source text, so an appended hint would otherwise drop the
@@ -1659,6 +1797,18 @@ init 999 python hide:
     def journal_rows():
         return [(caption, line, n) for key, caption, line, n in JOURNAL]
 
+    IN_MENU = [0]
+
+    try:
+        orig_timer = renpy.display.behavior.Timer
+        def pd_timer(*args, **kwargs):
+            if IN_MENU[0] > 0 and opt("pd_hints_no_timer"):
+                return renpy.display.layout.Null()
+            return orig_timer(*args, **kwargs)
+        renpy.display.behavior.Timer = pd_timer
+    except Exception:
+        pass
+
     def hinted(fn, name):
         def run(items, *args, **kwargs):
             notes = {}
@@ -1666,11 +1816,18 @@ init 999 python hide:
                 items = hint_items(items, notes)
             except Exception:
                 pass
+            if opt("pd_hints_no_timer"):
+                for tk in ("timeout", "time", "timer"):
+                    kwargs.pop(tk, None)
             try:
                 rolled = bool(renpy.in_rollback())
             except Exception:
                 rolled = False
-            rv = fn(items, *args, **kwargs)
+            IN_MENU[0] += 1
+            try:
+                rv = fn(items, *args, **kwargs)
+            finally:
+                IN_MENU[0] = max(0, IN_MENU[0] - 1)
             try:
                 log_choice(rv, notes, rolled)
             except Exception:
@@ -1983,6 +2140,81 @@ init 999 python hide:
         return [(n, l + (u" (%s)" % n if seen[l] > 1 else u""), v, w) for n, l, v, w in rows]
 
     CHEAT_ORIG = {}
+    FROZEN = {}
+
+    def set_resolved(holder, key, val):
+        if hasattr(holder, "keys") and not isinstance(holder, type):
+            holder[key] = val
+        else:
+            setattr(holder, key, val)
+
+    def apply_frozen():
+        if not FROZEN:
+            return
+        for name, val in list(FROZEN.items()):
+            holder, key, cur = resolve(name)
+            if holder is not None and cur != val:
+                try:
+                    set_resolved(holder, key, val)
+                except Exception:
+                    pass
+
+    try:
+        config.interact_callbacks.append(apply_frozen)
+    except Exception:
+        pass
+
+    def cheat_freeze(name):
+        if name in FROZEN:
+            del FROZEN[name]
+        else:
+            holder, key, val = resolve(name)
+            if holder is not None and isinstance(val, (int, float, bool)):
+                FROZEN[name] = val
+        renpy.restart_interaction()
+
+    def cheat_frozen(name):
+        return name in FROZEN
+
+    def cheat_toggle_bool(name):
+        holder, key, val = resolve(name)
+        if holder is None or not isinstance(val, bool):
+            return
+        CHEAT_ORIG.setdefault(name, val)
+        nv = not val
+        set_resolved(holder, key, nv)
+        if name in FROZEN:
+            FROZEN[name] = nv
+        renpy.restart_interaction()
+
+    def cheat_search_rows(query):
+        q = (query or u"").strip().lower()
+        if len(q) < 2:
+            return []
+        nums, bools = [], []
+        for name, val in sorted(store_ns.items()):
+            if not isinstance(name, (text_type, str)) or name.startswith("_"):
+                continue
+            low = name.lower()
+            if isinstance(val, bool):
+                if q in low:
+                    bools.append((name, name, val, was_text(name)))
+            elif isinstance(val, (int, float)):
+                if q in low or q in pretty(name).lower():
+                    nums.append((name, name, fmt_num(val), was_text(name)))
+            elif isinstance(val, dict) and len(val) <= 80:
+                for k, dv in val.items():
+                    if not isinstance(k, (text_type, str)):
+                        continue
+                    full = u"%s[%s]" % (name, k)
+                    if q in full.lower():
+                        if isinstance(dv, bool):
+                            bools.append((full, full, dv, was_text(full)))
+                        elif isinstance(dv, (int, float)):
+                            nums.append((full, full, fmt_num(dv), was_text(full)))
+            if len(nums) + len(bools) >= 40:
+                break
+        return [(u"num", r) for r in nums[:25]] + [(u"bool", r) for r in bools[:25]]
 
     def was_text(name):
         if name not in CHEAT_ORIG:
@@ -1990,34 +2222,33 @@ init 999 python hide:
         cur = resolve(name)[2]
         if cur == CHEAT_ORIG[name]:
             return None
-        return fmt_num(CHEAT_ORIG[name])
+        v = CHEAT_ORIG[name]
+        return (u"True" if v else u"False") if isinstance(v, bool) else fmt_num(v)
 
     def cheat_add(name, delta):
         holder, key, val = resolve(name)
-        if holder is None or not isinstance(val, (int, float)):
+        if holder is None or isinstance(val, bool) or not isinstance(val, (int, float)):
             return
         CHEAT_ORIG.setdefault(name, val)
-        if hasattr(holder, "keys") and not isinstance(holder, type):
-            holder[key] = val + delta
-        else:
-            setattr(holder, key, val + delta)
+        nv = val + delta
+        set_resolved(holder, key, nv)
+        if name in FROZEN:
+            FROZEN[name] = nv
         renpy.restart_interaction()
 
     def cheat_set(name, target):
         holder, key, val = resolve(name)
-        if holder is None or not isinstance(val, (int, float)):
+        if holder is None or isinstance(val, bool) or not isinstance(val, (int, float)):
             return
         cheat_add(name, target - val)
 
     def cheat_undo():
+        FROZEN.clear()
         for name, val in list(CHEAT_ORIG.items()):
             holder, key, cur = resolve(name)
             if holder is None:
                 continue
-            if hasattr(holder, "keys") and not isinstance(holder, type):
-                holder[key] = val
-            else:
-                setattr(holder, key, val)
+            set_resolved(holder, key, val)
         CHEAT_ORIG.clear()
         renpy.notify(ui_text(u"Значения возвращены", u"Values restored"))
         renpy.restart_interaction()
@@ -2385,6 +2616,7 @@ init 999 python hide:
     def on_after_load():
         drop_new_cache()
         LAST_HUB[0] = None
+        FROZEN.clear()
         del JOURNAL[:]
 
     try:
@@ -2831,6 +3063,11 @@ init 999 python hide:
     store._pd_cheat_set = cheat_set
     store._pd_cheat_undo = cheat_undo
     store._pd_cheat_changed = cheat_changed
+    store._pd_cheat_freeze = cheat_freeze
+    store._pd_cheat_frozen = cheat_frozen
+    store._pd_cheat_bool = cheat_toggle_bool
+    store._pd_cheat_search = cheat_search_rows
+    store._pd_cheat_q = u""
     store._pd_journal_rows = journal_rows
     store._pd_cheat_console = cheat_console
     store._pd_cheat_skip = cheat_skip
@@ -3197,11 +3434,21 @@ screen pd_cheat_row(pd_name, pd_label, pd_val, pd_steps, pd_color, pd_next=None,
                     text_color ("#ef8a8a" if pd_d < 0 else "#8fe0b0")
                     text_hover_color "#ffffff"
                     yalign 0.5
+            $ pd_frz = _pd_cheat_frozen(pd_name)
+            textbutton _pd_ui("Замор.", "Freeze"):
+                style "pd_button"
+                padding (10, 5)
+                action Function(_pd_cheat_freeze, pd_name)
+                selected pd_frz
+                text_color ("#7cc4fa" if pd_frz else "#9d93b8")
+                text_hover_color "#ffffff"
+                yalign 0.5
 
 screen pd_tab_cheats():
     $ pd_rows = _pd_cheat_rows()
     $ pd_money = _pd_money_rows()
     $ pd_changed = _pd_cheat_changed()
+    $ pd_found = _pd_cheat_search(_pd_cheat_q)
     text _pd_ui("Меняют значения прямо в текущей игре. Перед этим лучше сохраниться.", "Change values in the current game. Save first.") style "pd_dim"
     hbox:
         spacing 8
@@ -3210,20 +3457,65 @@ screen pd_tab_cheats():
         textbutton _pd_ui("Консоль разработчика", "Developer console") style "pd_button" action Function(_pd_cheat_console)
         if pd_changed:
             textbutton (_pd_ui("Вернуть как было (%d)", "Undo changes (%d)") % pd_changed) style "pd_button" action Function(_pd_cheat_undo) text_color "#ffd23f"
+    frame:
+        style "pd_card"
+        xfill True
+        padding (14, 6)
+        hbox:
+            spacing 10
+            text _pd_ui("Поиск переменной:", "Search variable:") style "pd_dim" yalign 0.5
+            input value VariableInputValue("_pd_cheat_q") length 40 style "pd_text" size 15 yalign 0.5
+            if _pd_cheat_q:
+                textbutton "×" style "pd_button" padding (8, 2) action SetVariable("_pd_cheat_q", u"") yalign 0.5
     viewport:
-        ysize 500
+        ysize 450
         mousewheel True
         draggable True
         scrollbars "vertical"
         side_spacing 8
         vbox:
             spacing 6
-            for pd_name, pd_label, pd_val, pd_was in pd_money:
-                use pd_cheat_row(pd_name, pd_label, pd_val, (-1000, -100, 100, 1000, 10000), "#f0c75e", None, None, pd_was)
-            for pd_name, pd_label, pd_val, pd_next, pd_target, pd_was in pd_rows:
-                use pd_cheat_row(pd_name, pd_label, pd_val, (-10, -1, 1, 10), "#8fe0b0", pd_next, pd_target, pd_was)
-            if not pd_rows and not pd_money:
-                text _pd_ui("Изменяемых параметров не нашлось — остаётся консоль.", "No editable values found, use the console.") style "pd_dim"
+            if _pd_cheat_q and len(_pd_cheat_q.strip()) >= 2:
+                for pd_kind, pd_item in pd_found:
+                    if pd_kind == u"num":
+                        $ pd_n, pd_l, pd_v, pd_w = pd_item
+                        use pd_cheat_row(pd_n, pd_l, pd_v, (-10, -1, 1, 10), "#8fe0b0", None, None, pd_w)
+                    else:
+                        $ pd_n, pd_l, pd_v, pd_w = pd_item
+                        $ pd_frz = _pd_cheat_frozen(pd_n)
+                        frame:
+                            style "pd_card"
+                            xfill True
+                            padding (16, 8)
+                            side "l r":
+                              xfill True
+                              hbox:
+                                spacing 8
+                                text pd_l style "pd_text" size 16 min_width 360 yalign 0.5
+                                text ("True" if pd_v else "False") style "pd_head" size 16 color ("#8fe0b0" if pd_v else "#ef8a8a") yalign 0.5
+                              hbox:
+                                spacing 8
+                                textbutton _pd_ui("Переключить", "Toggle"):
+                                    style "pd_button"
+                                    padding (10, 5)
+                                    action Function(_pd_cheat_bool, pd_n)
+                                    yalign 0.5
+                                textbutton _pd_ui("Замор.", "Freeze"):
+                                    style "pd_button"
+                                    padding (10, 5)
+                                    action Function(_pd_cheat_freeze, pd_n)
+                                    selected pd_frz
+                                    text_color ("#7cc4fa" if pd_frz else "#9d93b8")
+                                    yalign 0.5
+                if not pd_found:
+                    text _pd_ui("Ничего не найдено.", "Nothing found.") style "pd_dim"
+            else:
+                for pd_name, pd_label, pd_val, pd_was in pd_money:
+                    use pd_cheat_row(pd_name, pd_label, pd_val, (-1000, -100, 100, 1000, 10000), "#f0c75e", None, None, pd_was)
+                for pd_name, pd_label, pd_val, pd_next, pd_target, pd_was in pd_rows:
+                    use pd_cheat_row(pd_name, pd_label, pd_val, (-10, -1, 1, 10), "#8fe0b0", pd_next, pd_target, pd_was)
+                if not pd_rows and not pd_money:
+                    text _pd_ui("Изменяемых параметров не нашлось — введите имя в поиске выше или откройте консоль.", "No auto-detected values — search above or use the console.") style "pd_dim"
 
 screen pd_tab_settings():
     viewport:
@@ -3236,6 +3528,8 @@ screen pd_tab_settings():
             use pd_toggle_row("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True, "+1 персонаж, −1 мораль, деньги, достижения, сцены", "+1 character, −1 morality, money, achievements, scenes")
             use pd_toggle_row("pd_hints_compact", "Коротко: только цифры", "Compact: numbers only", False, "Без названий параметров", "Without stat names")
             use pd_toggle_row("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True, "Серым, с тем, чего не хватает", "Greyed out, with what is missing")
+            use pd_toggle_row("pd_hints_unlock_all", "Разблокировать закрытые варианты", "Unlock locked choices", False, "Делает серые варианты кликабельными (чит)", "Makes greyed-out choices clickable (cheat)")
+            use pd_toggle_row("pd_hints_no_timer", "Останавливать таймер в выборах", "Pause timers during choices", False, "Чтобы успевать читать подсказки на выборах с таймером", "Gives you time to read hints on timed choices")
             use pd_toggle_row("pd_hints_passed_show", "Показывать прошедшие шаги квестов", "Show finished quest steps", False, "Закрытые варианты, которые уже не откроются", "Locked choices that will never open again")
             use pd_toggle_row("pd_hints_bright", "Яркие цвета подсказок", "Bright hint colors", False)
             use pd_toggle_row("pd_chosen_off", "Отмечать варианты, которые уже выбирали", "Mark options chosen before", True, "Серой пометкой «выбирали» — из прошлых прохождений", "A grey «chosen before» note from earlier playthroughs")
