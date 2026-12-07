@@ -630,18 +630,22 @@ init 998 python hide:
                             ORIG_FONTS[attr] = getattr(gui_ns, attr)
                         setattr(gui_ns, attr, "DejaVuSans.ttf" if use_cyr else ORIG_FONTS[attr])
             try:
-                say_style = getattr(style, "say_dialogue", None)
-                if say_style is not None:
-                    if "say_dialogue" not in ORIG_SIZES:
-                        ORIG_SIZES["say_dialogue"] = getattr(say_style, "size", None)
-                    orig_sz = ORIG_SIZES["say_dialogue"]
-                    base_sz = orig_sz
-                    if not isinstance(base_sz, (int, float)) and gui_ns is not None:
-                        base_sz = getattr(gui_ns, "text_size", None)
-                    if use_cyr and isinstance(base_sz, (int, float)) and base_sz > 16:
-                        say_style.size = max(14, int(round(base_sz * 0.86)))
-                    elif not use_cyr:
-                        say_style.size = orig_sz
+                for st_name, gui_attr, scale in (
+                    ("say_dialogue", "text_size", 0.86),
+                    ("choice_button_text", "choice_button_text_size", 0.90),
+                ):
+                    st_obj = getattr(style, st_name, None)
+                    if st_obj is not None:
+                        if st_name not in ORIG_SIZES:
+                            ORIG_SIZES[st_name] = getattr(st_obj, "size", None)
+                        orig_sz = ORIG_SIZES[st_name]
+                        base_sz = orig_sz
+                        if not isinstance(base_sz, (int, float)) and gui_ns is not None:
+                            base_sz = getattr(gui_ns, gui_attr, None)
+                        if use_cyr and isinstance(base_sz, (int, float)) and base_sz > 16:
+                            st_obj.size = max(14, int(round(base_sz * scale)))
+                        elif not use_cyr:
+                            st_obj.size = orig_sz
             except Exception:
                 pass
             try:
@@ -721,7 +725,159 @@ init 998 python hide:
     store._pd_tl_apply_font = _apply_font
     store._pd_tl_lookup = _lookup
 
+    IMG_BTN_HINTS = {
+        "start": u"Начать",
+        "new": u"Новая игра",
+        "newgame": u"Новая игра",
+        "continue": u"Продолжить",
+        "load": u"Загрузить",
+        "save": u"Сохранить",
+        "back": u"Назад",
+        "return": u"Назад",
+        "quit": u"Выход",
+        "exit": u"Выход",
+        "options": u"Настройки",
+        "prefs": u"Настройки",
+        "preferences": u"Настройки",
+        "settings": u"Настройки",
+        "gallery": u"Галерея",
+        "music": u"Музыка",
+        "history": u"История",
+        "help": u"Помощь",
+        "about": u"Об игре",
+        "skip": u"Пропуск",
+        "auto": u"Авто",
+        "qsave": u"Б.Сохр",
+        "quicksave": u"Б.Сохр",
+        "qload": u"Б.Загр",
+        "quickload": u"Б.Загр",
+        "mainmenu": u"Главное меню",
+        "menu": u"Меню",
+        "unlock": u"Открыть",
+        "lock": u"Закрыть",
+        "map": u"Карта",
+        "phone": u"Телефон",
+        "inventory": u"Инвентарь",
+        "bag": u"Инвентарь",
+        "stats": u"Параметры",
+        "profile": u"Профиль",
+        "quest": u"Задания",
+        "quests": u"Задания",
+        "replay": u"Повтор",
+        "credits": u"Титры",
+        "extras": u"Дополнительно",
+        "close": u"Закрыть",
+        "cancel": u"Отмена",
+        "confirm": u"Подтвердить",
+        "yes": u"Да",
+        "no": u"Нет",
+        "mute": u"Без звука",
+        "hide": u"Скрыть интерфейс",
+        "next": u"Далее",
+        "prev": u"Назад",
+    }
+
+    def _infer_imgbtn_label(kws):
+        act = u""
+        img = u""
+        for k, v in kws:
+            if k == "tooltip":
+                return None
+            if k == "action":
+                act = _to_text(v)
+            elif k in ("idle", "auto", "hover") and not img:
+                img = _to_text(v)
+        alow = act.lower()
+        for pat, ru in (
+            ("showmenu('save')", u"Сохранить"),
+            ('showmenu("save")', u"Сохранить"),
+            ("showmenu('load')", u"Загрузить"),
+            ('showmenu("load")', u"Загрузить"),
+            ("showmenu('preferences')", u"Настройки"),
+            ('showmenu("preferences")', u"Настройки"),
+            ("showmenu('history')", u"История"),
+            ('showmenu("history")', u"История"),
+            ("showmenu('help')", u"Помощь"),
+            ('showmenu("help")', u"Помощь"),
+            ("showmenu('about')", u"Об игре"),
+            ('showmenu("about")', u"Об игре"),
+            ("showmenu('gallery')", u"Галерея"),
+            ('showmenu("gallery")', u"Галерея"),
+            ("start()", u"Начать"),
+            ("return()", u"Назад"),
+            ("rollback()", u"Назад"),
+            ("quit(", u"Выход"),
+            ("mainmenu(", u"Главное меню"),
+            ("quicksave(", u"Б.Сохр"),
+            ("quickload(", u"Б.Загр"),
+            ("skip(", u"Пропуск"),
+            ("auto-forward", u"Авто"),
+            ("hideinterface(", u"Скрыть интерфейс"),
+        ):
+            if pat in alow:
+                return ru
+        if img:
+            m = re.search(r"([A-Za-z][A-Za-z0-9_-]{1,30})(?:_[a-z]+)?\.(?:png|webp|jpe?g)", img, re.I)
+            if m:
+                stem = re.sub(r"[^a-z]", "", m.group(1).lower())
+                if stem in IMG_BTN_HINTS:
+                    return IMG_BTN_HINTS[stem]
+                for part in re.split(r"[_\-\d]+", m.group(1).lower()):
+                    if part in IMG_BTN_HINTS:
+                        return IMG_BTN_HINTS[part]
+        return None
+
+    def _patch_imgbtn_sl(node):
+        if node is None:
+            return
+        if node.__class__.__name__ == "SLDisplayable":
+            disp = getattr(node, "displayable", None)
+            dname = getattr(disp, "__name__", "").lower() if disp is not None else ""
+            if dname in ("imagebutton", "sl2imagebutton"):
+                kws = getattr(node, "keyword", None)
+                if isinstance(kws, list):
+                    ru = _infer_imgbtn_label(kws)
+                    if ru:
+                        kws.append(("tooltip", repr(u"PD_IMG:" + ru)))
+        for attr in ("children", "block"):
+            ch = getattr(node, attr, None)
+            if isinstance(ch, tuple) or hasattr(ch, "append"):
+                for c in ch:
+                    _patch_imgbtn_sl(c)
+            elif ch is not None:
+                _patch_imgbtn_sl(ch)
+        entries = getattr(node, "entries", None)
+        if isinstance(entries, tuple) or hasattr(entries, "append"):
+            for entry in entries:
+                if (isinstance(entry, tuple) or hasattr(entry, "append")) and len(entry) >= 2:
+                    _patch_imgbtn_sl(entry[1])
+
+    try:
+        for _stmt in getattr(renpy.game.script, "all_stmts", None) or ():
+            if isinstance(_stmt, renpy.ast.Screen):
+                _patch_imgbtn_sl(getattr(_stmt, "screen", None))
+    except Exception:
+        pass
+
+    try:
+        if "_pd_tl_img_tooltip" not in config.overlay_screens:
+            config.overlay_screens.append("_pd_tl_img_tooltip")
+    except Exception:
+        pass
+
     try:
         config.underlay.append(renpy.Keymap(K_F9=_pd_tl_toggle))
     except Exception:
         pass
+
+screen _pd_tl_img_tooltip():
+    zorder 950
+    if not getattr(persistent, "pd_tl_off", False):
+        $ _pd_tt = GetTooltip()
+        if _pd_tt and hasattr(_pd_tt, "startswith") and _pd_tt.startswith("PD_IMG:"):
+            frame:
+                xalign 0.5
+                yalign 0.992
+                padding (14, 5)
+                background Solid("#11131aee")
+                text _pd_tt[7:] size 18 color "#f4f6fb" font "DejaVuSans.ttf"

@@ -1359,11 +1359,22 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("утренняя эрекция", "утренний стояк"),
             ("утреннюю эрекцию", "утренний стояк"),
             ("утренней эрекции", "утреннего стояка"),
+            ("Святое дерьмо", "Охуеть"),
+            ("святое дерьмо", "охуеть"),
+            ("Хороший. Пойдём.", "Отлично. Пойдём."),
+            ("Хороший. Давай", "Отлично. Давай"),
+            ("Сделайте мне одолжение", "Сделай мне одолжение"),
         ];
         for &(bad, good) in CALQUES {
             if s.contains(bad) {
                 s = s.replace(bad, good);
             }
+        }
+        let orig_low_calq = orig.to_ascii_lowercase();
+        if orig_low_calq.contains("lost it") {
+            s = s.replace("не совсем его потерял", "не совсем спятил");
+            s = s.replace("ещё не потерял его", "ещё не сошёл с ума");
+            s = s.replace("не потерял его", "не сошёл с ума");
         }
         let orig_trim = orig.trim();
         for &(en_end, ru_bad, ru_good) in &[
@@ -1375,6 +1386,20 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("Stop!", " Остановиться!", " Стой!"),
             ("Wait.", " Ждать.", " Подожди."),
             ("Wait!", " Ждать!", " Подожди!"),
+            ("Look.", " Смотреть.", " Смотри."),
+            ("Look!", " Смотреть!", " Смотри!"),
+            ("Listen.", " Слушать.", " Слушай."),
+            ("Listen!", " Слушать!", " Слушай!"),
+            ("Run.", " Бежать.", " Беги."),
+            ("Run!", " Бежать!", " Беги!"),
+            ("Stay.", " Остаться.", " Останься."),
+            ("Stay!", " Остаться!", " Останься!"),
+            ("Jump.", " Прыгать.", " Прыгай."),
+            ("Jump!", " Прыгать!", " Прыгай!"),
+            ("Shoot.", " Стрелять.", " Стреляй."),
+            ("Shoot!", " Стрелять!", " Стреляй!"),
+            ("Smile.", " Улыбаться.", " Улыбнись."),
+            ("Smile!", " Улыбаться!", " Улыбнись!"),
         ] {
             if orig_trim.ends_with(en_end) && s.ends_with(ru_bad) {
                 let cut = s.len() - ru_bad.len();
@@ -1866,6 +1891,12 @@ fn match_moan_en(low: &str) -> Option<&'static str> {
     }
     if low == "mhmm" || low == "mhm" {
         return Some("угу");
+    }
+    if low.len() >= 4 && low.starts_with('m') && low.contains('p') && low.chars().all(|c| matches!(c, 'm' | 'p' | 'f' | 'h')) {
+        return Some("мммф");
+    }
+    if low.len() >= 3 && (low.starts_with("hn") || low.starts_with("nn")) && low.chars().all(|c| matches!(c, 'h' | 'n' | 'g' | 'r')) {
+        return Some("хнгх");
     }
     if low.len() >= 3 && low.chars().all(|c| c == 'm') {
         return Some("мммм");

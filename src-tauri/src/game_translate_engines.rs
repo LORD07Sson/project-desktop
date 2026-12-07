@@ -147,6 +147,20 @@ pub fn detect_engine(root: &Path) -> Option<GameEngine> {
             if let Some((ue_root, paks_dir, game_dir)) = detect_unreal_dir(&sub) {
                 return Some(GameEngine::Unreal { root: ue_root, paks_dir, game_dir });
             }
+            if let Ok(rd2) = fs::read_dir(&sub) {
+                for e2 in rd2.flatten() {
+                    let sub2 = e2.path();
+                    if !sub2.is_dir() {
+                        continue;
+                    }
+                    if let Some((u_root, il2cpp, x64)) = detect_unity_dir(&sub2) {
+                        return Some(GameEngine::Unity { root: u_root, il2cpp, x64 });
+                    }
+                    if let Some((ue_root, paks_dir, game_dir)) = detect_unreal_dir(&sub2) {
+                        return Some(GameEngine::Unreal { root: ue_root, paks_dir, game_dir });
+                    }
+                }
+            }
         }
     }
     None
