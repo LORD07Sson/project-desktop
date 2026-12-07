@@ -1132,7 +1132,13 @@ const API_BASE: &str = concat!(env!("SERVER_ORIGIN"), "/api");
 
 fn http() -> &'static reqwest::Client {
     static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
-    HTTP.get_or_init(reqwest::Client::new)
+    HTTP.get_or_init(|| {
+        reqwest::Client::builder()
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(16)
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
 }
 
 #[derive(Default)]
@@ -1296,6 +1302,134 @@ fn allowed_attachment_path(api_path: &str) -> bool {
     ok_chars && !api_path.contains("..") && shape
 }
 
+fn parse_content_range_total(header: &str) -> Option<u64> {
+    header.rsplit_once('/')?.1.trim().parse::<u64>().ok()
+}
+
+async fn download_api_parallel(
+    url: String,
+    init_data: String,
+    save_path: &std::path::Path,
+    progress: Option<(tauri::AppHandle, String)>,
+    total: u64,
+) -> Result<(), String> {
+    use std::io::{BufWriter, Seek, SeekFrom, Write};
+    use std::sync::atomic::AtomicU64;
+    use std::sync::Arc;
+
+    {
+        let f = std::fs::File::create(save_path).map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
+        f.set_len(total).map_err(|e| format!("Не удалось подготовить файл: {e}"))?;
+    }
+
+    const WORKERS: u64 = 6;
+    let part = (total + WORKERS - 1) / WORKERS;
+    let done = Arc::new(AtomicU64::new(0));
+    let last_emit = Arc::new(Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(1)));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let progress = Arc::new(progress);
+    let save_buf = save_path.to_path_buf();
+
+    let mut futs = Vec::new();
+    let mut start = 0u64;
+    while start < total {
+        let end = (start + part - 1).min(total - 1);
+        let url = url.clone();
+        let init_data = init_data.clone();
+        let path = save_buf.clone();
+        let done = Arc::clone(&done);
+        let last_emit = Arc::clone(&last_emit);
+        let cancel = Arc::clone(&cancel);
+        let progress = Arc::clone(&progress);
+        futs.push(async move {
+            let expected = end - start + 1;
+            let mut last_err = String::new();
+            for attempt in 0u32..4 {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("Загрузка прервана".to_string());
+                }
+                let mut written = 0u64;
+                let res: Result<(), String> = async {
+                    let mut resp = http()
+                        .get(&url)
+                        .header("X-Init-Data", init_data.clone())
+                        .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
+                        .send()
+                        .await
+                        .map_err(|e| format!("Обрыв при скачивании: {e}"))?;
+                    if resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+                        return Err(format!("Сервер вернул HTTP {}", resp.status().as_u16()));
+                    }
+                    let mut file = std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&path)
+                        .map_err(|e| format!("Не удалось открыть файл: {e}"))?;
+                    file.seek(SeekFrom::Start(start))
+                        .map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
+                    let mut out = BufWriter::with_capacity(512 * 1024, file);
+                    while let Some(chunk) = resp
+                        .chunk()
+                        .await
+                        .map_err(|e| format!("Обрыв при скачивании: {e}"))?
+                    {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err("Загрузка прервана".to_string());
+                        }
+                        let rem = expected.saturating_sub(written) as usize;
+                        let slice = if chunk.len() > rem { &chunk[..rem] } else { &chunk[..] };
+                        if slice.is_empty() {
+                            break;
+                        }
+                        out.write_all(slice).map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
+                        let n = slice.len() as u64;
+                        written += n;
+                        let cur = done.fetch_add(n, Ordering::Relaxed) + n;
+                        if let Some((app, job)) = progress.as_ref() {
+                            if let Ok(mut guard) = last_emit.lock() {
+                                if guard.elapsed() >= std::time::Duration::from_millis(150) {
+                                    *guard = std::time::Instant::now();
+                                    let _ = app.emit("download-progress", serde_json::json!({ "job": job, "done": cur, "total": total }));
+                                }
+                            }
+                        }
+                    }
+                    out.flush().map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
+                    if written != expected {
+                        return Err("Неполный фрагмент при скачивании".to_string());
+                    }
+                    Ok(())
+                }
+                .await;
+                match res {
+                    Ok(()) => return Ok(()),
+                    Err(e) => {
+                        if written > 0 {
+                            done.fetch_sub(written, Ordering::Relaxed);
+                        }
+                        last_err = e;
+                        if attempt < 3 && !cancel.load(Ordering::Relaxed) {
+                            tokio::time::sleep(std::time::Duration::from_millis(500 * (attempt as u64 + 1))).await;
+                        }
+                    }
+                }
+            }
+            cancel.store(true, Ordering::Relaxed);
+            Err(last_err)
+        });
+        start = end + 1;
+    }
+
+    let outcome = futures_util::future::try_join_all(futs).await.map(|_| ());
+    if outcome.is_ok() {
+        if let Some((app, job)) = progress.as_ref() {
+            let _ = app.emit("download-progress", serde_json::json!({ "job": job, "done": total, "total": total }));
+        }
+    } else {
+        let _ = std::fs::remove_file(save_path);
+    }
+    outcome
+}
+
 #[tauri::command]
 async fn download_api_file(
     app: tauri::AppHandle,
@@ -1309,10 +1443,39 @@ async fn download_api_file(
             return Err("Этот адрес скачивать нельзя.".to_string());
         }
         let save_path = app.state::<file_scope::FileScope>().check_write(&save_path)?;
+        let is_parser = api_path.trim_start_matches('/').starts_with("parser/");
+        let max = if is_parser { MAX_PARSER_BYTES } else { MAX_UPLOAD_BYTES };
+        let url = format!("{API_BASE}/{api_path}");
+        if is_parser {
+            if let Ok(probe) = http()
+                .get(&url)
+                .header("X-Init-Data", init_data.clone())
+                .header(reqwest::header::RANGE, "bytes=0-0")
+                .send()
+                .await
+            {
+                if probe.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+                    if let Some(total) = probe
+                        .headers()
+                        .get(reqwest::header::CONTENT_RANGE)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(parse_content_range_total)
+                    {
+                        if total > max {
+                            return Err(format!("Файл слишком большой ({} МБ).", total / 1024 / 1024));
+                        }
+                        if total >= 8 * 1024 * 1024 {
+                            drop(probe);
+                            return download_api_parallel(url, init_data, &save_path, job.map(|j| (app.clone(), j)), total).await;
+                        }
+                    }
+                }
+            }
+        }
         let mut attempt = 0u32;
         let resp = loop {
             let sent = http()
-                .get(format!("{API_BASE}/{api_path}"))
+                .get(&url)
                 .header("X-Init-Data", init_data.clone())
                 .send()
                 .await;
@@ -1326,7 +1489,6 @@ async fn download_api_file(
             attempt += 1;
             tokio::time::sleep(std::time::Duration::from_secs(5 * attempt as u64)).await;
         };
-        let max = if api_path.trim_start_matches('/').starts_with("parser/") { MAX_PARSER_BYTES } else { MAX_UPLOAD_BYTES };
         save_response_to_file(resp, &save_path, job.map(|j| (app.clone(), j)), max).await
     }
     .await;
@@ -1339,7 +1501,7 @@ async fn save_response_to_file(
     progress: Option<(tauri::AppHandle, String)>,
     max: u64,
 ) -> Result<(), String> {
-    use std::io::Write;
+    use std::io::{BufWriter, Write};
     let declared = resp.content_length().unwrap_or(0);
     let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let emit = |done: u64, force: bool, last: &mut std::time::Instant| {
@@ -1355,7 +1517,8 @@ async fn save_response_to_file(
             return Err(format!("Файл слишком большой ({} МБ).", len / 1024 / 1024));
         }
     }
-    let mut out = std::fs::File::create(save_path).map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
+    let file = std::fs::File::create(save_path).map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
+    let mut out = BufWriter::with_capacity(512 * 1024, file);
     let mut total: u64 = 0;
     let result: Result<(), String> = async {
         while let Some(chunk) = resp
