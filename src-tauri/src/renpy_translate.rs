@@ -3573,47 +3573,48 @@ pub fn lt_renpy_tl_search(
     let max_hits = limit.unwrap_or(30).clamp(1, 100);
     let mut hits = Vec::new();
     let mut seen = HashSet::new();
-    let mut push_if = |k: String, v: String| {
+    let mut push_if = |k: String, v: String| -> bool {
         if hits.len() >= max_hits {
-            return;
+            return true;
         }
         if !q.is_empty() && !k.to_lowercase().contains(&q) && !v.to_lowercase().contains(&q) {
-            return;
+            return false;
         }
         if seen.insert(k.clone()) {
             hits.push(TlSearchHit { orig: k, tr: v });
         }
+        hits.len() >= max_hits
     };
     match eng {
         crate::game_translate_engines::GameEngine::RenPy { game_dirs } => {
-            for g in game_dirs {
+            'outer_rp: for g in game_dirs {
                 let map = read_json_map(&g.join(RENPY_TL_RU));
                 for (k, v) in map {
-                    push_if(k, v);
-                    if hits.len() >= max_hits {
-                        break;
+                    if push_if(k, v) {
+                        break 'outer_rp;
                     }
                 }
             }
         }
         crate::game_translate_engines::GameEngine::Unity { root, .. } => {
             for (k, v) in crate::game_translate_engines::unity_read_translations(&root) {
-                push_if(k, v);
-                if hits.len() >= max_hits {
+                if push_if(k, v) {
                     break;
                 }
             }
         }
         crate::game_translate_engines::GameEngine::Unreal { .. } => {
-            let ov = load_overrides(&app);
-            for (k, v) in ov {
-                push_if(k, v);
+            let mut full = false;
+            for (k, v) in load_overrides(&app) {
+                if push_if(k, v) {
+                    full = true;
+                    break;
+                }
             }
-            if hits.len() < max_hits {
+            if !full {
                 if let Some(tp) = tm_path(&app) {
                     for (k, v) in read_json_map(&tp) {
-                        push_if(k, v);
-                        if hits.len() >= max_hits {
+                        if push_if(k, v) {
                             break;
                         }
                     }
