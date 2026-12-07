@@ -4149,12 +4149,16 @@ pub async fn lt_renpy_tl_start(
                 break;
             }
             let ru_path = game_bg.join(RENPY_TL_RU);
-            let mut ru_map = tauri::async_runtime::spawn_blocking({
-                let rp = ru_path.clone();
-                move || read_json_map(&rp)
-            })
-            .await
-            .unwrap_or_default();
+            let mut ru_map = if force_extract {
+                HashMap::new()
+            } else {
+                tauri::async_runtime::spawn_blocking({
+                    let rp = ru_path.clone();
+                    move || read_json_map(&rp)
+                })
+                .await
+                .unwrap_or_default()
+            };
 
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;

@@ -950,6 +950,7 @@ pub fn lt_renpy_manual_set(app: tauri::AppHandle, path: String, enable: bool) ->
 #[tauri::command]
 pub fn lt_renpy_manual_remove(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let root = renpy_manual_known(&app, &path)?;
+    let _ = crate::renpy_translate::lt_renpy_tl_clear(app.clone(), None, Some(path.clone()));
     if let Some(game) = renpy_root_game(&root) {
         renpy_enable(&app, &game, false)?;
     }

@@ -2122,7 +2122,7 @@ async function renderLibrary(el) {
         const hintsText = isRenpy ? ` · ${m.enabled ? '<span class="lt-ok">подсказки вкл</span>' : "подсказки выкл"}` : "";
         const startText = isUnity
           ? (tl?.enabled ? "Обновить RU" : "Установить RU")
-          : (tl?.total && tl.translated < tl.total ? "Продолжить RU" : "Перевести RU");
+          : (tl?.total && tl.translated < tl.total ? "Продолжить RU" : tl?.total ? "Обновить RU" : "Перевести RU");
         return `<div class="lt-dl-card lt-manual-tl">
           <div class="lt-dl-main">
             <div class="lt-dl-title">${esc(m.name)}</div>
@@ -2132,6 +2132,7 @@ async function renderLibrary(el) {
             ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-cancel" data-i="${i}">Пауза</button>`
             : `<button class="lt-btn lt-btn-sm lt-btn-accent" data-manual="tl-start" data-i="${i}">${startText}</button>`) : ""}
           ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-toggle" data-i="${i}">${tl.enabled ? "RU выкл" : "RU вкл"}</button>` : ""}
+          ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button class="lt-btn lt-btn-sm lt-btn-ghost lt-btn-dangertext" data-manual="tl-clear" data-i="${i}" title="Удалить файлы перевода из игры">Сбросить RU</button>` : ""}
           ${m.exists && isRenpy ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="toggle" data-i="${i}">${m.enabled ? "Подсказки выкл" : "Подсказки вкл"}</button>` : ""}
           <button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="remove" data-i="${i}" title="Убрать из списка">${UI_ICONS.trash}</button>
           ${tl?.running ? `<div class="lt-tl-bar"><div class="lt-tl-fill" style="width:${pct}%"></div></div>` : ""}
@@ -2157,9 +2158,13 @@ async function renderLibrary(el) {
       try {
         const act = b.dataset.manual;
         if (act === "remove") {
-          if (!await confirmAction(`Убрать «${m.name}» из списка? Мод подсказок из игры удалится.`)) return;
+          if (!await confirmAction(`Убрать «${m.name}» из списка? Файлы перевода и подсказок из игры удалятся.`)) return;
           await invoke("lt_renpy_manual_remove", { path: m.path });
-          toast("Папка убрана", "ok");
+          toast("Папка и моды удалены", "ok");
+        } else if (act === "tl-clear") {
+          if (!await confirmAction(`Удалить файлы перевода из «${m.name}»? Общая память переводов сохранится.`)) return;
+          await invoke("lt_renpy_tl_clear", { path: m.path });
+          toast("Файлы перевода удалены из игры", "ok");
         } else if (act === "tl-start") {
           const cur = manualTl.get(m.path);
           const reextract = Boolean(cur?.total && cur.translated >= cur.total);
