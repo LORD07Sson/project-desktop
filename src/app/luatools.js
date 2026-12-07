@@ -3298,6 +3298,7 @@ async function renderRenpyTlCard(box, appId) {
                 ${[4, 8, 12, 16].map(w => `<option value="${w}"${cfg.workers === w ? " selected" : ""}>${w}</option>`).join("")}
               </select>
             </label>
+            <label><input type="checkbox" id="lt-tl-autogl"${cfg.auto_glossary !== false ? " checked" : ""}> Авто-добавлять новые слова в словарь</label>
           </div>
           <div class="lt-tl-cfg-row" id="lt-tl-custom-row"${cfg.engine === "custom" ? "" : " hidden"}>
             <input type="text" id="lt-tl-url" placeholder="http://127.0.0.1:11434/v1/chat/completions" value="${esc(cfg.custom_url || "")}">
@@ -3308,15 +3309,20 @@ async function renderRenpyTlCard(box, appId) {
             <button class="lt-btn lt-btn-sm" id="lt-tl-cfg-save">Сохранить настройки</button>
           </div>
         </div>` : ""}
-        ${glOpen ? `<div class="lt-tl-cfg">
-          <div class="lt-tl-meta"><span>Словарь замен (общий для всех игр): строки вида <code>Home -> Дом</code>, <code>Loner -> Одинокий</code></span></div>
-          ${topWords.length ? `<div class="lt-tl-words">${topWords.map(w => `<button type="button" class="lt-tl-word${w.translation ? " is-set" : ""}" data-gl-word="${esc(w.word)}" title="${w.translation ? `${esc(w.word)} → ${esc(w.translation)}` : "Нажмите, чтобы добавить в словарь"}">${esc(w.word)}${w.translation ? ` → ${esc(w.translation)}` : ""} <b>${w.count}</b></button>`).join("")}</div>` : `<div class="lt-tl-meta"><span>${tl.total > 0 ? "Частых слов не найдено" : "Сначала запустите перевод или извлечение строк, чтобы увидеть частые слова игры"}</span></div>`}
-          <textarea class="lt-tl-glossary-ta" id="lt-tl-gl-ta" placeholder="Home -> Дом&#10;Loner -> Одинокий&#10;По одной паре на строку (поддерживает ->, =>, =)">${esc(formatGlossaryText(glossary))}</textarea>
+        ${glOpen ? (() => {
+          const manualGl = glossary.filter(g => !g.auto);
+          const autoGl = glossary.filter(g => g.auto);
+          return `<div class="lt-tl-cfg">
+          <div class="lt-tl-meta"><span>Своих правил: ${manualGl.length.toLocaleString("ru-RU")} · Авто-слов: ${autoGl.length.toLocaleString("ru-RU")} · Формат: <code>Home -> Дом</code></span></div>
+          ${topWords.length ? `<div class="lt-tl-words">${topWords.map(w => `<button type="button" class="lt-tl-word${w.translation ? " is-set" : ""}" data-gl-word="${esc(w.word)}" title="${w.translation ? `${esc(w.word)} → ${esc(w.translation)}` : "Нажмите, чтобы добавить в словарь"}">${esc(w.word)}${w.translation ? ` → ${esc(w.translation)}` : ""} <b>${w.count}</b></button>`).join("")}</div>` : `<div class="lt-tl-meta"><span>Нажмите «Авто-добавить новые слова» или «Перевести», чтобы проанализировать слова игры</span></div>`}
+          <textarea class="lt-tl-glossary-ta" id="lt-tl-gl-ta" placeholder="Home -> Дом&#10;Loner -> Одинокий&#10;По одной паре на строку (поддерживает ->, =>, =)">${esc(formatGlossaryText(manualGl))}</textarea>
           <div class="lt-tl-cfg-row">
-            <button class="lt-btn lt-btn-sm" id="lt-tl-gl-save">Сохранить словарь</button>
+            <button class="lt-btn lt-btn-sm lt-btn-accent" id="lt-tl-gl-auto">Авто-добавить новые слова</button>
+            <button class="lt-btn lt-btn-sm" id="lt-tl-gl-save">Сохранить правила</button>
             ${tl.total > 0 ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tl-gl-apply">Применить к игре</button>` : ""}
           </div>
-        </div>` : ""}
+        </div>`;
+        })() : ""}
       </div>
       <div class="lt-row-gap">
         ${tl.running
@@ -3379,20 +3385,33 @@ async function renderRenpyTlCard(box, appId) {
       ta.focus();
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }));
+    box.querySelector("#lt-tl-gl-auto")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        toast("Сканирую игру и автоматически добавляю новые слова…", "info");
+        const r = await invoke("lt_renpy_tl_auto_glossary", { appId });
+        [tl, glossary] = await Promise.all([
+          invoke("lt_renpy_tl_state", { appId }),
+          invoke("lt_renpy_tl_glossary_get"),
+        ]);
+        await loadWords();
+        toast(r.added ? `Добавлено +${r.added.toLocaleString("ru-RU")} новых слов (всего в словаре: ${r.total.toLocaleString("ru-RU")})` : `Все слова игры уже в словаре (${r.total.toLocaleString("ru-RU")})`, "ok");
+        drawTl();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
     box.querySelector("#lt-tl-gl-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
-        const entries = parseGlossaryText(box.querySelector("#lt-tl-gl-ta")?.value || "");
-        const count = await invoke("lt_renpy_tl_glossary_set", { entries });
+        const entries = parseGlossaryText(box.querySelector("#lt-tl-gl-ta")?.value || "").map(x => ({ ...x, auto: false }));
+        const count = await invoke("lt_renpy_tl_glossary_set", { entries, keepAuto: true });
         glossary = await invoke("lt_renpy_tl_glossary_get");
         await loadWords();
-        toast(`Словарь сохранён (${count} ${plural(count, "слово", "слова", "слов")})`, "ok");
+        toast(`Словарь сохранён (всего ${count.toLocaleString("ru-RU")} ${plural(count, "слово", "слова", "слов")})`, "ok");
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
     box.querySelector("#lt-tl-gl-apply")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
-        const entries = parseGlossaryText(box.querySelector("#lt-tl-gl-ta")?.value || "");
-        await invoke("lt_renpy_tl_glossary_set", { entries });
+        const entries = parseGlossaryText(box.querySelector("#lt-tl-gl-ta")?.value || "").map(x => ({ ...x, auto: false }));
+        await invoke("lt_renpy_tl_glossary_set", { entries, keepAuto: true });
         glossary = await invoke("lt_renpy_tl_glossary_get");
         const updated = await invoke("lt_renpy_tl_glossary_apply", { appId });
         await loadWords();
@@ -3412,6 +3431,7 @@ async function renderRenpyTlCard(box, appId) {
           custom_url: box.querySelector("#lt-tl-url")?.value?.trim() || "",
           custom_model: box.querySelector("#lt-tl-model")?.value?.trim() || "",
           custom_key: box.querySelector("#lt-tl-key")?.value?.trim() || "",
+          auto_glossary: Boolean(box.querySelector("#lt-tl-autogl")?.checked),
         };
         await invoke("lt_renpy_tl_config_set", { config: cfg });
         cfgOpen = false;

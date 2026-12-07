@@ -597,10 +597,36 @@ pub fn lt_game_install_path(app_id: u64) -> GameInstallInfo {
 const RENPY_HINTS_MOD: &str = include_str!("renpy_choice_hints.rpy");
 const RENPY_HINTS_FILE: &str = "zz_pd_choice_hints.rpy";
 
+pub(crate) fn renpy_game_dirs_in(root: &Path) -> Vec<PathBuf> {
+    let direct = root.join("game");
+    if root.join("renpy").is_dir() && direct.is_dir() {
+        return vec![direct];
+    }
+    let mut found = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let sub = e.path();
+            if sub.is_dir() {
+                let g = sub.join("game");
+                if sub.join("renpy").is_dir() && g.is_dir() {
+                    found.push(g);
+                }
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+pub(crate) fn renpy_game_dirs(app_id: u64) -> Vec<PathBuf> {
+    let Some(path) = lt_game_install_path(app_id).path else {
+        return Vec::new();
+    };
+    renpy_game_dirs_in(Path::new(&path))
+}
+
 pub(crate) fn renpy_game_dir(app_id: u64) -> Option<PathBuf> {
-    let root = PathBuf::from(lt_game_install_path(app_id).path?);
-    let game = root.join("game");
-    (root.join("renpy").is_dir() && game.is_dir()).then_some(game)
+    renpy_game_dirs(app_id).into_iter().next()
 }
 
 const RENPY_HINTS_STATUS: &str = "zz_pd_choice_hints.status";
@@ -705,8 +731,7 @@ fn renpy_share_learned(app: &tauri::AppHandle, game: &Path) {
 
 /// Root of a Ren'Py game: has both renpy/ and game/.
 pub(crate) fn renpy_root_game(root: &Path) -> Option<PathBuf> {
-    let game = root.join("game");
-    (root.join("renpy").is_dir() && game.is_dir()).then_some(game)
+    renpy_game_dirs_in(root).into_iter().next()
 }
 
 /// Bring an enabled game's mod up to date with this build and swap learned data.
@@ -805,8 +830,14 @@ pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsSta
 
 #[tauri::command]
 pub fn lt_renpy_hints_set(app: tauri::AppHandle, app_id: u64, enable: bool) -> Result<(), String> {
-    let game = renpy_game_dir(app_id).ok_or("Это не Ren'Py-игра или она не установлена")?;
-    renpy_enable(&app, &game, enable)
+    let dirs = renpy_game_dirs(app_id);
+    if dirs.is_empty() {
+        return Err("Это не Ren'Py-игра или она не установлена".into());
+    }
+    for game in dirs {
+        renpy_enable(&app, &game, enable)?;
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]

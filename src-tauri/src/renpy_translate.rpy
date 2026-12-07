@@ -17,7 +17,7 @@ init 998 python hide:
     EXTRACT_FLAG = os.path.join(GAME_DIR, "zz_pd_translate.extract")
 
     RE_LATIN = re.compile(r"[A-Za-z]")
-    RE_CYRILLIC = re.compile(u"[А-Яа-яЁё]")
+    RE_CYRILLIC = re.compile(u"[\u0410-\u042f\u0430-\u044f\u0401\u0451]")
     RE_TAG = re.compile(r"\{[^{}]*\}")
     RE_INTERP = re.compile(r"\[[^\[\]]*\]")
     RE_PATH = re.compile(

@@ -1836,6 +1836,7 @@ fn main() {
             renpy_translate::lt_renpy_tl_glossary_get,
             renpy_translate::lt_renpy_tl_glossary_set,
             renpy_translate::lt_renpy_tl_glossary_apply,
+            renpy_translate::lt_renpy_tl_auto_glossary,
             renpy_translate::lt_renpy_tl_words,
             luatools::lt_ost_config_read,
             luatools::lt_ost_config_write,
