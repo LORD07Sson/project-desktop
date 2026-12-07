@@ -144,14 +144,42 @@ init 998 python hide:
     def _extract_strings():
         seen = set()
         result = []
+        items = []
+        char_names = {}
 
-        def add(s):
+        try:
+            for k, v in list(store.__dict__.items()):
+                if k.startswith("_"):
+                    continue
+                nm = getattr(v, "name", None)
+                if isinstance(nm, (str, text_type)) and (getattr(v, "kind", None) is not None or hasattr(v, "who_args")):
+                    tn = _to_text(nm).strip()
+                    if tn:
+                        char_names[_to_text(k)] = tn
+        except Exception:
+            pass
+
+        def resolve_who(who):
+            if not who:
+                return u""
+            w = _to_text(who).strip()
+            if w in char_names:
+                return char_names[w]
+            if len(w) >= 2 and w[0] in (u'"', u"'") and w[-1] == w[0]:
+                return w[1:-1].strip()
+            return w
+
+        def add(s, who=u"", kind=u"ui"):
             if not s:
                 return
             t = _to_text(s)
             if t not in seen and _is_translatable(t):
                 seen.add(t)
                 result.append(t)
+                entry = {"t": t, "k": kind}
+                if who:
+                    entry["w"] = who
+                items.append(entry)
 
         ast = renpy.ast
         stmts = getattr(renpy.game.script, "all_stmts", None) or ()
@@ -160,11 +188,11 @@ init 998 python hide:
             if "zz_pd_" in fn or fn.startswith("renpy/common/"):
                 continue
             if isinstance(stmt, ast.Say):
-                add(getattr(stmt, "what", None))
+                add(getattr(stmt, "what", None), resolve_who(getattr(stmt, "who", None)), u"say")
             elif isinstance(stmt, ast.Menu):
                 for item in getattr(stmt, "items", None) or ():
                     if item and item[0]:
-                        add(item[0])
+                        add(item[0], u"", u"menu")
             elif isinstance(stmt, ast.Screen):
                 tmp = []
                 try:
@@ -172,28 +200,21 @@ init 998 python hide:
                 except Exception:
                     pass
                 for s in tmp:
-                    add(s)
+                    add(s, u"", u"ui")
             elif isinstance(stmt, ast.Python):
                 src = _to_text(getattr(getattr(stmt, "code", None), "source", "") or "")
                 if src:
                     for m in RE_PY_STR.finditer(src):
-                        add(_unescape_py(m.group(2)))
+                        add(_unescape_py(m.group(2)), u"", u"ui")
             elif isinstance(stmt, ast.TranslateString):
-                add(getattr(stmt, "old", None))
+                add(getattr(stmt, "old", None), u"", u"ui")
 
-        try:
-            for k, v in list(store.__dict__.items()):
-                if k.startswith("_"):
-                    continue
-                nm = getattr(v, "name", None)
-                if isinstance(nm, (str, text_type)) and getattr(v, "kind", None) is not None:
-                    add(nm)
-        except Exception:
-            pass
+        for nm in char_names.values():
+            add(nm, u"", u"name")
 
         TL_META["extracted"] = len(result)
         try:
-            _write_json(STRINGS_PATH, {"version": 1, "total": len(result), "strings": result})
+            _write_json(STRINGS_PATH, {"version": 2, "total": len(result), "strings": result, "items": items})
         except Exception:
             pass
         if os.path.exists(EXTRACT_FLAG):

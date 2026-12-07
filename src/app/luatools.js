@@ -3289,8 +3289,8 @@ async function renderRenpyTlCard(box, appId) {
           <div class="lt-tl-cfg-row">
             <label>Движок
               <select id="lt-tl-engine">
-                <option value="auto"${cfg.engine !== "custom" ? " selected" : ""}>Авто (быстрые батчи)</option>
-                <option value="custom"${cfg.engine === "custom" ? " selected" : ""}>Свой LLM (OpenAI / Ollama)</option>
+                <option value="auto"${cfg.engine !== "custom" ? " selected" : ""}>Авто (быстро + пол/фразы/18+)</option>
+                <option value="custom"${cfg.engine === "custom" ? " selected" : ""}>Свой LLM / Ollama (макс. точность 100%)</option>
               </select>
             </label>
             <label>Потоки
@@ -3303,8 +3303,9 @@ async function renderRenpyTlCard(box, appId) {
           </div>
           <div class="lt-tl-cfg-row" id="lt-tl-custom-row"${cfg.engine === "custom" ? "" : " hidden"}>
             <input type="text" id="lt-tl-url" placeholder="http://127.0.0.1:11434/v1/chat/completions" value="${esc(cfg.custom_url || "")}">
-            <input type="text" id="lt-tl-model" placeholder="Модель (qwen2.5, gpt-4o-mini…)" value="${esc(cfg.custom_model || "")}">
+            <input type="text" id="lt-tl-model" placeholder="Модель (qwen2.5:14b, gpt-4o-mini…)" value="${esc(cfg.custom_model || "")}">
             <input type="password" id="lt-tl-key" placeholder="API ключ (опц.)" value="${esc(cfg.custom_key || "")}">
+            <button type="button" class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tl-ollama-preset" title="Подставить локальный Ollama (GPU)">Ollama</button>
           </div>
           <div class="lt-tl-cfg-row">
             <button class="lt-btn lt-btn-sm" id="lt-tl-cfg-save">Сохранить настройки</button>
@@ -3424,6 +3425,14 @@ async function renderRenpyTlCard(box, appId) {
     box.querySelector("#lt-tl-engine")?.addEventListener("change", e => {
       const row = box.querySelector("#lt-tl-custom-row");
       if (row) row.hidden = e.target.value !== "custom";
+    });
+    box.querySelector("#lt-tl-ollama-preset")?.addEventListener("click", () => {
+      const u = box.querySelector("#lt-tl-url");
+      const m = box.querySelector("#lt-tl-model");
+      const w = box.querySelector("#lt-tl-workers");
+      if (u && !u.value.trim()) u.value = "http://127.0.0.1:11434/v1/chat/completions";
+      if (m && !m.value.trim()) m.value = "qwen2.5:14b";
+      if (w) w.value = "4";
     });
     box.querySelector("#lt-tl-cfg-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {

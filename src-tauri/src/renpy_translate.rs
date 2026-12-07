@@ -180,19 +180,59 @@ fn base_dict() -> &'static HashMap<&'static str, &'static str> {
     })
 }
 
-fn names_dict() -> &'static HashMap<&'static str, &'static str> {
-    static NAMES: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+fn names_dict() -> &'static HashMap<&'static str, (&'static str, char)> {
+    static NAMES: OnceLock<HashMap<&'static str, (&'static str, char)>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let mut m = HashMap::with_capacity(1600);
         for line in RENPY_NAMES_DICT.lines() {
-            if let Some((k, v)) = line.split_once('\t') {
+            let mut parts = line.split('\t');
+            if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
+                let g = parts.next().and_then(|s| s.chars().next()).unwrap_or('U');
                 if !k.is_empty() && !v.is_empty() {
-                    m.insert(k, v);
+                    m.insert(k, (v, g));
                 }
             }
         }
         m
     })
+}
+
+fn speaker_gender(who: &str) -> char {
+    let w = who.trim();
+    if w.is_empty() {
+        return 'U';
+    }
+    let low = w.to_ascii_lowercase();
+    for tok in low.split(|c: char| !c.is_ascii_alphabetic()).filter(|s| !s.is_empty()) {
+        match tok {
+            "mom" | "mother" | "mama" | "stepmom" | "aunt" | "auntie" | "sister" | "stepsis"
+            | "stepsister" | "sis" | "girl" | "woman" | "lady" | "miss" | "mrs" | "ms"
+            | "queen" | "princess" | "mistress" | "goddess" | "wife" | "girlfriend" | "gf"
+            | "daughter" | "grandma" | "nurse" | "maid" | "waitress" | "actress" | "female" => {
+                return 'F';
+            }
+            "dad" | "father" | "papa" | "stepdad" | "uncle" | "brother" | "stepbro"
+            | "stepbrother" | "bro" | "boy" | "man" | "guy" | "dude" | "mr" | "sir" | "lord"
+            | "king" | "prince" | "master" | "husband" | "boyfriend" | "bf" | "son"
+            | "grandpa" | "male" => {
+                return 'M';
+            }
+            _ => {}
+        }
+    }
+    let dict = names_dict();
+    for tok in w.split(|c: char| !c.is_ascii_alphabetic()).filter(|s| s.len() >= 2) {
+        let mut chs = tok.chars();
+        if let Some(first) = chs.next() {
+            let key = format!("{}{}", first.to_ascii_uppercase(), chs.as_str().to_ascii_lowercase());
+            if let Some(&(_, g)) = dict.get(key.as_str()) {
+                if g != 'U' {
+                    return g;
+                }
+            }
+        }
+    }
+    'U'
 }
 
 fn name_dict_lookup(s: &str) -> Option<String> {
@@ -216,13 +256,258 @@ fn name_dict_lookup(s: &str) -> Option<String> {
     } else {
         clean.to_string()
     };
-    let hit = names_dict().get(key.as_str()).copied()?;
+    let (hit, _) = names_dict().get(key.as_str()).copied()?;
     let cased = if is_all_caps { hit.to_uppercase() } else { hit.to_string() };
     if clean == trimmed {
         Some(cased)
     } else {
         Some(trimmed.replacen(clean, &cased, 1))
     }
+}
+
+fn phrasebook_lookup(s: &str, colloquial: bool) -> Option<String> {
+    let trimmed = s.trim();
+    if trimmed.len() > 48 {
+        return None;
+    }
+    let punct_end: String = trimmed
+        .chars()
+        .rev()
+        .take_while(|c| matches!(c, '.' | '!' | '?' | '…'))
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    let core = trimmed.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '…')).trim();
+    let low = core.to_ascii_lowercase();
+    let ru = match low.as_str() {
+        "what the hell" => "Какого чёрта",
+        "what the fuck" if colloquial => "Какого хуя",
+        "shut the fuck up" if colloquial => "Заткнись нахуй",
+        "holy shit" if colloquial => "Охуеть",
+        "no shit" if colloquial => "Да ладно",
+        "fuck yeah" if colloquial => "Да, блядь",
+        "fuck off" if colloquial => "Отъебись",
+        "oh fuck" if colloquial => "Ох, блядь",
+        "screw you" if colloquial => "Пошёл нахуй",
+        "piss off" if colloquial => "Отвали",
+        "my bad" => "Мой косяк",
+        "no way" => "Да ладно",
+        "fair enough" => "Справедливо",
+        "never mind" | "nevermind" => "Забей",
+        "beats me" => "Понятия не имею",
+        "you wish" => "Мечтай",
+        "don't stop" => "Не останавливайся",
+        "right there" => "Прямо там",
+        "good girl" => "Хорошая девочка",
+        "good boy" => "Хороший мальчик",
+        "on your knees" => "На колени",
+        "take it off" => "Снимай",
+        "are you kidding me" => "Ты издеваешься",
+        "cut it out" => "Прекрати",
+        "knock it off" => "Хватит уже",
+        "hang on" => "Погоди",
+        "hold on" => "Подожди",
+        "wait a sec" | "wait a second" => "Секунду",
+        "check this out" => "Зацени",
+        "what's up" | "whats up" => "Как дела",
+        "sounds good" => "Звучит круто",
+        "makes sense" => "Логично",
+        "you bet" => "Ещё бы",
+        "go ahead" => "Валяй",
+        "suit yourself" => "Как хочешь",
+        "be my guest" => "Пожалуйста",
+        "big deal" => "Подумаешь",
+        "so what" => "И что с того",
+        "watch out" => "Осторожно",
+        "look out" => "Берегись",
+        "come on" => "Давай же",
+        "give me a break" => "Да ну тебя",
+        "i'm close" | "im close" if colloquial => "Я сейчас кончу",
+        "i'm cumming" | "im cumming" if colloquial => "Я кончаю",
+        "don't move" => "Не двигайся",
+        "shut up" => "Заткнись",
+        "calm down" => "Успокойся",
+        "thank god" => "Слава богу",
+        "oh my god" => "Боже мой",
+        "of course" => "Конечно",
+        "no problem" => "Без проблем",
+        "never again" => "Больше никогда",
+        "not yet" => "Ещё нет",
+        "not bad" => "Неплохо",
+        "too bad" => "Очень жаль",
+        "so close" => "Так близко",
+        "right now" => "Прямо сейчас",
+        "let's go" | "lets go" => "Погнали",
+        "see you later" => "Ещё увидимся",
+        "see you soon" => "Скоро увидимся",
+        "good night" => "Спокойной ночи",
+        "good morning" => "Доброе утро",
+        "good evening" => "Добрый вечер",
+        _ => return None,
+    };
+    Some(format!("{ru}{punct_end}"))
+}
+
+fn fix_female_first_person(text: &str) -> String {
+    const PAIRS: &[(&str, &str)] = &[
+        ("Я был ", "Я была "), ("я был ", "я была "),
+        ("Я устал", "Я устала"), ("я устал", "я устала"),
+        ("Я рад ", "Я рада "), ("я рад ", "я рада "),
+        ("Я рад,", "Я рада,"), ("Я рад.", "Я рада."), ("Я рад!", "Я рада!"),
+        ("Я готов ", "Я готова "), ("я готов ", "я готова "),
+        ("Я готов.", "Я готова."), ("Я готов!", "Я готова!"),
+        ("Я уверен", "Я уверена"), ("я уверен", "я уверена"),
+        ("Я знал", "Я знала"), ("я знал", "я знала"),
+        ("Я думал", "Я думала"), ("я думал", "я думала"),
+        ("Я хотел", "Я хотела"), ("я хотел", "я хотела"),
+        ("Я сделал", "Я сделала"), ("я сделал", "я сделала"),
+        ("Я сказал", "Я сказала"), ("я сказал", "я сказала"),
+        ("Я видел", "Я видела"), ("я видел", "я видела"),
+        ("Я слышал", "Я слышала"), ("я слышал", "я слышала"),
+        ("Я понял", "Я поняла"), ("я понял", "я поняла"),
+        ("Я пришёл", "Я пришла"), ("я пришёл", "я пришла"),
+        ("Я ушёл", "Я ушла"), ("я ушёл", "я ушла"),
+        ("Я пошёл", "Я пошла"), ("я пошёл", "я пошла"),
+        ("Я нашёл", "Я нашла"), ("я нашёл", "я нашла"),
+        ("Я кончил", "Я кончила"), ("я кончил", "я кончила"),
+        ("Я возбуждён", "Я возбуждена"), ("я возбуждён", "я возбуждена"),
+        ("Я смущён", "Я смущена"), ("я смущён", "я смущена"),
+        ("Я удивлён", "Я удивлена"), ("я удивлён", "я удивлена"),
+        ("Я влюблён", "Я влюблена"), ("я влюблён", "я влюблена"),
+        ("Я пьян", "Я пьяна"), ("я пьян", "я пьяна"),
+        ("Я свободен", "Я свободна"), ("я свободен", "я свободна"),
+        ("Я счастлив", "Я счастлива"), ("я счастлив", "я счастлива"),
+        ("Я должен", "Я должна"), ("я должен", "я должна"),
+        ("Я скучал", "Я скучала"), ("я скучал", "я скучала"),
+        ("Я ждал", "Я ждала"), ("я ждал", "я ждала"),
+        ("Я пытался", "Я пыталась"), ("я пытался", "я пыталась"),
+        ("Я старался", "Я старалась"), ("я старался", "я старалась"),
+        ("Я боялся", "Я боялась"), ("я боялся", "я боялась"),
+        ("Я надеялся", "Я надеялась"), ("я надеялся", "я надеялась"),
+        ("Я решил", "Я решила"), ("я решил", "я решила"),
+        ("Я забыл", "Я забыла"), ("я забыл", "я забыла"),
+        ("Я потерял", "Я потеряла"), ("я потерял", "я потеряла"),
+        ("Я чувствовал", "Я чувствовала"), ("я чувствовал", "я чувствовала"),
+        ("Я любил", "Я любила"), ("я любил", "я любила"),
+        ("Я верил", "Я верила"), ("я верил", "я верила"),
+        ("Я обещал", "Я обещала"), ("я обещал", "я обещала"),
+        ("Я просил", "Я просила"), ("я просил", "я просила"),
+        ("Я занят", "Я занята"), ("я занят", "я занята"),
+        ("Я согласен", "Я согласна"), ("я согласен", "я согласна"),
+        ("Я виноват", "Я виновата"), ("я виноват", "я виновата"),
+        ("Я благодарен", "Я благодарна"), ("я благодарен", "я благодарна"),
+        ("Я прав.", "Я права."), ("Я прав,", "Я права,"), ("Я прав!", "Я права!"),
+        ("Я мокрый", "Я мокрая"), ("я мокрый", "я мокрая"),
+        ("Я голый", "Я голая"), ("я голый", "я голая"),
+        ("Я не был", "Я не была"), ("я не был", "я не была"),
+        ("Я не знал", "Я не знала"), ("я не знал", "я не знала"),
+        ("Я не хотел", "Я не хотела"), ("я не хотел", "я не хотела"),
+        ("Я не думал", "Я не думала"), ("я не думал", "я не думала"),
+        ("Я не делал", "Я не делала"), ("я не делал", "я не делала"),
+        ("Я не видел", "Я не видела"), ("я не видел", "я не видела"),
+        ("Я не уверен", "Я не уверена"), ("я не уверен", "я не уверена"),
+        ("Я не готов", "Я не готова"), ("я не готов", "я не готова"),
+        ("Я не должен", "Я не должна"), ("я не должен", "я не должна"),
+    ];
+    let mut out = text.to_string();
+    for &(from, to) in PAIRS {
+        if out.contains(from) {
+            let mut res = String::with_capacity(out.len() + 8);
+            let mut rest = out.as_str();
+            while let Some(idx) = rest.find(from) {
+                res.push_str(&rest[..idx]);
+                let after = &rest[idx + from.len()..];
+                let next_is_cyr = after.chars().next().map(is_cyrillic_char).unwrap_or(false);
+                if next_is_cyr && !from.ends_with(' ') && !from.ends_with('.') && !from.ends_with(',') && !from.ends_with('!') {
+                    res.push_str(from);
+                } else {
+                    res.push_str(to);
+                }
+                rest = after;
+            }
+            res.push_str(rest);
+            out = res;
+        }
+    }
+    out
+}
+
+fn fix_intimate_ty(text: &str) -> String {
+    const INTIMATE: &[(&str, &str)] = &[
+        ("Не останавливайтесь", "Не останавливайся"),
+        ("не останавливайтесь", "не останавливайся"),
+        ("Поцелуйте меня", "Поцелуй меня"),
+        ("поцелуйте меня", "поцелуй меня"),
+        ("Трахните меня", "Трахни меня"),
+        ("трахните меня", "трахни меня"),
+        ("Я вас люблю", "Я тебя люблю"),
+        ("я вас люблю", "я тебя люблю"),
+        ("Я вас хочу", "Я тебя хочу"),
+        ("я вас хочу", "я тебя хочу"),
+        ("Возьмите меня", "Возьми меня"),
+        ("возьмите меня", "возьми меня"),
+        ("Не трогайте меня", "Не трогай меня"),
+        ("не трогайте меня", "не трогай меня"),
+        ("Вы шутите", "Ты шутишь"),
+        ("вы шутите", "ты шутишь"),
+        ("Вы уверены", "Ты уверен"),
+        ("вы уверены", "ты уверен"),
+    ];
+    let mut s = text.to_string();
+    for &(from, to) in INTIMATE {
+        if s.contains(from) {
+            s = s.replace(from, to);
+        }
+    }
+    s
+}
+
+fn translation_is_suspect(orig: &str, tr: &str) -> bool {
+    let t = tr.trim();
+    if t.is_empty() || t.contains('⟦') || t.contains('⟧') {
+        return true;
+    }
+    if orig.matches('{').count() != t.matches('{').count()
+        || orig.matches('}').count() != t.matches('}').count()
+        || orig.matches('[').count() != t.matches('[').count()
+        || orig.matches(']').count() != t.matches(']').count()
+    {
+        return true;
+    }
+    let mut en_run = 0usize;
+    let mut in_tag = false;
+    let mut word = String::new();
+    for c in t.chars() {
+        if c == '{' || c == '[' {
+            in_tag = true;
+            word.clear();
+            continue;
+        }
+        if in_tag {
+            if c == '}' || c == ']' {
+                in_tag = false;
+            }
+            continue;
+        }
+        if c.is_ascii_alphabetic() {
+            word.push(c);
+        } else {
+            if word.len() >= 3 {
+                en_run += 1;
+                if en_run >= 5 {
+                    return true;
+                }
+            } else if is_cyrillic_char(c) {
+                en_run = 0;
+            }
+            word.clear();
+        }
+    }
+    if word.len() >= 3 && en_run + 1 >= 5 {
+        return true;
+    }
+    false
 }
 
 fn match_case(orig: &str, ru: &str) -> String {
@@ -1189,11 +1474,22 @@ fn fallback_extract_from_rpy(game: &Path) -> Vec<String> {
     out
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+struct ExtractedItem {
+    t: String,
+    #[serde(default)]
+    w: String,
+    #[serde(default)]
+    k: String,
+}
+
 #[derive(Deserialize, Serialize)]
 struct ExtractedStringsFile {
     version: u32,
     total: usize,
     strings: Vec<String>,
+    #[serde(default)]
+    items: Vec<ExtractedItem>,
 }
 
 fn load_extracted_strings(game: &Path) -> Vec<String> {
@@ -1201,6 +1497,23 @@ fn load_extracted_strings(game: &Path) -> Vec<String> {
     if let Ok(text) = std::fs::read_to_string(&p) {
         if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
             return parsed.strings;
+        }
+    }
+    Vec::new()
+}
+
+fn load_extracted_items(game: &Path) -> Vec<ExtractedItem> {
+    let p = game.join(RENPY_TL_STRINGS);
+    if let Ok(text) = std::fs::read_to_string(&p) {
+        if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
+            if !parsed.items.is_empty() {
+                return parsed.items;
+            }
+            return parsed
+                .strings
+                .into_iter()
+                .map(|t| ExtractedItem { t, w: String::new(), k: "say".into() })
+                .collect();
         }
     }
     Vec::new()
@@ -1450,9 +1763,19 @@ async fn translate_batch_google(
     Ok(parsed)
 }
 
+struct TodoItem {
+    orig: String,
+    shielded: String,
+    tokens: Vec<String>,
+    who: String,
+    kind: String,
+    gender: char,
+}
+
 async fn translate_batch_openai(
     client: &reqwest::Client,
     lines: &[String],
+    ctx: Option<&[TodoItem]>,
     cfg: &RenpyTlConfig,
 ) -> Result<Vec<String>, String> {
     let url = cfg.custom_url.trim();
@@ -1464,9 +1787,39 @@ async fn translate_batch_openai(
     } else {
         cfg.custom_model.trim()
     };
-    let input_json = serde_json::to_string(lines).map_err(|e| e.to_string())?;
+    let input_json = if let Some(items) = ctx {
+        let rows: Vec<serde_json::Value> = items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| {
+                let mut obj = serde_json::Map::new();
+                obj.insert("i".into(), serde_json::json!(i));
+                if !it.who.is_empty() {
+                    let g = match it.gender {
+                        'F' => "F",
+                        'M' => "M",
+                        _ => "?",
+                    };
+                    obj.insert("speaker".into(), serde_json::json!(format!("{} ({})", it.who, g)));
+                }
+                if !it.kind.is_empty() && it.kind != "say" {
+                    obj.insert("kind".into(), serde_json::json!(it.kind));
+                }
+                obj.insert("text".into(), serde_json::json!(it.shielded));
+                serde_json::Value::Object(obj)
+            })
+            .collect();
+        serde_json::to_string(&rows).map_err(|e| e.to_string())?
+    } else {
+        serde_json::to_string(lines).map_err(|e| e.to_string())?
+    };
+    let style_rule = if cfg.colloquial {
+        "Translate into natural, vivid colloquial Russian with zero censorship: keep all 18+/adult content, profanity, slang, and insults explicit and authentic."
+    } else {
+        "Translate into clear, accurate natural Russian."
+    };
     let prompt = format!(
-        "Translate this JSON array of English visual novel lines to natural Russian. Keep all ⟦0⟧, ⟦1⟧ tokens untouched. Return ONLY a valid JSON array of strings of the exact same length ({}).\n{}",
+        "{style_rule} Respect each speaker's gender (F=feminine Russian verbs/adjectives, M=masculine), keep natural informal 'ты' between peers/lovers and 'вы' only when formal, preserve meaning across consecutive lines, and keep every ⟦0⟧, ⟦1⟧ token untouched. Return ONLY a valid JSON array of Russian strings with exact length {}.\n{}",
         lines.len(),
         input_json
     );
@@ -1474,7 +1827,7 @@ async fn translate_batch_openai(
         "model": model,
         "temperature": 0.2,
         "messages": [
-            {"role": "system", "content": "You are a professional English-to-Russian game localizer. Output strictly a JSON array of strings."},
+            {"role": "system", "content": "You are an expert English-to-Russian visual novel localizer (18+ uncensored). Output strictly a JSON array of strings matching input order and length."},
             {"role": "user", "content": prompt}
         ]
     });
@@ -1511,13 +1864,24 @@ async fn translate_batch_with_retry(
     seed: usize,
     cancel: &AtomicBool,
 ) -> Result<Vec<String>, String> {
+    translate_batch_ctx_with_retry(client, lines, None, cfg, seed, cancel).await
+}
+
+async fn translate_batch_ctx_with_retry(
+    client: &reqwest::Client,
+    lines: &[String],
+    ctx: Option<&[TodoItem]>,
+    cfg: &RenpyTlConfig,
+    seed: usize,
+    cancel: &AtomicBool,
+) -> Result<Vec<String>, String> {
     let mut last_err = String::new();
     for attempt in 0..4usize {
         if cancel.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
         let res = if cfg.engine == "custom" {
-            translate_batch_openai(client, lines, cfg).await
+            translate_batch_openai(client, lines, ctx, cfg).await
         } else {
             translate_batch_google(client, lines, seed + attempt).await
         };
@@ -1532,8 +1896,10 @@ async fn translate_batch_with_retry(
     }
     if lines.len() > 1 && !cancel.load(Ordering::Relaxed) {
         let mid = lines.len() / 2;
-        let left = Box::pin(translate_batch_with_retry(client, &lines[..mid], cfg, seed, cancel)).await?;
-        let right = Box::pin(translate_batch_with_retry(client, &lines[mid..], cfg, seed + 1, cancel)).await?;
+        let left_ctx = ctx.map(|c| &c[..mid]);
+        let right_ctx = ctx.map(|c| &c[mid..]);
+        let left = Box::pin(translate_batch_ctx_with_retry(client, &lines[..mid], left_ctx, cfg, seed, cancel)).await?;
+        let right = Box::pin(translate_batch_ctx_with_retry(client, &lines[mid..], right_ctx, cfg, seed + 1, cancel)).await?;
         let mut combined = left;
         combined.extend(right);
         return Ok(combined);
@@ -1541,13 +1907,13 @@ async fn translate_batch_with_retry(
     Err(last_err)
 }
 
-fn build_batches(items: Vec<(String, String, Vec<String>)>) -> Vec<Vec<(String, String, Vec<String>)>> {
+fn build_batches(items: Vec<TodoItem>, max_items: usize) -> Vec<Vec<TodoItem>> {
     let mut batches = Vec::new();
     let mut cur = Vec::new();
     let mut bytes = 0usize;
     for item in items {
-        let len = item.1.len();
-        if !cur.is_empty() && (cur.len() >= MAX_BATCH_ITEMS || bytes + len > MAX_BATCH_BYTES) {
+        let len = item.shielded.len();
+        if !cur.is_empty() && (cur.len() >= max_items || bytes + len > MAX_BATCH_BYTES) {
             batches.push(std::mem::take(&mut cur));
             bytes = 0;
         }
@@ -1871,6 +2237,7 @@ pub async fn lt_renpy_tl_auto_glossary(
                         version: 1,
                         total: list.len(),
                         strings: list.clone(),
+                        items: Vec::new(),
                     };
                     let _ = write_json_atomic(&g.join(RENPY_TL_STRINGS), &file_data);
                 }
@@ -1951,25 +2318,30 @@ pub async fn lt_renpy_tl_start(
     let tracker_bg = tracker.clone();
 
     tauri::async_runtime::spawn(async move {
-        let per_dir: Vec<(PathBuf, Vec<String>)> = tauri::async_runtime::spawn_blocking({
+        let per_dir: Vec<(PathBuf, Vec<ExtractedItem>)> = tauri::async_runtime::spawn_blocking({
             let ds = dirs_bg.clone();
             move || {
                 let mut res = Vec::new();
                 for g in ds {
-                    let mut existing = if force_extract { Vec::new() } else { load_extracted_strings(&g) };
+                    let mut existing = if force_extract { Vec::new() } else { load_extracted_items(&g) };
                     if existing.is_empty() {
                         let _ = run_game_init_extract(&g);
-                        existing = load_extracted_strings(&g);
+                        existing = load_extracted_items(&g);
                     }
                     if existing.is_empty() {
-                        existing = fallback_extract_from_rpy(&g);
-                        if !existing.is_empty() {
+                        let raw = fallback_extract_from_rpy(&g);
+                        if !raw.is_empty() {
                             let file_data = ExtractedStringsFile {
                                 version: 1,
-                                total: existing.len(),
-                                strings: existing.clone(),
+                                total: raw.len(),
+                                strings: raw.clone(),
+                                items: Vec::new(),
                             };
                             let _ = write_json_atomic(&g.join(RENPY_TL_STRINGS), &file_data);
+                            existing = raw
+                                .into_iter()
+                                .map(|t| ExtractedItem { t, w: String::new(), k: "say".into() })
+                                .collect();
                         }
                     }
                     if !existing.is_empty() {
@@ -2001,7 +2373,7 @@ pub async fn lt_renpy_tl_start(
         let shared_tm = Arc::new(Mutex::new(tm_map));
         let glossary = load_glossary(&app_bg);
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(25))
+            .timeout(Duration::from_secs(if cfg.engine == "custom" { 90 } else { 25 }))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -2011,7 +2383,7 @@ pub async fn lt_renpy_tl_start(
         emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
 
         let mut all_strings_for_gl = Vec::new();
-        for (game_bg, strings) in per_dir {
+        for (game_bg, items) in per_dir {
             if tracker_bg.cancel.load(Ordering::Relaxed) {
                 break;
             }
@@ -2023,21 +2395,27 @@ pub async fn lt_renpy_tl_start(
             .await
             .unwrap_or_default();
 
-            let mut todo: Vec<(String, String, Vec<String>)> = Vec::new();
+            let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
                 let tm_guard = shared_tm.lock().unwrap();
-                for s in &strings {
+                for item in &items {
+                    let s = &item.t;
+                    let gender = speaker_gender(&item.w);
                     if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
                         ru_map.insert(s.clone(), gl_hit.to_string());
                         cached_count += 1;
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;
                     } else if let Some(hit) = tm_guard.get(s) {
-                        ru_map.insert(s.clone(), hit.clone());
+                        let fixed = if gender == 'F' { fix_female_first_person(hit) } else { hit.clone() };
+                        ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else if let Some(name_hit) = name_dict_lookup(s) {
                         ru_map.insert(s.clone(), name_hit);
+                        cached_count += 1;
+                    } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial) {
+                        ru_map.insert(s.clone(), phrase_hit);
                         cached_count += 1;
                     } else if let Some(base_hit) = base_dict_lookup(s) {
                         ru_map.insert(s.clone(), postprocess_ru(s, &base_hit, cfg.colloquial));
@@ -2045,12 +2423,19 @@ pub async fn lt_renpy_tl_start(
                     } else {
                         let (mut shielded, mut tokens) = shield_text(s);
                         shielded = shield_glossary(&shielded, &mut tokens, &glossary);
-                        todo.push((s.clone(), shielded, tokens));
+                        todo.push(TodoItem {
+                            orig: s.clone(),
+                            shielded,
+                            tokens,
+                            who: item.w.clone(),
+                            kind: item.k.clone(),
+                            gender,
+                        });
                     }
                 }
             }
             if cfg.auto_glossary {
-                all_strings_for_gl.extend(strings);
+                all_strings_for_gl.extend(items.into_iter().map(|it| it.t));
             }
 
             tracker_bg.cached.fetch_add(cached_count, Ordering::Relaxed);
@@ -2064,7 +2449,8 @@ pub async fn lt_renpy_tl_start(
                 continue;
             }
 
-            let batches = build_batches(todo);
+            let batch_limit = if cfg.engine == "custom" { 20 } else { MAX_BATCH_ITEMS };
+            let batches = build_batches(todo, batch_limit);
             let shared_ru = Arc::new(Mutex::new(ru_map));
             let batches_done = Arc::new(AtomicUsize::new(0));
             let sem = Arc::new(tokio::sync::Semaphore::new(cfg.workers));
@@ -2090,16 +2476,38 @@ pub async fn lt_renpy_tl_start(
                     if tracker_c.cancel.load(Ordering::Relaxed) {
                         return;
                     }
-                    let shielded_lines: Vec<String> = batch.iter().map(|(_, sh, _)| sh.clone()).collect();
-                    match translate_batch_with_retry(&client_c, &shielded_lines, &cfg_c, bidx, &tracker_c.cancel).await {
+                    let shielded_lines: Vec<String> = batch.iter().map(|it| it.shielded.clone()).collect();
+                    let ctx_slice = if cfg_c.engine == "custom" { Some(batch.as_slice()) } else { None };
+                    match translate_batch_ctx_with_retry(&client_c, &shielded_lines, ctx_slice, &cfg_c, bidx, &tracker_c.cancel).await {
                         Ok(translated_lines) => {
                             let count = batch.len();
+                            let mut finals: Vec<(String, String)> = Vec::with_capacity(count);
+                            for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
+                                let mut candidate = unshield_text(&tr, &it.tokens, &it.orig);
+                                if translation_is_suspect(&it.orig, &candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
+                                    let single = [it.shielded.clone()];
+                                    if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 1).await {
+                                        if let Some(first) = retried.into_iter().next() {
+                                            let alt = unshield_text(&first, &it.tokens, &it.orig);
+                                            if !translation_is_suspect(&it.orig, &alt) {
+                                                candidate = alt;
+                                            }
+                                        }
+                                    }
+                                }
+                                let mut polished = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
+                                if it.gender == 'F' {
+                                    polished = fix_female_first_person(&polished);
+                                }
+                                if cfg_c.colloquial {
+                                    polished = fix_intimate_ty(&polished);
+                                }
+                                finals.push((it.orig, polished));
+                            }
                             {
                                 let mut rm = ru_c.lock().unwrap();
                                 let mut tm = tm_c.lock().unwrap();
-                                for ((orig, _, tokens), tr) in batch.into_iter().zip(translated_lines.into_iter()) {
-                                    let restored = unshield_text(&tr, &tokens, &orig);
-                                    let polished = postprocess_ru(&orig, &restored, cfg_c.colloquial);
+                                for (orig, polished) in finals {
                                     tm.insert(orig.clone(), polished.clone());
                                     rm.insert(orig, polished);
                                 }
