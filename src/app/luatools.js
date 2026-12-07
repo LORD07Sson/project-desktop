@@ -311,6 +311,15 @@ function attachGlobal(body) {
     const active = dlQueue.items.find(i => i._url === url);
     if (active) { active.progress = percent; if (currentPage === "downloads") renderPage("downloads"); }
   });
+  listen("renpy-tl-progress", ev => {
+    const p = ev.payload || {};
+    if (p.key && p.state) {
+      renpyTlProgress.set(p.key, p.state);
+      for (const fn of renpyTlListeners) {
+        try { fn(p.key, p.state); } catch { }
+      }
+    }
+  });
   body.addEventListener("click", e => {
     const link = e.target.closest('a[target="_blank"][href^="http"]');
     if (link) { e.preventDefault(); openExternal(link.href).catch(err => toast(errMsg(err), "error")); return; }
@@ -2080,9 +2089,15 @@ async function renderLibrary(el) {
   let filter = "";
   let onlyLua = false;
   let manual = [];
-  try { manual = await invoke("lt_renpy_manual_list"); } catch { }
+  const manualTl = new Map();
+  const loadManualTl = async () => {
+    await Promise.all(manual.filter(m => m.exists).map(async m => {
+      try { manualTl.set(m.path, await invoke("lt_renpy_tl_state", { path: m.path })); } catch { }
+    }));
+  };
+  try { manual = await invoke("lt_renpy_manual_list"); await loadManualTl(); } catch { }
   const reloadManual = async () => {
-    try { manual = await invoke("lt_renpy_manual_list"); } catch { }
+    try { manual = await invoke("lt_renpy_manual_list"); await loadManualTl(); } catch { }
     if (currentPage === "library") draw();
   };
   const manualHtml = () => `<section class="lt-gd-sec" id="lt-lib-manual">
@@ -2090,15 +2105,29 @@ async function renderLibrary(el) {
         <h3 class="lt-strip-title">Ren'Py-игры вне Steam</h3>
         <button class="lt-btn lt-btn-sm" id="lt-manual-add" title="Выберите папку игры, где лежат папки renpy и game">Добавить папку…</button>
       </div>
-      <p class="lt-muted">Подсказки к выборам для игр из архивов, itch.io и других мест: выберите папку игры, и мод поставится туда сам.</p>
-      ${manual.length ? `<div class="lt-dl-block">${manual.map((m, i) => `<div class="lt-dl-card">
+      <p class="lt-muted">Подсказки к выборам и автоперевод (EN → RU) для игр из архивов, itch.io и других мест: выберите папку игры, и моды поставятся туда сами.</p>
+      ${manual.length ? `<div class="lt-dl-block">${manual.map((m, i) => {
+        const tl = manualTl.get(m.path);
+        const pct = tl?.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
+        const tlLabel = tl?.running
+          ? (tl.phase === "extracting" ? "извлечение…" : `перевод ${tl.translated}/${tl.total} (${pct}%)`)
+          : tl?.total
+            ? `перевод ${tl.translated}/${tl.total} (${pct}%)${tl.enabled ? "" : " · выкл"}`
+            : "";
+        return `<div class="lt-dl-card lt-manual-tl">
           <div class="lt-dl-main">
             <div class="lt-dl-title">${esc(m.name)}</div>
-            <div class="lt-dl-sub lt-muted" title="${esc(m.path)}">${esc(m.path)}${m.version ? ` · Ren'Py ${esc(m.version)}` : ""} · ${!m.exists ? '<span class="lt-err">папка не найдена</span>' : m.enabled ? '<span class="lt-ok">подсказки включены</span>' : "выключены"}</div>
+            <div class="lt-dl-sub lt-muted" title="${esc(m.path)}">${esc(m.path)}${m.version ? ` · Ren'Py ${esc(m.version)}` : ""} · ${!m.exists ? '<span class="lt-err">папка не найдена</span>' : m.enabled ? '<span class="lt-ok">подсказки вкл</span>' : "подсказки выкл"}${tlLabel ? ` · <span class="${tl?.running ? "lt-warn" : tl?.enabled ? "lt-ok" : ""}">${esc(tlLabel)}</span>` : ""}</div>
           </div>
-          ${m.exists ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="toggle" data-i="${i}">${m.enabled ? "Выключить" : "Включить"}</button>` : ""}
+          ${m.exists ? (tl?.running
+            ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-cancel" data-i="${i}">Пауза</button>`
+            : `<button class="lt-btn lt-btn-sm lt-btn-accent" data-manual="tl-start" data-i="${i}">${tl?.total && tl.translated < tl.total ? "Продолжить RU" : "Перевести RU"}</button>`) : ""}
+          ${m.exists && tl?.total && !tl.running ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-toggle" data-i="${i}">${tl.enabled ? "RU выкл" : "RU вкл"}</button>` : ""}
+          ${m.exists ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="toggle" data-i="${i}">${m.enabled ? "Подсказки выкл" : "Подсказки вкл"}</button>` : ""}
           <button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="remove" data-i="${i}" title="Убрать из списка (мод из игры удалится)">${UI_ICONS.trash}</button>
-        </div>`).join("")}</div>` : ""}
+          ${tl?.running ? `<div class="lt-tl-bar"><div class="lt-tl-fill" style="width:${pct}%"></div></div>` : ""}
+        </div>`;
+      }).join("")}</div>` : ""}
     </section>`;
   const bindManual = () => {
     el.querySelector("#lt-manual-add")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
@@ -2111,10 +2140,22 @@ async function renderLibrary(el) {
       const m = manual[Number(b.dataset.i)];
       if (!m) return;
       try {
-        if (b.dataset.manual === "remove") {
+        const act = b.dataset.manual;
+        if (act === "remove") {
           if (!await confirmAction(`Убрать «${m.name}» из списка? Мод подсказок из игры удалится.`)) return;
           await invoke("lt_renpy_manual_remove", { path: m.path });
           toast("Папка убрана", "ok");
+        } else if (act === "tl-start") {
+          const st = await invoke("lt_renpy_tl_start", { path: m.path });
+          manualTl.set(m.path, st);
+          toast(`Перевод «${m.name}» запущен`, "info");
+        } else if (act === "tl-cancel") {
+          await invoke("lt_renpy_tl_cancel", { path: m.path });
+          toast("Перевод поставлен на паузу", "info");
+        } else if (act === "tl-toggle") {
+          const cur = manualTl.get(m.path);
+          await invoke("lt_renpy_tl_set", { path: m.path, enable: !cur?.enabled });
+          toast(cur?.enabled ? "Перевод выключен" : "Перевод включён", "ok");
         } else {
           await invoke("lt_renpy_manual_set", { path: m.path, enable: !m.enabled });
           toast(m.enabled ? "Подсказки выключены" : "Подсказки включены — перезапустите игру", "ok");
@@ -2123,6 +2164,17 @@ async function renderLibrary(el) {
       } catch (err) { toast(errMsg(err), "error"); }
     })));
   };
+  let manualTlTimer = null;
+  const onManualTl = (key, st) => {
+    if (currentPage !== "library" || !el.isConnected) { renpyTlListeners.delete(onManualTl); return; }
+    const hit = manual.find(m => key.startsWith(m.path.toLowerCase()));
+    if (!hit) return;
+    manualTl.set(hit.path, st);
+    if (!manualTlTimer) {
+      manualTlTimer = setTimeout(() => { manualTlTimer = null; if (currentPage === "library" && el.isConnected) draw(); }, 250);
+    }
+  };
+  renpyTlListeners.add(onManualTl);
   const draw = () => {
     const q = filter.toLowerCase();
     const list = games.filter(g => (!onlyLua || g.has_lua) && (!q || String(g.app_id).includes(q) || String(g.name).toLowerCase().includes(q)));
@@ -3154,6 +3206,159 @@ function promptName(title, value = "") {
 });
 }
 
+const renpyTlProgress = new Map();
+const renpyTlListeners = new Set();
+
+function fmtTlEta(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  if (s < 60) return `${s}с`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  if (m < 60) return `${m}м ${r}с`;
+  return `${Math.floor(m / 60)}ч ${m % 60}м`;
+}
+
+async function renderRenpyTlCard(box, appId) {
+  if (!box || !box.isConnected) return;
+  let tl;
+  let cfg;
+  try {
+    [tl, cfg] = await Promise.all([
+      invoke("lt_renpy_tl_state", { appId }),
+      invoke("lt_renpy_tl_config_get"),
+    ]);
+  } catch { return; }
+  if (!box.isConnected) return;
+  let cfgOpen = false;
+  const drawTl = () => {
+    if (!box.isConnected) return;
+    const pct = tl.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
+    const statusLine = tl.running
+      ? (tl.phase === "extracting"
+        ? '<span class="lt-warn">Читаю английские скрипты игры…</span>'
+        : `<span class="lt-warn">Перевожу: ${tl.translated.toLocaleString("ru-RU")} / ${tl.total.toLocaleString("ru-RU")} (${pct}%)</span>`)
+      : tl.error
+        ? `<span class="lt-err">${esc(tl.error)}</span>`
+        : tl.total > 0
+          ? `<span class="${tl.enabled ? "lt-ok" : "lt-muted"}">${tl.enabled ? "Перевод включён" : "Перевод выключен"} · ${tl.translated.toLocaleString("ru-RU")} из ${tl.total.toLocaleString("ru-RU")} строк (${pct}%)</span>`
+          : "Словарь ещё не создан";
+    const metaParts = [];
+    if (tl.running && tl.speed > 0.1) metaParts.push(`${Math.round(tl.speed)} строк/с`);
+    if (tl.running && tl.eta_sec > 0) metaParts.push(`осталось ~${fmtTlEta(tl.eta_sec)}`);
+    if (tl.cached > 0 && tl.running) metaParts.push(`из кэша: ${tl.cached.toLocaleString("ru-RU")}`);
+    if (tl.failed > 0) metaParts.push(`ошибок: ${tl.failed}`);
+    const startLabel = tl.total > 0 && tl.translated < tl.total ? "Продолжить перевод" : tl.total > 0 ? "Перевести заново" : "Перевести (EN → RU)";
+    box.innerHTML = `<div class="lt-mcard${tl.enabled && tl.translated > 0 ? " is-active" : ""}">
+      <div class="lt-mcard-main">
+        <div class="lt-mcard-title"><strong>Автоперевод Ren'Py (EN → RU)</strong>${tl.enabled && tl.translated > 0 ? '<span class="lt-badge2 is-ok">RU</span>' : ""}</div>
+        <p class="lt-mcard-desc">Читает диалоги, выборы и интерфейс из игры, сохраняет теги <code>{...}</code> и переменные <code>[...]</code>, переводит батчами с общей памятью переводов между играми.</p>
+        <div class="lt-hint-keys">
+          <span><kbd>F9</kbd> переключить перевод в игре · <kbd>F8</kbd> шрифт и обновление словаря на лету</span>
+        </div>
+        <div class="lt-mcard-status">${statusLine}</div>
+        ${tl.running || (tl.total > 0 && tl.translated < tl.total) ? `<div class="lt-tl-bar"><div class="lt-tl-fill" style="width:${pct}%"></div></div>` : ""}
+        ${metaParts.length ? `<div class="lt-tl-meta">${metaParts.map(p => `<span>${esc(p)}</span>`).join("")}</div>` : ""}
+        ${cfgOpen ? `<div class="lt-tl-cfg">
+          <div class="lt-tl-cfg-row">
+            <label>Движок
+              <select id="lt-tl-engine">
+                <option value="auto"${cfg.engine !== "custom" ? " selected" : ""}>Авто (быстрые батчи)</option>
+                <option value="custom"${cfg.engine === "custom" ? " selected" : ""}>Свой LLM (OpenAI / Ollama)</option>
+              </select>
+            </label>
+            <label>Потоки
+              <select id="lt-tl-workers">
+                ${[4, 8, 12, 16].map(w => `<option value="${w}"${cfg.workers === w ? " selected" : ""}>${w}</option>`).join("")}
+              </select>
+            </label>
+          </div>
+          <div class="lt-tl-cfg-row" id="lt-tl-custom-row"${cfg.engine === "custom" ? "" : " hidden"}>
+            <input type="text" id="lt-tl-url" placeholder="http://127.0.0.1:11434/v1/chat/completions" value="${esc(cfg.custom_url || "")}">
+            <input type="text" id="lt-tl-model" placeholder="Модель (qwen2.5, gpt-4o-mini…)" value="${esc(cfg.custom_model || "")}">
+            <input type="password" id="lt-tl-key" placeholder="API ключ (опц.)" value="${esc(cfg.custom_key || "")}">
+          </div>
+          <div class="lt-tl-cfg-row">
+            <button class="lt-btn lt-btn-sm" id="lt-tl-cfg-save">Сохранить настройки</button>
+          </div>
+        </div>` : ""}
+      </div>
+      <div class="lt-row-gap">
+        ${tl.running
+          ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cancel">Пауза</button>`
+          : `<button class="lt-btn lt-btn-accent" id="lt-tl-start">${startLabel}</button>`}
+        ${!tl.running && tl.total > 0 ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-toggle">${tl.enabled ? "Выключить" : "Включить"}</button>` : ""}
+        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cfg-btn" title="Настройки движка и потоков">Настройки</button>` : ""}
+        ${!tl.running && tl.total > 0 ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-tl-clear" title="Удалить словарь перевода этой игры">${UI_ICONS.trash}</button>` : ""}
+      </div>
+    </div>`;
+    box.querySelector("#lt-tl-start")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        const reextract = tl.total > 0 && tl.translated >= tl.total;
+        tl = await invoke("lt_renpy_tl_start", { appId, reextract });
+        drawTl();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    box.querySelector("#lt-tl-cancel")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        await invoke("lt_renpy_tl_cancel", { appId });
+        toast("Перевод поставлен на паузу — прогресс сохранён", "info");
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    box.querySelector("#lt-tl-toggle")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        await invoke("lt_renpy_tl_set", { appId, enable: !tl.enabled });
+        tl = await invoke("lt_renpy_tl_state", { appId });
+        toast(tl.enabled ? "Перевод включён — перезапустите игру или нажмите F9" : "Перевод выключен", "ok");
+        drawTl();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    box.querySelector("#lt-tl-clear")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      if (!await confirmAction("Удалить файлы перевода из этой игры? Общая память переводов сохранится.")) return;
+      try {
+        await invoke("lt_renpy_tl_clear", { appId });
+        tl = await invoke("lt_renpy_tl_state", { appId });
+        toast("Перевод удалён из игры", "ok");
+        drawTl();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    box.querySelector("#lt-tl-cfg-btn")?.addEventListener("click", () => { cfgOpen = !cfgOpen; drawTl(); });
+    box.querySelector("#lt-tl-engine")?.addEventListener("change", e => {
+      const row = box.querySelector("#lt-tl-custom-row");
+      if (row) row.hidden = e.target.value !== "custom";
+    });
+    box.querySelector("#lt-tl-cfg-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        cfg = {
+          engine: box.querySelector("#lt-tl-engine")?.value || "auto",
+          workers: Number(box.querySelector("#lt-tl-workers")?.value || 8),
+          custom_url: box.querySelector("#lt-tl-url")?.value?.trim() || "",
+          custom_model: box.querySelector("#lt-tl-model")?.value?.trim() || "",
+          custom_key: box.querySelector("#lt-tl-key")?.value?.trim() || "",
+        };
+        await invoke("lt_renpy_tl_config_set", { config: cfg });
+        cfgOpen = false;
+        toast("Настройки перевода сохранены", "ok");
+        drawTl();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+  };
+  drawTl();
+  let lastDraw = 0;
+  const onProgress = (_key, nextState) => {
+    if (!box.isConnected) { renpyTlListeners.delete(onProgress); return; }
+    const now = Date.now();
+    if (!nextState.running || now - lastDraw > 200) {
+      lastDraw = now;
+      invoke("lt_renpy_tl_state", { appId }).then(fresh => {
+        if (!box.isConnected) return;
+        tl = fresh;
+        drawTl();
+      }).catch(() => { });
+    }
+  };
+  renpyTlListeners.add(onProgress);
+}
+
 async function renderRenpyHints(sec, appId) {
   if (!sec) return;
   let st;
@@ -3191,7 +3396,9 @@ async function renderRenpyHints(sec, appId) {
         ${st.enabled ? `<button class="lt-btn" id="lt-renpy-run">▶ Запустить</button>` : ""}
         <button class="lt-btn lt-btn-ghost" id="lt-renpy-toggle"${!st.supported && !st.enabled ? " disabled" : ""}>${st.enabled ? "Выключить" : "Включить"}</button>
       </div>
-    </div>`;
+    </div>
+    <div id="lt-renpy-tl-slot"></div>`;
+  renderRenpyTlCard(sec.querySelector("#lt-renpy-tl-slot"), appId);
   sec.querySelector("#lt-renpy-run")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
     try { await invoke("lt_launch_game", { appId, args: "" }); toast("Запуск через Steam…", "ok"); }
     catch (err) { toast(errMsg(err), "error"); }

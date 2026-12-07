@@ -3710,3 +3710,19 @@ screen pd_tab_settings():
             use pd_toggle_row("pd_where_off", "Отмечать новые сцены", "Mark new scenes", True, "Значок «!» на кнопках и «новое» у вариантов ответа, за которыми то, что вы не видели", "A «!» badge on buttons and «new» on choices that lead to something you have not seen")
             use pd_toggle_row("pd_where_panel", "Короткий список новых сцен поверх игры", "Short list of new scenes over the game")
             use pd_toggle_row("pd_stats_panel", "Параметры поверх игры", "Stats over the game")
+            if getattr(store, "_pd_tl_installed", False):
+                $ pd_tl_tr, pd_tl_ex = store._pd_tl_stats()
+                $ pd_tl_on = not bool(getattr(persistent, "pd_tl_off", False))
+                $ pd_tl_cyr = not bool(getattr(persistent, "pd_tl_keep_font", False))
+                frame:
+                    style "pd_card"
+                    xfill True
+                    padding (14, 10)
+                    vbox:
+                        spacing 8
+                        hbox:
+                            spacing 10
+                            text (_pd_ui("Перевод (EN → RU): %d / %d", "Translation (EN → RU): %d / %d") % (pd_tl_tr, pd_tl_ex)) style "pd_head" size 15 yalign 0.5
+                            textbutton (_pd_ui("Выкл (F9)", "Off (F9)") if pd_tl_on else _pd_ui("Вкл (F9)", "On (F9)")) style "pd_button" action Function(store._pd_tl_toggle) selected pd_tl_on
+                            textbutton (_pd_ui("Шрифт: DejaVuSans", "Font: DejaVuSans") if pd_tl_cyr else _pd_ui("Шрифт игры", "Game font")) style "pd_button" action Function(store._pd_tl_toggle_font) selected pd_tl_cyr
+                            textbutton _pd_ui("Обновить словарь", "Reload dict") style "pd_button" action Function(store._pd_tl_reload)

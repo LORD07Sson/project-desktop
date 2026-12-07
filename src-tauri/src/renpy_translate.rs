@@ -1,0 +1,1086 @@
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+const RENPY_TL_MOD: &str = include_str!("renpy_translate.rpy");
+const RENPY_TL_FILE: &str = "zz_pd_translate.rpy";
+const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
+const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
+const RENPY_TL_RU: &str = "zz_pd_translate.ru.json";
+const RENPY_TL_EXTRACT: &str = "zz_pd_translate.extract";
+
+const MAX_BATCH_ITEMS: usize = 45;
+const MAX_BATCH_BYTES: usize = 4200;
+const DEFAULT_WORKERS: usize = 8;
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct RenpyTlConfig {
+    pub engine: String,
+    pub custom_url: String,
+    pub custom_model: String,
+    pub custom_key: String,
+    pub workers: usize,
+}
+
+#[derive(Clone, Serialize)]
+pub struct RenpyTlState {
+    pub enabled: bool,
+    pub running: bool,
+    pub phase: String,
+    pub total: usize,
+    pub translated: usize,
+    pub cached: usize,
+    pub failed: usize,
+    pub speed: f32,
+    pub eta_sec: u64,
+    pub error: Option<String>,
+}
+
+struct JobTracker {
+    cancel: AtomicBool,
+    running: AtomicBool,
+    total: AtomicUsize,
+    translated: AtomicUsize,
+    cached: AtomicUsize,
+    failed: AtomicUsize,
+    newly_done: AtomicUsize,
+    started_at: Mutex<Instant>,
+    phase: Mutex<String>,
+    error: Mutex<Option<String>>,
+}
+
+impl JobTracker {
+    fn new() -> Self {
+        Self {
+            cancel: AtomicBool::new(false),
+            running: AtomicBool::new(false),
+            total: AtomicUsize::new(0),
+            translated: AtomicUsize::new(0),
+            cached: AtomicUsize::new(0),
+            failed: AtomicUsize::new(0),
+            newly_done: AtomicUsize::new(0),
+            started_at: Mutex::new(Instant::now()),
+            phase: Mutex::new("idle".to_string()),
+            error: Mutex::new(None),
+        }
+    }
+
+    fn snapshot(&self, enabled: bool) -> RenpyTlState {
+        let total = self.total.load(Ordering::Relaxed);
+        let translated = self.translated.load(Ordering::Relaxed);
+        let cached = self.cached.load(Ordering::Relaxed);
+        let failed = self.failed.load(Ordering::Relaxed);
+        let newly_done = self.newly_done.load(Ordering::Relaxed);
+        let running = self.running.load(Ordering::Relaxed);
+        let elapsed = self
+            .started_at
+            .lock()
+            .map(|t| t.elapsed().as_secs_f32())
+            .unwrap_or(0.0);
+        let speed = if running && elapsed > 0.5 && newly_done > 0 {
+            newly_done as f32 / elapsed
+        } else {
+            0.0
+        };
+        let remaining = total.saturating_sub(translated + failed);
+        let eta_sec = if running && speed > 0.1 {
+            (remaining as f32 / speed).ceil() as u64
+        } else {
+            0
+        };
+        RenpyTlState {
+            enabled,
+            running,
+            phase: self.phase.lock().map(|p| p.clone()).unwrap_or_else(|_| "idle".into()),
+            total,
+            translated,
+            cached,
+            failed,
+            speed,
+            eta_sec,
+            error: self.error.lock().ok().and_then(|e| e.clone()),
+        }
+    }
+}
+
+fn jobs_map() -> &'static Mutex<HashMap<String, Arc<JobTracker>>> {
+    static JOBS: OnceLock<Mutex<HashMap<String, Arc<JobTracker>>>> = OnceLock::new();
+    JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn job_key(game: &Path) -> String {
+    game.to_string_lossy().to_lowercase()
+}
+
+fn renpy_tl_mod_body() -> String {
+    RENPY_TL_MOD.replace("\r\n", "\n")
+}
+
+fn tm_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_memory.json"))
+}
+
+fn config_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_config.json"))
+}
+
+fn load_config(app: &AppHandle) -> RenpyTlConfig {
+    let mut cfg = config_path(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<RenpyTlConfig>(&s).ok())
+        .unwrap_or_default();
+    if cfg.engine.is_empty() {
+        cfg.engine = "auto".into();
+    }
+    if cfg.workers == 0 {
+        cfg.workers = DEFAULT_WORKERS;
+    }
+    cfg.workers = cfg.workers.clamp(1, 16);
+    cfg
+}
+
+fn save_config(app: &AppHandle, cfg: &RenpyTlConfig) -> Result<(), String> {
+    let p = config_path(app).ok_or("Нет папки данных приложения")?;
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let body = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    std::fs::write(p, body).map_err(|e| e.to_string())
+}
+
+fn read_json_map(path: &Path) -> HashMap<String, String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write_json_atomic<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("json.tmp");
+    let body = serde_json::to_string(val).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(path);
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+fn resolve_game_dir(app: &AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<PathBuf, String> {
+    if let Some(id) = app_id {
+        return crate::luatools::renpy_game_dir(id)
+            .ok_or_else(|| "Это не Ren'Py-игра или она не установлена".to_string());
+    }
+    if let Some(p) = path {
+        let root = crate::luatools::renpy_manual_known(app, &p)?;
+        return crate::luatools::renpy_root_game(&root)
+            .ok_or_else(|| "Папка игры не найдена".to_string());
+    }
+    Err("Не указана игра".into())
+}
+
+fn ensure_mod_installed(game: &Path) -> Result<(), String> {
+    let mod_path = game.join(RENPY_TL_FILE);
+    let body = renpy_tl_mod_body();
+    let needs_write = match std::fs::read_to_string(&mod_path) {
+        Ok(cur) => cur != body,
+        Err(_) => true,
+    };
+    if needs_write {
+        let _ = std::fs::remove_file(mod_path.with_extension("rpyc"));
+        std::fs::write(&mod_path, body).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn find_game_exe(root: &Path) -> Option<PathBuf> {
+    let mut exes: Vec<PathBuf> = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.eq_ignore_ascii_case("exe"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    exes.sort_by_key(|p| {
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let bad = name.contains("unins")
+            || name.contains("crash")
+            || name.contains("setup")
+            || name.contains("python")
+            || name.contains("zsync")
+            || name.ends_with("-32.exe");
+        (bad, name.len())
+    });
+    exes.into_iter().next()
+}
+
+fn run_game_init_extract(game: &Path) -> Result<(), String> {
+    let root = game.parent().ok_or("Не найдена корневая папка игры")?;
+    let Some(exe) = find_game_exe(root) else {
+        return Ok(());
+    };
+    let _ = std::fs::write(game.join(RENPY_TL_EXTRACT), "1");
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.args([".", "quit"]).current_dir(root);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(_) => return Ok(()),
+    };
+    let deadline = Instant::now() + Duration::from_secs(45);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = std::fs::remove_file(game.join(RENPY_TL_EXTRACT));
+    Ok(())
+}
+
+fn is_translatable_line(s: &str) -> bool {
+    let st = s.trim();
+    if st.is_empty() || st.len() > 4000 {
+        return false;
+    }
+    if st.chars().any(|c| ('А'..='я').contains(&c) || c == 'Ё' || c == 'ё') {
+        return false;
+    }
+    let lower = st.to_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with('#')
+        || lower.starts_with("images/")
+        || lower.starts_with("audio/")
+        || lower.starts_with("gui/")
+        || lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".webp")
+        || lower.ends_with(".ogg")
+        || lower.ends_with(".mp3")
+        || lower.ends_with(".wav")
+        || lower.ends_with(".ttf")
+        || lower.ends_with(".otf")
+        || lower.ends_with(".rpy")
+    {
+        return false;
+    }
+    let (shielded, _) = shield_text(st);
+    let mut has_latin = false;
+    let mut plain_chars = 0usize;
+    let mut chars = shielded.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '⟦' {
+            while let Some(n) = chars.next() {
+                if n == '⟧' {
+                    break;
+                }
+            }
+            continue;
+        }
+        if c.is_ascii_alphabetic() {
+            has_latin = true;
+        }
+        if !c.is_whitespace() {
+            plain_chars += 1;
+        }
+    }
+    if !has_latin || plain_chars < 2 {
+        return false;
+    }
+    if !st.contains(' ') && st.contains('_') && st.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    true
+}
+
+fn collect_rpy_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if p.is_dir() {
+            if name == "tl" || name == "cache" || name == "saves" {
+                continue;
+            }
+            collect_rpy_files(&p, out);
+        } else if name.ends_with(".rpy") && !name.starts_with("zz_pd_") {
+            out.push(p);
+        }
+    }
+}
+
+fn fallback_extract_from_rpy(game: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    collect_rpy_files(game, &mut files);
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for file in files {
+        let Ok(content) = std::fs::read_to_string(&file) else { continue };
+        for raw_line in content.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with("image ") || line.starts_with("play ") || line.starts_with("scene ") || line.starts_with("show ") {
+                continue;
+            }
+            let bytes = line.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if bytes[i] == b'"' {
+                    let mut s = String::new();
+                    i += 1;
+                    while i < bytes.len() {
+                        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                            match bytes[i + 1] {
+                                b'n' => s.push('\n'),
+                                b't' => s.push('\t'),
+                                b'"' => s.push('"'),
+                                b'\\' => s.push('\\'),
+                                other => {
+                                    s.push('\\');
+                                    s.push(other as char);
+                                }
+                            }
+                            i += 2;
+                        } else if bytes[i] == b'"' {
+                            i += 1;
+                            break;
+                        } else {
+                            let ch = line[i..].chars().next().unwrap();
+                            s.push(ch);
+                            i += ch.len_utf8();
+                        }
+                    }
+                    if is_translatable_line(&s) && seen.insert(s.clone()) {
+                        out.push(s);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+    out
+}
+
+#[derive(Deserialize, Serialize)]
+struct ExtractedStringsFile {
+    version: u32,
+    total: usize,
+    strings: Vec<String>,
+}
+
+fn load_extracted_strings(game: &Path) -> Vec<String> {
+    let p = game.join(RENPY_TL_STRINGS);
+    if let Ok(text) = std::fs::read_to_string(&p) {
+        if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
+            return parsed.strings;
+        }
+    }
+    Vec::new()
+}
+
+fn shield_text(src: &str) -> (String, Vec<String>) {
+    let mut out = String::with_capacity(src.len());
+    let mut tokens: Vec<String> = Vec::new();
+    let chars: Vec<char> = src.chars().collect();
+    let n = chars.len();
+    let mut i = 0;
+
+    while i < n {
+        let c = chars[i];
+        if c == '{' {
+            if i + 1 < n && chars[i + 1] == '{' {
+                let idx = tokens.len();
+                tokens.push("{{".into());
+                out.push_str(&format!("⟦{idx}⟧"));
+                i += 2;
+                continue;
+            }
+            let start = i;
+            let mut depth = 1usize;
+            i += 1;
+            while i < n && depth > 0 {
+                if chars[i] == '{' {
+                    depth += 1;
+                } else if chars[i] == '}' {
+                    depth -= 1;
+                }
+                i += 1;
+            }
+            if depth == 0 {
+                let tok: String = chars[start..i].iter().collect();
+                let idx = tokens.len();
+                tokens.push(tok);
+                out.push_str(&format!("⟦{idx}⟧"));
+                continue;
+            }
+            i = start + 1;
+            out.push(c);
+        } else if c == '[' {
+            if i + 1 < n && chars[i + 1] == '[' {
+                let idx = tokens.len();
+                tokens.push("[[".into());
+                out.push_str(&format!("⟦{idx}⟧"));
+                i += 2;
+                continue;
+            }
+            let start = i;
+            let mut depth = 1usize;
+            i += 1;
+            while i < n && depth > 0 {
+                if chars[i] == '[' {
+                    depth += 1;
+                } else if chars[i] == ']' {
+                    depth -= 1;
+                }
+                i += 1;
+            }
+            if depth == 0 {
+                let tok: String = chars[start..i].iter().collect();
+                let idx = tokens.len();
+                tokens.push(tok);
+                out.push_str(&format!("⟦{idx}⟧"));
+                continue;
+            }
+            i = start + 1;
+            out.push(c);
+        } else if c == '%' && i + 1 < n {
+            if chars[i + 1] == '%' {
+                let idx = tokens.len();
+                tokens.push("%%".into());
+                out.push_str(&format!("⟦{idx}⟧"));
+                i += 2;
+                continue;
+            }
+            if chars[i + 1] == '(' {
+                let start = i;
+                let mut j = i + 2;
+                while j < n && chars[j] != ')' {
+                    j += 1;
+                }
+                if j + 1 < n && chars[j] == ')' {
+                    j += 1;
+                    while j < n && (chars[j].is_ascii_digit() || matches!(chars[j], '.' | '+' | '-' | '#')) {
+                        j += 1;
+                    }
+                    if j < n && chars[j].is_ascii_alphabetic() {
+                        j += 1;
+                        let tok: String = chars[start..j].iter().collect();
+                        let idx = tokens.len();
+                        tokens.push(tok);
+                        out.push_str(&format!("⟦{idx}⟧"));
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+            out.push(c);
+            i += 1;
+        } else if c == '\n' {
+            let idx = tokens.len();
+            tokens.push("\n".into());
+            out.push_str(&format!(" ⟦{idx}⟧ "));
+            i += 1;
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    (out, tokens)
+}
+
+fn unshield_text(translated: &str, tokens: &[String], original: &str) -> String {
+    if tokens.is_empty() {
+        return translated.to_string();
+    }
+    let mut out = String::with_capacity(translated.len() + 32);
+    let mut restored = vec![false; tokens.len()];
+    let chars: Vec<char> = translated.chars().collect();
+    let n = chars.len();
+    let mut i = 0;
+
+    while i < n {
+        if chars[i] == '⟦' {
+            let mut j = i + 1;
+            let mut num = String::new();
+            while j < n && chars[j] != '⟧' && j < i + 12 {
+                if chars[j].is_ascii_digit() {
+                    num.push(chars[j]);
+                } else if !chars[j].is_whitespace() {
+                    break;
+                }
+                j += 1;
+            }
+            if j < n && chars[j] == '⟧' {
+                if let Ok(idx) = num.parse::<usize>() {
+                    if idx < tokens.len() {
+                        let tok = &tokens[idx];
+                        if tok == "\n" {
+                            if out.ends_with(' ') {
+                                out.pop();
+                            }
+                            out.push('\n');
+                            j += 1;
+                            if j < n && chars[j] == ' ' {
+                                j += 1;
+                            }
+                        } else {
+                            out.push_str(tok);
+                            j += 1;
+                        }
+                        restored[idx] = true;
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+
+    for (idx, ok) in restored.iter().enumerate() {
+        if !ok && (tokens[idx].starts_with('{') || tokens[idx].starts_with('[')) {
+            return original.to_string();
+        }
+    }
+    out
+}
+
+fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3 / 2);
+    for b in s.as_bytes() {
+        match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char);
+            }
+            b' ' => out.push('+'),
+            other => {
+                out.push('%');
+                const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                out.push(HEX[(other >> 4) as usize] as char);
+                out.push(HEX[(other & 0x0F) as usize] as char);
+            }
+        }
+    }
+    out
+}
+
+fn parse_google_t_response(val: &serde_json::Value) -> Option<Vec<String>> {
+    let arr = val.as_array()?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        if let Some(s) = item.as_str() {
+            out.push(s.to_string());
+        } else if let Some(pair) = item.as_array() {
+            if let Some(s) = pair.first().and_then(|v| v.as_str()) {
+                out.push(s.to_string());
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+async fn translate_batch_google(
+    client: &reqwest::Client,
+    lines: &[String],
+    endpoint_idx: usize,
+) -> Result<Vec<String>, String> {
+    let url = if endpoint_idx % 2 == 0 {
+        "https://translate.googleapis.com/translate_a/t?client=gtx&sl=en&tl=ru"
+    } else {
+        "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=ru"
+    };
+    let mut body = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            body.push('&');
+        }
+        body.push_str("q=");
+        body.push_str(&url_encode(line));
+    }
+    let resp = client
+        .post(url)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {}", status.as_u16()));
+    }
+    let val: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let parsed = parse_google_t_response(&val).ok_or_else(|| "Неверный формат ответа".to_string())?;
+    if parsed.len() != lines.len() {
+        return Err(format!("count mismatch {} != {}", parsed.len(), lines.len()));
+    }
+    Ok(parsed)
+}
+
+async fn translate_batch_openai(
+    client: &reqwest::Client,
+    lines: &[String],
+    cfg: &RenpyTlConfig,
+) -> Result<Vec<String>, String> {
+    let url = cfg.custom_url.trim();
+    if url.is_empty() {
+        return Err("Не указан URL модели".into());
+    }
+    let model = if cfg.custom_model.trim().is_empty() {
+        "gpt-4o-mini"
+    } else {
+        cfg.custom_model.trim()
+    };
+    let input_json = serde_json::to_string(lines).map_err(|e| e.to_string())?;
+    let prompt = format!(
+        "Translate this JSON array of English visual novel lines to natural Russian. Keep all ⟦0⟧, ⟦1⟧ tokens untouched. Return ONLY a valid JSON array of strings of the exact same length ({}).\n{}",
+        lines.len(),
+        input_json
+    );
+    let payload = serde_json::json!({
+        "model": model,
+        "temperature": 0.2,
+        "messages": [
+            {"role": "system", "content": "You are a professional English-to-Russian game localizer. Output strictly a JSON array of strings."},
+            {"role": "user", "content": prompt}
+        ]
+    });
+    let mut req = client.post(url).json(&payload);
+    if !cfg.custom_key.trim().is_empty() {
+        req = req.bearer_auth(cfg.custom_key.trim());
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("LLM HTTP {}", resp.status().as_u16()));
+    }
+    let val: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let content = val
+        .pointer("/choices/0/message/content")
+        .and_then(|v| v.as_str())
+        .ok_or("Пустой ответ LLM")?
+        .trim();
+    let trimmed = content
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim();
+    let parsed: Vec<String> = serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
+    if parsed.len() != lines.len() {
+        return Err(format!("LLM count mismatch {} != {}", parsed.len(), lines.len()));
+    }
+    Ok(parsed)
+}
+
+async fn translate_batch_with_retry(
+    client: &reqwest::Client,
+    lines: &[String],
+    cfg: &RenpyTlConfig,
+    seed: usize,
+    cancel: &AtomicBool,
+) -> Result<Vec<String>, String> {
+    let mut last_err = String::new();
+    for attempt in 0..4usize {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        let res = if cfg.engine == "custom" {
+            translate_batch_openai(client, lines, cfg).await
+        } else {
+            translate_batch_google(client, lines, seed + attempt).await
+        };
+        match res {
+            Ok(v) => return Ok(v),
+            Err(e) => {
+                last_err = e;
+                let wait = Duration::from_millis(800 * (1u64 << attempt.min(3)));
+                tokio::time::sleep(wait).await;
+            }
+        }
+    }
+    if lines.len() > 1 && !cancel.load(Ordering::Relaxed) {
+        let mid = lines.len() / 2;
+        let left = Box::pin(translate_batch_with_retry(client, &lines[..mid], cfg, seed, cancel)).await?;
+        let right = Box::pin(translate_batch_with_retry(client, &lines[mid..], cfg, seed + 1, cancel)).await?;
+        let mut combined = left;
+        combined.extend(right);
+        return Ok(combined);
+    }
+    Err(last_err)
+}
+
+fn build_batches(items: Vec<(String, String, Vec<String>)>) -> Vec<Vec<(String, String, Vec<String>)>> {
+    let mut batches = Vec::new();
+    let mut cur = Vec::new();
+    let mut bytes = 0usize;
+    for item in items {
+        let len = item.1.len();
+        if !cur.is_empty() && (cur.len() >= MAX_BATCH_ITEMS || bytes + len > MAX_BATCH_BYTES) {
+            batches.push(std::mem::take(&mut cur));
+            bytes = 0;
+        }
+        bytes += len;
+        cur.push(item);
+    }
+    if !cur.is_empty() {
+        batches.push(cur);
+    }
+    batches
+}
+
+fn emit_progress(app: &AppHandle, key: &str, state: &RenpyTlState) {
+    let _ = app.emit(
+        "renpy-tl-progress",
+        serde_json::json!({
+            "key": key,
+            "state": state,
+        }),
+    );
+}
+
+fn state_from_disk(game: &Path) -> RenpyTlState {
+    let enabled = game.join(RENPY_TL_FILE).exists();
+    let strings = load_extracted_strings(game);
+    let ru = read_json_map(&game.join(RENPY_TL_RU));
+    let total = strings.len();
+    let translated = if total > 0 {
+        strings.iter().filter(|s| ru.contains_key(*s)).count()
+    } else {
+        ru.len()
+    };
+    let phase = if total > 0 && translated >= total {
+        "done"
+    } else {
+        "idle"
+    };
+    RenpyTlState {
+        enabled,
+        running: false,
+        phase: phase.into(),
+        total,
+        translated,
+        cached: translated,
+        failed: 0,
+        speed: 0.0,
+        eta_sec: 0,
+        error: None,
+    }
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<RenpyTlState, String> {
+    let game = resolve_game_dir(&app, app_id, path)?;
+    let key = job_key(&game);
+    let enabled = game.join(RENPY_TL_FILE).exists();
+    if let Ok(map) = jobs_map().lock() {
+        if let Some(tracker) = map.get(&key) {
+            if tracker.running.load(Ordering::Relaxed) {
+                return Ok(tracker.snapshot(enabled));
+            }
+        }
+    }
+    Ok(state_from_disk(&game))
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_set(app: AppHandle, app_id: Option<u64>, path: Option<String>, enable: bool) -> Result<(), String> {
+    let game = resolve_game_dir(&app, app_id, path)?;
+    if enable {
+        return ensure_mod_installed(&game);
+    }
+    if let Ok(rd) = std::fs::read_dir(&game) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name == RENPY_TL_FILE || name == "zz_pd_translate.rpyc" {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<(), String> {
+    let game = resolve_game_dir(&app, app_id, path)?;
+    let key = job_key(&game);
+    if let Ok(map) = jobs_map().lock() {
+        if let Some(tracker) = map.get(&key) {
+            tracker.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(&game) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with(RENPY_TL_PREFIX) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_cancel(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<(), String> {
+    let game = resolve_game_dir(&app, app_id, path)?;
+    let key = job_key(&game);
+    if let Ok(map) = jobs_map().lock() {
+        if let Some(tracker) = map.get(&key) {
+            tracker.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_config_get(app: AppHandle) -> RenpyTlConfig {
+    load_config(&app)
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_config_set(app: AppHandle, config: RenpyTlConfig) -> Result<(), String> {
+    save_config(&app, &config)
+}
+
+#[tauri::command]
+pub async fn lt_renpy_tl_start(
+    app: AppHandle,
+    app_id: Option<u64>,
+    path: Option<String>,
+    reextract: Option<bool>,
+) -> Result<RenpyTlState, String> {
+    let game = resolve_game_dir(&app, app_id, path)?;
+    ensure_mod_installed(&game)?;
+    let key = job_key(&game);
+    let tracker = {
+        let mut map = jobs_map().lock().map_err(|_| "lock poisoned")?;
+        if let Some(existing) = map.get(&key) {
+            if existing.running.load(Ordering::Relaxed) {
+                return Ok(existing.snapshot(true));
+            }
+        }
+        let t = Arc::new(JobTracker::new());
+        t.running.store(true, Ordering::Relaxed);
+        *t.phase.lock().unwrap() = "extracting".into();
+        map.insert(key.clone(), t.clone());
+        t
+    };
+
+    let initial = tracker.snapshot(true);
+    emit_progress(&app, &key, &initial);
+
+    let cfg = load_config(&app);
+    let force_extract = reextract.unwrap_or(false);
+    let app_bg = app.clone();
+    let game_bg = game.clone();
+    let key_bg = key.clone();
+    let tracker_bg = tracker.clone();
+
+    tauri::async_runtime::spawn(async move {
+        let strings = tauri::async_runtime::spawn_blocking({
+            let g = game_bg.clone();
+            move || -> Result<Vec<String>, String> {
+                let mut existing = if force_extract { Vec::new() } else { load_extracted_strings(&g) };
+                if existing.is_empty() {
+                    let _ = run_game_init_extract(&g);
+                    existing = load_extracted_strings(&g);
+                }
+                if existing.is_empty() {
+                    existing = fallback_extract_from_rpy(&g);
+                    if !existing.is_empty() {
+                        let file_data = ExtractedStringsFile {
+                            version: 1,
+                            total: existing.len(),
+                            strings: existing.clone(),
+                        };
+                        let _ = write_json_atomic(&g.join(RENPY_TL_STRINGS), &file_data);
+                    }
+                }
+                Ok(existing)
+            }
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+
+        let strings = match strings {
+            Ok(v) if !v.is_empty() => v,
+            Ok(_) => {
+                *tracker_bg.phase.lock().unwrap() = "error".into();
+                *tracker_bg.error.lock().unwrap() = Some("Не удалось извлечь английские строки. Запустите игру один раз с включённым переводом и попробуйте снова.".into());
+                tracker_bg.running.store(false, Ordering::Relaxed);
+                emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+                return;
+            }
+            Err(e) => {
+                *tracker_bg.phase.lock().unwrap() = "error".into();
+                *tracker_bg.error.lock().unwrap() = Some(e);
+                tracker_bg.running.store(false, Ordering::Relaxed);
+                emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+                return;
+            }
+        };
+
+        let ru_path = game_bg.join(RENPY_TL_RU);
+        let tm_file = tm_path(&app_bg);
+        let (mut ru_map, tm_map) = tauri::async_runtime::spawn_blocking({
+            let rp = ru_path.clone();
+            let tp = tm_file.clone();
+            move || {
+                let ru = read_json_map(&rp);
+                let tm = tp.as_deref().map(read_json_map).unwrap_or_default();
+                (ru, tm)
+            }
+        })
+        .await
+        .unwrap_or_default();
+
+        let mut todo: Vec<(String, String, Vec<String>)> = Vec::new();
+        let mut cached_count = 0usize;
+        for s in &strings {
+            if ru_map.contains_key(s) {
+                cached_count += 1;
+            } else if let Some(hit) = tm_map.get(s) {
+                ru_map.insert(s.clone(), hit.clone());
+                cached_count += 1;
+            } else {
+                let (shielded, tokens) = shield_text(s);
+                todo.push((s.clone(), shielded, tokens));
+            }
+        }
+
+        tracker_bg.total.store(strings.len(), Ordering::Relaxed);
+        tracker_bg.cached.store(cached_count, Ordering::Relaxed);
+        tracker_bg.translated.store(cached_count, Ordering::Relaxed);
+        *tracker_bg.started_at.lock().unwrap() = Instant::now();
+        *tracker_bg.phase.lock().unwrap() = "translating".into();
+
+        if cached_count > 0 {
+            let _ = write_json_atomic(&ru_path, &ru_map);
+        }
+        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+
+        if todo.is_empty() {
+            *tracker_bg.phase.lock().unwrap() = "done".into();
+            tracker_bg.running.store(false, Ordering::Relaxed);
+            emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+            return;
+        }
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(25))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+
+        let batches = build_batches(todo);
+        let shared_ru = Arc::new(Mutex::new(ru_map));
+        let shared_tm = Arc::new(Mutex::new(tm_map));
+        let batches_done = Arc::new(AtomicUsize::new(0));
+        let sem = Arc::new(tokio::sync::Semaphore::new(cfg.workers));
+        let mut handles = Vec::with_capacity(batches.len());
+
+        for (bidx, batch) in batches.into_iter().enumerate() {
+            if tracker_bg.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let Ok(permit) = sem.clone().acquire_owned().await else { break };
+            let client_c = client.clone();
+            let cfg_c = cfg.clone();
+            let tracker_c = tracker_bg.clone();
+            let ru_c = shared_ru.clone();
+            let tm_c = shared_tm.clone();
+            let done_c = batches_done.clone();
+            let rp_c = ru_path.clone();
+            let app_c = app_bg.clone();
+            let key_c = key_bg.clone();
+
+            let h = tauri::async_runtime::spawn(async move {
+                let _permit = permit;
+                if tracker_c.cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let shielded_lines: Vec<String> = batch.iter().map(|(_, sh, _)| sh.clone()).collect();
+                match translate_batch_with_retry(&client_c, &shielded_lines, &cfg_c, bidx, &tracker_c.cancel).await {
+                    Ok(translated_lines) => {
+                        let count = batch.len();
+                        {
+                            let mut rm = ru_c.lock().unwrap();
+                            let mut tm = tm_c.lock().unwrap();
+                            for ((orig, _, tokens), tr) in batch.into_iter().zip(translated_lines.into_iter()) {
+                                let restored = unshield_text(&tr, &tokens, &orig);
+                                tm.insert(orig.clone(), restored.clone());
+                                rm.insert(orig, restored);
+                            }
+                        }
+                        tracker_c.translated.fetch_add(count, Ordering::Relaxed);
+                        tracker_c.newly_done.fetch_add(count, Ordering::Relaxed);
+                    }
+                    Err(e) => {
+                        if e != "cancelled" {
+                            tracker_c.failed.fetch_add(batch.len(), Ordering::Relaxed);
+                        }
+                    }
+                }
+                let finished = done_c.fetch_add(1, Ordering::Relaxed) + 1;
+                if finished % 6 == 0 {
+                    let snapshot_map = ru_c.lock().unwrap().clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        let _ = write_json_atomic(&rp_c, &snapshot_map);
+                    })
+                    .await;
+                }
+                emit_progress(&app_c, &key_c, &tracker_c.snapshot(true));
+            });
+            handles.push(h);
+        }
+
+        for h in handles {
+            let _ = h.await;
+        }
+
+        let final_ru = shared_ru.lock().unwrap().clone();
+        let final_tm = shared_tm.lock().unwrap().clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = write_json_atomic(&ru_path, &final_ru);
+            if let Some(tp) = tm_file {
+                let _ = write_json_atomic(&tp, &final_tm);
+            }
+        })
+        .await;
+
+        let cancelled = tracker_bg.cancel.load(Ordering::Relaxed);
+        *tracker_bg.phase.lock().unwrap() = if cancelled { "cancelled".into() } else { "done".into() };
+        tracker_bg.running.store(false, Ordering::Relaxed);
+        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+    });
+
+    Ok(initial)
+}

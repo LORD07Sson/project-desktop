@@ -18,6 +18,7 @@ mod media_tools;
 mod token_store;
 mod upscale;
 mod luatools;
+mod renpy_translate;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -1825,6 +1826,13 @@ fn main() {
             luatools::lt_renpy_manual_add,
             luatools::lt_renpy_manual_set,
             luatools::lt_renpy_manual_remove,
+            renpy_translate::lt_renpy_tl_state,
+            renpy_translate::lt_renpy_tl_set,
+            renpy_translate::lt_renpy_tl_start,
+            renpy_translate::lt_renpy_tl_cancel,
+            renpy_translate::lt_renpy_tl_clear,
+            renpy_translate::lt_renpy_tl_config_get,
+            renpy_translate::lt_renpy_tl_config_set,
             luatools::lt_ost_config_read,
             luatools::lt_ost_config_write,
             luatools::lt_check_mode_update,

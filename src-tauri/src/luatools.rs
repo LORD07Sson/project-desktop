@@ -597,7 +597,7 @@ pub fn lt_game_install_path(app_id: u64) -> GameInstallInfo {
 const RENPY_HINTS_MOD: &str = include_str!("renpy_choice_hints.rpy");
 const RENPY_HINTS_FILE: &str = "zz_pd_choice_hints.rpy";
 
-fn renpy_game_dir(app_id: u64) -> Option<PathBuf> {
+pub(crate) fn renpy_game_dir(app_id: u64) -> Option<PathBuf> {
     let root = PathBuf::from(lt_game_install_path(app_id).path?);
     let game = root.join("game");
     (root.join("renpy").is_dir() && game.is_dir()).then_some(game)
@@ -704,7 +704,7 @@ fn renpy_share_learned(app: &tauri::AppHandle, game: &Path) {
 }
 
 /// Root of a Ren'Py game: has both renpy/ and game/.
-fn renpy_root_game(root: &Path) -> Option<PathBuf> {
+pub(crate) fn renpy_root_game(root: &Path) -> Option<PathBuf> {
     let game = root.join("game");
     (root.join("renpy").is_dir() && game.is_dir()).then_some(game)
 }
@@ -904,7 +904,7 @@ pub fn lt_renpy_manual_add(app: tauri::AppHandle) -> Result<Option<RenpyManualGa
     Ok(Some(renpy_manual_entry(&app, &path)))
 }
 
-fn renpy_manual_known(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn renpy_manual_known(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
     renpy_manual_load(app)
         .into_iter()
         .find(|p| p.eq_ignore_ascii_case(path))
