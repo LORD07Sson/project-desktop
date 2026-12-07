@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const RENPY_TL_MOD: &str = include_str!("renpy_translate.rpy");
 const RENPY_BASE_DICT: &str = include_str!("renpy_base_dict.tsv");
+const RENPY_NAMES_DICT: &str = include_str!("renpy_names_dict.tsv");
 const RENPY_TL_FILE: &str = "zz_pd_translate.rpy";
 const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
@@ -154,7 +155,7 @@ impl JobTracker {
             speed,
             eta_sec,
             error: self.error.lock().ok().and_then(|e| e.clone()),
-            base_dict_size: base_dict().len(),
+            base_dict_size: base_dict().len() + names_dict().len(),
         }
     }
 }
@@ -167,7 +168,7 @@ fn jobs_map() -> &'static Mutex<HashMap<String, Arc<JobTracker>>> {
 fn base_dict() -> &'static HashMap<&'static str, &'static str> {
     static DICT: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     DICT.get_or_init(|| {
-        let mut m = HashMap::with_capacity(20000);
+        let mut m = HashMap::with_capacity(32000);
         for line in RENPY_BASE_DICT.lines() {
             if let Some((k, v)) = line.split_once('\t') {
                 if !k.is_empty() && !v.is_empty() {
@@ -177,6 +178,51 @@ fn base_dict() -> &'static HashMap<&'static str, &'static str> {
         }
         m
     })
+}
+
+fn names_dict() -> &'static HashMap<&'static str, &'static str> {
+    static NAMES: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut m = HashMap::with_capacity(1600);
+        for line in RENPY_NAMES_DICT.lines() {
+            if let Some((k, v)) = line.split_once('\t') {
+                if !k.is_empty() && !v.is_empty() {
+                    m.insert(k, v);
+                }
+            }
+        }
+        m
+    })
+}
+
+fn name_dict_lookup(s: &str) -> Option<String> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() || trimmed.len() > 28 || trimmed.contains(' ') {
+        return None;
+    }
+    let clean = trimmed.trim_matches(|c: char| matches!(c, '.' | ',' | '!' | '?' | ':' | ';'));
+    if clean.len() < 2 {
+        return None;
+    }
+    let mut chs = clean.chars();
+    let first = chs.next()?;
+    if !first.is_ascii_uppercase() {
+        return None;
+    }
+    let rest: String = chs.collect();
+    let is_all_caps = rest.chars().all(|c| c.is_ascii_uppercase());
+    let key = if is_all_caps {
+        format!("{}{}", first, rest.to_ascii_lowercase())
+    } else {
+        clean.to_string()
+    };
+    let hit = names_dict().get(key.as_str()).copied()?;
+    let cased = if is_all_caps { hit.to_uppercase() } else { hit.to_string() };
+    if clean == trimmed {
+        Some(cased)
+    } else {
+        Some(trimmed.replacen(clean, &cased, 1))
+    }
 }
 
 fn match_case(orig: &str, ru: &str) -> String {
@@ -540,6 +586,85 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             s = s.replace("Сукин сын", "Уёбок").replace("сукин сын", "уёбок");
             for &from in &["ублюдок", "мерзавец", "подонок"] {
                 s = replace_ru_word(&s, from, "уёбок");
+            }
+        }
+        if contains_en_word(&en_low, "cock") || contains_en_word(&en_low, "cocks") {
+            for &(from, to) in &[
+                ("петух", "член"),
+                ("петуха", "члена"),
+                ("петуху", "члену"),
+                ("петухом", "членом"),
+                ("петухе", "члене"),
+                ("петухи", "члены"),
+                ("петухов", "членов"),
+            ] {
+                s = replace_ru_word(&s, from, to);
+            }
+        }
+        if contains_en_word(&en_low, "pussy") || contains_en_word(&en_low, "pussies") {
+            for &(from, to) in &[
+                ("кошка", "киска"),
+                ("кошку", "киску"),
+                ("кошки", "киски"),
+                ("кошке", "киске"),
+                ("кошкой", "киской"),
+                ("кошечка", "киска"),
+                ("кошечку", "киску"),
+                ("кошечки", "киски"),
+            ] {
+                s = replace_ru_word(&s, from, to);
+            }
+        }
+        if contains_en_word(&en_low, "tits")
+            || contains_en_word(&en_low, "titties")
+            || contains_en_word(&en_low, "boobs")
+            || contains_en_word(&en_low, "boobies")
+        {
+            for &(from, to) in &[
+                ("синицы", "сиськи"),
+                ("синички", "сиськи"),
+                ("синиц", "сисек"),
+                ("синичек", "сисек"),
+            ] {
+                s = replace_ru_word(&s, from, to);
+            }
+        }
+        if contains_en_word(&en_low, "slut") || contains_en_word(&en_low, "whore") {
+            for &(from, to) in &[
+                ("распутница", "шлюха"),
+                ("распутницу", "шлюху"),
+                ("распутницы", "шлюхи"),
+                ("неряха", "шлюха"),
+                ("неряху", "шлюху"),
+            ] {
+                s = replace_ru_word(&s, from, to);
+            }
+        }
+        if contains_en_word(&en_low, "cowgirl") {
+            for &(from, to) in &[
+                ("пастушка", "наездница"),
+                ("пастушкой", "наездницей"),
+                ("пастушку", "наездницу"),
+            ] {
+                s = replace_ru_word(&s, from, to);
+            }
+        }
+        if en_low.contains("doggystyle") || en_low.contains("doggy style") {
+            s = s.replace("по-собачьи", "раком").replace("По-собачьи", "Раком");
+        }
+        if contains_en_word(&en_low, "creampie") {
+            s = s
+                .replace("кремовый пирог", "кончить внутрь")
+                .replace("Кремовый пирог", "Кончить внутрь");
+        }
+        if contains_en_word(&en_low, "deepthroat") {
+            s = s
+                .replace("глубокое горло", "глубокая глотка")
+                .replace("Глубокое горло", "Глубокая глотка");
+        }
+        if orig.contains("dick") && !orig.contains("Dick") {
+            for &(from, to) in &[("дик", "член"), ("дика", "члена"), ("дику", "члену"), ("диком", "членом")] {
+                s = replace_ru_word(&s, from, to);
             }
         }
     }
@@ -1471,7 +1596,7 @@ fn state_from_disk(game: &Path) -> RenpyTlState {
         speed: 0.0,
         eta_sec: 0,
         error: None,
-        base_dict_size: base_dict().len(),
+        base_dict_size: base_dict().len() + names_dict().len(),
     }
 }
 
@@ -1506,7 +1631,7 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
         speed: 0.0,
         eta_sec: 0,
         error: None,
-        base_dict_size: base_dict().len(),
+        base_dict_size: base_dict().len() + names_dict().len(),
     })
 }
 
@@ -1636,6 +1761,7 @@ pub fn lt_renpy_tl_glossary_apply(
 fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: usize) -> Vec<String> {
     let existing: HashSet<String> = glossary.iter().map(|g| g.src.to_lowercase()).collect();
     let base = base_dict();
+    let names = names_dict();
     let stats = analyze_top_words(strings, glossary, max_words.saturating_add(existing.len()));
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -1647,14 +1773,14 @@ fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: 
             && trimmed.chars().all(|c| c.is_ascii_alphabetic())
         {
             let lw = trimmed.to_ascii_lowercase();
-            if !is_stop_word(&lw) && !existing.contains(&lw) && !base.contains_key(lw.as_str()) && seen.insert(lw) {
+            if !is_stop_word(&lw) && !existing.contains(&lw) && !base.contains_key(lw.as_str()) && !names.contains_key(trimmed) && seen.insert(lw) {
                 out.push(trimmed.to_string());
             }
         }
     }
     for st in stats {
         let lw = st.word.to_ascii_lowercase();
-        if !existing.contains(&lw) && !base.contains_key(lw.as_str()) && seen.insert(lw) {
+        if !existing.contains(&lw) && !base.contains_key(lw.as_str()) && !names.contains_key(st.word.as_str()) && seen.insert(lw) {
             out.push(st.word);
             if out.len() >= max_words {
                 break;
@@ -1909,6 +2035,9 @@ pub async fn lt_renpy_tl_start(
                         cached_count += 1;
                     } else if let Some(hit) = tm_guard.get(s) {
                         ru_map.insert(s.clone(), hit.clone());
+                        cached_count += 1;
+                    } else if let Some(name_hit) = name_dict_lookup(s) {
+                        ru_map.insert(s.clone(), name_hit);
                         cached_count += 1;
                     } else if let Some(base_hit) = base_dict_lookup(s) {
                         ru_map.insert(s.clone(), postprocess_ru(s, &base_hit, cfg.colloquial));
