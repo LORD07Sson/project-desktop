@@ -8,16 +8,21 @@ document.addEventListener("error", e => {
   if (im?.tagName !== "IMG") return;
   if (!im.closest("#pr-results .pc-wrap, .pp-zoom")) return;
   const src = im.currentSrc || im.src;
-  if (!/^https:\/\//i.test(src) || src.includes("/img_proxy")) return;
-  const tried = proxied.get(im) || new Set();
-  if (tried.has(src)) return;
-  const alt = imgProxy(src);
-  if (!alt || alt === src) return;
-  tried.add(src);
-  tried.add(alt);
-  proxied.set(im, tried);
-  e.stopImmediatePropagation();
-  im.src = alt;
+  if (/^https:\/\//i.test(src) && !src.includes("/img_proxy")) {
+    const tried = proxied.get(im) || new Set();
+    if (!tried.has(src)) {
+      const alt = imgProxy(src);
+      if (alt && alt !== src) {
+        tried.add(src);
+        tried.add(alt);
+        proxied.set(im, tried);
+        e.stopImmediatePropagation();
+        im.src = alt;
+        return;
+      }
+    }
+  }
+  if (im.classList.contains("pc-banner")) im.remove();
 }, true);
 
 const CACHE_MS = 5 * 60 * 1000;
@@ -905,9 +910,10 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       <div class="pc-count">Авторов: ${fmtNum(d.total)}${d.pages > 1 ? ` · страница ${d.page} из ${fmtNum(d.pages)}` : ""}</div>
       ${pager(d.page, d.pages, "data-pc-page")}
       <div class="pc-grid">${(d.items || []).map(a => `
-        <button type="button" class="pc-card" data-pc-author="${esc(a.service)}/${esc(a.id)}" style="--pc-banner:${esc(cssUrl(a.banner))}">
+        <button type="button" class="pc-card" data-pc-author="${esc(a.service)}/${esc(a.id)}">
+          ${a.banner ? `<img class="pc-banner" src="${esc(a.banner)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
           ${isFav(a.service, a.id) ? `<span class="pc-favmark" title="В избранном">★</span>` : ""}
-          ${a.icon ? `<img class="pc-ava" src="${esc(a.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="pc-ava" aria-hidden="true"></span>`}
+          ${a.icon ? `<img class="pc-ava" src="${esc(a.icon)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : `<span class="pc-ava" aria-hidden="true"></span>`}
           <span class="pc-meta"><span class="pc-badge" data-svc="${esc(a.service)}">${esc(a.service_name)}</span>
             <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}${fmtAgo(a.updated) ? `<span class="pc-upd">· обновлено ${fmtAgo(a.updated)}</span>` : ""}</small></span>
         </button>`).join("") || `<div class="pc-empty">Никого не нашлось.</div>`}</div>
@@ -958,9 +964,10 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     rememberAuthor(who);
     const favBtn = on => `<button type="button" class="btn sm pc-favbtn${on ? " on" : ""}" data-pc-fav aria-pressed="${on}" title="${on ? "Убрать из избранного" : "Добавить в избранное — автор появится над списком авторов"}">${on ? "★ В избранном" : "☆ В избранное"}</button>`;
     box.innerHTML = `<div class="pc-wrap">
-      <div class="pc-head" style="--pc-banner:${esc(cssUrl(d.banner))}">
+      <div class="pc-head">
+        ${d.banner ? `<img class="pc-banner" src="${esc(d.banner)}" alt="" decoding="async" referrerpolicy="no-referrer">` : ""}
         <button type="button" class="btn sm" data-pc-back>← К авторам</button>
-        ${d.icon ? `<img class="pc-ava lg" src="${esc(d.icon)}" alt="" referrerpolicy="no-referrer">` : `<span class="pc-ava lg" aria-hidden="true"></span>`}
+        ${d.icon ? `<img class="pc-ava lg" src="${esc(d.icon)}" alt="" decoding="async" referrerpolicy="no-referrer">` : `<span class="pc-ava lg" aria-hidden="true"></span>`}
         <span class="pc-meta"><span class="pc-badge" data-svc="${esc(d.service)}">${esc(d.service_name)}</span><b class="pc-name">${esc(d.name)}</b>
           <small>${d.total ? `Постов: ${fmtNum(d.total)}` : ""}</small></span>
         ${favBtn(isFav(service, id))}
