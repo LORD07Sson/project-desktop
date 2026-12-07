@@ -291,7 +291,8 @@ const tabs = active => `<div class="pc-top">
       <button type="button" class="btn sm" data-pc-close title="Вернуться к поиску по ссылке">✕ Закрыть</button>
     </span></div>
   <div class="pc-tabs">${TABS.map(([id, n]) =>
-    `<button type="button" class="pc-tab${id === active ? " on" : ""}" data-pc-tab="${id}">${srcChip(id)}${esc(tabLabels[id] || n)}</button>`).join("")}</div></div>`;
+    `<button type="button" class="pc-tab${id === active ? " on" : ""}" data-pc-tab="${id}">${srcChip(id)}${esc(tabLabels[id] || n)}</button>`).join("")}${(tabLabels.external || []).map(x =>
+    `<button type="button" class="pc-tab pc-tab-ext" data-pc-ext="${esc(x.id)}" data-pc-ext-name="${esc(x.name)}" title="Открыть в отдельном окне">${esc(x.name)} ↗</button>`).join("")}</div></div>`;
 
 let site = "a";
 let flipNext = false;
@@ -500,23 +501,28 @@ export function openCatalog(box, { onPick, onClose, onQueued, onOpenWindow, labe
   const toTop = () => box.scrollIntoView({ block: "start" });
   const errEmpty = (text, directUrl = "") => `<div class="pc-empty"><div>${esc(text)}</div><div class="pc-empty-act"><button type="button" class="btn sm primary" data-pc-open-win="${esc(directUrl)}">Открыть в окне</button></div></div>`;
 
-  async function openCurrentInWindow(directUrl = "") {
-    if (directUrl) {
-      await onOpenWindow?.(directUrl);
-      return;
-    }
-    const targetSite = activeTab === "releases" ? "r" : site;
+  async function openSiteInWindow(targetSite, title = "") {
     try {
       const d = await fastGet("/parser/access/open-url", { site: targetSite });
-      if (d?.url) await onOpenWindow?.(d.url, tabLabels.sources?.[site] || "Каталог");
+      if (d?.url) await onOpenWindow?.(d.url, title || tabLabels.sources?.[targetSite] || "Каталог");
       else toast("Не удалось получить адрес источника", "error");
     } catch (e) {
       toast(`Окно источника: ${e?.message || e}`, "error");
     }
   }
 
+  async function openCurrentInWindow(directUrl = "") {
+    if (directUrl) {
+      await onOpenWindow?.(directUrl);
+      return;
+    }
+    await openSiteInWindow(activeTab === "releases" ? "r" : site);
+  }
+
   function tabClick(ev) {
     if (ev.target.closest("[data-pc-close]")) { cleanup(); onClose(); return true; }
+    const ext = ev.target.closest("[data-pc-ext]");
+    if (ext) { openSiteInWindow(ext.dataset.pcExt || "", ext.dataset.pcExtName || ""); return true; }
     const ow = ev.target.closest("[data-pc-open-win]");
     if (ow) { openCurrentInWindow(ow.dataset.pcOpenWin || ""); return true; }
     const sw = ev.target.closest("[data-pc-src]");
