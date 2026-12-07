@@ -672,6 +672,7 @@ button.kd-sb-sm:hover { border-color: rgba(255, 255, 255, .14); }
 .board-card {
   display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 3px 11px; align-items: start;
   padding: 10px; border-radius: 14px; background: rgba(255, 255, 255, .035); border: 1px solid var(--line);
+  contain: layout style;
   transition: transform .3s var(--kadr-ease), background .2s, border-color .2s;
 }
 .board-card:hover { transform: translateY(-2px); background: rgba(255, 255, 255, .055); border-color: rgba(255, 255, 255, .13); }
@@ -3062,9 +3063,10 @@ td.row-actions { opacity: 1; transition: none; }
 .kc-doom > img.kc-ghost { opacity: .12; filter: grayscale(1) blur(1.5px); }
 .kc-doom .kd-crack { border-radius: inherit; overflow: hidden; }
 .kc-doom .kd-crack-dark { stroke-width: calc(var(--w) * 2.6px); }
-.kc-doom .kd-crack-lit { stroke-width: calc(var(--w) * 1.1px); transform: translate(.5px, -.4px); }
-.kc-doom .kd-pieces { filter: saturate(.6) brightness(.85) contrast(1.1) drop-shadow(0 0 2px rgba(var(--fire-rgb), .5)) drop-shadow(0 4px 4px rgba(0, 0, 0, .7)); }
-.kc-chip { position: absolute; inset: 0; pointer-events: none; animation: kc-chip 6s linear infinite; filter: drop-shadow(0 0 .6px #fff) drop-shadow(0 3px 3px rgba(0, 0, 0, .6)); }
+.kc-doom .kd-crack-lit { stroke-width: calc(var(--w) * 1.1px); transform: translate(.5px, -.4px); filter: none; }
+.kc-doom .kd-pieces { filter: saturate(.6) brightness(.85) contrast(1.1) drop-shadow(0 2px 4px rgba(0, 0, 0, .7)); }
+.kc-doom .kd-pieces span { filter: none; }
+.kc-chip { position: absolute; inset: 0; pointer-events: none; animation: kc-chip 6s linear infinite; will-change: transform, opacity; }
 .kc-chip i { position: absolute; inset: 0; background: center / cover no-repeat; border-radius: 9px; filter: brightness(1.2); }
 @keyframes kc-chip {
   0%, 72% { transform: none; opacity: 1; }
@@ -3079,7 +3081,7 @@ td.row-actions { opacity: 1; transition: none; }
   box-shadow: 0 0 4px 1px rgba(var(--eye), .6), 0 0 10px 3px rgba(var(--eye), .25); animation: kd-blink-l 4.3s infinite; }
 .kc-eyes i:last-child { animation: kd-blink-r 4.3s infinite; }
 .board-card.doom { background: linear-gradient(rgba(0, 0, 0, calc(var(--gloom, 0) * .45)), rgba(0, 0, 0, calc(var(--gloom, 0) * .45))), rgba(255, 255, 255, .035); }
-.board-card.dread::after { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none; filter: drop-shadow(0 0 6px rgba(167, 139, 250, .7));
+.board-card.dread::after { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
   box-shadow: 0 0 0 1px rgba(255, 40, 30, calc(var(--doom) * .7)), inset 0 0 18px rgba(255, 30, 20, calc(var(--doom) * .3));
   opacity: .36; will-change: opacity; animation: kc-beat var(--beat, 1.6s) infinite; }
 @keyframes kc-beat { 0%, 40%, 100% { opacity: .36; } 8% { opacity: 1; } 26% { opacity: .78; } }
@@ -4206,11 +4208,11 @@ select.fsel-native { display: none !important; }
 .board-card.is-abandoned > .kc-flag { position: absolute; }
 .board-card.is-abandoned .kc-eyes { display: none; }
 .board-card > .kc-shatter { position: absolute !important; grid-area: auto; inset: 0; z-index: 2; border-radius: inherit; overflow: hidden; pointer-events: none; }
-.kc-shatter svg { width: 100%; height: 100%; display: block; }
-.kc-shatter path { fill: none; stroke: rgba(235, 235, 245, .55); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round;
-  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .9)); }
+.kc-shatter svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .9)); }
+.kc-shatter path { fill: none; stroke: rgba(235, 235, 245, .55); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
 :root[data-theme="light"] .board-card.is-abandoned { background: rgba(235, 233, 238, .9); }
-:root[data-theme="light"] .kc-shatter path { stroke: rgba(30, 30, 40, .55); filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .8)); }
+:root[data-theme="light"] .kc-shatter svg { filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .8)); }
+:root[data-theme="light"] .kc-shatter path { stroke: rgba(30, 30, 40, .55); }
 
 /* «Удалить все» в колонках «Завершено» / «Отменено»: стоит перед стрелкой сворачивания, краснеет на наведении. */
 .board-col-head .board-col-purge { order: 2; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--ink-dim); cursor: pointer; opacity: .6; transition: opacity .15s, color .15s, background .15s; }
