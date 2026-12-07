@@ -121,15 +121,15 @@ init -1999 python:
                                 out.append(val)
             for attr in ("children", "block"):
                 ch = getattr(node, attr, None)
-                if isinstance(ch, (list, tuple)):
+                if isinstance(ch, tuple) or hasattr(ch, "append"):
                     for c in ch:
                         walk_sl(c, out)
                 elif ch is not None:
                     walk_sl(ch, out)
             entries = getattr(node, "entries", None)
-            if isinstance(entries, (list, tuple)):
+            if isinstance(entries, tuple) or hasattr(entries, "append"):
                 for entry in entries:
-                    if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+                    if (isinstance(entry, tuple) or hasattr(entry, "append")) and len(entry) >= 2:
                         walk_sl(entry[1], out)
 
         seen = set()
@@ -283,6 +283,7 @@ init 998 python hide:
     import os
     import re
     import store
+    import time
 
     try:
         text_type = unicode
@@ -342,9 +343,9 @@ init 998 python hide:
         u"Loading will lose unsaved progress.\nAre you sure you want to do this?": u"\u041d\u0435\u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d\u043d\u044b\u0439 \u043f\u0440\u043e\u0433\u0440\u0435\u0441\u0441 \u0431\u0443\u0434\u0435\u0442 \u043f\u043e\u0442\u0435\u0440\u044f\u043d.\n\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0443?",
     }
 
-    TL_MAP = {}
-    TL_META = {"extracted": 0, "translated": 0}
-    ORIG_FONTS = {}
+    TL_MAP = json.loads("{}")
+    TL_META = json.loads('{"extracted": 0, "translated": 0, "mtime": 0.0, "checked": 0.0}')
+    ORIG_FONTS = json.loads("{}")
 
     def _to_text(v):
         if v is None:
@@ -385,20 +386,36 @@ init 998 python hide:
         TL_MAP.clear()
         if os.path.exists(RU_PATH):
             try:
+                TL_META["mtime"] = float(os.path.getmtime(RU_PATH))
                 with io.open(RU_PATH, "r", encoding="utf-8") as f:
                     raw = json.load(f)
-                if isinstance(raw, dict):
+                if hasattr(raw, "items"):
                     for k, v in raw.items():
-                        if isinstance(v, (str, text_type)) and v:
+                        if v and isinstance(v, (str, text_type)):
                             TL_MAP[_to_text(k)] = _to_text(v)
             except Exception:
                 pass
+        TL_META["checked"] = time.time()
         TL_META["translated"] = len(TL_MAP)
         _write_status()
+
+    def _maybe_reload_tl():
+        now = time.time()
+        if now - TL_META["checked"] < 2.0:
+            return
+        TL_META["checked"] = now
+        try:
+            if os.path.exists(RU_PATH):
+                mt = float(os.path.getmtime(RU_PATH))
+                if mt != TL_META["mtime"] or not TL_MAP:
+                    _load_tl()
+        except Exception:
+            pass
 
     def _lookup(s):
         if not s:
             return s
+        _maybe_reload_tl()
         t = _to_text(s)
         hit = TL_MAP.get(t)
         if hit is None:
@@ -487,9 +504,11 @@ init 998 python hide:
 
     def _pd_tl_toggle():
         persistent.pd_tl_off = not bool(getattr(persistent, "pd_tl_off", False))
+        if not persistent.pd_tl_off:
+            _load_tl()
         _apply_font()
         _write_status()
-        renpy.notify(u"Перевод RU: ВЫКЛ" if persistent.pd_tl_off else u"Перевод RU: ВКЛ")
+        renpy.notify(u"\u041f\u0435\u0440\u0435\u0432\u043e\u0434 RU: \u0412\u042b\u041a\u041b" if persistent.pd_tl_off else (u"\u041f\u0435\u0440\u0435\u0432\u043e\u0434 RU: \u0412\u041a\u041b (%d)" % TL_META["translated"]))
         renpy.restart_interaction()
 
     def _pd_tl_reload():
