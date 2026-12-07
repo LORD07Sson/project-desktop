@@ -878,6 +878,144 @@ fn match_case(orig: &str, ru: &str) -> String {
     ru.to_string()
 }
 
+fn builtin_ui_lookup(s: &str) -> Option<&'static str> {
+    match s.trim() {
+        "Back" => Some("Назад"),
+        "History" => Some("История"),
+        "Skip" => Some("Пропуск"),
+        "Skipping" => Some("Пропуск"),
+        "Auto" => Some("Авто"),
+        "Save" => Some("Сохранить"),
+        "Q.Save" => Some("Б.Сохр"),
+        "Q.Load" => Some("Б.Загр"),
+        "Prefs" => Some("Настройки"),
+        "Preferences" => Some("Настройки"),
+        "Options" => Some("Настройки"),
+        "Settings" => Some("Настройки"),
+        "Load" => Some("Загрузить"),
+        "Start" => Some("Начать"),
+        "New Game" => Some("Новая игра"),
+        "Continue" => Some("Продолжить"),
+        "Main Menu" => Some("Главное меню"),
+        "Return" => Some("Назад"),
+        "Gallery" => Some("Галерея"),
+        "Music" => Some("Музыка"),
+        "Music Room" => Some("Музыка"),
+        "Replay" => Some("Повтор"),
+        "End Replay" => Some("Завершить повтор"),
+        "Extras" => Some("Дополнительно"),
+        "Credits" => Some("Титры"),
+        "Help" => Some("Помощь"),
+        "About" => Some("Об игре"),
+        "Quit" => Some("Выход"),
+        "Exit" => Some("Выход"),
+        "Yes" => Some("Да"),
+        "No" => Some("Нет"),
+        "Cancel" => Some("Отмена"),
+        "Confirm" => Some("Подтвердить"),
+        "Close" => Some("Закрыть"),
+        "Apply" => Some("Применить"),
+        "Reset" => Some("Сбросить"),
+        "Default" => Some("По умолчанию"),
+        "Defaults" => Some("По умолчанию"),
+        "On" => Some("Вкл."),
+        "Off" => Some("Выкл."),
+        "Enabled" => Some("Включено"),
+        "Disabled" => Some("Отключено"),
+        "Disable" => Some("Отключить"),
+        "Empty Slot" => Some("Пустой слот"),
+        "empty slot" => Some("пустой слот"),
+        "Download Sync" => Some("Скачать из облака"),
+        "Upload Sync" => Some("Загрузить в облако"),
+        "Automatic saves" => Some("Автосохранения"),
+        "Auto saves" => Some("Автосохранения"),
+        "Quick saves" => Some("Быстрые сохранения"),
+        "Page {}" => Some("Страница {}"),
+        "Display" => Some("Экран"),
+        "Window" => Some("В окне"),
+        "Fullscreen" => Some("Полный экран"),
+        "Rollback Side" => Some("Сторона отката"),
+        "Left" => Some("Слева"),
+        "Right" => Some("Справа"),
+        "Unseen Text" => Some("Непрочитанный текст"),
+        "After Choices" => Some("После выборов"),
+        "Transitions" => Some("Переходы"),
+        "Text Speed" => Some("Скорость текста"),
+        "Auto-Forward Time" => Some("Авточтение"),
+        "Music Volume" => Some("Громкость музыки"),
+        "Sound Volume" => Some("Громкость звуков"),
+        "Voice Volume" => Some("Громкость голоса"),
+        "Test" => Some("Тест"),
+        "Mute All" => Some("Без звука"),
+        "Mute" => Some("Без звука"),
+        "Unmute" => Some("Вкл. звук"),
+        "Language" => Some("Язык"),
+        "Accessibility" => Some("Спецвозможности"),
+        "Self-Voicing" => Some("Озвучка текста"),
+        "Clipboard Voicing" => Some("Озвучка буфера"),
+        "Debug Voicing" => Some("Отладка озвучки"),
+        "Font Override" => Some("Замена шрифта"),
+        "Text Size Scaling" => Some("Размер текста"),
+        "Line Spacing Scaling" => Some("Межстрочный интервал"),
+        "Audio when minimized" => Some("Звук в свёрнутом окне"),
+        "Audio when unfocused" => Some("Звук в фоне"),
+        "Keyboard" => Some("Клавиатура"),
+        "Mouse" => Some("Мышь"),
+        "Gamepad" => Some("Геймпад"),
+        "Calibrate" => Some("Калибровка"),
+        "Enter" => Some("Enter"),
+        "Space" => Some("Пробел"),
+        "Arrow Keys" => Some("Стрелки"),
+        "Escape" => Some("Escape"),
+        "Ctrl" => Some("Ctrl"),
+        "Tab" => Some("Tab"),
+        "Page Up" => Some("Page Up"),
+        "Page Down" => Some("Page Down"),
+        "Left Click" => Some("Левая кнопка мыши"),
+        "Middle Click" => Some("Средняя кнопка мыши"),
+        "Right Click" => Some("Правая кнопка мыши"),
+        "Mouse Wheel Up" => Some("Колесо мыши вверх"),
+        "Mouse Wheel Down" => Some("Колесо мыши вниз"),
+        "Right Trigger\nA/Bottom Button" => Some("Правый триггер\nA / Нижняя кнопка"),
+        "Left Trigger\nLeft Shoulder" => Some("Левый триггер\nЛевый бампер"),
+        "Right Shoulder" => Some("Правый бампер"),
+        "D-Pad, Sticks" => Some("Крестовина, стики"),
+        "Start, Guide" => Some("Start, Guide"),
+        "Y/Top Button" => Some("Y / Верхняя кнопка"),
+        "Advances dialogue and activates the interface." => Some("Листает диалог и активирует интерфейс."),
+        "Advances dialogue without selecting choices." => Some("Листает диалог без выбора вариантов."),
+        "Navigate the interface." => Some("Навигация по интерфейсу."),
+        "Accesses the game menu." => Some("Открывает игровое меню."),
+        "Skips dialogue while held down." => Some("Пропускает диалог при удержании."),
+        "Toggles dialogue skipping." => Some("Включает/выключает пропуск диалогов."),
+        "Rolls back to earlier dialogue." => Some("Откат к предыдущему диалогу."),
+        "Rolls forward to later dialogue." => Some("Переход вперёд к более позднему диалогу."),
+        "Hides the user interface." => Some("Скрывает интерфейс."),
+        "Takes a screenshot." => Some("Делает скриншот."),
+        "Toggles assistive {a=https://www.renpy.org/l/voicing}self-voicing{/a}." => Some("Включает/выключает {a=https://www.renpy.org/l/voicing}озвучку текста{/a}."),
+        "Opens the accessibility menu." => Some("Открывает меню спецвозможностей."),
+        "The dialogue history is empty." => Some("История диалогов пуста."),
+        "Are you sure?" => Some("Вы уверены?"),
+        "Are you sure you want to quit?" => Some("Вы уверены, что хотите выйти?"),
+        "Are you sure you want to overwrite your save?" => Some("Перезаписать сохранение?"),
+        "Are you sure you want to delete this save?" => Some("Удалить это сохранение?"),
+        "Loading will lose unsaved progress.\nAre you sure you want to do this?" => Some("Несохранённый прогресс будет потерян.\nПродолжить загрузку?"),
+        "Are you sure you want to return to the main menu?\nThis will lose unsaved progress." => Some("Вернуться в главное меню?\nНесохранённый прогресс будет потерян."),
+        "Are you sure you want to end the replay?" => Some("Завершить повтор?"),
+        "Are you sure you want to begin skipping?" => Some("Начать пропуск?"),
+        "Are you sure you want to skip to the next choice?" => Some("Пропустить до следующего выбора?"),
+        "Are you sure you want to skip unseen dialogue to the next choice?" => Some("Пропустить непрочитанный диалог до следующего выбора?"),
+        "Saved." => Some("Сохранено."),
+        "Quick save complete." => Some("Быстрое сохранение выполнено."),
+        "Cannot save." => Some("Невозможно сохранить."),
+        "Cannot quick save." => Some("Невозможно сделать быстрое сохранение."),
+        "Saving..." => Some("Сохранение..."),
+        "Syncing..." => Some("Синхронизация..."),
+        "Synchronization complete." => Some("Синхронизация завершена."),
+        _ => None,
+    }
+}
+
 fn base_dict_lookup(s: &str) -> Option<String> {
     let trimmed = s.trim();
     if trimmed.is_empty() || trimmed.len() > 28 || trimmed.contains(' ') {
@@ -2835,6 +2973,13 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
     let dirs = resolve_game_dirs(&app, app_id, path)?;
     let key = job_key(&dirs[0]);
     let enabled = dirs.iter().any(|g| g.join(RENPY_TL_FILE).exists());
+    if enabled {
+        for g in &dirs {
+            if g.join(RENPY_TL_FILE).exists() {
+                let _ = ensure_mod_installed(g);
+            }
+        }
+    }
     if let Ok(map) = jobs_map().lock() {
         if let Some(tracker) = map.get(&key) {
             if tracker.running.load(Ordering::Relaxed) {
@@ -3273,6 +3418,9 @@ pub async fn lt_renpy_tl_start(
                     let gender = speaker_gender(&item.w);
                     if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
                         ru_map.insert(s.clone(), gl_hit.to_string());
+                        cached_count += 1;
+                    } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {
+                        ru_map.insert(s.clone(), builtin_ui_lookup(s).unwrap().to_string());
                         cached_count += 1;
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;

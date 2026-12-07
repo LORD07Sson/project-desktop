@@ -297,50 +297,142 @@ init 998 python hide:
     EXTRACT_FLAG = os.path.join(GAME_DIR, "zz_pd_translate.extract")
 
     RE_CYRILLIC = re.compile(u"[\u0410-\u042f\u0430-\u044f\u0401\u0451]")
+    RE_PAGE = re.compile(r"^Page\s+(\d+|[AQ])$", re.I)
+    RE_SLOT = re.compile(r"^Slot\s+(\d+)$", re.I)
 
     BUILTIN_UI = {
-        u"Back": u"\u041d\u0430\u0437\u0430\u0434",
-        u"History": u"\u0418\u0441\u0442\u043e\u0440\u0438\u044f",
-        u"Skip": u"\u041f\u0440\u043e\u043f\u0443\u0441\u043a",
-        u"Skipping": u"\u041f\u0440\u043e\u043f\u0443\u0441\u043a",
-        u"Auto": u"\u0410\u0432\u0442\u043e",
-        u"Save": u"\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c",
-        u"Q.Save": u"\u0411.\u0421\u043e\u0445\u0440",
-        u"Q.Load": u"\u0411.\u0417\u0430\u0433\u0440",
-        u"Prefs": u"\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438",
-        u"Preferences": u"\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438",
-        u"Options": u"\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438",
-        u"Load": u"\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c",
-        u"Start": u"\u041d\u0430\u0447\u0430\u0442\u044c",
-        u"New Game": u"\u041d\u043e\u0432\u0430\u044f \u0438\u0433\u0440\u0430",
-        u"Continue": u"\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c",
-        u"Main Menu": u"\u0413\u043b\u0430\u0432\u043d\u043e\u0435 \u043c\u0435\u043d\u044e",
-        u"Return": u"\u041d\u0430\u0437\u0430\u0434",
-        u"Gallery": u"\u0413\u0430\u043b\u0435\u0440\u0435\u044f",
-        u"Music": u"\u041c\u0443\u0437\u044b\u043a\u0430",
-        u"Help": u"\u041f\u043e\u043c\u043e\u0449\u044c",
-        u"About": u"\u041e\u0431 \u0438\u0433\u0440\u0435",
-        u"Quit": u"\u0412\u044b\u0445\u043e\u0434",
-        u"Yes": u"\u0414\u0430",
-        u"No": u"\u041d\u0435\u0442",
-        u"Empty Slot": u"\u041f\u0443\u0441\u0442\u043e\u0439 \u0441\u043b\u043e\u0442",
-        u"empty slot": u"\u043f\u0443\u0441\u0442\u043e\u0439 \u0441\u043b\u043e\u0442",
-        u"Display": u"\u042d\u043a\u0440\u0430\u043d",
-        u"Window": u"\u0412 \u043e\u043a\u043d\u0435",
-        u"Fullscreen": u"\u041f\u043e\u043b\u043d\u044b\u0439 \u044d\u043a\u0440\u0430\u043d",
-        u"Unseen Text": u"\u041d\u0435\u043f\u0440\u043e\u0447\u0438\u0442\u0430\u043d\u043d\u044b\u0439 \u0442\u0435\u043a\u0441\u0442",
-        u"After Choices": u"\u041f\u043e\u0441\u043b\u0435 \u0432\u044b\u0431\u043e\u0440\u043e\u0432",
-        u"Transitions": u"\u041f\u0435\u0440\u0435\u0445\u043e\u0434\u044b",
-        u"Text Speed": u"\u0421\u043a\u043e\u0440\u043e\u0441\u0442\u044c \u0442\u0435\u043a\u0441\u0442\u0430",
-        u"Auto-Forward Time": u"\u0410\u0432\u0442\u043e\u0447\u0442\u0435\u043d\u0438\u0435",
-        u"Music Volume": u"\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u043c\u0443\u0437\u044b\u043a\u0438",
-        u"Sound Volume": u"\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u0437\u0432\u0443\u043a\u043e\u0432",
-        u"Voice Volume": u"\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u0433\u043e\u043b\u043e\u0441\u0430",
-        u"Mute All": u"\u0411\u0435\u0437 \u0437\u0432\u0443\u043a\u0430",
-        u"Are you sure you want to quit?": u"\u0412\u044b \u0443\u0432\u0435\u0440\u0435\u043d\u044b, \u0447\u0442\u043e \u0445\u043e\u0442\u0438\u0442\u0435 \u0432\u044b\u0439\u0442\u0438?",
-        u"Are you sure you want to overwrite your save?": u"\u041f\u0435\u0440\u0435\u0437\u0430\u043f\u0438\u0441\u0430\u0442\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u0435?",
-        u"Are you sure you want to delete this save?": u"\u0423\u0434\u0430\u043b\u0438\u0442\u044c \u044d\u0442\u043e \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u0435?",
-        u"Loading will lose unsaved progress.\nAre you sure you want to do this?": u"\u041d\u0435\u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d\u043d\u044b\u0439 \u043f\u0440\u043e\u0433\u0440\u0435\u0441\u0441 \u0431\u0443\u0434\u0435\u0442 \u043f\u043e\u0442\u0435\u0440\u044f\u043d.\n\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0443?",
+        u"Back": u"Назад",
+        u"History": u"История",
+        u"Skip": u"Пропуск",
+        u"Skipping": u"Пропуск",
+        u"Auto": u"Авто",
+        u"Save": u"Сохранить",
+        u"Q.Save": u"Б.Сохр",
+        u"Q.Load": u"Б.Загр",
+        u"Prefs": u"Настройки",
+        u"Preferences": u"Настройки",
+        u"Options": u"Настройки",
+        u"Settings": u"Настройки",
+        u"Load": u"Загрузить",
+        u"Start": u"Начать",
+        u"New Game": u"Новая игра",
+        u"Continue": u"Продолжить",
+        u"Main Menu": u"Главное меню",
+        u"Return": u"Назад",
+        u"Gallery": u"Галерея",
+        u"Music": u"Музыка",
+        u"Music Room": u"Музыка",
+        u"Replay": u"Повтор",
+        u"End Replay": u"Завершить повтор",
+        u"Extras": u"Дополнительно",
+        u"Credits": u"Титры",
+        u"Help": u"Помощь",
+        u"About": u"Об игре",
+        u"Quit": u"Выход",
+        u"Exit": u"Выход",
+        u"Yes": u"Да",
+        u"No": u"Нет",
+        u"Cancel": u"Отмена",
+        u"Confirm": u"Подтвердить",
+        u"Close": u"Закрыть",
+        u"Apply": u"Применить",
+        u"Reset": u"Сбросить",
+        u"Default": u"По умолчанию",
+        u"Defaults": u"По умолчанию",
+        u"On": u"Вкл.",
+        u"Off": u"Выкл.",
+        u"Enabled": u"Включено",
+        u"Disabled": u"Отключено",
+        u"Disable": u"Отключить",
+        u"Empty Slot": u"Пустой слот",
+        u"empty slot": u"пустой слот",
+        u"Download Sync": u"Скачать из облака",
+        u"Upload Sync": u"Загрузить в облако",
+        u"Automatic saves": u"Автосохранения",
+        u"Auto saves": u"Автосохранения",
+        u"Quick saves": u"Быстрые сохранения",
+        u"Page {}": u"Страница {}",
+        u"Display": u"Экран",
+        u"Window": u"В окне",
+        u"Fullscreen": u"Полный экран",
+        u"Rollback Side": u"Сторона отката",
+        u"Left": u"Слева",
+        u"Right": u"Справа",
+        u"Unseen Text": u"Непрочитанный текст",
+        u"After Choices": u"После выборов",
+        u"Transitions": u"Переходы",
+        u"Text Speed": u"Скорость текста",
+        u"Auto-Forward Time": u"Авточтение",
+        u"Music Volume": u"Громкость музыки",
+        u"Sound Volume": u"Громкость звуков",
+        u"Voice Volume": u"Громкость голоса",
+        u"Test": u"Тест",
+        u"Mute All": u"Без звука",
+        u"Mute": u"Без звука",
+        u"Unmute": u"Вкл. звук",
+        u"Language": u"Язык",
+        u"Accessibility": u"Спецвозможности",
+        u"Self-Voicing": u"Озвучка текста",
+        u"Clipboard Voicing": u"Озвучка буфера",
+        u"Debug Voicing": u"Отладка озвучки",
+        u"Font Override": u"Замена шрифта",
+        u"Text Size Scaling": u"Размер текста",
+        u"Line Spacing Scaling": u"Межстрочный интервал",
+        u"Audio when minimized": u"Звук в свёрнутом окне",
+        u"Audio when unfocused": u"Звук в фоне",
+        u"Keyboard": u"Клавиатура",
+        u"Mouse": u"Мышь",
+        u"Gamepad": u"Геймпад",
+        u"Calibrate": u"Калибровка",
+        u"Enter": u"Enter",
+        u"Space": u"Пробел",
+        u"Arrow Keys": u"Стрелки",
+        u"Escape": u"Escape",
+        u"Ctrl": u"Ctrl",
+        u"Tab": u"Tab",
+        u"Page Up": u"Page Up",
+        u"Page Down": u"Page Down",
+        u"Left Click": u"Левая кнопка мыши",
+        u"Middle Click": u"Средняя кнопка мыши",
+        u"Right Click": u"Правая кнопка мыши",
+        u"Mouse Wheel Up": u"Колесо мыши вверх",
+        u"Mouse Wheel Down": u"Колесо мыши вниз",
+        u"Right Trigger\nA/Bottom Button": u"Правый триггер\nA / Нижняя кнопка",
+        u"Left Trigger\nLeft Shoulder": u"Левый триггер\nЛевый бампер",
+        u"Right Shoulder": u"Правый бампер",
+        u"D-Pad, Sticks": u"Крестовина, стики",
+        u"Start, Guide": u"Start, Guide",
+        u"Y/Top Button": u"Y / Верхняя кнопка",
+        u"Advances dialogue and activates the interface.": u"Листает диалог и активирует интерфейс.",
+        u"Advances dialogue without selecting choices.": u"Листает диалог без выбора вариантов.",
+        u"Navigate the interface.": u"Навигация по интерфейсу.",
+        u"Accesses the game menu.": u"Открывает игровое меню.",
+        u"Skips dialogue while held down.": u"Пропускает диалог при удержании.",
+        u"Toggles dialogue skipping.": u"Включает/выключает пропуск диалогов.",
+        u"Rolls back to earlier dialogue.": u"Откат к предыдущему диалогу.",
+        u"Rolls forward to later dialogue.": u"Переход вперёд к более позднему диалогу.",
+        u"Hides the user interface.": u"Скрывает интерфейс.",
+        u"Takes a screenshot.": u"Делает скриншот.",
+        u"Toggles assistive {a=https://www.renpy.org/l/voicing}self-voicing{/a}.": u"Включает/выключает {a=https://www.renpy.org/l/voicing}озвучку текста{/a}.",
+        u"Opens the accessibility menu.": u"Открывает меню спецвозможностей.",
+        u"The dialogue history is empty.": u"История диалогов пуста.",
+        u"Are you sure?": u"Вы уверены?",
+        u"Are you sure you want to quit?": u"Вы уверены, что хотите выйти?",
+        u"Are you sure you want to overwrite your save?": u"Перезаписать сохранение?",
+        u"Are you sure you want to delete this save?": u"Удалить это сохранение?",
+        u"Loading will lose unsaved progress.\nAre you sure you want to do this?": u"Несохранённый прогресс будет потерян.\nПродолжить загрузку?",
+        u"Are you sure you want to return to the main menu?\nThis will lose unsaved progress.": u"Вернуться в главное меню?\nНесохранённый прогресс будет потерян.",
+        u"Are you sure you want to end the replay?": u"Завершить повтор?",
+        u"Are you sure you want to begin skipping?": u"Начать пропуск?",
+        u"Are you sure you want to skip to the next choice?": u"Пропустить до следующего выбора?",
+        u"Are you sure you want to skip unseen dialogue to the next choice?": u"Пропустить непрочитанный диалог до следующего выбора?",
+        u"Saved.": u"Сохранено.",
+        u"Quick save complete.": u"Быстрое сохранение выполнено.",
+        u"Cannot save.": u"Невозможно сохранить.",
+        u"Cannot quick save.": u"Невозможно сделать быстрое сохранение.",
+        u"Saving...": u"Сохранение...",
+        u"Syncing...": u"Синхронизация...",
+        u"Synchronization complete.": u"Синхронизация завершена.",
     }
 
     TL_MAP = json.loads("{}")
@@ -412,24 +504,53 @@ init 998 python hide:
         except Exception:
             pass
 
-    def _lookup(s):
+    def _lookup_builtin(t):
+        hit = BUILTIN_UI.get(t)
+        if hit is not None:
+            return hit
+        m = RE_PAGE.match(t)
+        if m:
+            if t.isupper():
+                return u"СТРАНИЦА " + m.group(1)
+            if t[0].isupper():
+                return u"Страница " + m.group(1)
+            return u"страница " + m.group(1)
+        m = RE_SLOT.match(t)
+        if m:
+            if t.isupper():
+                return u"СЛОТ " + m.group(1)
+            if t[0].isupper():
+                return u"Слот " + m.group(1)
+            return u"слот " + m.group(1)
+        return None
+
+    def _lookup_one(t, ui_first):
+        if ui_first:
+            hit = _lookup_builtin(t)
+            if hit is not None:
+                return hit
+            return TL_MAP.get(t)
+        hit = TL_MAP.get(t)
+        if hit is not None:
+            return hit
+        return _lookup_builtin(t)
+
+    def _lookup(s, ui_first=False):
         if not s:
             return s
         _maybe_reload_tl()
         t = _to_text(s)
-        hit = TL_MAP.get(t)
-        if hit is None:
-            hit = BUILTIN_UI.get(t)
+        hit = _lookup_one(t, ui_first)
         if hit is not None:
             return hit
         if u" {size=-" in t:
             head, sep, tail = t.partition(u" {size=-")
-            hhit = TL_MAP.get(head) or BUILTIN_UI.get(head)
+            hhit = _lookup_one(head, ui_first)
             if hhit is not None:
                 return hhit + sep + tail
         st = t.strip()
         if st != t:
-            shit = TL_MAP.get(st) or BUILTIN_UI.get(st)
+            shit = _lookup_one(st, ui_first)
             if shit is not None:
                 lpad = t[: len(t) - len(t.lstrip())]
                 rpad = t[len(t.rstrip()) :]
@@ -498,7 +619,7 @@ init 998 python hide:
         t = _to_text(s)
         if RE_CYRILLIC.search(t):
             return s
-        return _lookup(t)
+        return _lookup(t, True)
 
     config.replace_text = _pd_replace_text
 
