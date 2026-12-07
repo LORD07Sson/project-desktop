@@ -3106,7 +3106,7 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
             }
             if let Ok(map) = jobs_map().lock() {
                 if let Some(tracker) = map.get(&key) {
-                    if tracker.running.load(Ordering::Relaxed) {
+                    if tracker.running.load(Ordering::Relaxed) || tracker.error.lock().ok().and_then(|e| e.clone()).is_some() {
                         return Ok(tracker.snapshot(enabled));
                     }
                 }
@@ -3144,7 +3144,7 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
             let (enabled, translated, total) = crate::game_translate_engines::unity_state(&root);
             if let Ok(map) = jobs_map().lock() {
                 if let Some(tracker) = map.get(&key) {
-                    if tracker.running.load(Ordering::Relaxed) {
+                    if tracker.running.load(Ordering::Relaxed) || tracker.error.lock().ok().and_then(|e| e.clone()).is_some() {
                         return Ok(tracker.snapshot(enabled));
                     }
                 }
@@ -3170,7 +3170,7 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
             let (enabled, translated, total) = crate::game_translate_engines::unreal_state(&paks_dir);
             if let Ok(map) = jobs_map().lock() {
                 if let Some(tracker) = map.get(&key) {
-                    if tracker.running.load(Ordering::Relaxed) {
+                    if tracker.running.load(Ordering::Relaxed) || tracker.error.lock().ok().and_then(|e| e.clone()).is_some() {
                         return Ok(tracker.snapshot(enabled));
                     }
                 }
@@ -3229,8 +3229,8 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
     match eng {
         crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
             let key = job_key(&dirs[0]);
-            if let Ok(map) = jobs_map().lock() {
-                if let Some(tracker) = map.get(&key) {
+            if let Ok(mut map) = jobs_map().lock() {
+                if let Some(tracker) = map.remove(&key) {
                     tracker.cancel.store(true, Ordering::Relaxed);
                 }
             }
@@ -3247,8 +3247,8 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
         }
         crate::game_translate_engines::GameEngine::Unity { root, .. } => {
             let key = job_key(&root);
-            if let Ok(map) = jobs_map().lock() {
-                if let Some(tracker) = map.get(&key) {
+            if let Ok(mut map) = jobs_map().lock() {
+                if let Some(tracker) = map.remove(&key) {
                     tracker.cancel.store(true, Ordering::Relaxed);
                 }
             }
@@ -3256,8 +3256,8 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
         }
         crate::game_translate_engines::GameEngine::Unreal { root, paks_dir, .. } => {
             let key = job_key(&root);
-            if let Ok(map) = jobs_map().lock() {
-                if let Some(tracker) = map.get(&key) {
+            if let Ok(mut map) = jobs_map().lock() {
+                if let Some(tracker) = map.remove(&key) {
                     tracker.cancel.store(true, Ordering::Relaxed);
                 }
             }

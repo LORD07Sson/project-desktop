@@ -1680,7 +1680,7 @@ async function renderFixes(el, force = false) {
     <div id="lt-fixes-list"><div class="lt-loading">Загружаю…</div></div>
     <div id="lt-fix-pager"></div>`;
   el.querySelector("#lt-fix-refresh").addEventListener("click", () => renderFixes(el, true));
-  el.querySelector("#lt-fix-onlinefix").addEventListener("click", () => { window.__TAURI__?.shell?.open("https://online-fix.me").catch(() => window.open("https://online-fix.me", "_blank")); });
+  el.querySelector("#lt-fix-onlinefix").addEventListener("click", () => { openExternal("https://online-fix.me"); });
 
   if (!fixesCache || force) {
     const data = await ltDenuvoListings();
@@ -2091,6 +2091,7 @@ async function renderLibrary(el) {
   let manual = [];
   const manualTl = new Map();
   const loadManualTl = async () => {
+    manualTl.clear();
     await Promise.all(manual.filter(m => m.exists).map(async m => {
       try { manualTl.set(m.path, await invoke("lt_renpy_tl_state", { path: m.path })); } catch { }
     }));
@@ -2113,11 +2114,14 @@ async function renderLibrary(el) {
         const pct = tl?.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
         const tlLabel = tl?.running
           ? (tl.phase === "extracting" ? (isUnity ? "установка…" : "извлечение…") : `перевод ${tl.translated}/${tl.total} (${pct}%)`)
-          : isUnity && tl?.enabled
-            ? (tl.translated ? `Translate вкл · ${tl.translated} строк` : "Translate вкл")
-            : tl?.total
-              ? `перевод ${tl.translated}/${tl.total} (${pct}%)${tl.enabled ? "" : " · выкл"}`
-              : "";
+          : tl?.error
+            ? tl.error
+            : isUnity && tl?.enabled
+              ? (tl.translated ? `Translate вкл · ${tl.translated} строк` : "Translate вкл")
+              : tl?.total
+                ? `перевод ${tl.translated}/${tl.total} (${pct}%)${tl.enabled ? "" : " · выкл"}`
+                : "";
+        const tlCls = tl?.running ? "lt-warn" : tl?.error ? "lt-err" : tl?.enabled ? "lt-ok" : "";
         const engText = isRenpy ? (m.version ? `Ren'Py ${m.version}` : "Ren'Py") : (m.engine_label || m.engine || "");
         const hintsText = isRenpy ? ` · ${m.enabled ? '<span class="lt-ok">подсказки вкл</span>' : "подсказки выкл"}` : "";
         const startText = isUnity
@@ -2126,7 +2130,7 @@ async function renderLibrary(el) {
         return `<div class="lt-dl-card lt-manual-tl">
           <div class="lt-dl-main">
             <div class="lt-dl-title">${esc(m.name)}</div>
-            <div class="lt-dl-sub lt-muted" title="${esc(m.path)}">${esc(m.path)}${engText ? ` · ${esc(engText)}` : ""}${!m.exists ? ' · <span class="lt-err">папка не найдена</span>' : hintsText}${tlLabel ? ` · <span class="${tl?.running ? "lt-warn" : tl?.enabled ? "lt-ok" : ""}">${esc(tlLabel)}</span>` : ""}</div>
+            <div class="lt-dl-sub lt-muted" title="${esc(m.path)}">${esc(m.path)}${engText ? ` · ${esc(engText)}` : ""}${!m.exists ? ' · <span class="lt-err">папка не найдена</span>' : hintsText}${tlLabel ? ` · <span class="${tlCls}">${esc(tlLabel)}</span>` : ""}</div>
           </div>
           ${m.exists ? (tl?.running
             ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-cancel" data-i="${i}">Пауза</button>`
@@ -2189,7 +2193,10 @@ async function renderLibrary(el) {
   let manualTlTimer = null;
   const onManualTl = (key, st) => {
     if (currentPage !== "library" || !el.isConnected) { renpyTlListeners.delete(onManualTl); return; }
-    const hit = manual.find(m => key.startsWith(m.path.toLowerCase()));
+    const hit = manual.find(m => {
+      const p = m.path.toLowerCase();
+      return key === p || key.startsWith(`${p}\\`) || key.startsWith(`${p}/`);
+    });
     if (!hit) return;
     manualTl.set(hit.path, st);
     if (!manualTlTimer) {
@@ -3540,10 +3547,15 @@ async function renderRenpyTlCard(box, appId, sec = null) {
     const now = Date.now();
     if (!nextState.running || now - lastDraw > 200) {
       lastDraw = now;
+      if (!nextState.running && nextState.error) {
+        tl = nextState;
+        if (!box.contains(document.activeElement)) drawTl();
+        return;
+      }
       invoke("lt_renpy_tl_state", { appId }).then(fresh => {
         if (!box.isConnected) return;
         tl = fresh;
-        drawTl();
+        if (!box.contains(document.activeElement)) drawTl();
       }).catch(() => { });
     }
   };
