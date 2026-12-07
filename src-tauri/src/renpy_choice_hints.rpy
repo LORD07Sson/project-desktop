@@ -31,9 +31,14 @@ init 999 python hide:
     FIGHT_COLOR = u"#f0a35e"
     RNG_WORD = u"шанс"
     RNG_COLOR = u"#7cc4fa"
+    DAILY_WORD = u"раз в день"
+    DAILY_COLOR = u"#b8a4e8"
+    SUBMENU_WORD = u"выбор дальше"
+    SUBMENU_COLOR = u"#8fb4e8"
+    DAILY_FLAG = re.compile(r'(?:^|_)daily(?:_|$)', re.I)
     RNG_CALL = re.compile(r'\b(?:renpy\.)?random\.(?:randint|randrange|choice|random|uniform)\s*\(', re.I)
     CG_CALL = re.compile(r'\b(?:renpy\.movie_cutscene|unlock_(?:cg|gallery|scene))\s*\(', re.I)
-    CG_IMG = re.compile(r'(?:^|_)(?:cg|h_?scene|lewd|sex|nsfw|kiss|gallery)(?:_|\d|$)', re.I)
+    CG_IMG = re.compile(r'(?:^|[_-])(?:cg|h_?scene|lewd|sex|nsfw|kiss|gallery|anim|video\w*|movie\w*)(?:[_-]|\d|$)', re.I)
     RESTART_CALL = re.compile(r'\b(?:renpy\.full_restart|MainMenu)\s*\(', re.I)
     PY_FLOW = re.compile(r'\brenpy\.(jump|call)\s*\(\s*["\']([A-Za-z_]\w*)["\']\s*\)')
     METHOD_DELTA = re.compile(r'\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\(\s*([+-]?)\s*(\d+(?:\.\d+)?)\s*\)')
@@ -47,7 +52,7 @@ init 999 python hide:
     NEW_WORD = u"новое"
     NEW_COLOR = u"#ffd23f"
     MONEY = re.compile(r'\b(give|add|gain|take|spend|remove|pay)_?(money|gold|coins?)\s*\(\s*(\d+)', re.I)
-    SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest|^v\d+s\d+|^ep?\d+|^ch\d+|progress|once$|^profit|\d|count|visited|^days?$|meter_?value|amount$|^temp)', re.I)
+    SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest|^v\d+s\d+|^ep?\d+|^ch\d+|progress|once$|^profit|\d|count|visited|^days?$|amount$|^temp)', re.I)
     # points["alexa"] += 1 / stats.love -= 2
     KEYED = re.compile(r'^\s*\$?\s*[A-Za-z_][\w\.]*\[\s*["\']([^"\']+)["\']\s*\]\s*([-+])=\s*(.+?)\s*$')
     # x = x + 1
@@ -59,7 +64,7 @@ init 999 python hide:
     ACH_COLOR = u"#f0c75e"
     # renpy.notify("..."), plus games' own popups: notif(t__("Романтика +1")).
     NOTIFY = re.compile(r'\b(?:renpy\.)?(?:notif\w*|notify\w*|popup\w*|toast\w*|show_\w*notif\w*)\(\s*(?:\w+\(\s*)?(["\'])(.+?)\1', re.I)
-    NOTIFY_KEEP = re.compile(u'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|запомн|понрав|отношен|подсматр|познаком|общал|разозл|обид|довер|уваж|любов|симпат|ревн|[+\\-−]\\s*\\d', re.I | re.U)
+    NOTIFY_KEEP = re.compile(u'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|increased|decreased|gained|lost|запомн|понрав|отношен|подсматр|познаком|общал|разозл|обид|довер|уваж|любов|симпат|ревн|[+\\-−]\\s*\\d', re.I | re.U)
     # rel_add("kelly", 1), lust_sub('mira', 2), change_love("anna", -1)
     CALL_DELTA = re.compile(r'\b([A-Za-z_]\w*)\(\s*["\'](\w+)["\']\s*,\s*([+-]?)\s*(\d+)\s*\)')
     CALL_VERB = re.compile(r'(add|inc|change|mod|give|raise|up|plus|gain|sub|dec|lower|remove|take|minus|down|lose|reduce)', re.I)
@@ -1003,11 +1008,14 @@ init 999 python hide:
             ml = LATER.match(s)
             if ml:
                 fname = ml.group(1)
-                if not fname.startswith("_") and not LATER_SKIP.search(fname):
-                    if LATER_KEY.search(fname):
-                        add(out, (later_text(fname), LATER_COLOR))
-                    elif fname in flag_uses():
-                        add(out, (AFFECTS_WORD, LATER_COLOR))
+                if not fname.startswith("_"):
+                    if DAILY_FLAG.search(fname) and ml.group(2) in ("True", "1"):
+                        add(out, (DAILY_WORD, DAILY_COLOR))
+                    elif not LATER_SKIP.search(fname):
+                        if LATER_KEY.search(fname):
+                            add(out, (later_text(fname), LATER_COLOR))
+                        elif fname in flag_uses():
+                            add(out, (AFFECTS_WORD, LATER_COLOR))
                 continue
             mls = LATER_STR.match(s)
             if mls:
@@ -1108,6 +1116,10 @@ init 999 python hide:
                             if any(isinstance(c, py_ast.Name) and c.id == root_id for c in py_ast.walk(st.value)):
                                 emit_num_delta(out, name, False, v - cur)
                                 continue
+                    if "." not in name and not name.startswith("_") and not LATER_SKIP.search(name) and name in flag_uses():
+                        if isinstance(st.value, py_ast.Name) and st.value.id not in ("True", "False", "None"):
+                            add(out, (AFFECTS_WORD, LATER_COLOR))
+                            continue
             ln = getattr(st, "lineno", 0)
             before = len(out) + len(out.sums)
             if 1 <= ln <= len(lines):
@@ -1183,6 +1195,15 @@ init 999 python hide:
                 walk(sub, depth - 1, seen, out, budget, sub_env)
         return is_jump
 
+    def is_movie_img(names):
+        try:
+            d = renpy.display.image.images.get(tuple(names))
+            if d is not None and type(d).__name__ in ("Movie", "Animation"):
+                return True
+        except Exception:
+            pass
+        return False
+
     def walk(block, depth, seen, out, budget, env):
         for node in block or ():
             if budget[0] <= 0:
@@ -1197,6 +1218,13 @@ init 999 python hide:
                 for kind, tgt in jumps:
                     if follow_target(tgt, kind == "jump", depth, seen, out, budget, env):
                         return True
+            elif isinstance(node, ast.UserStatement):
+                uline = getattr(node, "line", None)
+                if isinstance(uline, (text_type, str)) and "notif" in uline.lower():
+                    try:
+                        line_hints(uline, out, env)
+                    except Exception:
+                        pass
             elif isinstance(node, ast.If):
                 sub = pick_branch(node.entries, env)
                 if sub is not None and walk(sub, depth, seen, out, budget, env):
@@ -1204,9 +1232,12 @@ init 999 python hide:
             elif isinstance(node, (ast.Scene, ast.Show)):
                 imspec = getattr(node, "imspec", None)
                 iname = u"_".join(imspec[0]) if imspec and imspec[0] else u""
-                if iname and CG_IMG.search(iname):
+                if iname and (CG_IMG.search(iname) or is_movie_img(imspec[0])):
                     add(out, (LEWD_WORD, u"#f08ac0"))
-            elif isinstance(node, (ast.Menu, ast.Return)):
+            elif isinstance(node, ast.Menu):
+                add(out, (SUBMENU_WORD, SUBMENU_COLOR))
+                return True
+            elif isinstance(node, ast.Return):
                 return True
             elif isinstance(node, (ast.Jump, ast.Call)):
                 target = node.target if isinstance(node, ast.Jump) else node.label
@@ -1366,9 +1397,10 @@ init 999 python hide:
         nums = [h for h in out if h[0][:1] in (u"+", MINUS)]
         # Achievements right after the numbers, so the 5-hint cap never drops them.
         rest = [h for h in out if h not in nums and h[1] == ACH_COLOR]
-        rest += [h for h in out if h not in nums and h[1] not in (ACH_COLOR, LATER_COLOR)]
+        rest += [h for h in out if h not in nums and h[1] not in (ACH_COLOR, LATER_COLOR, SUBMENU_COLOR)]
         later = [h for h in out if h[1] == LATER_COLOR and not nums][:1]
-        return (nums + rest + later)[:5]
+        subm = [h for h in out if h[1] == SUBMENU_COLOR and not nums and not rest and not later][:1]
+        return (nums + rest + later + subm)[:5]
 
     def opt(name, default=False):
         return bool(getattr(store.persistent, name, None)) if getattr(store.persistent, name, None) is not None else default
@@ -1387,6 +1419,7 @@ init 999 python hide:
         if not russian():
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", COIN_WORD: u"coins", CASH_WORD: u"money",
                   LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", AFFECTS_WORD: u"affects later",
+                  DAILY_WORD: u"daily", SUBMENU_WORD: u"more choices",
                   CHOSEN_WORD: u"chosen before", LOCK_WORD: u"needs", LOCK_ANY: u"locked", FIGHT_WORD: u"fight",
                   NEW_WORD: u"new", ITEM_WORD: u"item", RNG_WORD: u"RNG",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
@@ -1783,6 +1816,26 @@ init 999 python hide:
                 if shown or locked:
                     label = caption + fmt(shown, locked)
             new.append((label, value))
+        if new and all(SUBMENU_WORD in (l or u"") for l, _v in new):
+            cleaned = []
+            for label, value in items:
+                idx = getattr(value, "value", value)
+                valid = isinstance(idx, int) and not isinstance(idx, bool)
+                kw_sens = (getattr(value, "kwargs", None) or {}).get("sensitive", True)
+                insensitive = getattr(value, "sensitive", True) is False or kw_sens is False
+                if insensitive and opt("pd_hints_locked_off"):
+                    continue
+                if label and valid and 0 <= idx < len(node.items) and idx in notes:
+                    _here, caption, h = notes[idx]
+                    locked = lock_info(choice_cond(node, idx))[0] if insensitive else None
+                    shown = [x for x in h if x[0] != SUBMENU_WORD]
+                    if fresh.get(idx) and not was_chosen(value):
+                        shown.insert(0, (NEW_WORD, NEW_COLOR))
+                    if not opt("pd_chosen_off") and was_chosen(value):
+                        shown.append((CHOSEN_WORD, CHOSEN_COLOR))
+                    label = caption + fmt(shown, locked) if (shown or locked) else caption
+                cleaned.append((label, value))
+            return cleaned
         return new
 
     JOURNAL = []
