@@ -35,6 +35,17 @@ init 999 python hide:
     DAILY_COLOR = u"#b8a4e8"
     SUBMENU_WORD = u"выбор дальше"
     SUBMENU_COLOR = u"#8fb4e8"
+    BRANCH_WORD = u"отдельная ветка"
+    BRANCH_COLOR = u"#9eb8e8"
+    EXIT_WORD = u"завершит сцену"
+    EXIT_COLOR = u"#9a9ab0"
+    LOOP_WORD = u"вернёт в меню"
+    LOOP_COLOR = u"#9a9ab0"
+    DIALOG_WORD = u"только диалог"
+    DIALOG_COLOR = u"#7e7e8c"
+    EXIT_LBL = re.compile(r'(?:^|_)(?:end|exit|leave|back|return|done|finish|after|out)(?:_|\d|$)', re.I)
+    LOOP_LBL = re.compile(r'(?:^|_)(?:loop|menu|hub|repeat)(?:_|\d|$)', re.I)
+    REPLAY_END = re.compile(r'\brenpy\.end_replay\s*\(')
     DAILY_FLAG = re.compile(r'(?:^|_)daily(?:_|$)', re.I)
     RNG_CALL = re.compile(r'\b(?:renpy\.)?random\.(?:randint|randrange|choice|random|uniform)\s*\(', re.I)
     CG_CALL = re.compile(r'\b(?:renpy\.movie_cutscene|unlock_(?:cg|gallery|scene))\s*\(', re.I)
@@ -838,15 +849,19 @@ init 999 python hide:
 
     def pick_branch(entries, env):
         # Evaluate conditions like Ren'Py would, so only the branch that would
-        # actually run contributes hints. Unknown state -> no branch.
+        # actually run contributes hints. Unknown state -> fall through to else.
+        fallback = None
         for cond, sub in entries:
+            if cond == "True":
+                fallback = sub
+                continue
             try:
                 code = renpy.python.py_compile(cond, "eval")
                 if eval(code, store_ns, env):
                     return sub
             except Exception:
-                return None
-        return None
+                continue
+        return fallback
 
     SAFE_BUILTINS = {"min": min, "max": max, "abs": abs, "int": int, "float": float, "round": round, "len": len, "bool": bool}
     SAFE_METHOD = re.compile(r'^(?:mod\w*|calc\w*|get\w*|scale\w*|adjust\w*|clamp\w*|count|has_item)$', re.I)
@@ -946,6 +961,9 @@ init 999 python hide:
             track(s, env)
             if RESTART_CALL.search(s):
                 add(out, (DANGER, BADC))
+                continue
+            if REPLAY_END.search(s):
+                add(out, (EXIT_WORD, EXIT_COLOR))
                 continue
             if RNG_CALL.search(s):
                 add(out, (RNG_WORD, RNG_COLOR))
@@ -1183,6 +1201,12 @@ init 999 python hide:
             return False
         if LEWD.search(target):
             add(out, (LEWD_WORD, u"#f08ac0"))
+        elif LOOP_LBL.search(target):
+            add(out, (LOOP_WORD, LOOP_COLOR))
+        elif EXIT_LBL.search(target):
+            add(out, (EXIT_WORD, EXIT_COLOR))
+        else:
+            add(out, (BRANCH_WORD, BRANCH_COLOR))
         if depth > 0 and target not in seen:
             seen.add(target)
             try:
@@ -1238,6 +1262,7 @@ init 999 python hide:
                 add(out, (SUBMENU_WORD, SUBMENU_COLOR))
                 return True
             elif isinstance(node, ast.Return):
+                add(out, (EXIT_WORD, EXIT_COLOR))
                 return True
             elif isinstance(node, (ast.Jump, ast.Call)):
                 target = node.target if isinstance(node, ast.Jump) else node.label
@@ -1396,11 +1421,16 @@ init 999 python hide:
         # when nothing more concrete was found.
         nums = [h for h in out if h[0][:1] in (u"+", MINUS)]
         # Achievements right after the numbers, so the 5-hint cap never drops them.
+        low_colors = (LATER_COLOR, SUBMENU_COLOR, BRANCH_COLOR, EXIT_COLOR, LOOP_COLOR, DIALOG_COLOR)
         rest = [h for h in out if h not in nums and h[1] == ACH_COLOR]
-        rest += [h for h in out if h not in nums and h[1] not in (ACH_COLOR, LATER_COLOR, SUBMENU_COLOR)]
+        rest += [h for h in out if h not in nums and h[1] not in (ACH_COLOR,) + low_colors]
         later = [h for h in out if h[1] == LATER_COLOR and not nums][:1]
         subm = [h for h in out if h[1] == SUBMENU_COLOR and not nums and not rest and not later][:1]
-        return (nums + rest + later + subm)[:5]
+        flow = [h for h in out if h[1] in (BRANCH_COLOR, EXIT_COLOR, LOOP_COLOR) and not nums and not rest and not later and not subm][:1]
+        res = (nums + rest + later + subm + flow)[:5]
+        if not res and not opt("pd_hints_neutral_off"):
+            res = [(DIALOG_WORD, DIALOG_COLOR)]
+        return res
 
     def opt(name, default=False):
         return bool(getattr(store.persistent, name, None)) if getattr(store.persistent, name, None) is not None else default
@@ -1419,7 +1449,8 @@ init 999 python hide:
         if not russian():
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", COIN_WORD: u"coins", CASH_WORD: u"money",
                   LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", AFFECTS_WORD: u"affects later",
-                  DAILY_WORD: u"daily", SUBMENU_WORD: u"more choices",
+                  DAILY_WORD: u"daily", SUBMENU_WORD: u"more choices", BRANCH_WORD: u"branch",
+                  EXIT_WORD: u"ends scene", LOOP_WORD: u"returns to menu", DIALOG_WORD: u"dialogue only",
                   CHOSEN_WORD: u"chosen before", LOCK_WORD: u"needs", LOCK_ANY: u"locked", FIGHT_WORD: u"fight",
                   NEW_WORD: u"new", ITEM_WORD: u"item", RNG_WORD: u"RNG",
                   u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
@@ -3679,6 +3710,7 @@ screen pd_tab_settings():
             spacing 6
             use pd_toggle_row("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True, "+1 персонаж, −1 мораль, деньги, достижения, сцены", "+1 character, −1 morality, money, achievements, scenes")
             use pd_toggle_row("pd_hints_compact", "Коротко: только цифры", "Compact: numbers only", False, "Без названий параметров", "Without stat names")
+            use pd_toggle_row("pd_hints_neutral_off", "Отмечать нейтральные варианты", "Mark neutral choices", True, "Показывать «только диалог», если выбор не меняет статы и сюжет", "Show «dialogue only» when a choice has no stat or story effect")
             use pd_toggle_row("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True, "Серым, с тем, чего не хватает", "Greyed out, with what is missing")
             use pd_toggle_row("pd_hints_unlock_all", "Разблокировать закрытые варианты", "Unlock locked choices", False, "Делает серые варианты кликабельными (чит)", "Makes greyed-out choices clickable (cheat)")
             use pd_toggle_row("pd_hints_no_timer", "Останавливать таймер в выборах", "Pause timers during choices", False, "Чтобы успевать читать подсказки на выборах с таймером", "Gives you time to read hints on timed choices")
