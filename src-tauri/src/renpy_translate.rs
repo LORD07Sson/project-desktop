@@ -27,14 +27,6 @@ fn default_true() -> bool {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RenpyTlConfig {
     #[serde(default)]
-    pub engine: String,
-    #[serde(default)]
-    pub custom_url: String,
-    #[serde(default)]
-    pub custom_model: String,
-    #[serde(default)]
-    pub custom_key: String,
-    #[serde(default)]
     pub workers: usize,
     #[serde(default = "default_true")]
     pub auto_glossary: bool,
@@ -45,10 +37,6 @@ pub struct RenpyTlConfig {
 impl Default for RenpyTlConfig {
     fn default() -> Self {
         Self {
-            engine: "auto".into(),
-            custom_url: String::new(),
-            custom_model: String::new(),
-            custom_key: String::new(),
             workers: DEFAULT_WORKERS,
             auto_glossary: true,
             colloquial: true,
@@ -168,7 +156,7 @@ fn jobs_map() -> &'static Mutex<HashMap<String, Arc<JobTracker>>> {
 fn base_dict() -> &'static HashMap<&'static str, &'static str> {
     static DICT: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     DICT.get_or_init(|| {
-        let mut m = HashMap::with_capacity(32000);
+        let mut m = HashMap::with_capacity(52000);
         for line in RENPY_BASE_DICT.lines() {
             if let Some((k, v)) = line.split_once('\t') {
                 if !k.is_empty() && !v.is_empty() {
@@ -265,9 +253,9 @@ fn name_dict_lookup(s: &str) -> Option<String> {
     }
 }
 
-fn phrasebook_lookup(s: &str, colloquial: bool) -> Option<String> {
+fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> {
     let trimmed = s.trim();
-    if trimmed.len() > 48 {
+    if trimmed.len() > 54 {
         return None;
     }
     let punct_end: String = trimmed
@@ -280,6 +268,7 @@ fn phrasebook_lookup(s: &str, colloquial: bool) -> Option<String> {
         .collect();
     let core = trimmed.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '…')).trim();
     let low = core.to_ascii_lowercase();
+    let fem = gender == 'F';
     let ru = match low.as_str() {
         "what the hell" => "Какого чёрта",
         "what the fuck" if colloquial => "Какого хуя",
@@ -289,6 +278,13 @@ fn phrasebook_lookup(s: &str, colloquial: bool) -> Option<String> {
         "fuck yeah" if colloquial => "Да, блядь",
         "fuck off" if colloquial => "Отъебись",
         "oh fuck" if colloquial => "Ох, блядь",
+        "fuck me" if colloquial => "Трахни меня",
+        "fuck me harder" if colloquial => "Трахни меня жёстче",
+        "suck my dick" | "suck my cock" if colloquial => "Отсоси мне",
+        "cum inside me" | "cum in me" if colloquial => "Кончи в меня",
+        "cum on my face" if colloquial => "Кончи мне на лицо",
+        "cum on my tits" if colloquial => "Кончи мне на сиськи",
+        "fill me up" if colloquial => "Наполни меня",
         "screw you" if colloquial => "Пошёл нахуй",
         "piss off" if colloquial => "Отвали",
         "my bad" => "Мой косяк",
@@ -298,17 +294,55 @@ fn phrasebook_lookup(s: &str, colloquial: bool) -> Option<String> {
         "beats me" => "Понятия не имею",
         "you wish" => "Мечтай",
         "don't stop" => "Не останавливайся",
+        "keep going" => "Продолжай",
+        "faster" => "Быстрее",
+        "harder" => "Сильнее",
+        "deeper" => "Глубже",
+        "slower" => "Медленнее",
         "right there" => "Прямо там",
         "good girl" => "Хорошая девочка",
         "good boy" => "Хороший мальчик",
         "on your knees" => "На колени",
         "take it off" => "Снимай",
+        "bend over" => "Нагнись",
+        "turn around" => "Повернись",
+        "lie down" => "Ложись",
+        "sit down" => "Садись",
+        "come here" => "Иди сюда",
+        "kiss me" => "Поцелуй меня",
+        "touch me" => "Прикоснись ко мне",
+        "close your eyes" => "Закрой глаза",
+        "open your mouth" => "Открой рот",
+        "hold still" => "Не дёргайся",
+        "that feels so good" => "Как же это приятно",
+        "it feels so good" => "Так хорошо",
+        "you feel so good" => "С тобой так хорошо",
         "are you kidding me" => "Ты издеваешься",
+        "are you okay" | "are you ok" => "Ты в порядке",
+        "what's wrong" | "whats wrong" => "Что случилось",
+        "what happened" => "Что произошло",
+        "leave me alone" => "Оставь меня в покое",
+        "get out" => "Убирайся",
+        "trust me" => "Доверься мне",
+        "i promise" => "Обещаю",
+        "i swear" => "Клянусь",
+        "i doubt it" => "Сомневаюсь",
+        "i guess so" => "Наверное",
+        "i think so" => "Думаю, да",
+        "i hope so" => "Надеюсь",
+        "i don't care" => "Мне плевать",
+        "i don't mind" => "Я не против",
+        "i don't know" => "Я не знаю",
+        "who cares" => "Кому какое дело",
+        "whatever" => "Плевать",
+        "seriously" => "Серьёзно",
+        "really" => "Правда",
         "cut it out" => "Прекрати",
         "knock it off" => "Хватит уже",
         "hang on" => "Погоди",
         "hold on" => "Подожди",
         "wait a sec" | "wait a second" => "Секунду",
+        "wait a minute" => "Погоди минутку",
         "check this out" => "Зацени",
         "what's up" | "whats up" => "Как дела",
         "sounds good" => "Звучит круто",
@@ -325,6 +359,27 @@ fn phrasebook_lookup(s: &str, colloquial: bool) -> Option<String> {
         "give me a break" => "Да ну тебя",
         "i'm close" | "im close" if colloquial => "Я сейчас кончу",
         "i'm cumming" | "im cumming" if colloquial => "Я кончаю",
+        "i came" if colloquial => if fem { "Я кончила" } else { "Я кончил" },
+        "i'm wet" | "im wet" if colloquial => "Я вся мокрая",
+        "i'm so wet" | "im so wet" if colloquial => "Я вся такая мокрая",
+        "i'm horny" | "im horny" if colloquial => if fem { "Я вся горю" } else { "Я возбуждён" },
+        "i'm ready" | "im ready" => if fem { "Я готова" } else { "Я готов" },
+        "i'm tired" | "im tired" => if fem { "Я устала" } else { "Я устал" },
+        "i'm drunk" | "im drunk" => if fem { "Я пьяна" } else { "Я пьян" },
+        "i'm naked" | "im naked" => if fem { "Я голая" } else { "Я голый" },
+        "i'm back" | "im back" => if fem { "Я вернулась" } else { "Я вернулся" },
+        "i'm done" | "im done" => if fem { "Я закончила" } else { "Я закончил" },
+        "i'm sure" | "im sure" => if fem { "Я уверена" } else { "Я уверен" },
+        "i'm glad" | "im glad" => if fem { "Я рада" } else { "Я рад" },
+        "i'm busy" | "im busy" => if fem { "Я занята" } else { "Я занят" },
+        "i'm free" | "im free" => if fem { "Я свободна" } else { "Я свободен" },
+        "i'm alone" | "im alone" => if fem { "Я одна" } else { "Я один" },
+        "i'm yours" | "im yours" => if fem { "Я твоя" } else { "Я твой" },
+        "i'm home" | "im home" => "Я дома",
+        "i'm fine" | "im fine" => "Я в порядке",
+        "i'm sorry" | "im sorry" => "Прости",
+        "i'm scared" | "im scared" => "Мне страшно",
+        "i'm serious" | "im serious" => "Я серьёзно",
         "don't move" => "Не двигайся",
         "shut up" => "Заткнись",
         "calm down" => "Успокойся",
@@ -409,6 +464,15 @@ fn fix_female_first_person(text: &str) -> String {
         ("Я не уверен", "Я не уверена"), ("я не уверен", "я не уверена"),
         ("Я не готов", "Я не готова"), ("я не готов", "я не готова"),
         ("Я не должен", "Я не должна"), ("я не должен", "я не должна"),
+        ("Я не мог", "Я не могла"), ("я не мог", "я не могла"),
+        ("Я смог", "Я смогла"), ("я смог", "я смогла"),
+        ("Я просто хотел", "Я просто хотела"), ("я просто хотел", "я просто хотела"),
+        ("Я просто пошутил", "Я просто пошутила"), ("я просто пошутил", "я просто пошутила"),
+        ("Я уже был", "Я уже была"), ("я уже был", "я уже была"),
+        ("Я так устал", "Я так устала"), ("я так устал", "я так устала"),
+        ("Я очень рад", "Я очень рада"), ("я очень рад", "я очень рада"),
+        ("Я почти кончил", "Я почти кончила"), ("я почти кончил", "я почти кончила"),
+        ("Я сам ", "Я сама "), ("я сам ", "я сама "),
     ];
     let mut out = text.to_string();
     for &(from, to) in PAIRS {
@@ -1207,9 +1271,6 @@ fn load_config(app: &AppHandle) -> RenpyTlConfig {
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str::<RenpyTlConfig>(&s).ok())
         .unwrap_or_default();
-    if cfg.engine.is_empty() {
-        cfg.engine = "auto".into();
-    }
     if cfg.workers == 0 {
         cfg.workers = DEFAULT_WORKERS;
     }
@@ -1767,111 +1828,13 @@ struct TodoItem {
     orig: String,
     shielded: String,
     tokens: Vec<String>,
-    who: String,
-    kind: String,
     gender: char,
-}
-
-async fn translate_batch_openai(
-    client: &reqwest::Client,
-    lines: &[String],
-    ctx: Option<&[TodoItem]>,
-    cfg: &RenpyTlConfig,
-) -> Result<Vec<String>, String> {
-    let url = cfg.custom_url.trim();
-    if url.is_empty() {
-        return Err("Не указан URL модели".into());
-    }
-    let model = if cfg.custom_model.trim().is_empty() {
-        "gpt-4o-mini"
-    } else {
-        cfg.custom_model.trim()
-    };
-    let input_json = if let Some(items) = ctx {
-        let rows: Vec<serde_json::Value> = items
-            .iter()
-            .enumerate()
-            .map(|(i, it)| {
-                let mut obj = serde_json::Map::new();
-                obj.insert("i".into(), serde_json::json!(i));
-                if !it.who.is_empty() {
-                    let g = match it.gender {
-                        'F' => "F",
-                        'M' => "M",
-                        _ => "?",
-                    };
-                    obj.insert("speaker".into(), serde_json::json!(format!("{} ({})", it.who, g)));
-                }
-                if !it.kind.is_empty() && it.kind != "say" {
-                    obj.insert("kind".into(), serde_json::json!(it.kind));
-                }
-                obj.insert("text".into(), serde_json::json!(it.shielded));
-                serde_json::Value::Object(obj)
-            })
-            .collect();
-        serde_json::to_string(&rows).map_err(|e| e.to_string())?
-    } else {
-        serde_json::to_string(lines).map_err(|e| e.to_string())?
-    };
-    let style_rule = if cfg.colloquial {
-        "Translate into natural, vivid colloquial Russian with zero censorship: keep all 18+/adult content, profanity, slang, and insults explicit and authentic."
-    } else {
-        "Translate into clear, accurate natural Russian."
-    };
-    let prompt = format!(
-        "{style_rule} Respect each speaker's gender (F=feminine Russian verbs/adjectives, M=masculine), keep natural informal 'ты' between peers/lovers and 'вы' only when formal, preserve meaning across consecutive lines, and keep every ⟦0⟧, ⟦1⟧ token untouched. Return ONLY a valid JSON array of Russian strings with exact length {}.\n{}",
-        lines.len(),
-        input_json
-    );
-    let payload = serde_json::json!({
-        "model": model,
-        "temperature": 0.2,
-        "messages": [
-            {"role": "system", "content": "You are an expert English-to-Russian visual novel localizer (18+ uncensored). Output strictly a JSON array of strings matching input order and length."},
-            {"role": "user", "content": prompt}
-        ]
-    });
-    let mut req = client.post(url).json(&payload);
-    if !cfg.custom_key.trim().is_empty() {
-        req = req.bearer_auth(cfg.custom_key.trim());
-    }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("LLM HTTP {}", resp.status().as_u16()));
-    }
-    let val: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    let content = val
-        .pointer("/choices/0/message/content")
-        .and_then(|v| v.as_str())
-        .ok_or("Пустой ответ LLM")?
-        .trim();
-    let trimmed = content
-        .trim_start_matches("```json")
-        .trim_start_matches("```")
-        .trim_end_matches("```")
-        .trim();
-    let parsed: Vec<String> = serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
-    if parsed.len() != lines.len() {
-        return Err(format!("LLM count mismatch {} != {}", parsed.len(), lines.len()));
-    }
-    Ok(parsed)
 }
 
 async fn translate_batch_with_retry(
     client: &reqwest::Client,
     lines: &[String],
-    cfg: &RenpyTlConfig,
-    seed: usize,
-    cancel: &AtomicBool,
-) -> Result<Vec<String>, String> {
-    translate_batch_ctx_with_retry(client, lines, None, cfg, seed, cancel).await
-}
-
-async fn translate_batch_ctx_with_retry(
-    client: &reqwest::Client,
-    lines: &[String],
-    ctx: Option<&[TodoItem]>,
-    cfg: &RenpyTlConfig,
+    _cfg: &RenpyTlConfig,
     seed: usize,
     cancel: &AtomicBool,
 ) -> Result<Vec<String>, String> {
@@ -1880,12 +1843,7 @@ async fn translate_batch_ctx_with_retry(
         if cancel.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
-        let res = if cfg.engine == "custom" {
-            translate_batch_openai(client, lines, ctx, cfg).await
-        } else {
-            translate_batch_google(client, lines, seed + attempt).await
-        };
-        match res {
+        match translate_batch_google(client, lines, seed + attempt).await {
             Ok(v) => return Ok(v),
             Err(e) => {
                 last_err = e;
@@ -1896,10 +1854,8 @@ async fn translate_batch_ctx_with_retry(
     }
     if lines.len() > 1 && !cancel.load(Ordering::Relaxed) {
         let mid = lines.len() / 2;
-        let left_ctx = ctx.map(|c| &c[..mid]);
-        let right_ctx = ctx.map(|c| &c[mid..]);
-        let left = Box::pin(translate_batch_ctx_with_retry(client, &lines[..mid], left_ctx, cfg, seed, cancel)).await?;
-        let right = Box::pin(translate_batch_ctx_with_retry(client, &lines[mid..], right_ctx, cfg, seed + 1, cancel)).await?;
+        let left = Box::pin(translate_batch_with_retry(client, &lines[..mid], _cfg, seed, cancel)).await?;
+        let right = Box::pin(translate_batch_with_retry(client, &lines[mid..], _cfg, seed + 1, cancel)).await?;
         let mut combined = left;
         combined.extend(right);
         return Ok(combined);
@@ -2373,7 +2329,7 @@ pub async fn lt_renpy_tl_start(
         let shared_tm = Arc::new(Mutex::new(tm_map));
         let glossary = load_glossary(&app_bg);
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(if cfg.engine == "custom" { 90 } else { 25 }))
+            .timeout(Duration::from_secs(25))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -2414,7 +2370,7 @@ pub async fn lt_renpy_tl_start(
                     } else if let Some(name_hit) = name_dict_lookup(s) {
                         ru_map.insert(s.clone(), name_hit);
                         cached_count += 1;
-                    } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial) {
+                    } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender) {
                         ru_map.insert(s.clone(), phrase_hit);
                         cached_count += 1;
                     } else if let Some(base_hit) = base_dict_lookup(s) {
@@ -2427,8 +2383,6 @@ pub async fn lt_renpy_tl_start(
                             orig: s.clone(),
                             shielded,
                             tokens,
-                            who: item.w.clone(),
-                            kind: item.k.clone(),
                             gender,
                         });
                     }
@@ -2449,8 +2403,7 @@ pub async fn lt_renpy_tl_start(
                 continue;
             }
 
-            let batch_limit = if cfg.engine == "custom" { 20 } else { MAX_BATCH_ITEMS };
-            let batches = build_batches(todo, batch_limit);
+            let batches = build_batches(todo, MAX_BATCH_ITEMS);
             let shared_ru = Arc::new(Mutex::new(ru_map));
             let batches_done = Arc::new(AtomicUsize::new(0));
             let sem = Arc::new(tokio::sync::Semaphore::new(cfg.workers));
@@ -2477,8 +2430,7 @@ pub async fn lt_renpy_tl_start(
                         return;
                     }
                     let shielded_lines: Vec<String> = batch.iter().map(|it| it.shielded.clone()).collect();
-                    let ctx_slice = if cfg_c.engine == "custom" { Some(batch.as_slice()) } else { None };
-                    match translate_batch_ctx_with_retry(&client_c, &shielded_lines, ctx_slice, &cfg_c, bidx, &tracker_c.cancel).await {
+                    match translate_batch_with_retry(&client_c, &shielded_lines, &cfg_c, bidx, &tracker_c.cancel).await {
                         Ok(translated_lines) => {
                             let count = batch.len();
                             let mut finals: Vec<(String, String)> = Vec::with_capacity(count);

@@ -3287,25 +3287,13 @@ async function renderRenpyTlCard(box, appId) {
         ${metaParts.length ? `<div class="lt-tl-meta">${metaParts.map(p => `<span>${esc(p)}</span>`).join("")}</div>` : ""}
         ${cfgOpen ? `<div class="lt-tl-cfg">
           <div class="lt-tl-cfg-row">
-            <label>Движок
-              <select id="lt-tl-engine">
-                <option value="auto"${cfg.engine !== "custom" ? " selected" : ""}>Авто (быстро + пол/фразы/18+)</option>
-                <option value="custom"${cfg.engine === "custom" ? " selected" : ""}>Свой LLM / Ollama (макс. точность 100%)</option>
-              </select>
-            </label>
             <label>Потоки
               <select id="lt-tl-workers">
                 ${[4, 8, 12, 16].map(w => `<option value="${w}"${cfg.workers === w ? " selected" : ""}>${w}</option>`).join("")}
               </select>
             </label>
             <label><input type="checkbox" id="lt-tl-autogl"${cfg.auto_glossary !== false ? " checked" : ""}> Авто-добавлять новые слова в словарь</label>
-            <label><input type="checkbox" id="lt-tl-colloq"${cfg.colloquial !== false ? " checked" : ""}> Разговорный стиль, маты и правила русского языка</label>
-          </div>
-          <div class="lt-tl-cfg-row" id="lt-tl-custom-row"${cfg.engine === "custom" ? "" : " hidden"}>
-            <input type="text" id="lt-tl-url" placeholder="http://127.0.0.1:11434/v1/chat/completions" value="${esc(cfg.custom_url || "")}">
-            <input type="text" id="lt-tl-model" placeholder="Модель (qwen2.5:14b, gpt-4o-mini…)" value="${esc(cfg.custom_model || "")}">
-            <input type="password" id="lt-tl-key" placeholder="API ключ (опц.)" value="${esc(cfg.custom_key || "")}">
-            <button type="button" class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tl-ollama-preset" title="Подставить локальный Ollama (GPU)">Ollama</button>
+            <label><input type="checkbox" id="lt-tl-colloq"${cfg.colloquial !== false ? " checked" : ""}> Разговорный стиль, маты и 18+ без цензуры</label>
           </div>
           <div class="lt-tl-cfg-row">
             <button class="lt-btn lt-btn-sm" id="lt-tl-cfg-save">Сохранить настройки</button>
@@ -3422,26 +3410,10 @@ async function renderRenpyTlCard(box, appId) {
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
-    box.querySelector("#lt-tl-engine")?.addEventListener("change", e => {
-      const row = box.querySelector("#lt-tl-custom-row");
-      if (row) row.hidden = e.target.value !== "custom";
-    });
-    box.querySelector("#lt-tl-ollama-preset")?.addEventListener("click", () => {
-      const u = box.querySelector("#lt-tl-url");
-      const m = box.querySelector("#lt-tl-model");
-      const w = box.querySelector("#lt-tl-workers");
-      if (u && !u.value.trim()) u.value = "http://127.0.0.1:11434/v1/chat/completions";
-      if (m && !m.value.trim()) m.value = "qwen2.5:14b";
-      if (w) w.value = "4";
-    });
     box.querySelector("#lt-tl-cfg-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
         cfg = {
-          engine: box.querySelector("#lt-tl-engine")?.value || "auto",
           workers: Number(box.querySelector("#lt-tl-workers")?.value || 8),
-          custom_url: box.querySelector("#lt-tl-url")?.value?.trim() || "",
-          custom_model: box.querySelector("#lt-tl-model")?.value?.trim() || "",
-          custom_key: box.querySelector("#lt-tl-key")?.value?.trim() || "",
           auto_glossary: Boolean(box.querySelector("#lt-tl-autogl")?.checked),
           colloquial: Boolean(box.querySelector("#lt-tl-colloq")?.checked),
         };
