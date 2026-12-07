@@ -273,7 +273,6 @@ input, select, textarea { font-family: inherit; }
 .kd-gl {
   position: relative; border-radius: var(--radius-lg);
   background: var(--glass-bg);
-  backdrop-filter: blur(26px) saturate(1.2);
   box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95);
 }
 .kd-gl::before {
@@ -340,8 +339,7 @@ input, select, textarea { font-family: inherit; }
 .kd-crack path:not(.kd-crack-hole) { fill: none; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 1 1; stroke-dashoffset: var(--off); transition: stroke-dashoffset 1.6s cubic-bezier(.2, .7, .2, 1); }
 .kd-crack-dark { stroke: rgba(0, 0, 0, .6); stroke-width: calc(var(--w) * 1.1px); }
-.kd-crack-lit { stroke: rgba(255, 255, 255, .9); stroke-width: calc(var(--w) * .42px); transform: translate(.18px, -.14px);
-  filter: drop-shadow(0 0 .8px rgba(200, 230, 255, var(--crack-glow))); }
+.kd-crack-lit { stroke: rgba(255, 255, 255, .9); stroke-width: calc(var(--w) * .42px); transform: translate(.18px, -.14px); }
 .kd-crack-flash { opacity: var(--crack-glow); mix-blend-mode: screen; }
 .kd-crack-hole { fill: rgba(5, 4, 4, .92); stroke: rgba(255, 255, 255, .55); stroke-width: .3px; }
 .kd-crack:not(.broken) .kd-crack-hole { display: none; }
@@ -400,8 +398,8 @@ input, select, textarea { font-family: inherit; }
 .kd-pg > span { min-width: 0; }
 .kd-pg b { display: block; font-size: 12px; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kd-pg > span > span { font-size: 11px; color: rgba(241, 235, 230, .5); white-space: nowrap; }
-.kd-pg u { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: linear-gradient(90deg, var(--fire), var(--gold)); animation: kd-pgp 8s linear forwards; }
-@keyframes kd-pgp { to { width: 100%; } }
+.kd-pg u { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, var(--fire), var(--gold)); animation: kd-pgp 8s linear forwards; }
+@keyframes kd-pgp { to { transform: scaleX(1); } }
 .kd-calm { padding: 26px 28px; color: var(--ink-soft); }
 
 .kd-pipe { display: flex; align-items: center; gap: 22px; padding: 16px 22px; margin-top: 16px; }
@@ -1044,7 +1042,6 @@ tr:hover .row-actions .icon-btn, tr:focus-within .row-actions .icon-btn { opacit
 .ms-layout.info-open { grid-template-columns: 300px minmax(0, 1fr) 290px; }
 .ms-side, .ms-thread, .ms-info {
   border: 0; border-radius: var(--radius-lg); overflow: hidden; background: var(--glass-bg);
-  backdrop-filter: blur(26px) saturate(1.2);
   box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95), inset 0 0 0 1px rgba(255, 255, 255, .06);
 }
 :root[data-theme="light"] .ms-side, :root[data-theme="light"] .ms-thread, :root[data-theme="light"] .ms-info { background: rgba(255, 255, 255, .7); box-shadow: 0 20px 40px -28px rgba(60, 25, 10, .3), inset 0 0 0 1px rgba(255, 255, 255, .8); }
@@ -1105,7 +1102,6 @@ tr:hover .row-actions .icon-btn, tr:focus-within .row-actions .icon-btn { opacit
 .bcell, .fd-sum-cell, .fd-day, .pf-card, .pf-hero, .pf-kpi, .tm-card, .tm-stat, .st-group, .vote-card, .cal-card, .fd-body,
 .pf-side .team-teaser, .pf-side .goal-card {
   background: var(--glass-bg); border: 0; border-radius: var(--radius-lg);
-  backdrop-filter: blur(26px) saturate(1.2);
   box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95), inset 0 0 0 1px rgba(255, 255, 255, .06);
 }
 .bcell:hover, .tm-card:hover { border: 0; box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95), inset 0 0 0 1px rgba(255, 255, 255, .12); }
@@ -1247,7 +1243,6 @@ tr:hover .row-actions .icon-btn, tr:focus-within .row-actions .icon-btn { opacit
 .dev-bcell {
   border: 0; border-radius: var(--radius-lg); padding: 16px 18px;
   background: var(--glass-bg);
-  backdrop-filter: blur(26px) saturate(1.2);
   box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95), inset 0 0 0 1px rgba(255, 255, 255, .06);
 }
 :root[data-theme="light"] .dev-bcell { background: rgba(255, 255, 255, .72); box-shadow: 0 20px 40px -28px rgba(60, 25, 10, .3), inset 0 0 0 1px rgba(255, 255, 255, .8); }
@@ -3442,7 +3437,7 @@ td[data-list-col="team"] .avatar-stack { display: inline-flex; vertical-align: m
 .ny-hero-bg { top: -60px; translate: 0 var(--ny-par, 0px); }
 .ny-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, color-mix(in srgb, var(--ny-bg) 94%, transparent) 0%, color-mix(in srgb, var(--ny-bg) 55%, transparent) 38%, transparent 65%), linear-gradient(0deg, color-mix(in srgb, var(--ny-bg) 88%, transparent) 0%, transparent 55%); }
 .ny-hero h2 { color: #fff; font-size: 34px; text-shadow: 0 0 18px color-mix(in srgb, var(--ny-neon) 70%, transparent), 0 2px 8px rgba(0, 0, 0, .6); }
-.ny-hero .ny-beta { color: var(--ny-neon); border-color: color-mix(in srgb, var(--ny-neon) 60%, transparent); background: color-mix(in srgb, var(--ny-neon) 14%, transparent); animation: ny-glow 3.2s ease-in-out infinite; }
+.ny-hero .ny-beta { color: var(--ny-neon); border-color: color-mix(in srgb, var(--ny-neon) 60%, transparent); background: color-mix(in srgb, var(--ny-neon) 14%, transparent); box-shadow: 0 0 16px -4px var(--ny-neon); animation: ny-glow 3.2s ease-in-out infinite; }
 .ny-hero p { color: rgba(255, 255, 255, .8); text-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
 .ny-hero .ny-stat { background: color-mix(in srgb, var(--ny-bg) 60%, transparent); border: 1px solid color-mix(in srgb, var(--ny-neon) 35%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .ny-hero .ny-stat b { color: #fff; text-shadow: 0 0 12px color-mix(in srgb, var(--ny-neon) 55%, transparent); }
@@ -3459,7 +3454,7 @@ td[data-list-col="team"] .avatar-stack { display: inline-flex; vertical-align: m
 .ny-list .ny-row.sel { box-shadow: inset 0 0 0 2px var(--ny-neon), 0 0 24px -10px var(--ny-neon) !important; }
 .ny-list .ny-nums .se { color: var(--ny-neon); }
 .ny-list .ny-tags i { color: color-mix(in srgb, #fff 70%, var(--ny-neon)); }
-@keyframes ny-glow { 0%, 100% { box-shadow: 0 0 12px -6px var(--ny-neon); } 50% { box-shadow: 0 0 22px -2px var(--ny-neon); } }
+@keyframes ny-glow { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ny-hero .ny-beta, .ny #ny-go { animation: none; } .ny-hero-bg { transition: opacity .3s; transform: none; } }
 .ny-hero > :not(.ny-hero-bg):not(.ny-sparks) { position: relative; z-index: 1; }
 .ny-sparks { position: absolute; inset: 0; z-index: 0; pointer-events: none; mix-blend-mode: screen; }
@@ -3663,7 +3658,7 @@ body:has(.tab-panel[data-panel="nyaa"].active) .tb-banner { opacity: 0; }
 .pff-glow b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .pff-cta { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
 
-@keyframes pff-in { from { opacity: 0; transform: translateY(12px); filter: blur(4px); } }
+@keyframes pff-in { from { opacity: 0; transform: translateY(12px); } }
 @keyframes pff-wipe { from { clip-path: inset(0 100% 0 0 round 20px); } to { clip-path: inset(0 0 0 0 round 20px); } }
 @keyframes pff-spin { to { transform: rotate(1turn); } }
 @media (max-width: 760px) {
@@ -3716,7 +3711,7 @@ body:has(.tab-panel[data-panel="nyaa"].active) .tb-banner { opacity: 0; }
 .pff-ring circle { fill: none; stroke: color-mix(in srgb, var(--ink) 10%, transparent); stroke-width: 4; }
 .pff-ring .f { stroke: var(--s-done); stroke-linecap: round; stroke-dasharray: 0 100; transition: stroke-dasharray 1.1s var(--pff-ease) .15s; }
 .pff-rv.in .pff-ring .f { stroke-dasharray: var(--v) 100; }
-.pf-folio .goal-card, .pf-folio .team-teaser { padding: 20px 22px; border: 0; border-radius: 20px; background: var(--glass-bg); backdrop-filter: blur(26px) saturate(1.2);
+.pf-folio .goal-card, .pf-folio .team-teaser { padding: 20px 22px; border: 0; border-radius: 20px; background: var(--glass-bg);
   box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95), inset 0 0 0 1px rgba(255, 255, 255, .06); transition: box-shadow .25s, transform .3s var(--pff-ease); }
 .pf-folio .goal-card:hover, .pf-folio .team-teaser:hover { transform: translateY(-2px); box-shadow: 0 26px 50px -32px rgba(0, 0, 0, .95), inset 0 0 0 1px rgba(var(--fire-rgb), .4); }
 .pf-folio .goal-card h3 { margin: 0 0 6px; font-size: 14px; font-weight: 800; }
