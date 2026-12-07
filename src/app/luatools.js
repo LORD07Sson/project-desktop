@@ -2146,7 +2146,9 @@ async function renderLibrary(el) {
           await invoke("lt_renpy_manual_remove", { path: m.path });
           toast("Папка убрана", "ok");
         } else if (act === "tl-start") {
-          const st = await invoke("lt_renpy_tl_start", { path: m.path });
+          const cur = manualTl.get(m.path);
+          const reextract = Boolean(cur?.total && cur.translated >= cur.total);
+          const st = await invoke("lt_renpy_tl_start", { path: m.path, reextract });
           manualTl.set(m.path, st);
           toast(`Перевод «${m.name}» запущен`, "info");
         } else if (act === "tl-cancel") {

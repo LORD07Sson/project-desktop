@@ -255,7 +255,7 @@ fn name_dict_lookup(s: &str) -> Option<String> {
 
 fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> {
     let trimmed = s.trim();
-    if trimmed.len() > 54 {
+    if trimmed.len() > 64 {
         return None;
     }
     let punct_end: String = trimmed
@@ -272,19 +272,64 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
     let ru = match low.as_str() {
         "what the hell" => "Какого чёрта",
         "what the fuck" if colloquial => "Какого хуя",
+        "who the fuck" if colloquial => "Кто, блядь",
+        "where the fuck" if colloquial => "Где, блядь",
+        "why the fuck" if colloquial => "Какого хуя",
+        "how the fuck" if colloquial => "Каким хуем",
         "shut the fuck up" if colloquial => "Заткнись нахуй",
-        "holy shit" if colloquial => "Охуеть",
+        "get the fuck out" if colloquial => "Проваливай нахуй",
+        "get the fuck off me" if colloquial => "Отъебись от меня",
+        "holy shit" | "holy fuck" if colloquial => "Охуеть",
         "no shit" if colloquial => "Да ладно",
+        "oh shit" if colloquial => "Вот дерьмо",
+        "bullshit" if colloquial => "Хуйня",
         "fuck yeah" if colloquial => "Да, блядь",
+        "hell yeah" => "Ещё бы",
+        "hell no" => "Черта с два",
+        "fuck no" if colloquial => "Нихуя",
         "fuck off" if colloquial => "Отъебись",
+        "fuck you" if colloquial => "Пошёл нахуй",
+        "fuck it" if colloquial => "Да и хуй с ним",
         "oh fuck" if colloquial => "Ох, блядь",
         "fuck me" if colloquial => "Трахни меня",
         "fuck me harder" if colloquial => "Трахни меня жёстче",
-        "suck my dick" | "suck my cock" if colloquial => "Отсоси мне",
+        "rail me" | "pound me" if colloquial => "Трахни меня жёстко",
+        "breed me" if colloquial => "Кончи в меня до упора",
+        "choke me" if colloquial => "Придуши меня",
+        "spank me" if colloquial => "Отшлёпай меня",
+        "eat me out" if colloquial => "Вылижи меня",
+        "ride me" if colloquial => "Оседлай меня",
+        "suck it" if colloquial => "Соси",
+        "lick it" if colloquial => "Лижи",
+        "swallow it" if colloquial => "Глотай",
+        "good slut" | "good little slut" if colloquial => "Хорошая шлюшка",
+        "naughty girl" => "Непослушная девочка",
+        "bad girl" => "Плохая девочка",
+        "dirty girl" if colloquial => "Развратная девочка",
+        "dirty slut" | "filthy slut" if colloquial => "Грязная шлюшка",
+        "yes, daddy" | "yes daddy" => "Да, папочка",
+        "harder, daddy" | "harder daddy" if colloquial => "Сильнее, папочка",
+        "please, daddy" | "please daddy" => "Пожалуйста, папочка",
+        "yes, mommy" | "yes mommy" => "Да, мамочка",
+        "yes, master" | "yes master" => "Да, хозяин",
+        "yes, mistress" | "yes mistress" => "Да, госпожа",
+        "yes, ma'am" | "yes ma'am" => "Да, мэм",
+        "yes, sir" | "yes sir" => "Так точно, сэр",
+        "suck my dick" | "suck my cock" | "blow me" if colloquial => "Отсоси мне",
         "cum inside me" | "cum in me" if colloquial => "Кончи в меня",
+        "don't pull out" | "dont pull out" if colloquial => "Не вытаскивай",
+        "pull out" if colloquial => "Вытаскивай",
+        "cum for me" if colloquial => "Кончи для меня",
+        "cum with me" if colloquial => "Кончи со мной",
         "cum on my face" if colloquial => "Кончи мне на лицо",
         "cum on my tits" if colloquial => "Кончи мне на сиськи",
-        "fill me up" if colloquial => "Наполни меня",
+        "fill me up" if colloquial => "Наполни меня до краёв",
+        "spread your legs" if colloquial => "Раздвинь ножки",
+        "beg for it" if colloquial => "Умоляй об этом",
+        "say my name" => "Назови моё имя",
+        "look at me" => "Посмотри на меня",
+        "eyes on me" => "Смотри на меня",
+        "my eyes are up here" => "Мои глаза вообще-то выше",
         "screw you" if colloquial => "Пошёл нахуй",
         "piss off" if colloquial => "Отвали",
         "my bad" => "Мой косяк",
@@ -293,8 +338,24 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "never mind" | "nevermind" => "Забей",
         "beats me" => "Понятия не имею",
         "you wish" => "Мечтай",
-        "don't stop" => "Не останавливайся",
+        "spill the beans" | "spill it" => "Выкладывай всё",
+        "speak of the devil" => "Лёгок на помине",
+        "knock yourself out" => "Валяй, сколько влезет",
+        "break a leg" => "Ни пуха ни пера",
+        "piece of cake" => "Проще простого",
+        "sleep tight" | "sweet dreams" => "Сладких снов",
+        "rain check" | "raincheck" => "Перенесём на другой раз",
+        "cat got your tongue" => "Язык проглотил",
+        "penny for your thoughts" => "О чём задумался",
+        "it's on me" | "its on me" | "my treat" => "Я угощаю",
+        "on the house" | "it's on the house" => "За счёт заведения",
+        "long story short" => "Короче говоря",
+        "let's bounce" | "lets bounce" => "Валим отсюда",
+        "don't stop" | "dont stop" => "Не останавливайся",
         "keep going" => "Продолжай",
+        "just like that" => "Вот так, да",
+        "there you go" => "Вот так",
+        "there you are" => "А вот и ты",
         "faster" => "Быстрее",
         "harder" => "Сильнее",
         "deeper" => "Глубже",
@@ -304,25 +365,38 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "good boy" => "Хороший мальчик",
         "on your knees" => "На колени",
         "take it off" => "Снимай",
+        "strip" if colloquial => "Раздевайся",
         "bend over" => "Нагнись",
         "turn around" => "Повернись",
         "lie down" => "Ложись",
         "sit down" => "Садись",
         "come here" => "Иди сюда",
+        "follow me" => "За мной",
+        "lead the way" => "Веди",
         "kiss me" => "Поцелуй меня",
         "touch me" => "Прикоснись ко мне",
+        "hold me" => "Обними меня",
         "close your eyes" => "Закрой глаза",
         "open your mouth" => "Открой рот",
         "hold still" => "Не дёргайся",
         "that feels so good" => "Как же это приятно",
         "it feels so good" => "Так хорошо",
         "you feel so good" => "С тобой так хорошо",
-        "are you kidding me" => "Ты издеваешься",
+        "i want you" => "Я хочу тебя",
+        "i need you" => "Ты мне нужен",
+        "i love you" => "Я люблю тебя",
+        "i love it" => "Мне безумно нравится",
+        "i missed you" => if fem { "Я скучала по тебе" } else { "Я скучал по тебе" },
+        "are you kidding me" | "are you kidding" => "Ты издеваешься",
+        "you're kidding" | "youre kidding" => "Ты шутишь",
         "are you okay" | "are you ok" => "Ты в порядке",
+        "are you sure" => "Ты уверен",
+        "are you close" if colloquial => "Ты уже скоро",
         "what's wrong" | "whats wrong" => "Что случилось",
         "what happened" => "Что произошло",
         "leave me alone" => "Оставь меня в покое",
         "get out" => "Убирайся",
+        "stop it" => "Прекрати",
         "trust me" => "Доверься мне",
         "i promise" => "Обещаю",
         "i swear" => "Клянусь",
@@ -330,9 +404,36 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "i guess so" => "Наверное",
         "i think so" => "Думаю, да",
         "i hope so" => "Надеюсь",
-        "i don't care" => "Мне плевать",
-        "i don't mind" => "Я не против",
-        "i don't know" => "Я не знаю",
+        "i know" => "Я знаю",
+        "yeah, i know" => "Да, я знаю",
+        "you know" => "Ну, знаешь",
+        "i see" => "Понятно",
+        "i get it" | "got it" => "Понял",
+        "i understand" => "Я понимаю",
+        "thank you" | "thanks" => "Спасибо",
+        "thanks a lot" | "thank you so much" => "Огромное спасибо",
+        "you're welcome" | "youre welcome" => "Пожалуйста",
+        "excuse me" => "Извините",
+        "you too" => "И тебе",
+        "me too" => "Я тоже",
+        "me neither" => "Я тоже нет",
+        "like this" => "Вот так",
+        "that's it" | "thats it" => "Вот и всё",
+        "why not" => "Почему бы и нет",
+        "not really" => "Не особо",
+        "sure thing" => "Без вопросов",
+        "have fun" => "Развлекайся",
+        "good luck" => "Удачи",
+        "you're right" | "youre right" => "Ты прав",
+        "you're the best" | "youre the best" => "Ты просто чудо",
+        "wow, look at you" => "Ого, ты только посмотри на себя",
+        "let's do it" | "lets do it" | "let's do this" | "lets do this" => "Давай сделаем это",
+        "oh yeah" | "oh, yeah" => "О да",
+        "yeah, yeah" => "Да-да",
+        "oh god" | "oh, god" => "О боже",
+        "i don't care" | "i dont care" => "Мне плевать",
+        "i don't mind" | "i dont mind" => "Я не против",
+        "i don't know" | "i dont know" => "Я не знаю",
         "who cares" => "Кому какое дело",
         "whatever" => "Плевать",
         "seriously" => "Серьёзно",
@@ -341,6 +442,7 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "knock it off" => "Хватит уже",
         "hang on" => "Погоди",
         "hold on" => "Подожди",
+        "wait up" => "Подожди меня",
         "wait a sec" | "wait a second" => "Секунду",
         "wait a minute" => "Погоди минутку",
         "check this out" => "Зацени",
@@ -350,12 +452,12 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "you bet" => "Ещё бы",
         "go ahead" => "Валяй",
         "suit yourself" => "Как хочешь",
-        "be my guest" => "Пожалуйста",
+        "be my guest" => "Валяй, не стесняйся",
         "big deal" => "Подумаешь",
         "so what" => "И что с того",
         "watch out" => "Осторожно",
         "look out" => "Берегись",
-        "come on" => "Давай же",
+        "come on" | "c'mon" => "Давай же",
         "give me a break" => "Да ну тебя",
         "i'm close" | "im close" if colloquial => "Я сейчас кончу",
         "i'm cumming" | "im cumming" if colloquial => "Я кончаю",
@@ -363,6 +465,7 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "i'm wet" | "im wet" if colloquial => "Я вся мокрая",
         "i'm so wet" | "im so wet" if colloquial => "Я вся такая мокрая",
         "i'm horny" | "im horny" if colloquial => if fem { "Я вся горю" } else { "Я возбуждён" },
+        "i'm hard" | "im hard" | "i'm so hard" if colloquial => "У меня так стоит",
         "i'm ready" | "im ready" => if fem { "Я готова" } else { "Я готов" },
         "i'm tired" | "im tired" => if fem { "Я устала" } else { "Я устал" },
         "i'm drunk" | "im drunk" => if fem { "Я пьяна" } else { "Я пьян" },
@@ -380,9 +483,10 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "i'm sorry" | "im sorry" => "Прости",
         "i'm scared" | "im scared" => "Мне страшно",
         "i'm serious" | "im serious" => "Я серьёзно",
-        "don't move" => "Не двигайся",
+        "don't move" | "dont move" => "Не двигайся",
         "shut up" => "Заткнись",
         "calm down" => "Успокойся",
+        "chill out" => "Расслабься",
         "thank god" => "Слава богу",
         "oh my god" => "Боже мой",
         "of course" => "Конечно",
@@ -394,7 +498,7 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "so close" => "Так близко",
         "right now" => "Прямо сейчас",
         "let's go" | "lets go" => "Погнали",
-        "see you later" => "Ещё увидимся",
+        "see you later" | "catch you later" => "Ещё увидимся",
         "see you soon" => "Скоро увидимся",
         "good night" => "Спокойной ночи",
         "good morning" => "Доброе утро",
@@ -472,6 +576,37 @@ fn fix_female_first_person(text: &str) -> String {
         ("Я так устал", "Я так устала"), ("я так устал", "я так устала"),
         ("Я очень рад", "Я очень рада"), ("я очень рад", "я очень рада"),
         ("Я почти кончил", "Я почти кончила"), ("я почти кончил", "я почти кончила"),
+        ("Я так близок", "Я так близка"), ("я так близок", "я так близка"),
+        ("Я близок ", "Я близка "), ("я близок ", "я близка "),
+        ("Я спал", "Я спала"), ("я спал", "я спала"),
+        ("Я лежал", "Я лежала"), ("я лежал", "я лежала"),
+        ("Я сидел", "Я сидела"), ("я сидел", "я сидела"),
+        ("Я стоял", "Я стояла"), ("я стоял", "я стояла"),
+        ("Я смотрел", "Я смотрела"), ("я смотрел", "я смотрела"),
+        ("Я слушал", "Я слушала"), ("я слушал", "я слушала"),
+        ("Я говорил", "Я говорила"), ("я говорил", "я говорила"),
+        ("Я спросил", "Я спросила"), ("я спросил", "я спросила"),
+        ("Я ответил", "Я ответила"), ("я ответил", "я ответила"),
+        ("Я заметил", "Я заметила"), ("я заметил", "я заметила"),
+        ("Я встретил", "Я встретила"), ("я встретил", "я встретила"),
+        ("Я взял", "Я взяла"), ("я взял", "я взяла"),
+        ("Я дал", "Я дала"), ("я дал", "я дала"),
+        ("Я начал", "Я начала"), ("я начал", "я начала"),
+        ("Я закончил", "Я закончила"), ("я закончил", "я закончила"),
+        ("Я вернулся", "Я вернулась"), ("я вернулся", "я вернулась"),
+        ("Я проснулся", "Я проснулась"), ("я проснулся", "я проснулась"),
+        ("Я оделся", "Я оделась"), ("я оделся", "я оделась"),
+        ("Я разделся", "Я разделась"), ("я разделся", "я разделась"),
+        ("Я ошибся", "Я ошиблась"), ("я ошибся", "я ошиблась"),
+        ("Я испугался", "Я испугалась"), ("я испугался", "я испугалась"),
+        ("Я согласился", "Я согласилась"), ("я согласился", "я согласилась"),
+        ("Я отказался", "Я отказалась"), ("я отказался", "я отказалась"),
+        ("Я влюбился", "Я влюбилась"), ("я влюбился", "я влюбилась"),
+        ("Я напился", "Я напилась"), ("я напился", "я напилась"),
+        ("Я голоден", "Я голодна"), ("я голоден", "я голодна"),
+        ("Я стонал", "Я стонала"), ("я стонал", "я стонала"),
+        ("Я дрожал", "Я дрожала"), ("я дрожал", "я дрожала"),
+        ("Я сосал", "Я сосала"), ("я сосал", "я сосала"),
         ("Я сам ", "Я сама "), ("я сам ", "я сама "),
     ];
     let mut out = text.to_string();
@@ -497,8 +632,31 @@ fn fix_female_first_person(text: &str) -> String {
     out
 }
 
-fn fix_intimate_ty(text: &str) -> String {
-    const INTIMATE: &[(&str, &str)] = &[
+fn has_plural_or_formal_en(orig: &str) -> bool {
+    let low = orig.to_ascii_lowercase();
+    for w in [
+        "guys", "everyone", "everybody", "ladies", "gentlemen", "folks", "people", "boys",
+        "girls", "kids", "students", "class", "team", "bitches", "sluts", "losers", "idiots",
+        "sir", "ma'am", "madam", "professor", "officer", "detective", "judge", "dean",
+        "principal", "doctor", "y'all", "ya'll",
+    ] {
+        if contains_en_word(&low, w) {
+            return true;
+        }
+    }
+    for ph in ["you two", "you both", "you three", "you all", "all of you", "mr.", "mrs.", "ms.", "dr.", "your honor"] {
+        if low.contains(ph) {
+            return true;
+        }
+    }
+    false
+}
+
+fn fix_dialogue_ty(orig: &str, text: &str) -> String {
+    if has_plural_or_formal_en(orig) {
+        return text.to_string();
+    }
+    const PAIRS: &[(&str, &str)] = &[
         ("Не останавливайтесь", "Не останавливайся"),
         ("не останавливайтесь", "не останавливайся"),
         ("Поцелуйте меня", "Поцелуй меня"),
@@ -517,14 +675,137 @@ fn fix_intimate_ty(text: &str) -> String {
         ("вы шутите", "ты шутишь"),
         ("Вы уверены", "Ты уверен"),
         ("вы уверены", "ты уверен"),
+        ("Вы в порядке", "Ты в порядке"),
+        ("вы в порядке", "ты в порядке"),
+        ("Вы издеваетесь", "Ты издеваешься"),
+        ("вы издеваетесь", "ты издеваешься"),
+        ("Вы серьёзно", "Ты серьёзно"),
+        ("вы серьёзно", "ты серьёзно"),
+        ("Вы с ума сошли", "Ты с ума сошёл"),
+        ("вы с ума сошли", "ты с ума сошёл"),
+        ("Перестаньте ", "Перестань "),
+        ("перестаньте ", "перестань "),
+        ("Прекратите ", "Прекрати "),
+        ("прекратите ", "прекрати "),
+        ("Послушайте,", "Послушай,"),
+        ("послушайте,", "послушай,"),
+        ("Подождите", "Подожди"),
+        ("подождите", "подожди"),
+        ("Успокойтесь", "Успокойся"),
+        ("успокойтесь", "успокойся"),
+        ("Расслабьтесь", "Расслабься"),
+        ("расслабьтесь", "расслабься"),
+        ("Не волнуйтесь", "Не волнуйся"),
+        ("не волнуйтесь", "не волнуйся"),
+        ("Не переживайте", "Не переживай"),
+        ("не переживайте", "не переживай"),
+        ("Не пугайтесь", "Не пугайся"),
+        ("не пугайтесь", "не пугайся"),
+        ("Не стесняйтесь", "Не стесняйся"),
+        ("не стесняйтесь", "не стесняйся"),
+        ("Не теряйте ", "Не теряй "),
+        ("не теряйте ", "не теряй "),
+        ("рискните!", "рискни!"),
+        ("Рискните!", "Рискни!"),
+        ("воспользуйтесь своим шансом", "используй свой шанс"),
+        ("используйте свой шанс", "используй свой шанс"),
+        ("и говорите ", "и говори "),
+        ("и обсудите ", "и обсуди "),
+        ("Поговорите с ", "Поговори с "),
+        ("поговорите с ", "поговори с "),
+        ("Давайте по-быстрому", "Давай по-быстрому"),
+        ("давайте по-быстрому", "давай по-быстрому"),
+        ("Давайте закончим", "Давай закругляться"),
+        ("давайте закончим", "давай закругляться"),
+        ("Давайте отложим", "Давай отложим"),
+        ("давайте отложим", "давай отложим"),
+        ("Давайте перенесём", "Давай перенесём"),
+        ("давайте перенесём", "давай перенесём"),
+        ("Давайте уйдём", "Давай уйдём"),
+        ("давайте уйдём", "давай уйдём"),
+        ("Давайте попробуем", "Давай попробуем"),
+        ("давайте попробуем", "давай попробуем"),
+        ("Вам знакомо это имя", "Тебе знакомо это имя"),
+        ("О чём вы думаете", "О чём ты думаешь"),
+        ("о чём вы думаете", "о чём ты думаешь"),
+        ("Что вы делаете", "Что ты делаешь"),
+        ("что вы делаете", "что ты делаешь"),
+        ("делайте всё, что хотите", "делай всё, что хочешь"),
     ];
     let mut s = text.to_string();
-    for &(from, to) in INTIMATE {
+    for &(from, to) in PAIRS {
         if s.contains(from) {
             s = s.replace(from, to);
         }
     }
     s
+}
+
+fn fix_menu_choice(orig: &str, text: &str) -> String {
+    let ot = orig.trim();
+    if ot.starts_with('"') || ot.starts_with('\'') {
+        return text.to_string();
+    }
+    const LEADS: &[(&str, &str)] = &[
+        ("Поговорите ", "Поговорить "),
+        ("Поцелуйте ", "Поцеловать "),
+        ("Посмотрите ", "Посмотреть "),
+        ("Спросите ", "Спросить "),
+        ("Скажите ", "Сказать "),
+        ("Возьмите ", "Взять "),
+        ("Откройте ", "Открыть "),
+        ("Закройте ", "Закрыть "),
+        ("Подойдите ", "Подойти "),
+        ("Уйдите ", "Уйти "),
+        ("Останьтесь ", "Остаться "),
+        ("Попробуйте ", "Попробовать "),
+        ("Помогите ", "Помочь "),
+        ("Расскажите ", "Рассказать "),
+        ("Покажите ", "Показать "),
+        ("Дайте ", "Дать "),
+        ("Идите ", "Пойти "),
+        ("Следуйте ", "Проследовать "),
+        ("Проверьте ", "Проверить "),
+        ("Выберите ", "Выбрать "),
+        ("Остановитесь", "Остановиться"),
+        ("Согласитесь", "Согласиться"),
+        ("Откажитесь", "Отказаться"),
+        ("Обнимите ", "Обнять "),
+        ("Прикоснитесь ", "Прикоснуться "),
+        ("Снимите ", "Снять "),
+        ("Вставьте ", "Вставить "),
+        ("Лижите ", "Вылизать "),
+        ("Вылижите ", "Вылизать "),
+        ("Пососите ", "Пососать "),
+        ("Трахните ", "Трахнуть "),
+        ("Шлёпните ", "Шлёпнуть "),
+        ("Отшлёпайте ", "Отшлёпать "),
+        ("Придушите ", "Придушить "),
+        ("Кончите ", "Кончить "),
+        ("Вытащите ", "Вытащить "),
+        ("Продолжайте ", "Продолжить "),
+        ("Переверните ", "Перевернуть "),
+        ("Толкните ", "Толкнуть "),
+        ("Прижмите ", "Прижать "),
+        ("Разденьте ", "Раздеть "),
+        ("Раздевайтесь", "Раздеться"),
+        ("Наденьте ", "Надеть "),
+        ("Позвоните ", "Позвонить "),
+        ("Напишите ", "Написать "),
+        ("Отправьте ", "Отправить "),
+        ("Пригласите ", "Пригласить "),
+        ("Извинитесь", "Извиниться"),
+        ("Признайтесь", "Признаться"),
+        ("Соврите", "Соврать"),
+        ("Улыбнитесь", "Улыбнуться"),
+        ("Подмигните", "Подмигнуть"),
+    ];
+    for &(from, to) in LEADS {
+        if let Some(rest) = text.strip_prefix(from) {
+            return format!("{to}{rest}");
+        }
+    }
+    text.to_string()
 }
 
 fn translation_is_suspect(orig: &str, tr: &str) -> bool {
@@ -883,6 +1164,11 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("Не могу поверить в это", "Не могу в это поверить"),
             ("Увидимся позже", "Ещё увидимся"),
             ("увидимся позже", "ещё увидимся"),
+            ("сетчатые чулки", "чулки в сеточку"),
+            ("Сетчатые чулки", "Чулки в сеточку"),
+            ("утренняя эрекция", "утренний стояк"),
+            ("утреннюю эрекцию", "утренний стояк"),
+            ("утренней эрекции", "утреннего стояка"),
         ];
         for &(bad, good) in CALQUES {
             if s.contains(bad) {
@@ -1172,6 +1458,619 @@ fn shield_glossary(shielded: &str, tokens: &mut Vec<String>, glossary: &[Glossar
     cur
 }
 
+fn is_en_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '\''
+}
+
+fn capitalize_first(s: &str) -> String {
+    let mut chs = s.chars();
+    let Some(first) = chs.next() else {
+        return String::new();
+    };
+    let mut out = String::with_capacity(s.len() + 2);
+    for up in first.to_uppercase() {
+        out.push(up);
+    }
+    out.push_str(chs.as_str());
+    out
+}
+
+fn replace_en_phrase(text: &str, from: &str, to: &str) -> String {
+    let needle: Vec<char> = from.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let nlen = needle.len();
+    if nlen == 0 {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    if len < nlen {
+        return text.to_string();
+    }
+    let check_prev = is_en_word_char(needle[0]);
+    let check_next = is_en_word_char(needle[nlen - 1]);
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut i = 0;
+    let mut in_token = false;
+    let mut changed = false;
+    while i < len {
+        if chars[i] == '⟦' {
+            in_token = true;
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if in_token {
+            if chars[i] == '⟧' {
+                in_token = false;
+            }
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if i + nlen <= len {
+            let prev_ok = !check_prev || i == 0 || !is_en_word_char(chars[i - 1]);
+            let next_ok = !check_next || i + nlen == len || !is_en_word_char(chars[i + nlen]);
+            if prev_ok && next_ok {
+                let mut eq = true;
+                for k in 0..nlen {
+                    if chars[i + k].to_ascii_lowercase() != needle[k] {
+                        eq = false;
+                        break;
+                    }
+                }
+                if eq {
+                    if chars[i].is_ascii_uppercase() {
+                        out.push_str(&capitalize_first(to));
+                    } else {
+                        out.push_str(to);
+                    }
+                    i += nlen;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    if changed { out } else { text.to_string() }
+}
+
+fn shield_en_phrase(text: &str, tokens: &mut Vec<String>, from: &str, ru_lower: &str) -> String {
+    let needle: Vec<char> = from.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let nlen = needle.len();
+    if nlen == 0 {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    if len < nlen {
+        return text.to_string();
+    }
+    let check_prev = is_en_word_char(needle[0]);
+    let check_next = is_en_word_char(needle[nlen - 1]);
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let mut in_token = false;
+    let mut changed = false;
+    while i < len {
+        if chars[i] == '⟦' {
+            in_token = true;
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if in_token {
+            if chars[i] == '⟧' {
+                in_token = false;
+            }
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if i + nlen <= len {
+            let prev_ok = !check_prev || i == 0 || !is_en_word_char(chars[i - 1]);
+            let next_ok = !check_next || i + nlen == len || !is_en_word_char(chars[i + nlen]);
+            if prev_ok && next_ok {
+                let mut eq = true;
+                for k in 0..nlen {
+                    if chars[i + k].to_ascii_lowercase() != needle[k] {
+                        eq = false;
+                        break;
+                    }
+                }
+                if eq {
+                    let ru = if chars[i].is_ascii_uppercase() {
+                        capitalize_first(ru_lower)
+                    } else {
+                        ru_lower.to_string()
+                    };
+                    let idx = tokens.len();
+                    tokens.push(ru);
+                    out.push_str(&format!("⟦{idx}⟧"));
+                    i += nlen;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    if changed { out } else { text.to_string() }
+}
+
+fn collapse_runs(low: &str, keep: usize) -> Option<String> {
+    let chars: Vec<char> = low.chars().collect();
+    let n = chars.len();
+    let mut out = String::with_capacity(n);
+    let mut changed = false;
+    let mut i = 0;
+    while i < n {
+        let c = chars[i];
+        let mut j = i + 1;
+        while j < n && chars[j] == c {
+            j += 1;
+        }
+        let run = j - i;
+        if run >= 3 {
+            changed = true;
+            for _ in 0..keep {
+                out.push(c);
+            }
+        } else {
+            for _ in 0..run {
+                out.push(c);
+            }
+        }
+        i = j;
+    }
+    if changed { Some(out) } else { None }
+}
+
+fn collapse_stretched_en(low: &str) -> Option<String> {
+    let dict = base_dict();
+    if let Some(c1) = collapse_runs(low, 1) {
+        if dict.contains_key(c1.as_str()) {
+            return Some(c1);
+        }
+    }
+    if let Some(c2) = collapse_runs(low, 2) {
+        if dict.contains_key(c2.as_str()) {
+            return Some(c2);
+        }
+    }
+    None
+}
+
+fn match_moan_en(low: &str) -> Option<&'static str> {
+    if low == "schlurp" {
+        return Some("хлюп");
+    }
+    if low == "muah" || low == "mwah" {
+        return Some("чмок");
+    }
+    if low == "mhmm" || low == "mhm" {
+        return Some("угу");
+    }
+    if low.len() >= 3 && low.chars().all(|c| c == 'm') {
+        return Some("мммм");
+    }
+    if low.len() >= 3 && low.starts_with('a') && low[1..].chars().all(|c| c == 'h') {
+        return Some("аххх");
+    }
+    if low.len() >= 3 && low.starts_with("oo") && low.chars().all(|c| c == 'o' || c == 'h') {
+        return Some("ооох");
+    }
+    if low.len() >= 3 && low.starts_with('o') && low[1..].chars().all(|c| c == 'h') {
+        return Some("оххх");
+    }
+    if low.len() >= 3 && low.starts_with('u') && low[1..].chars().all(|c| c == 'm') {
+        return Some("эммм");
+    }
+    if low.len() >= 4 && low.starts_with('s') && low[1..].chars().all(|c| c == 'h') {
+        return Some("тшшш");
+    }
+    if low.len() >= 4 && low.starts_with("pf") && low.chars().all(|c| matches!(c, 'p' | 'f' | 't')) {
+        return Some("пффф");
+    }
+    if low.len() >= 3 && low.starts_with('h') && low[1..].chars().all(|c| c == 'n') {
+        return Some("мммх");
+    }
+    if (low.starts_with("hng")
+        || low.starts_with("nng")
+        || low.starts_with("nnng")
+        || low.starts_with("mmph")
+        || low.starts_with("mmmph"))
+        && low.chars().all(|c| matches!(c, 'h' | 'n' | 'g' | 'm' | 'p'))
+    {
+        return Some("мнгх");
+    }
+    None
+}
+
+fn map_colloquial_en_word(low: &str) -> Option<&'static str> {
+    match low {
+        "alot" => Some("a lot"),
+        "afterall" => Some("after all"),
+        "definately" => Some("definitely"),
+        "embarassing" => Some("embarrassing"),
+        "embarassed" => Some("embarrassed"),
+        "harrassment" => Some("harassment"),
+        "seriosly" => Some("seriously"),
+        "roomates" => Some("roommates"),
+        "collegues" => Some("colleagues"),
+        "cemetary" => Some("cemetery"),
+        "seperate" => Some("separate"),
+        "occured" => Some("occurred"),
+        "untill" => Some("until"),
+        "wierd" => Some("weird"),
+        "recieve" => Some("receive"),
+        "c'mon" | "c'mooon" | "c'moooon" => Some("come on"),
+        "whaddaya" => Some("what do you"),
+        "don'tcha" | "dontcha" => Some("don't you"),
+        "ain'tcha" => Some("aren't you"),
+        "got'chu" | "gotcha" => Some("got you"),
+        "y'all" | "ya'll" => Some("you all"),
+        "i'ma" | "imma" => Some("I'm going to"),
+        "prolly" => Some("probably"),
+        "aight" => Some("alright"),
+        "whatevs" => Some("whatever"),
+        "deets" => Some("details"),
+        "welp" => Some("well"),
+        "anywho" => Some("anyway"),
+        "buncha" => Some("bunch of"),
+        "dunno" => Some("don't know"),
+        "lemme" => Some("let me"),
+        "gimme" => Some("give me"),
+        "outta" => Some("out of"),
+        "kinda" => Some("kind of"),
+        "sorta" => Some("sort of"),
+        "sowwy" => Some("sorry"),
+        "fwend" => Some("friend"),
+        _ => None,
+    }
+}
+
+fn normalize_en_tokens(text: &str, tokens: &mut Vec<String>) -> String {
+    let mut s = text.to_string();
+    for &(from, ru) in &[
+        ("wakie-wakie", "просыпайся"),
+        ("nuh-uh", "не-а"),
+        ("uh-huh", "угу"),
+        ("mmm-hmm", "угу"),
+        ("uh-oh", "ой-ой"),
+    ] {
+        s = shield_en_phrase(&s, tokens, from, ru);
+    }
+
+    let chars: Vec<char> = s.chars().collect();
+    let n = chars.len();
+    let mut out = String::with_capacity(s.len() + 16);
+    let mut i = 0;
+    while i < n {
+        if chars[i] == '⟦' {
+            out.push(chars[i]);
+            i += 1;
+            while i < n {
+                out.push(chars[i]);
+                if chars[i] == '⟧' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if chars[i].is_ascii_alphabetic() {
+            let start = i;
+            i += 1;
+            while i < n && (chars[i].is_ascii_alphabetic() || chars[i] == '\'') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            let low = word.to_ascii_lowercase();
+            let is_cap = chars[start].is_ascii_uppercase();
+
+            if let Some(moan) = match_moan_en(&low) {
+                let ru = if is_cap { capitalize_first(moan) } else { moan.to_string() };
+                let idx = tokens.len();
+                tokens.push(ru);
+                out.push_str(&format!("⟦{idx}⟧"));
+                continue;
+            }
+            if let Some(rep) = map_colloquial_en_word(&low) {
+                if is_cap {
+                    out.push_str(&capitalize_first(rep));
+                } else {
+                    out.push_str(rep);
+                }
+                continue;
+            }
+            if low.ends_with("in'") && low.len() >= 5 {
+                let mut cand = low[..low.len() - 1].to_string();
+                cand.push('g');
+                if base_dict().contains_key(cand.as_str()) {
+                    if is_cap {
+                        out.push_str(&capitalize_first(&cand));
+                    } else {
+                        out.push_str(&cand);
+                    }
+                    continue;
+                }
+            }
+            if let Some(collapsed) = collapse_stretched_en(&low) {
+                if is_cap {
+                    out.push_str(&capitalize_first(&collapsed));
+                } else {
+                    out.push_str(&collapsed);
+                }
+                continue;
+            }
+            out.push_str(&word);
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool) -> String {
+    let mut s = normalize_en_tokens(shielded, tokens);
+    let low = s.to_ascii_lowercase();
+
+    if colloquial {
+        if ["cock", "dick", "deepthroat", "throat", "suck", "sucking", "mouth", "balls"]
+            .iter()
+            .any(|w| contains_en_word(&low, w))
+        {
+            s = replace_en_phrase(&s, "gagged", "choked");
+            s = replace_en_phrase(&s, "gagging", "choking");
+        }
+
+        const NSFW_REWRITES: &[(&str, &str)] = &[
+            ("eat me out", "lick my pussy"),
+            ("eat you out", "lick your pussy"),
+            ("eat her out", "lick her pussy"),
+            ("ate me out", "licked my pussy"),
+            ("ate her out", "licked her pussy"),
+            ("eating me out", "licking my pussy"),
+            ("eating her out", "licking her pussy"),
+            ("go down on her", "lick her pussy"),
+            ("went down on her", "licked her pussy"),
+            ("going down on her", "licking her pussy"),
+            ("goes down on her", "licks her pussy"),
+            ("go down on him", "suck his cock"),
+            ("went down on him", "sucked his cock"),
+            ("going down on him", "sucking his cock"),
+            ("go down on me", "lick me between my legs"),
+            ("went down on me", "licked me between my legs"),
+            ("go down on you", "lick you between your legs"),
+            ("give me some head", "give me a blowjob"),
+            ("give me head", "give me a blowjob"),
+            ("give him some head", "give him a blowjob"),
+            ("give him head", "give him a blowjob"),
+            ("give you some head", "give you a blowjob"),
+            ("give you head", "give you a blowjob"),
+            ("gave me head", "gave me a blowjob"),
+            ("gave him head", "gave him a blowjob"),
+            ("giving me head", "giving me a blowjob"),
+            ("giving him head", "giving him a blowjob"),
+            ("giving head", "giving a blowjob"),
+            ("getting head", "getting a blowjob"),
+            ("get some head", "get a blowjob"),
+            ("got some head", "got a blowjob"),
+            ("bust a nut", "cum"),
+            ("busted a nut", "came"),
+            ("busting a nut", "cumming"),
+            ("nut inside", "cum inside"),
+            ("nutted inside", "came inside"),
+            ("swallow my load", "swallow my sperm"),
+            ("swallow his load", "swallow his sperm"),
+            ("swallow your load", "swallow your sperm"),
+            ("swallowed my load", "swallowed my sperm"),
+            ("swallowed his load", "swallowed his sperm"),
+            ("blow my load", "ejaculate all my sperm"),
+            ("blew his load", "ejaculated all his sperm"),
+            ("shoot my load", "shoot my sperm"),
+            ("shot his load", "shot his sperm"),
+            ("drop my load", "ejaculate my sperm"),
+            ("dump my load", "pump my sperm"),
+            ("take my load", "take my sperm"),
+            ("take his load", "take his sperm"),
+            ("hot load", "hot sperm"),
+            ("warm load", "warm sperm"),
+            ("thick load", "thick sperm"),
+            ("sticky load", "sticky sperm"),
+            ("huge load", "huge stream of sperm"),
+            ("fat load", "huge stream of sperm"),
+            ("stop edging me", "stop keeping me on the edge of orgasm"),
+            ("edging me", "keeping me on the edge of orgasm"),
+            ("edging him", "keeping him on the edge of orgasm"),
+            ("edging her", "keeping her on the edge of orgasm"),
+            ("rub one out", "masturbate"),
+            ("rubbed one out", "masturbated"),
+            ("rubbing one out", "masturbating"),
+            ("one-night stand", "casual one-night sex"),
+            ("one night stand", "casual one-night sex"),
+            ("booty call", "late-night call for sex"),
+            ("pop her cherry", "take her virginity"),
+            ("popped her cherry", "took her virginity"),
+            ("pop my cherry", "take my virginity"),
+            ("popped my cherry", "took my virginity"),
+            ("popping her cherry", "taking her virginity"),
+            ("breed me", "impregnate me"),
+            ("breed her", "impregnate her"),
+            ("breed you", "impregnate you"),
+            ("breeding me", "impregnating me"),
+            ("breeding her", "impregnating her"),
+            ("morning wood", "morning boner"),
+            ("blue balls", "aching balls from unfulfilled arousal"),
+            ("raw and bareback", "without a condom"),
+            ("fuck me raw", "fuck me without a condom"),
+            ("fuck her raw", "fuck her without a condom"),
+            ("fuck you raw", "fuck you without a condom"),
+            ("fucked her raw", "fucked her without a condom"),
+            ("do it raw", "do it without a condom"),
+            ("hit it raw", "fuck without a condom"),
+            ("going raw", "going without a condom"),
+            ("quickie, raw", "quickie, without a condom"),
+            ("bareback", "without a condom"),
+            ("fun-bags", "tits"),
+            ("funbags", "tits"),
+            ("sweater puppies", "tits"),
+            ("tighty-whities", "white briefs"),
+            ("tighty whities", "white briefs"),
+            ("pitching a tent", "getting a boner in his pants"),
+            ("pitched a tent", "got a boner in his pants"),
+            ("getting cockblocked", "getting interrupted before sex"),
+            ("got cockblocked", "got my sex ruined"),
+            ("cockblocked", "interrupted before sex"),
+            ("fishnet stockings", "mesh stockings"),
+            ("fishnets", "mesh stockings"),
+            ("secret kink", "secret fetish"),
+            ("praise kink", "fetish for praise"),
+            ("breeding kink", "fetish for impregnation"),
+            ("free use fantasy", "fantasy of free sexual access"),
+            ("free use fetish", "fetish for free sexual access"),
+            ("free use", "free sexual access"),
+            ("a spitroast", "fucking from both ends at once"),
+            ("spitroasted", "fucked from both ends at once"),
+            ("spitroast", "sex from both ends at once"),
+            ("spit-roast", "sex from both ends at once"),
+            ("aftercare", "tender cuddles after sex"),
+            ("breathplay", "erotic choking"),
+            ("chastity cage", "belt of chastity"),
+            ("ruined orgasm", "interrupted orgasm right at the peak"),
+            ("foot worship", "kissing and worshipping feet"),
+            ("ass worship", "kissing and worshipping ass"),
+            ("cock worship", "kissing and worshipping cock"),
+            ("body worship", "kissing and worshipping the body"),
+            ("titjob", "titfuck"),
+            ("boobjob", "titfuck"),
+            ("assjob", "rubbing cock between buttcheeks"),
+        ];
+        for &(from, to) in NSFW_REWRITES {
+            s = replace_en_phrase(&s, from, to);
+        }
+
+        const NSFW_SHIELDS: &[(&str, &str)] = &[
+            ("balls deep", "по самые яйца"),
+            ("friends with benefits", "друзья по сексу"),
+            ("pegging", "пеггинг"),
+            ("facesitting", "сидение на лице"),
+            ("face-sitting", "сидение на лице"),
+            ("rimjob", "римминг"),
+            ("rimjobs", "римминг"),
+            ("mating press", "поза спаривания"),
+            ("reverse cowgirl", "обратная наездница"),
+            ("golden shower", "золотой дождь"),
+        ];
+        for &(from, ru) in NSFW_SHIELDS {
+            s = shield_en_phrase(&s, tokens, from, ru);
+        }
+    }
+
+    const IDIOM_REWRITES: &[(&str, &str)] = &[
+        ("don't be such a brat", "don't be so bratty and spoiled"),
+        ("such a brat", "such a spoiled bratty girl"),
+        ("spoiled brat", "spoiled capricious kid"),
+        ("little brat", "naughty little rascal"),
+        (", looking gorgeous", ", you're looking gorgeous"),
+        (", looking sexy", ", you're looking sexy"),
+        (", looking hot", ", you're looking hot"),
+        ("my eyes are up here", "my eyes are higher up"),
+        ("sleep tight", "sleep soundly"),
+        ("pulling your leg", "joking with you"),
+        ("pulling my leg", "joking with me"),
+        ("pulling his leg", "joking with him"),
+        ("pulling her leg", "joking with her"),
+        ("down in the dumps", "sad and gloomy"),
+        ("spill the tea", "tell all the gossip"),
+        ("don't get cold feet", "don't lose courage at the last moment"),
+        ("get cold feet", "lose courage at the last moment"),
+        ("got cold feet", "lost courage at the last moment"),
+        ("getting cold feet", "losing courage at the last moment"),
+        ("shoot your shot", "take your chance"),
+        ("shoot my shot", "take my chance"),
+        ("shot his shot", "took his chance"),
+        ("take a rain check", "postpone it until next time"),
+        ("rain check", "postponing until next time"),
+        ("raincheck", "postponing until next time"),
+        ("address the elephant in the room", "talk about the obvious problem everyone ignores"),
+        ("the elephant in the room", "the obvious problem everyone ignores"),
+        ("knock yourself out", "go right ahead, do whatever you want"),
+        ("drinks are on the house", "drinks are free, paid by the bar"),
+        ("it's on the house", "it's free, paid by the house"),
+        ("on the house", "free, at the venue expense"),
+        ("cat got your tongue", "did you swallow your tongue"),
+        ("a penny for your thoughts", "what are you thinking about"),
+        ("penny for your thoughts", "what are you thinking about"),
+        ("let's bounce", "let's get out of here"),
+        ("gotta bounce", "gotta leave now"),
+        ("out of my league", "way too good for me"),
+        ("out of your league", "way too good for you"),
+        ("out of his league", "way too good for him"),
+        ("playing hard to get", "acting unattainable on purpose"),
+        ("play hard to get", "act unattainable on purpose"),
+        ("when push comes to shove", "when things get serious"),
+        ("wishy-washy", "spineless and indecisive"),
+        ("weirded out", "uncomfortable"),
+        ("hit the sack", "go to bed"),
+        ("hit the hay", "go to bed"),
+        ("call it a night", "finish for tonight"),
+        ("call it a day", "finish for today"),
+        ("under the weather", "a bit unwell"),
+        ("cut me some slack", "give me a break and stop pressuring me"),
+        ("giving me the cold shoulder", "ignoring me coldly"),
+        ("give me the cold shoulder", "ignore me coldly"),
+        ("gave me the cold shoulder", "ignored me coldly"),
+        ("bite the bullet", "clench teeth and do it"),
+        ("pain in the ass", "huge annoyance"),
+        ("pain in my ass", "huge annoyance"),
+    ];
+    for &(from, to) in IDIOM_REWRITES {
+        s = replace_en_phrase(&s, from, to);
+    }
+
+    const GENERAL_SHIELDS: &[(&str, &str)] = &[
+        ("go get 'em, tiger", "порви их, тигр"),
+        ("get 'em, tiger", "порви их, тигр"),
+        ("easy there, stud", "полегче, красавчик"),
+        ("easy there,", "полегче,"),
+        ("spill the beans", "выкладывай всё"),
+        ("speak of the devil", "лёгок на помине"),
+        ("buzzkill", "кайфолом"),
+        ("party pooper", "зануда"),
+        ("frat house", "дом братства"),
+        ("sorority house", "дом женского клуба"),
+        ("mommy knows best", "мамочка знает лучше"),
+        (", buttercup", ", солнышко"),
+        ("hey buttercup", "эй, солнышко"),
+        ("hey sweetcheeks", "привет, красотка"),
+        (", sweetcheeks", ", красотка"),
+        ("hey, stud", "эй, красавчик"),
+        ("there, stud", "там, красавчик"),
+        (", stud", ", красавчик"),
+        (", boo?", ", малыш?"),
+        (", boo.", ", малыш."),
+        (", boo!", ", малыш!"),
+        ("hey boo", "привет, малыш"),
+        (", bae.", ", зайка."),
+        (", bae?", ", зайка?"),
+        (", bae!", ", зайка!"),
+        (", pumpkin,", ", тыковка,"),
+        (", pumpkin.", ", тыковка."),
+        (", pumpkin?", ", тыковка?"),
+    ];
+    for &(from, ru) in GENERAL_SHIELDS {
+        s = shield_en_phrase(&s, tokens, from, ru);
+    }
+
+    s
+}
+
 fn is_stop_word(w: &str) -> bool {
     matches!(
         w,
@@ -1252,13 +2151,21 @@ fn analyze_top_words(strings: &[String], glossary: &[GlossaryEntry], limit: usiz
         .iter()
         .map(|g| (g.src.to_lowercase(), g.dst.clone()))
         .collect();
+    let base = base_dict();
     let mut list: Vec<WordStat> = counts
         .into_iter()
         .filter(|(_, (cnt, _))| *cnt >= 2)
-        .map(|(lw, (count, display))| WordStat {
-            translation: gl_map.get(&lw).cloned(),
-            word: display,
-            count,
+        .map(|(lw, (count, display))| {
+            let translation = gl_map
+                .get(&lw)
+                .cloned()
+                .or_else(|| name_dict_lookup(&display))
+                .or_else(|| base.get(lw.as_str()).map(|v| (*v).to_string()));
+            WordStat {
+                translation,
+                word: display,
+                count,
+            }
         })
         .collect();
     list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.word.cmp(&b.word)));
@@ -1829,6 +2736,7 @@ struct TodoItem {
     shielded: String,
     tokens: Vec<String>,
     gender: char,
+    kind: String,
 }
 
 async fn translate_batch_with_retry(
@@ -2146,7 +3054,8 @@ async fn auto_learn_glossary(
                 for (w, tr) in chunk.into_iter().zip(tr_list.into_iter()) {
                     let clean_tr = tr.trim().trim_matches(|c: char| matches!(c, '.' | '"' | '\'')).to_string();
                     if !clean_tr.is_empty() && !clean_tr.eq_ignore_ascii_case(&w) {
-                        dst.push(GlossaryEntry { src: w, dst: clean_tr, auto: true });
+                        let polished = postprocess_ru(&w, &clean_tr, cfg_c.colloquial);
+                        dst.push(GlossaryEntry { src: w, dst: polished, auto: true });
                     }
                 }
             }
@@ -2379,11 +3288,13 @@ pub async fn lt_renpy_tl_start(
                     } else {
                         let (mut shielded, mut tokens) = shield_text(s);
                         shielded = shield_glossary(&shielded, &mut tokens, &glossary);
+                        shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial);
                         todo.push(TodoItem {
                             orig: s.clone(),
                             shielded,
                             tokens,
                             gender,
+                            kind: item.k.clone(),
                         });
                     }
                 }
@@ -2451,8 +3362,10 @@ pub async fn lt_renpy_tl_start(
                                 if it.gender == 'F' {
                                     polished = fix_female_first_person(&polished);
                                 }
-                                if cfg_c.colloquial {
-                                    polished = fix_intimate_ty(&polished);
+                                if it.kind == "menu" {
+                                    polished = fix_menu_choice(&it.orig, &polished);
+                                } else if cfg_c.colloquial {
+                                    polished = fix_dialogue_ty(&it.orig, &polished);
                                 }
                                 finals.push((it.orig, polished));
                             }

@@ -32,6 +32,10 @@ init 998 python hide:
         r'(?:renpy\.notify|Character|DynamicCharacter|Notify|Confirm)\s*\(\s*(?:_\(\s*)?(["\'])((?:\\.|(?!\1).){2,400})\1'
     )
     RE_SL_STR = re.compile(r'^(?:_\(\s*)?(["\'])((?:\\.|(?!\1).)+)\1\s*\)?$')
+    RE_STR_VAL = re.compile(r'^(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\1\s*\)?$')
+    RE_CHAR_CALL = re.compile(r'(?:Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])(\[?[A-Za-z_][\w \'-]*\]?)\1|([A-Za-z_]\w*))')
+    RE_PY_ASSIGN_STR = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*$', re.M)
+    RE_PY_ASSIGN_CHAR = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(?:Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])(\[?[A-Za-z_][\w \'-]*\]?)\2|([A-Za-z_]\w*))', re.M)
 
     TL_MAP = {}
     TL_META = {"extracted": 0, "translated": 0}
@@ -146,6 +150,57 @@ init 998 python hide:
         result = []
         items = []
         char_names = {}
+        var_defaults = {}
+        raw_char_refs = {}
+
+        ast = renpy.ast
+        stmts = getattr(renpy.game.script, "all_stmts", None) or ()
+        for stmt in stmts:
+            fn = _to_text(getattr(stmt, "filename", "") or "").replace(u"\\", u"/")
+            if "zz_pd_" in fn or fn.startswith("renpy/common/") or fn.startswith("game/tl/") or fn.startswith("tl/") or "/tl/" in fn:
+                continue
+            cname = stmt.__class__.__name__
+            if cname in ("Default", "Define"):
+                vn = _to_text(getattr(stmt, "varname", "") or "").strip()
+                src = _to_text(getattr(getattr(stmt, "code", None), "source", "") or "").strip()
+                if vn and src:
+                    ms = RE_STR_VAL.match(src)
+                    if ms:
+                        var_defaults[vn] = ms.group(2).strip()
+                    else:
+                        mc = RE_CHAR_CALL.search(src)
+                        if mc:
+                            raw_char_refs[vn] = (mc.group(2) or mc.group(3) or u"").strip()
+            elif isinstance(stmt, ast.Python):
+                src = _to_text(getattr(getattr(stmt, "code", None), "source", "") or "")
+                if src:
+                    for ms in RE_PY_ASSIGN_STR.finditer(src):
+                        vn = ms.group(1)
+                        if vn not in var_defaults:
+                            var_defaults[vn] = ms.group(3).strip()
+                    for mc in RE_PY_ASSIGN_CHAR.finditer(src):
+                        vn = mc.group(1)
+                        ref = (mc.group(3) or mc.group(4) or u"").strip()
+                        if vn and ref and vn not in raw_char_refs:
+                            raw_char_refs[vn] = ref
+
+        def clean_char_ref(ref):
+            if not ref or ref == u"None":
+                return u""
+            r = _to_text(ref).strip()
+            if r.startswith(u"[") and r.endswith(u"]"):
+                inner = r[1:-1].strip()
+                if inner in var_defaults:
+                    return var_defaults[inner]
+                return inner[:1].upper() + inner[1:] if inner else u""
+            if r in var_defaults:
+                return var_defaults[r]
+            return r
+
+        for k, ref in raw_char_refs.items():
+            resolved = clean_char_ref(ref)
+            if resolved:
+                char_names[k] = resolved
 
         try:
             for k, v in list(store.__dict__.items()):
@@ -153,7 +208,7 @@ init 998 python hide:
                     continue
                 nm = getattr(v, "name", None)
                 if isinstance(nm, (str, text_type)) and (getattr(v, "kind", None) is not None or hasattr(v, "who_args")):
-                    tn = _to_text(nm).strip()
+                    tn = clean_char_ref(_to_text(nm).strip())
                     if tn:
                         char_names[_to_text(k)] = tn
         except Exception:
@@ -165,8 +220,10 @@ init 998 python hide:
             w = _to_text(who).strip()
             if w in char_names:
                 return char_names[w]
+            if w in var_defaults:
+                return var_defaults[w]
             if len(w) >= 2 and w[0] in (u'"', u"'") and w[-1] == w[0]:
-                return w[1:-1].strip()
+                return clean_char_ref(w[1:-1].strip())
             return w
 
         def add(s, who=u"", kind=u"ui"):
@@ -181,11 +238,9 @@ init 998 python hide:
                     entry["w"] = who
                 items.append(entry)
 
-        ast = renpy.ast
-        stmts = getattr(renpy.game.script, "all_stmts", None) or ()
         for stmt in stmts:
-            fn = _to_text(getattr(stmt, "filename", "") or "")
-            if "zz_pd_" in fn or fn.startswith("renpy/common/"):
+            fn = _to_text(getattr(stmt, "filename", "") or "").replace(u"\\", u"/")
+            if "zz_pd_" in fn or fn.startswith("renpy/common/") or fn.startswith("game/tl/") or fn.startswith("tl/") or "/tl/" in fn:
                 continue
             if isinstance(stmt, ast.Say):
                 add(getattr(stmt, "what", None), resolve_who(getattr(stmt, "who", None)), u"say")
