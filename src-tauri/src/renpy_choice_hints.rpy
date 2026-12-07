@@ -59,7 +59,7 @@ init 999 python hide:
     ACH_COLOR = u"#f0c75e"
     # renpy.notify("..."), plus games' own popups: notif(t__("Романтика +1")).
     NOTIFY = re.compile(r'\b(?:renpy\.)?(?:notif\w*|notify\w*|popup\w*|toast\w*|show_\w*notif\w*)\(\s*(?:\w+\(\s*)?(["\'])(.+?)\1', re.I)
-    NOTIFY_KEEP = re.compile(u'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|[+\\-−]\\s*\\d', re.I)
+    NOTIFY_KEEP = re.compile(u'remember|like|love|hate|trust|angry|upset|happy|impress|disappoint|point|relationship|запомн|понрав|отношен|подсматр|познаком|общал|разозл|обид|довер|уваж|любов|симпат|ревн|[+\\-−]\\s*\\d', re.I | re.U)
     # rel_add("kelly", 1), lust_sub('mira', 2), change_love("anna", -1)
     CALL_DELTA = re.compile(r'\b([A-Za-z_]\w*)\(\s*["\'](\w+)["\']\s*,\s*([+-]?)\s*(\d+)\s*\)')
     CALL_VERB = re.compile(r'(add|inc|change|mod|give|raise|up|plus|gain|sub|dec|lower|remove|take|minus|down|lose|reduce)', re.I)
@@ -67,6 +67,8 @@ init 999 python hide:
     CALL_STEM_SKIP = ("", "rel", "relation", "relationship", "stat", "stats", "points", "point", "var", "value", "set")
     # mq_z_1.advance(), sq_f_1.go_to_step(3), quest.complete()
     QUEST = re.compile(r'\b((?:mq|sq|quest|mission|task)\w*)\.(advance|go_to_step|complete|finish|next)\(', re.I)
+    QUEST_FN = re.compile(r'\b(?:quest_?(?:log|help\w*|add|start|update|advance|complete|finish)|(?:start|add|update|advance|complete|finish)_quest)\s*\(', re.I)
+    QUEST_FN_DONE = re.compile(r'complete|finish', re.I)
     QUEST_WORD = u"продвигает квест"
     QUEST_DONE_WORD = u"завершает квест"
     COIN_WORD = u"монет"
@@ -81,6 +83,7 @@ init 999 python hide:
     END_WORD = u"концовка"
     # A flag set now that the story checks later: jasmine_disappointed = True
     LATER = re.compile(r'^\s*\$?\s*([A-Za-z_]\w*)\s*=\s*(True|False|1)\s*$')
+    LATER_STR = re.compile(r'^\s*\$?\s*([A-Za-z_]\w*)\s*=\s*(["\'])(?:[^"\']{1,32})\2\s*$')
     LATER_KEY = re.compile(r'(?:^|_)(?:disappoint|angry|upset|remember|path|route|love|like|trust|hate|kiss|date|refus|accept|betray|saved|rescued|helped|lied|cheat|jealous|mad|forgiv|insult|flirt)', re.I)
     LATER_SKIP = re.compile(r'once|seen|explored|asked|done|daily|visited|shown|unlock|gallery|replay|tutorial|_\d+$', re.I)
     LATER_WORD = u"запомнится"
@@ -988,14 +991,25 @@ init 999 python hide:
             if mq:
                 add(out, quest_hint(mq.group(1), mq.group(2).lower()))
                 continue
+            mqf = QUEST_FN.search(s)
+            if mqf:
+                done = bool(QUEST_FN_DONE.search(mqf.group(0)))
+                add(out, (QUEST_DONE_WORD if done else QUEST_WORD, u"#7fd4b8"))
+                continue
             ml = LATER.match(s)
             if ml:
                 fname = ml.group(1)
-                if not LATER_SKIP.search(fname):
+                if not fname.startswith("_") and not LATER_SKIP.search(fname):
                     if LATER_KEY.search(fname):
                         add(out, (later_text(fname), LATER_COLOR))
-                    elif not SKIP_NAME.search(fname) and fname in flag_uses():
+                    elif fname in flag_uses():
                         add(out, (AFFECTS_WORD, LATER_COLOR))
+                continue
+            mls = LATER_STR.match(s)
+            if mls:
+                fname = mls.group(1)
+                if not fname.startswith("_") and not LATER_SKIP.search(fname) and fname in flag_uses():
+                    add(out, (AFFECTS_WORD, LATER_COLOR))
                 continue
             mc = CALL_DELTA.search(s)
             if mc and CALL_VERB.search(mc.group(1)) and not SKIP_NAME.search(mc.group(2)):
