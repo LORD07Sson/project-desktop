@@ -2102,29 +2102,38 @@ async function renderLibrary(el) {
   };
   const manualHtml = () => `<section class="lt-gd-sec" id="lt-lib-manual">
       <div class="lt-builds-bar">
-        <h3 class="lt-strip-title">Ren'Py-игры вне Steam</h3>
-        <button class="lt-btn lt-btn-sm" id="lt-manual-add" title="Выберите папку игры, где лежат папки renpy и game">Добавить папку…</button>
+        <h3 class="lt-strip-title">Игры вне Steam</h3>
+        <button class="lt-btn lt-btn-sm" id="lt-manual-add" title="Выберите папку игры на Ren'Py, Unity или Unreal Engine">Добавить папку…</button>
       </div>
-      <p class="lt-muted">Подсказки к выборам и автоперевод (EN → RU) для игр из архивов, itch.io и других мест: выберите папку игры, и моды поставятся туда сами.</p>
+      <p class="lt-muted">Translate (EN → RU) для игр на Ren'Py, Unity и Unreal Engine из архивов, itch.io и других мест. Для Ren'Py также доступны подсказки к выборам.</p>
       ${manual.length ? `<div class="lt-dl-block">${manual.map((m, i) => {
         const tl = manualTl.get(m.path);
+        const isRenpy = !m.engine || m.engine === "renpy";
+        const isUnity = m.engine === "unity";
         const pct = tl?.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
         const tlLabel = tl?.running
-          ? (tl.phase === "extracting" ? "извлечение…" : `перевод ${tl.translated}/${tl.total} (${pct}%)`)
-          : tl?.total
-            ? `перевод ${tl.translated}/${tl.total} (${pct}%)${tl.enabled ? "" : " · выкл"}`
-            : "";
+          ? (tl.phase === "extracting" ? (isUnity ? "установка…" : "извлечение…") : `перевод ${tl.translated}/${tl.total} (${pct}%)`)
+          : isUnity && tl?.enabled
+            ? (tl.translated ? `Translate вкл · ${tl.translated} строк` : "Translate вкл")
+            : tl?.total
+              ? `перевод ${tl.translated}/${tl.total} (${pct}%)${tl.enabled ? "" : " · выкл"}`
+              : "";
+        const engText = isRenpy ? (m.version ? `Ren'Py ${m.version}` : "Ren'Py") : (m.engine_label || m.engine || "");
+        const hintsText = isRenpy ? ` · ${m.enabled ? '<span class="lt-ok">подсказки вкл</span>' : "подсказки выкл"}` : "";
+        const startText = isUnity
+          ? (tl?.enabled ? "Обновить RU" : "Установить RU")
+          : (tl?.total && tl.translated < tl.total ? "Продолжить RU" : "Перевести RU");
         return `<div class="lt-dl-card lt-manual-tl">
           <div class="lt-dl-main">
             <div class="lt-dl-title">${esc(m.name)}</div>
-            <div class="lt-dl-sub lt-muted" title="${esc(m.path)}">${esc(m.path)}${m.version ? ` · Ren'Py ${esc(m.version)}` : ""} · ${!m.exists ? '<span class="lt-err">папка не найдена</span>' : m.enabled ? '<span class="lt-ok">подсказки вкл</span>' : "подсказки выкл"}${tlLabel ? ` · <span class="${tl?.running ? "lt-warn" : tl?.enabled ? "lt-ok" : ""}">${esc(tlLabel)}</span>` : ""}</div>
+            <div class="lt-dl-sub lt-muted" title="${esc(m.path)}">${esc(m.path)}${engText ? ` · ${esc(engText)}` : ""}${!m.exists ? ' · <span class="lt-err">папка не найдена</span>' : hintsText}${tlLabel ? ` · <span class="${tl?.running ? "lt-warn" : tl?.enabled ? "lt-ok" : ""}">${esc(tlLabel)}</span>` : ""}</div>
           </div>
           ${m.exists ? (tl?.running
             ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-cancel" data-i="${i}">Пауза</button>`
-            : `<button class="lt-btn lt-btn-sm lt-btn-accent" data-manual="tl-start" data-i="${i}">${tl?.total && tl.translated < tl.total ? "Продолжить RU" : "Перевести RU"}</button>`) : ""}
-          ${m.exists && tl?.total && !tl.running ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-toggle" data-i="${i}">${tl.enabled ? "RU выкл" : "RU вкл"}</button>` : ""}
-          ${m.exists ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="toggle" data-i="${i}">${m.enabled ? "Подсказки выкл" : "Подсказки вкл"}</button>` : ""}
-          <button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="remove" data-i="${i}" title="Убрать из списка (мод из игры удалится)">${UI_ICONS.trash}</button>
+            : `<button class="lt-btn lt-btn-sm lt-btn-accent" data-manual="tl-start" data-i="${i}">${startText}</button>`) : ""}
+          ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-toggle" data-i="${i}">${tl.enabled ? "RU выкл" : "RU вкл"}</button>` : ""}
+          ${m.exists && isRenpy ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="toggle" data-i="${i}">${m.enabled ? "Подсказки выкл" : "Подсказки вкл"}</button>` : ""}
+          <button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="remove" data-i="${i}" title="Убрать из списка">${UI_ICONS.trash}</button>
           ${tl?.running ? `<div class="lt-tl-bar"><div class="lt-tl-fill" style="width:${pct}%"></div></div>` : ""}
         </div>`;
       }).join("")}</div>` : ""}
@@ -2133,7 +2142,13 @@ async function renderLibrary(el) {
     el.querySelector("#lt-manual-add")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
         const added = await invoke("lt_renpy_manual_add");
-        if (added) { toast(`Подсказки поставлены в «${added.name}» — перезапустите игру`, "ok"); await reloadManual(); }
+        if (added) {
+          const msg = added.engine === "renpy"
+            ? `Добавлена игра «${added.name}» (Ren'Py) — подсказки включены`
+            : `Добавлена игра «${added.name}» (${added.engine_label || added.engine}) — можно запускать Translate`;
+          toast(msg, "ok");
+          await reloadManual();
+        }
       } catch (err) { toast(errMsg(err), "error"); }
     }));
     el.querySelectorAll("[data-manual]").forEach(b => b.addEventListener("click", e => withBusy(e.currentTarget, async () => {
@@ -2688,6 +2703,8 @@ async function openDetail(appId) {
           </div>
         </div>
 
+        <section class="lt-gd-sec" id="lt-tl-sec" hidden><h3 class="lt-strip-title">Translate</h3><div id="lt-tl-slot"></div></section>
+
         <section class="lt-gd-sec" id="lt-renpy-sec" hidden><h3 class="lt-strip-title">Подсказки в игре</h3><div id="lt-renpy-card"></div></section>
 
         <section class="lt-gd-sec"><h3 class="lt-strip-title">Источники</h3>
@@ -2780,7 +2797,10 @@ async function openDetail(appId) {
       pill.addEventListener("click", () => { currentPage = "fixes"; openFixDetail(appId); });
     })();
     if (luaInfo) runDiagnostics(el.querySelector("#lt-diag"), appId, luaInfo);
-    if (gameInfo.installed) renderRenpyHints(el.querySelector("#lt-renpy-sec"), appId);
+    if (gameInfo.installed) {
+      renderRenpyTlCard(el.querySelector("#lt-tl-slot"), appId, el.querySelector("#lt-tl-sec"));
+      renderRenpyHints(el.querySelector("#lt-renpy-sec"), appId);
+    }
     el.querySelector("#lt-d-copy")?.addEventListener("click", () => {
       navigator.clipboard.writeText(String(appId)).then(() => toast("AppID скопирован", "ok"), () => toast("Буфер обмена недоступен", "error"));
     });
@@ -3238,7 +3258,7 @@ function formatGlossaryText(entries) {
   return (entries || []).map(e => `${e.src} -> ${e.dst}`).join("\n");
 }
 
-async function renderRenpyTlCard(box, appId) {
+async function renderRenpyTlCard(box, appId, sec = null) {
   if (!box || !box.isConnected) return;
   let tl;
   let cfg;
@@ -3252,6 +3272,7 @@ async function renderRenpyTlCard(box, appId) {
     ]);
   } catch { return; }
   if (!box.isConnected) return;
+  if (sec) sec.hidden = false;
   let cfgOpen = false;
   let glOpen = false;
   let wordsLoaded = false;
@@ -3261,29 +3282,48 @@ async function renderRenpyTlCard(box, appId) {
   };
   const drawTl = () => {
     if (!box.isConnected) return;
+    const eng = tl.engine || "renpy";
+    const isUnity = eng === "unity";
+    const isUnreal = eng === "unreal";
     const pct = tl.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
     const statusLine = tl.running
       ? (tl.phase === "extracting"
-        ? '<span class="lt-warn">Читаю английские скрипты игры…</span>'
+        ? `<span class="lt-warn">${isUnity ? "Устанавливаю BepInEx + XUnity.AutoTranslator…" : isUnreal ? "Извлекаю локализацию (.locres) из .pak…" : "Читаю английские скрипты игры…"}</span>`
         : `<span class="lt-warn">Перевожу: ${tl.translated.toLocaleString("ru-RU")} / ${tl.total.toLocaleString("ru-RU")} (${pct}%)</span>`)
       : tl.error
         ? `<span class="lt-err">${esc(tl.error)}</span>`
-        : tl.total > 0
-          ? `<span class="${tl.enabled ? "lt-ok" : "lt-muted"}">${tl.enabled ? "Перевод включён" : "Перевод выключен"} · ${tl.translated.toLocaleString("ru-RU")} из ${tl.total.toLocaleString("ru-RU")} строк (${pct}%)</span>`
-          : "Словарь ещё не создан";
+        : isUnity
+          ? (tl.enabled
+            ? `<span class="lt-ok">Translate включён${tl.translated > 0 ? ` · ${tl.translated.toLocaleString("ru-RU")} строк в словаре` : " · переводит на лету при запуске игры"}</span>`
+            : "Не установлен")
+          : tl.total > 0
+            ? `<span class="${tl.enabled ? "lt-ok" : "lt-muted"}">${tl.enabled ? "Translate включён" : "Translate выключен"} · ${tl.translated.toLocaleString("ru-RU")} из ${tl.total.toLocaleString("ru-RU")} строк (${pct}%)</span>`
+            : "Словарь ещё не создан";
     const metaParts = [];
     if (tl.running && tl.speed > 0.1) metaParts.push(`${Math.round(tl.speed)} строк/с`);
     if (tl.running && tl.eta_sec > 0) metaParts.push(`осталось ~${fmtTlEta(tl.eta_sec)}`);
     if (tl.cached > 0 && tl.running) metaParts.push(`из кэша: ${tl.cached.toLocaleString("ru-RU")}`);
     if (tl.failed > 0) metaParts.push(`ошибок: ${tl.failed}`);
-    const startLabel = tl.total > 0 && (tl.translated < tl.total || tl.phase !== "done") ? "Продолжить перевод" : tl.total > 0 ? "Перевести заново" : "Перевести (EN → RU)";
-    box.innerHTML = `<div class="lt-mcard${tl.enabled && tl.translated > 0 ? " is-active" : ""}">
+    const startLabel = isUnity
+      ? (tl.enabled ? "Обновить и отполировать" : "Установить Translate (EN → RU)")
+      : (tl.total > 0 && (tl.translated < tl.total || tl.phase !== "done") ? "Продолжить перевод" : tl.total > 0 ? "Перевести заново" : "Перевести (EN → RU)");
+    const descHtml = isUnity
+      ? "Ставит BepInEx + XUnity.AutoTranslator в папку игры, переводит интерфейс и диалоги на лету (EN → RU) с кириллическим шрифтом и пост-обработкой словаря."
+      : isUnreal
+        ? "Извлекает <code>.locres</code> из <code>Content/Paks</code>, переводит строки через общий словарь и собирает патч-пак <code>zzz_pd_translate_P.pak</code>."
+        : "Читает диалоги, выборы и интерфейс из игры, сохраняет теги <code>{...}</code> и переменные <code>[...]</code>, переводит батчами с общей памятью переводов между играми.";
+    const hintHtml = isUnity
+      ? `<span><kbd>Alt+0</kbd> панель XUnity · <kbd>Alt+T</kbd> переключить перевод в игре</span>`
+      : isUnreal
+        ? `<span>Патч-пак подхватывается движком автоматически при запуске игры</span>`
+        : `<span><kbd>F9</kbd> переключить перевод в игре · <kbd>F8</kbd> шрифт и обновление словаря на лету</span>`;
+    const isActive = tl.enabled && (isUnity || tl.translated > 0);
+    const canToggle = !tl.running && (tl.total > 0 || (isUnity && tl.enabled));
+    box.innerHTML = `<div class="lt-mcard${isActive ? " is-active" : ""}">
       <div class="lt-mcard-main">
-        <div class="lt-mcard-title"><strong>Автоперевод Ren'Py (EN → RU)</strong>${tl.enabled && tl.translated > 0 ? '<span class="lt-badge2 is-ok">RU</span>' : ""}</div>
-        <p class="lt-mcard-desc">Читает диалоги, выборы и интерфейс из игры, сохраняет теги <code>{...}</code> и переменные <code>[...]</code>, переводит батчами с общей памятью переводов между играми.</p>
-        <div class="lt-hint-keys">
-          <span><kbd>F9</kbd> переключить перевод в игре · <kbd>F8</kbd> шрифт и обновление словаря на лету</span>
-        </div>
+        <div class="lt-mcard-title"><strong>Translate (EN → RU)</strong>${tl.engine_label ? `<span class="lt-badge2">${esc(tl.engine_label)}</span>` : ""}${isActive ? '<span class="lt-badge2 is-ok">RU</span>' : ""}</div>
+        <p class="lt-mcard-desc">${descHtml}</p>
+        <div class="lt-hint-keys">${hintHtml}</div>
         <div class="lt-mcard-status">${statusLine}</div>
         ${tl.running || (tl.total > 0 && tl.translated < tl.total) ? `<div class="lt-tl-bar"><div class="lt-tl-fill" style="width:${pct}%"></div></div>` : ""}
         ${metaParts.length ? `<div class="lt-tl-meta">${metaParts.map(p => `<span>${esc(p)}</span>`).join("")}</div>` : ""}
@@ -3310,9 +3350,9 @@ async function renderRenpyTlCard(box, appId) {
           ${topWords.length ? `<div class="lt-tl-words">${topWords.map(w => `<button type="button" class="lt-tl-word${w.translation ? " is-set" : ""}" data-gl-word="${esc(w.word)}" title="${w.translation ? `${esc(w.word)} → ${esc(w.translation)}` : "Нажмите, чтобы добавить в словарь"}">${esc(w.word)}${w.translation ? ` → ${esc(w.translation)}` : ""} <b>${w.count}</b></button>`).join("")}</div>` : `<div class="lt-tl-meta"><span>Нажмите «Авто-добавить новые слова» или «Перевести», чтобы проанализировать слова игры</span></div>`}
           <textarea class="lt-tl-glossary-ta" id="lt-tl-gl-ta" placeholder="Home -> Дом&#10;Loner -> Одинокий&#10;По одной паре на строку (поддерживает ->, =>, =)">${esc(formatGlossaryText(manualGl))}</textarea>
           <div class="lt-tl-cfg-row">
-            <button class="lt-btn lt-btn-sm lt-btn-accent" id="lt-tl-gl-auto">Авто-добавить новые слова</button>
+            ${eng === "renpy" ? `<button class="lt-btn lt-btn-sm lt-btn-accent" id="lt-tl-gl-auto">Авто-добавить новые слова</button>` : ""}
             <button class="lt-btn lt-btn-sm" id="lt-tl-gl-save">Сохранить правила</button>
-            ${tl.total > 0 ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tl-gl-apply">Применить к игре</button>` : ""}
+            ${eng === "renpy" && tl.total > 0 ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tl-gl-apply">Применить к игре</button>` : ""}
           </div>
         </div>`;
         })() : ""}
@@ -3321,10 +3361,10 @@ async function renderRenpyTlCard(box, appId) {
         ${tl.running
           ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cancel">Пауза</button>`
           : `<button class="lt-btn lt-btn-accent" id="lt-tl-start">${startLabel}</button>`}
-        ${!tl.running && tl.total > 0 ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-toggle">${tl.enabled ? "Выключить" : "Включить"}</button>` : ""}
+        ${canToggle ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-toggle">${tl.enabled ? "Выключить" : "Включить"}</button>` : ""}
         ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-gl-btn" title="Свой словарь замен, база слов и частые слова игры">Словарь (${((tl.base_dict_size || 0) + glossary.length).toLocaleString("ru-RU")})</button>` : ""}
-        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cfg-btn" title="Настройки движка и потоков">Настройки</button>` : ""}
-        ${!tl.running && tl.total > 0 ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-tl-clear" title="Удалить словарь перевода этой игры">${UI_ICONS.trash}</button>` : ""}
+        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cfg-btn" title="Настройки потоков и стиля">Настройки</button>` : ""}
+        ${canToggle ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-tl-clear" title="Удалить файлы перевода из игры">${UI_ICONS.trash}</button>` : ""}
       </div>
     </div>`;
     box.querySelector("#lt-tl-start")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
@@ -3480,9 +3520,7 @@ async function renderRenpyHints(sec, appId) {
         ${st.enabled ? `<button class="lt-btn" id="lt-renpy-run">▶ Запустить</button>` : ""}
         <button class="lt-btn lt-btn-ghost" id="lt-renpy-toggle"${!st.supported && !st.enabled ? " disabled" : ""}>${st.enabled ? "Выключить" : "Включить"}</button>
       </div>
-    </div>
-    <div id="lt-renpy-tl-slot"></div>`;
-  renderRenpyTlCard(sec.querySelector("#lt-renpy-tl-slot"), appId);
+    </div>`;
   sec.querySelector("#lt-renpy-run")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
     try { await invoke("lt_launch_game", { appId, args: "" }); toast("Запуск через Steam…", "ok"); }
     catch (err) { toast(errMsg(err), "error"); }

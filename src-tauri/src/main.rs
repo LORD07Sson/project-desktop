@@ -19,6 +19,7 @@ mod token_store;
 mod upscale;
 mod luatools;
 mod renpy_translate;
+mod game_translate_engines;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

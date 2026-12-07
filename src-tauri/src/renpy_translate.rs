@@ -78,6 +78,8 @@ pub struct RenpyTlState {
     pub eta_sec: u64,
     pub error: Option<String>,
     pub base_dict_size: usize,
+    pub engine: String,
+    pub engine_label: String,
 }
 
 struct JobTracker {
@@ -91,10 +93,12 @@ struct JobTracker {
     started_at: Mutex<Instant>,
     phase: Mutex<String>,
     error: Mutex<Option<String>>,
+    engine: String,
+    engine_label: String,
 }
 
 impl JobTracker {
-    fn new() -> Self {
+    fn new(engine: &str, engine_label: &str) -> Self {
         Self {
             cancel: AtomicBool::new(false),
             running: AtomicBool::new(false),
@@ -106,6 +110,8 @@ impl JobTracker {
             started_at: Mutex::new(Instant::now()),
             phase: Mutex::new("idle".to_string()),
             error: Mutex::new(None),
+            engine: engine.to_string(),
+            engine_label: engine_label.to_string(),
         }
     }
 
@@ -144,6 +150,8 @@ impl JobTracker {
             eta_sec,
             error: self.error.lock().ok().and_then(|e| e.clone()),
             base_dict_size: base_dict().len() + names_dict().len(),
+            engine: self.engine.clone(),
+            engine_label: self.engine_label.clone(),
         }
     }
 }
@@ -2404,6 +2412,24 @@ fn write_json_atomic<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+fn resolve_engine(
+    app: &AppHandle,
+    app_id: Option<u64>,
+    path: Option<String>,
+) -> Result<(PathBuf, crate::game_translate_engines::GameEngine), String> {
+    let root = if let Some(id) = app_id {
+        let info = crate::luatools::lt_game_install_path(id);
+        PathBuf::from(info.path.ok_or("Игра не установлена")?)
+    } else if let Some(p) = path {
+        crate::luatools::renpy_manual_known(app, &p)?
+    } else {
+        return Err("Не указана игра".into());
+    };
+    let eng = crate::game_translate_engines::detect_engine(&root)
+        .ok_or("Движок не поддерживается (нужен Ren'Py, Unity или Unreal Engine)")?;
+    Ok((root, eng))
+}
+
 fn resolve_game_dirs(app: &AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<Vec<PathBuf>, String> {
     if let Some(id) = app_id {
         let dirs = crate::luatools::renpy_game_dirs(id);
@@ -2421,13 +2447,6 @@ fn resolve_game_dirs(app: &AppHandle, app_id: Option<u64>, path: Option<String>)
         return Ok(dirs);
     }
     Err("Не указана игра".into())
-}
-
-fn resolve_game_dir(app: &AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<PathBuf, String> {
-    resolve_game_dirs(app, app_id, path)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| "Папка игры не найдена".to_string())
 }
 
 fn ensure_mod_installed(game: &Path) -> Result<(), String> {
@@ -3019,98 +3038,197 @@ fn state_from_disk(game: &Path) -> RenpyTlState {
         eta_sec: 0,
         error: None,
         base_dict_size: base_dict().len() + names_dict().len(),
+        engine: "renpy".into(),
+        engine_label: "Ren'Py".into(),
     }
 }
 
 #[tauri::command]
 pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<RenpyTlState, String> {
-    let dirs = resolve_game_dirs(&app, app_id, path)?;
-    let key = job_key(&dirs[0]);
-    let enabled = dirs.iter().any(|g| g.join(RENPY_TL_FILE).exists());
-    if enabled {
-        for g in &dirs {
-            if g.join(RENPY_TL_FILE).exists() {
-                let _ = ensure_mod_installed(g);
+    let (_root, eng) = resolve_engine(&app, app_id, path)?;
+    let engine_kind = eng.kind().to_string();
+    let engine_label = eng.label();
+    match eng {
+        crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
+            let key = job_key(&dirs[0]);
+            let enabled = dirs.iter().any(|g| g.join(RENPY_TL_FILE).exists());
+            if enabled {
+                for g in &dirs {
+                    if g.join(RENPY_TL_FILE).exists() {
+                        let _ = ensure_mod_installed(g);
+                    }
+                }
             }
-        }
-    }
-    if let Ok(map) = jobs_map().lock() {
-        if let Some(tracker) = map.get(&key) {
-            if tracker.running.load(Ordering::Relaxed) {
-                return Ok(tracker.snapshot(enabled));
+            if let Ok(map) = jobs_map().lock() {
+                if let Some(tracker) = map.get(&key) {
+                    if tracker.running.load(Ordering::Relaxed) {
+                        return Ok(tracker.snapshot(enabled));
+                    }
+                }
             }
+            let mut total = 0usize;
+            let mut translated = 0usize;
+            let mut all_extracted = !dirs.is_empty();
+            for g in &dirs {
+                let st = state_from_disk(g);
+                if st.total == 0 {
+                    all_extracted = false;
+                }
+                total += st.total;
+                translated += st.translated;
+            }
+            let phase = if all_extracted && total > 0 && translated >= total { "done" } else { "idle" };
+            Ok(RenpyTlState {
+                enabled,
+                running: false,
+                phase: phase.into(),
+                total,
+                translated,
+                cached: translated,
+                failed: 0,
+                speed: 0.0,
+                eta_sec: 0,
+                error: None,
+                base_dict_size: base_dict().len() + names_dict().len(),
+                engine: engine_kind,
+                engine_label,
+            })
+        }
+        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
+            let key = job_key(&root);
+            let (enabled, translated, total) = crate::game_translate_engines::unity_state(&root);
+            if let Ok(map) = jobs_map().lock() {
+                if let Some(tracker) = map.get(&key) {
+                    if tracker.running.load(Ordering::Relaxed) {
+                        return Ok(tracker.snapshot(enabled));
+                    }
+                }
+            }
+            Ok(RenpyTlState {
+                enabled,
+                running: false,
+                phase: if enabled { "done" } else { "idle" }.into(),
+                total,
+                translated,
+                cached: translated,
+                failed: 0,
+                speed: 0.0,
+                eta_sec: 0,
+                error: None,
+                base_dict_size: base_dict().len() + names_dict().len(),
+                engine: engine_kind,
+                engine_label,
+            })
+        }
+        crate::game_translate_engines::GameEngine::Unreal { root, paks_dir, .. } => {
+            let key = job_key(&root);
+            let (enabled, translated, total) = crate::game_translate_engines::unreal_state(&paks_dir);
+            if let Ok(map) = jobs_map().lock() {
+                if let Some(tracker) = map.get(&key) {
+                    if tracker.running.load(Ordering::Relaxed) {
+                        return Ok(tracker.snapshot(enabled));
+                    }
+                }
+            }
+            let phase = if total > 0 && translated >= total { "done" } else { "idle" };
+            Ok(RenpyTlState {
+                enabled,
+                running: false,
+                phase: phase.into(),
+                total,
+                translated,
+                cached: translated,
+                failed: 0,
+                speed: 0.0,
+                eta_sec: 0,
+                error: None,
+                base_dict_size: base_dict().len() + names_dict().len(),
+                engine: engine_kind,
+                engine_label,
+            })
         }
     }
-    let mut total = 0usize;
-    let mut translated = 0usize;
-    let mut all_extracted = !dirs.is_empty();
-    for g in &dirs {
-        let st = state_from_disk(g);
-        if st.total == 0 {
-            all_extracted = false;
-        }
-        total += st.total;
-        translated += st.translated;
-    }
-    let phase = if all_extracted && total > 0 && translated >= total { "done" } else { "idle" };
-    Ok(RenpyTlState {
-        enabled,
-        running: false,
-        phase: phase.into(),
-        total,
-        translated,
-        cached: translated,
-        failed: 0,
-        speed: 0.0,
-        eta_sec: 0,
-        error: None,
-        base_dict_size: base_dict().len() + names_dict().len(),
-    })
 }
 
 #[tauri::command]
 pub fn lt_renpy_tl_set(app: AppHandle, app_id: Option<u64>, path: Option<String>, enable: bool) -> Result<(), String> {
-    let dirs = resolve_game_dirs(&app, app_id, path)?;
-    for game in dirs {
-        if enable {
-            ensure_mod_installed(&game)?;
-        } else if let Ok(rd) = std::fs::read_dir(&game) {
-            for e in rd.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if name == RENPY_TL_FILE || name == "zz_pd_translate.rpyc" {
-                    let _ = std::fs::remove_file(e.path());
+    let (_root, eng) = resolve_engine(&app, app_id, path)?;
+    match eng {
+        crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
+            for game in dirs {
+                if enable {
+                    ensure_mod_installed(&game)?;
+                } else if let Ok(rd) = std::fs::read_dir(&game) {
+                    for e in rd.flatten() {
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        if name == RENPY_TL_FILE || name == "zz_pd_translate.rpyc" {
+                            let _ = std::fs::remove_file(e.path());
+                        }
+                    }
                 }
             }
+            Ok(())
+        }
+        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
+            crate::game_translate_engines::unity_set(&root, enable)
+        }
+        crate::game_translate_engines::GameEngine::Unreal { paks_dir, .. } => {
+            crate::game_translate_engines::unreal_set(&paks_dir, enable)
         }
     }
-    Ok(())
 }
 
 #[tauri::command]
 pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<(), String> {
-    let dirs = resolve_game_dirs(&app, app_id, path)?;
-    let key = job_key(&dirs[0]);
-    if let Ok(map) = jobs_map().lock() {
-        if let Some(tracker) = map.get(&key) {
-            tracker.cancel.store(true, Ordering::Relaxed);
-        }
-    }
-    for game in dirs {
-        if let Ok(rd) = std::fs::read_dir(&game) {
-            for e in rd.flatten() {
-                if e.file_name().to_string_lossy().starts_with(RENPY_TL_PREFIX) {
-                    let _ = std::fs::remove_file(e.path());
+    let (_root, eng) = resolve_engine(&app, app_id, path)?;
+    match eng {
+        crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
+            let key = job_key(&dirs[0]);
+            if let Ok(map) = jobs_map().lock() {
+                if let Some(tracker) = map.get(&key) {
+                    tracker.cancel.store(true, Ordering::Relaxed);
                 }
             }
+            for game in dirs {
+                if let Ok(rd) = std::fs::read_dir(&game) {
+                    for e in rd.flatten() {
+                        if e.file_name().to_string_lossy().starts_with(RENPY_TL_PREFIX) {
+                            let _ = std::fs::remove_file(e.path());
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
+            let key = job_key(&root);
+            if let Ok(map) = jobs_map().lock() {
+                if let Some(tracker) = map.get(&key) {
+                    tracker.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+            crate::game_translate_engines::unity_clear(&root)
+        }
+        crate::game_translate_engines::GameEngine::Unreal { root, paks_dir, .. } => {
+            let key = job_key(&root);
+            if let Ok(map) = jobs_map().lock() {
+                if let Some(tracker) = map.get(&key) {
+                    tracker.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+            crate::game_translate_engines::unreal_clear(&paks_dir)
         }
     }
-    Ok(())
 }
 
 #[tauri::command]
 pub fn lt_renpy_tl_cancel(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<(), String> {
-    let game = resolve_game_dir(&app, app_id, path)?;
-    let key = job_key(&game);
+    let (_root, eng) = resolve_engine(&app, app_id, path)?;
+    let key = match eng {
+        crate::game_translate_engines::GameEngine::RenPy { game_dirs } => job_key(&game_dirs[0]),
+        crate::game_translate_engines::GameEngine::Unity { root, .. } => job_key(&root),
+        crate::game_translate_engines::GameEngine::Unreal { root, .. } => job_key(&root),
+    };
     if let Ok(map) = jobs_map().lock() {
         if let Some(tracker) = map.get(&key) {
             tracker.cancel.store(true, Ordering::Relaxed);
@@ -3356,43 +3474,335 @@ pub async fn lt_renpy_tl_start(
     path: Option<String>,
     reextract: Option<bool>,
 ) -> Result<RenpyTlState, String> {
-    let dirs = resolve_game_dirs(&app, app_id, path)?;
-    for g in &dirs {
-        ensure_mod_installed(g)?;
-    }
-    let key = job_key(&dirs[0]);
-    let tracker = {
-        let mut map = jobs_map().lock().map_err(|_| "lock poisoned")?;
-        if let Some(existing) = map.get(&key) {
-            if existing.running.load(Ordering::Relaxed) {
-                return Ok(existing.snapshot(true));
-            }
+    let (_root, eng) = resolve_engine(&app, app_id, path)?;
+    let engine_kind = eng.kind().to_string();
+    let engine_label = eng.label();
+
+    match eng {
+        crate::game_translate_engines::GameEngine::Unity { root, il2cpp, x64 } => {
+            let key = job_key(&root);
+            let tracker = {
+                let mut map = jobs_map().lock().map_err(|_| "lock poisoned")?;
+                if let Some(existing) = map.get(&key) {
+                    if existing.running.load(Ordering::Relaxed) {
+                        return Ok(existing.snapshot(true));
+                    }
+                }
+                let t = Arc::new(JobTracker::new(&engine_kind, &engine_label));
+                t.running.store(true, Ordering::Relaxed);
+                *t.phase.lock().unwrap() = "extracting".into();
+                map.insert(key.clone(), t.clone());
+                t
+            };
+            let initial = tracker.snapshot(true);
+            emit_progress(&app, &key, &initial);
+            let cfg = load_config(&app);
+            let glossary = load_glossary(&app);
+            let app_bg = app.clone();
+            let key_bg = key.clone();
+            let tracker_bg = tracker.clone();
+            tauri::async_runtime::spawn(async move {
+                let client = reqwest::Client::builder()
+                    .timeout(Duration::from_secs(60))
+                    .build()
+                    .unwrap_or_else(|_| reqwest::Client::new());
+                let res = crate::game_translate_engines::unity_install_and_sync(
+                    &app_bg,
+                    &client,
+                    &root,
+                    il2cpp,
+                    x64,
+                    |src, dst| {
+                        if let Some(gl) = glossary_exact_match(src, &glossary) {
+                            return gl.to_string();
+                        }
+                        if let Some(ui) = builtin_ui_lookup(src) {
+                            return ui.to_string();
+                        }
+                        let mut p = postprocess_ru(src, dst, cfg.colloquial);
+                        if cfg.colloquial {
+                            p = fix_dialogue_ty(src, &p);
+                        }
+                        p
+                    },
+                )
+                .await;
+                match res {
+                    Ok(cnt) => {
+                        tracker_bg.total.store(cnt, Ordering::Relaxed);
+                        tracker_bg.translated.store(cnt, Ordering::Relaxed);
+                        *tracker_bg.phase.lock().unwrap() = "done".into();
+                        tracker_bg.running.store(false, Ordering::Relaxed);
+                        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+                    }
+                    Err(e) => {
+                        *tracker_bg.phase.lock().unwrap() = "error".into();
+                        *tracker_bg.error.lock().unwrap() = Some(e);
+                        tracker_bg.running.store(false, Ordering::Relaxed);
+                        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(false));
+                    }
+                }
+            });
+            return Ok(initial);
         }
-        let t = Arc::new(JobTracker::new());
-        t.running.store(true, Ordering::Relaxed);
-        *t.phase.lock().unwrap() = "extracting".into();
-        map.insert(key.clone(), t.clone());
-        t
-    };
+        crate::game_translate_engines::GameEngine::Unreal { root, paks_dir, game_dir } => {
+            let key = job_key(&root);
+            let tracker = {
+                let mut map = jobs_map().lock().map_err(|_| "lock poisoned")?;
+                if let Some(existing) = map.get(&key) {
+                    if existing.running.load(Ordering::Relaxed) {
+                        return Ok(existing.snapshot(true));
+                    }
+                }
+                let t = Arc::new(JobTracker::new(&engine_kind, &engine_label));
+                t.running.store(true, Ordering::Relaxed);
+                *t.phase.lock().unwrap() = "extracting".into();
+                map.insert(key.clone(), t.clone());
+                t
+            };
+            let initial = tracker.snapshot(true);
+            emit_progress(&app, &key, &initial);
+            let cfg = load_config(&app);
+            let app_bg = app.clone();
+            let key_bg = key.clone();
+            let tracker_bg = tracker.clone();
+            tauri::async_runtime::spawn(async move {
+                let extracted = tauri::async_runtime::spawn_blocking({
+                    let pd = paks_dir.clone();
+                    let gd = game_dir.clone();
+                    move || crate::game_translate_engines::extract_unreal_locres(&pd, &gd)
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+                let locres_files = match extracted {
+                    Ok(v) => v,
+                    Err(e) => {
+                        *tracker_bg.phase.lock().unwrap() = "error".into();
+                        *tracker_bg.error.lock().unwrap() = Some(e);
+                        tracker_bg.running.store(false, Ordering::Relaxed);
+                        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(false));
+                        return;
+                    }
+                };
+                let mut seen = HashSet::new();
+                let mut unique_strings = Vec::new();
+                for lf in &locres_files {
+                    for (s, _) in &lf.strings {
+                        if is_translatable_line(s) && seen.insert(s.clone()) {
+                            unique_strings.push(s.clone());
+                        }
+                    }
+                }
+                if unique_strings.is_empty() {
+                    *tracker_bg.phase.lock().unwrap() = "error".into();
+                    *tracker_bg.error.lock().unwrap() = Some("В файлах .locres не найдено английских строк".into());
+                    tracker_bg.running.store(false, Ordering::Relaxed);
+                    emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(false));
+                    return;
+                }
+                let tm_file = tm_path(&app_bg);
+                let tm_map = tauri::async_runtime::spawn_blocking({
+                    let tp = tm_file.clone();
+                    move || tp.as_deref().map(read_json_map).unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default();
+                let shared_tm = Arc::new(Mutex::new(tm_map));
+                let glossary = load_glossary(&app_bg);
+                let client = reqwest::Client::builder()
+                    .timeout(Duration::from_secs(25))
+                    .build()
+                    .unwrap_or_else(|_| reqwest::Client::new());
+                let total_all = unique_strings.len();
+                tracker_bg.total.store(total_all, Ordering::Relaxed);
+                *tracker_bg.started_at.lock().unwrap() = Instant::now();
+                *tracker_bg.phase.lock().unwrap() = "translating".into();
+                emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
 
-    let initial = tracker.snapshot(true);
-    emit_progress(&app, &key, &initial);
+                let mut ru_map: HashMap<String, String> = HashMap::with_capacity(total_all);
+                let mut todo: Vec<TodoItem> = Vec::new();
+                let mut cached_count = 0usize;
+                {
+                    let tm_guard = shared_tm.lock().unwrap();
+                    for s in &unique_strings {
+                        if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
+                            ru_map.insert(s.clone(), gl_hit.to_string());
+                            cached_count += 1;
+                        } else if let Some(ui_hit) = builtin_ui_lookup(s) {
+                            ru_map.insert(s.clone(), ui_hit.to_string());
+                            cached_count += 1;
+                        } else if let Some(hit) = tm_guard.get(s) {
+                            let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
+                            if cfg.colloquial {
+                                fixed = fix_dialogue_ty(s, &fixed);
+                            }
+                            ru_map.insert(s.clone(), fixed);
+                            cached_count += 1;
+                        } else if let Some(name_hit) = name_dict_lookup(s) {
+                            ru_map.insert(s.clone(), name_hit);
+                            cached_count += 1;
+                        } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, 'U') {
+                            ru_map.insert(s.clone(), phrase_hit);
+                            cached_count += 1;
+                        } else if let Some(base_hit) = base_dict_lookup(s) {
+                            ru_map.insert(s.clone(), postprocess_ru(s, &base_hit, cfg.colloquial));
+                            cached_count += 1;
+                        } else {
+                            let (mut shielded, mut tokens) = shield_text(s);
+                            shielded = shield_glossary(&shielded, &mut tokens, &glossary);
+                            shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial);
+                            todo.push(TodoItem {
+                                orig: s.clone(),
+                                shielded,
+                                tokens,
+                                gender: 'U',
+                                kind: "say".into(),
+                            });
+                        }
+                    }
+                }
+                tracker_bg.cached.fetch_add(cached_count, Ordering::Relaxed);
+                tracker_bg.translated.fetch_add(cached_count, Ordering::Relaxed);
+                emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
 
-    let cfg = load_config(&app);
-    let force_extract = reextract.unwrap_or(false);
-    let app_bg = app.clone();
-    let dirs_bg = dirs.clone();
-    let key_bg = key.clone();
-    let tracker_bg = tracker.clone();
+                let shared_ru = Arc::new(Mutex::new(ru_map));
+                if !todo.is_empty() {
+                    let batches = build_batches(todo, MAX_BATCH_ITEMS);
+                    let sem = Arc::new(tokio::sync::Semaphore::new(cfg.workers));
+                    let mut handles = Vec::with_capacity(batches.len());
+                    for (bidx, batch) in batches.into_iter().enumerate() {
+                        if tracker_bg.cancel.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let Ok(permit) = sem.clone().acquire_owned().await else { break };
+                        let client_c = client.clone();
+                        let cfg_c = cfg.clone();
+                        let tracker_c = tracker_bg.clone();
+                        let ru_c = shared_ru.clone();
+                        let tm_c = shared_tm.clone();
+                        let app_c = app_bg.clone();
+                        let key_c = key_bg.clone();
+                        let h = tauri::async_runtime::spawn(async move {
+                            let _permit = permit;
+                            if tracker_c.cancel.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            let shielded_lines: Vec<String> = batch.iter().map(|it| it.shielded.clone()).collect();
+                            match translate_batch_with_retry(&client_c, &shielded_lines, &cfg_c, bidx, &tracker_c.cancel).await {
+                                Ok(translated_lines) => {
+                                    let count = batch.len();
+                                    let mut finals = Vec::with_capacity(count);
+                                    for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
+                                        let mut candidate = unshield_text(&tr, &it.tokens, &it.orig);
+                                        if translation_is_suspect(&it.orig, &candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
+                                            let single = [it.shielded.clone()];
+                                            if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 1).await {
+                                                if let Some(first) = retried.into_iter().next() {
+                                                    let alt = unshield_text(&first, &it.tokens, &it.orig);
+                                                    if !translation_is_suspect(&it.orig, &alt) {
+                                                        candidate = alt;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        let mut polished = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
+                                        if cfg_c.colloquial {
+                                            polished = fix_dialogue_ty(&it.orig, &polished);
+                                        }
+                                        finals.push((it.orig, polished));
+                                    }
+                                    {
+                                        let mut rm = ru_c.lock().unwrap();
+                                        let mut tm = tm_c.lock().unwrap();
+                                        for (orig, polished) in finals {
+                                            tm.insert(orig.clone(), polished.clone());
+                                            rm.insert(orig, polished);
+                                        }
+                                    }
+                                    tracker_c.translated.fetch_add(count, Ordering::Relaxed);
+                                    tracker_c.newly_done.fetch_add(count, Ordering::Relaxed);
+                                }
+                                Err(e) => {
+                                    if e != "cancelled" {
+                                        tracker_c.failed.fetch_add(batch.len(), Ordering::Relaxed);
+                                    }
+                                }
+                            }
+                            emit_progress(&app_c, &key_c, &tracker_c.snapshot(true));
+                        });
+                        handles.push(h);
+                    }
+                    for h in handles {
+                        let _ = h.await;
+                    }
+                }
 
-    tauri::async_runtime::spawn(async move {
-        let per_dir: Vec<(PathBuf, Vec<ExtractedItem>)> = tauri::async_runtime::spawn_blocking({
-            let ds = dirs_bg.clone();
-            move || {
-                let mut res = Vec::new();
-                for g in ds {
-                    let mut existing = if force_extract { Vec::new() } else { load_extracted_items(&g) };
-                    if existing.is_empty() {
+                let final_ru = shared_ru.lock().unwrap().clone();
+                let final_tm = shared_tm.lock().unwrap().clone();
+                let cancelled = tracker_bg.cancel.load(Ordering::Relaxed);
+                let write_res = tauri::async_runtime::spawn_blocking(move || {
+                    if let Some(tp) = tm_file {
+                        let _ = write_json_atomic(&tp, &final_tm);
+                    }
+                    if !final_ru.is_empty() {
+                        crate::game_translate_engines::write_unreal_patch_pak(&paks_dir, &locres_files, &final_ru)?;
+                        crate::game_translate_engines::unreal_save_meta(&paks_dir, total_all, final_ru.len(), locres_files.len());
+                    }
+                    Ok::<(), String>(())
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+
+                if let Err(e) = write_res {
+                    *tracker_bg.phase.lock().unwrap() = "error".into();
+                    *tracker_bg.error.lock().unwrap() = Some(e);
+                    tracker_bg.running.store(false, Ordering::Relaxed);
+                    emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(false));
+                } else {
+                    *tracker_bg.phase.lock().unwrap() = if cancelled { "cancelled".into() } else { "done".into() };
+                    tracker_bg.running.store(false, Ordering::Relaxed);
+                    emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+                }
+            });
+            return Ok(initial);
+        }
+        crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
+            for g in &dirs {
+                ensure_mod_installed(g)?;
+            }
+            let key = job_key(&dirs[0]);
+            let tracker = {
+                let mut map = jobs_map().lock().map_err(|_| "lock poisoned")?;
+                if let Some(existing) = map.get(&key) {
+                    if existing.running.load(Ordering::Relaxed) {
+                        return Ok(existing.snapshot(true));
+                    }
+                }
+                let t = Arc::new(JobTracker::new(&engine_kind, &engine_label));
+                t.running.store(true, Ordering::Relaxed);
+                *t.phase.lock().unwrap() = "extracting".into();
+                map.insert(key.clone(), t.clone());
+                t
+            };
+
+            let initial = tracker.snapshot(true);
+            emit_progress(&app, &key, &initial);
+
+            let cfg = load_config(&app);
+            let force_extract = reextract.unwrap_or(false);
+            let app_bg = app.clone();
+            let dirs_bg = dirs.clone();
+            let key_bg = key.clone();
+            let tracker_bg = tracker.clone();
+
+            tauri::async_runtime::spawn(async move {
+                let per_dir: Vec<(PathBuf, Vec<ExtractedItem>)> = tauri::async_runtime::spawn_blocking({
+                    let ds = dirs_bg.clone();
+                    move || {
+                        let mut res = Vec::new();
+                        for g in ds {
+                            let mut existing = if force_extract { Vec::new() } else { load_extracted_items(&g) };
+                            if existing.is_empty() {
                         let _ = run_game_init_extract(&g);
                         existing = load_extracted_items(&g);
                     }
@@ -3641,5 +4051,7 @@ pub async fn lt_renpy_tl_start(
         emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
     });
 
-    Ok(initial)
+            Ok(initial)
+        }
+    }
 }
