@@ -112,7 +112,7 @@ pub fn lolbin_abuse(name: &str, cmd: &str) -> Option<&'static str> {
                 None
             }
         }
-        "certutil" if has("-urlcache") || has("-verifyctl") && has("http") => Some("certutil скачивает файл из сети"),
+        "certutil" if (has("-urlcache") || has("-verifyctl")) && has("http") => Some("certutil скачивает файл из сети"),
         "bitsadmin" if has("/transfer") && has("http") => Some("bitsadmin скачивает файл из сети"),
         "mshta" if has("http") || has("vbscript:") || has("javascript:") => Some("mshta запускает скрипт из сети"),
         "regsvr32" if has("/i:http") || has("scrobj.dll") => Some("regsvr32 запускает удалённый скрипт"),
@@ -407,19 +407,26 @@ fn c2_connections(conns: &[(u64, String)], bad: &HashSet<String>) -> HashMap<u64
         .collect()
 }
 
-fn autorun_snapshot() -> HashSet<String> {
+fn autorun_snapshot() -> Option<HashSet<String>> {
     let script = "$r=@(); foreach($h in 'HKCU','HKLM'){ foreach($k in 'Run','RunOnce'){ $p=\"${h}:\\Software\\Microsoft\\Windows\\CurrentVersion\\$k\"; if(Test-Path $p){ $o=Get-ItemProperty $p; foreach($n in $o.PSObject.Properties){ if($n.Name -notlike 'PS*'){ $r+=\"$h|$($n.Name)|$([string]$n.Value)\" } } } } }; try { Get-ScheduledTask -ErrorAction Stop | ForEach-Object { foreach($a in $_.Actions){ if($a.Execute){ $r+=\"TASK|$($_.TaskName)|$($a.Execute) $($a.Arguments)\" } } } } catch {}; $r | ConvertTo-Json -Compress";
-    let mut set = HashSet::new();
-    if let Some(text) = powershell(script) {
-        match serde_json::from_str::<Value>(text.trim()) {
-            Ok(Value::Array(a)) => set.extend(a.iter().filter_map(|v| v.as_str().map(String::from))),
-            Ok(Value::String(s)) => {
-                set.insert(s);
-            }
-            _ => {}
-        }
+    let text = powershell(script)?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Some(HashSet::new());
     }
-    set
+    let mut set = HashSet::new();
+    match serde_json::from_str::<Value>(trimmed) {
+        Ok(Value::Array(a)) => {
+            set.extend(a.iter().filter_map(|v| v.as_str().map(String::from)));
+            Some(set)
+        }
+        Ok(Value::String(s)) => {
+            set.insert(s);
+            Some(set)
+        }
+        Ok(Value::Null) => Some(set),
+        _ => None,
+    }
 }
 
 fn monitor(app: AppHandle) {
@@ -430,6 +437,7 @@ fn monitor(app: AppHandle) {
         Ok(s) => s,
         Err(e) => {
             log::error!("behavior monitor: sysinfo недоступен: {e:?}");
+            RUNNING.store(false, Ordering::Relaxed);
             return;
         }
     };
@@ -441,7 +449,7 @@ fn monitor(app: AppHandle) {
     let mut pools: HashMap<u64, String> = HashMap::new();
     let mut bad_ips: HashSet<String> = crate::antivirus::bad_ip_set(&app);
     let mut c2: HashMap<u64, String> = HashMap::new();
-    let mut autorun = autorun_snapshot();
+    let mut autorun = autorun_snapshot().unwrap_or_default();
     let own_pid = std::process::id() as u64;
 
     let (tx, rx) = std::sync::mpsc::channel::<notify::Result<notify::Event>>();
@@ -483,7 +491,7 @@ fn monitor(app: AppHandle) {
     let mut checker = crate::antivirus::Checker::new(&app);
     let mut pending: HashMap<String, (Instant, u64)> = HashMap::new();
     let mut ransom = RansomWatch::default();
-    let mut last_ransom_alert = Instant::now() - Duration::from_secs(600);
+    let mut last_ransom_alert: Option<Instant> = None;
 
     let mut tick: u64 = 0;
     while !STOP.load(Ordering::Relaxed) {
@@ -496,43 +504,43 @@ fn monitor(app: AppHandle) {
                 break;
             }
         }
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-        if tick % NET_EVERY == 0 {
-            let conns = established_tcp();
-            pools = pool_connections(&conns);
-            c2 = c2_connections(&conns, &bad_ips);
-        }
-        if tick % 240 == 0 {
-            bad_ips = crate::antivirus::bad_ip_set(&app);
-        }
-
-        let mut alive = HashSet::new();
-        let mut checks = 0usize;
         let mut to_emit: Vec<Alert> = Vec::new();
-        let names: HashMap<u64, String> = sys.processes().iter().map(|(p, pr)| (p.as_u32() as u64, pr.name().to_string_lossy().to_string())).collect();
-        for (pid, p) in sys.processes() {
-            let pid = pid.as_u32() as u64;
-            alive.insert(pid);
-            if pid == own_pid || pid <= 4 {
-                continue;
+        if settings.enabled {
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+            if tick % NET_EVERY == 0 {
+                let conns = established_tcp();
+                pools = pool_connections(&conns);
+                c2 = c2_connections(&conns, &bad_ips);
             }
-            let name = p.name().to_string_lossy().to_string();
-            let exe = p.exe().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
-            let cmd = p.cmd().iter().map(|c| c.to_string_lossy().to_string()).collect::<Vec<_>>().join(" ");
-            let parent_name = p.parent().and_then(|pp| names.get(&(pp.as_u32() as u64)).cloned()).unwrap_or_default();
-            let sample = Sample {
-                pid,
-                name,
-                exe,
-                cmd,
-                parent_name,
-                cpu_total: p.cpu_usage() / cores,
-                is_new: !seen.contains(&pid),
-                pool_conn: pools.get(&pid).cloned(),
-            };
-            seen.insert(pid);
-            if let Some(remote) = c2.get(&pid) {
-                if settings.enabled {
+            if tick % 240 == 0 {
+                bad_ips = crate::antivirus::bad_ip_set(&app);
+            }
+
+            let mut alive = HashSet::new();
+            let mut checks = 0usize;
+            let names: HashMap<u64, String> = sys.processes().iter().map(|(p, pr)| (p.as_u32() as u64, pr.name().to_string_lossy().to_string())).collect();
+            for (pid, p) in sys.processes() {
+                let pid = pid.as_u32() as u64;
+                alive.insert(pid);
+                if pid == own_pid || pid <= 4 {
+                    continue;
+                }
+                let name = p.name().to_string_lossy().to_string();
+                let exe = p.exe().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+                let cmd = p.cmd().iter().map(|c| c.to_string_lossy().to_string()).collect::<Vec<_>>().join(" ");
+                let parent_name = p.parent().and_then(|pp| names.get(&(pp.as_u32() as u64)).cloned()).unwrap_or_default();
+                let sample = Sample {
+                    pid,
+                    name,
+                    exe,
+                    cmd,
+                    parent_name,
+                    cpu_total: p.cpu_usage() / cores,
+                    is_new: !seen.contains(&pid),
+                    pool_conn: pools.get(&pid).cloned(),
+                };
+                seen.insert(pid);
+                if let Some(remote) = c2.get(&pid) {
                     let a = Alert {
                         id: format!("c2:{pid}:{remote}"),
                         at: now_secs(),
@@ -548,47 +556,50 @@ fn monitor(app: AppHandle) {
                         to_emit.push(a);
                     }
                 }
-            }
-            if ev.needs_signature(&sample) && checks < MAX_SIGCHECKS_PER_CYCLE {
-                checks += 1;
-                let signed = is_signed(&sample.exe);
-                ev.signed.insert(lower(&sample.exe), signed);
-            }
-            if settings.enabled {
+                if ev.needs_signature(&sample) && checks < MAX_SIGCHECKS_PER_CYCLE {
+                    checks += 1;
+                    let signed = is_signed(&sample.exe);
+                    ev.signed.insert(lower(&sample.exe), signed);
+                }
                 to_emit.extend(ev.evaluate(&sample));
             }
+            ev.forget(&alive);
+            seen.retain(|p| alive.contains(p));
         }
-        ev.forget(&alive);
-        seen.retain(|p| alive.contains(p));
 
         if settings.enabled && tick % AUTORUN_EVERY == 0 {
-            let fresh = autorun_snapshot();
-            for entry in fresh.difference(&autorun) {
-                let parts: Vec<&str> = entry.splitn(3, '|').collect();
-                if parts.len() < 3 {
-                    continue;
+            if let Some(fresh) = autorun_snapshot() {
+                for entry in fresh.difference(&autorun) {
+                    let parts: Vec<&str> = entry.splitn(3, '|').collect();
+                    if parts.len() < 3 {
+                        continue;
+                    }
+                    let target = parts[2];
+                    let sus = in_suspicious_dir(target) && (lower(target).contains("\\temp\\") || lower(target).contains("\\public\\"));
+                    let lol = ["powershell", "mshta", "wscript", "cscript", "certutil", "bitsadmin", "regsvr32", "rundll32"].iter().find_map(|n| lolbin_abuse(n, target).map(|w| (*n, w)));
+                    if sus || lol.is_some() {
+                        let a = Alert {
+                            id: format!("persist:{entry}"),
+                            at: now_secs(),
+                            severity: "high".into(),
+                            rule: "persistence".into(),
+                            title: format!("Новая запись автозапуска: {}", parts[1]),
+                            detail: lol.map(|(_, w)| w.to_string()).unwrap_or_else(|| "Программа из временной папки закрепилась в автозапуске или планировщике.".into()),
+                            pid: None,
+                            name: parts[1].to_string(),
+                            path: Some(target.to_string()),
+                        };
+                        if ev.fired_once(&a.id) {
+                            to_emit.push(a);
+                        }
+                    }
                 }
-                let target = parts[2];
-                let sus = in_suspicious_dir(target) && (lower(target).contains("\\temp\\") || lower(target).contains("\\public\\"));
-                let lol = ["powershell", "mshta", "wscript", "cscript", "certutil", "bitsadmin", "regsvr32", "rundll32"].iter().find_map(|n| lolbin_abuse(n, target).map(|w| (*n, w)));
-                if sus || lol.is_some() {
-                    to_emit.push(Alert {
-                        id: format!("persist:{entry}"),
-                        at: now_secs(),
-                        severity: "high".into(),
-                        rule: "persistence".into(),
-                        title: format!("Новая запись автозапуска: {}", parts[1]),
-                        detail: lol.map(|(_, w)| w.to_string()).unwrap_or_else(|| "Программа из временной папки закрепилась в автозапуске или планировщике.".into()),
-                        pid: None,
-                        name: parts[1].to_string(),
-                        path: Some(target.to_string()),
-                    });
-                }
+                autorun = fresh;
             }
-            autorun = fresh;
         }
 
-        while let Ok(Ok(event)) = rx.try_recv() {
+        while let Ok(res) = rx.try_recv() {
+            let Ok(event) = res else { continue; };
             use notify::event::{EventKind, ModifyKind, RenameMode};
             let renamed = matches!(event.kind, EventKind::Modify(ModifyKind::Name(RenameMode::Both | RenameMode::To)));
             for path in &event.paths {
@@ -596,8 +607,8 @@ fn monitor(app: AppHandle) {
                 let is_rename_to_new = renamed && path.extension().is_some();
                 if settings.enabled && matches!(event.kind, EventKind::Create(_) | EventKind::Modify(_)) {
                     if let Some((sev, msg)) = ransom.push(&p, is_rename_to_new, Instant::now()) {
-                        if last_ransom_alert.elapsed() > Duration::from_secs(300) {
-                            last_ransom_alert = Instant::now();
+                        if last_ransom_alert.map_or(true, |t| t.elapsed() > Duration::from_secs(300)) {
+                            last_ransom_alert = Some(Instant::now());
                             to_emit.push(Alert {
                                 id: format!("ransom:{}", now_secs() / 300),
                                 at: now_secs(),
@@ -615,7 +626,8 @@ fn monitor(app: AppHandle) {
             }
         }
 
-        while let Ok(Ok(event)) = rt_rx.try_recv() {
+        while let Ok(res) = rt_rx.try_recv() {
+            let Ok(event) = res else { continue; };
             if matches!(event.kind, notify::EventKind::Create(_) | notify::EventKind::Modify(_)) {
                 for path in &event.paths {
                     if crate::antivirus::is_scan_ext(path) && path.is_file() {
@@ -681,16 +693,17 @@ fn monitor(app: AppHandle) {
 
 pub fn start_if_enabled(app: AppHandle) {
     load_alerts(&app);
-    if load_settings(&app).enabled {
+    let s = load_settings(&app);
+    if s.enabled || s.realtime {
         start(app);
     }
 }
 
 fn start(app: AppHandle) {
+    STOP.store(false, Ordering::SeqCst);
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
-    STOP.store(false, Ordering::SeqCst);
     std::thread::spawn(move || monitor(app));
 }
 
@@ -734,7 +747,7 @@ pub fn bh_set_enabled(app: AppHandle, enabled: bool) {
     s.enabled = enabled;
     save_settings(&app, &s);
     DIRTY.store(true, Ordering::Relaxed);
-    if enabled {
+    if s.enabled || s.realtime {
         start(app);
     } else {
         STOP.store(true, Ordering::SeqCst);
@@ -768,6 +781,7 @@ pub fn bh_trust(app: AppHandle, path: Option<String>, name: Option<String>) {
         }
     }
     save_settings(&app, &s);
+    DIRTY.store(true, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -775,4 +789,5 @@ pub fn bh_untrust(app: AppHandle, value: String) {
     let mut s = load_settings(&app);
     s.trusted.retain(|t| *t != value);
     save_settings(&app, &s);
+    DIRTY.store(true, Ordering::Relaxed);
 }

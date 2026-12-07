@@ -28,7 +28,7 @@ export async function refreshPermissions() {
     syncPreview(r.preview);
 
     if (state.perms) {
-      state.nyaaAccess = state.isAdmin || state.perms.has("nyaa.view");
+      state.nyaaAccess = state.isAdmin || !!state.crewNyaaAccess || state.perms.has("nyaa.view");
       document.documentElement.dataset.nyaa = state.isAdmin ? "0" : state.nyaaAccess ? "1" : "0";
       startPermVisibility();
     }
@@ -44,27 +44,35 @@ export async function refreshPermissions() {
 const POLL_MS = 60_000;
 let pollTimer = null;
 let lastSig = null;
-const signature = () => `${state.isAdmin ? 1 : 0}|${state.perms ? [...state.perms].sort().join(",") : "*"}`;
+let polling = false;
+const signature = () => `${state.isAdmin ? 1 : 0}|${state.crewNyaaAccess ? 1 : 0}|${state.perms ? [...state.perms].sort().join(",") : "*"}`;
 
 async function pollPermissions() {
-  if (!state.token || document.hidden) return;
+  if (!state.token || document.hidden || polling) return;
+  polling = true;
   try {
     const who = await api("GET", "/whoami");
     const isAdmin = !!who.is_admin;
+    const crewNyaa = !!who.nyaa_access;
     if (isAdmin !== !!state.isAdmin) {
       const { applyRole } = await import("./auth.js");
-      await applyRole(isAdmin, !!who.nyaa_access);
-    } else if (!(await refreshPermissions())) return;
+      await applyRole(isAdmin, crewNyaa);
+    } else {
+      state.crewNyaaAccess = crewNyaa;
+      if (!(await refreshPermissions())) return;
+    }
+    const sig = signature();
+    if (lastSig !== null && sig !== lastSig) {
+      const { tabAllowed, switchTab } = await import("./tabs.js");
+      if (state.activeTab && !tabAllowed(state.activeTab)) switchTab("queue");
+      toast("Права обновлены: владелец изменил вашу роль или доступы", "info");
+    }
+    lastSig = sig;
   } catch (_) {
     return;
+  } finally {
+    polling = false;
   }
-  const sig = signature();
-  if (lastSig !== null && sig !== lastSig) {
-    const { tabAllowed, switchTab } = await import("./tabs.js");
-    if (state.activeTab && !tabAllowed(state.activeTab)) switchTab("queue");
-    toast("Права обновлены: владелец изменил вашу роль или доступы", "info");
-  }
-  lastSig = sig;
 }
 
 export function startPermissionsPolling() {
@@ -72,4 +80,13 @@ export function startPermissionsPolling() {
   lastSig = signature();
   pollTimer = setInterval(pollPermissions, POLL_MS);
   window.addEventListener("focus", pollPermissions);
+}
+
+export function resetPermissionsPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  window.removeEventListener("focus", pollPermissions);
+  lastSig = null;
+  retryStep = 0;
+  polling = false;
 }

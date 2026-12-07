@@ -68,21 +68,33 @@ export async function mountPermissions(root) {
   let query = "";
   let creating = false;
   let before = null;
+  let beforeRole = null;
   let savedAt = 0;
+  let saveChain = Promise.resolve();
 
   const granted = key => new Set(data.grants[key] || []);
 
-  async function save(role, perms, okText) {
-    before = granted(role);
-    try {
-      data = await apiPost("/permissions", { role, permissions: [...perms] });
-      savedAt = Date.now();
-      if (okText) toast(okText, "success");
-    } catch (e) {
-      toast(e.message, "error");
-    }
+  function save(role, perms, okText) {
+    const nextList = [...perms];
+    const prevList = data.grants[role] ? [...data.grants[role]] : [];
+    before = new Set(prevList);
+    beforeRole = role;
+    data.grants[role] = nextList;
     paint();
-    before = null;
+    saveChain = saveChain.then(async () => {
+      try {
+        data = await apiPost("/permissions", { role, permissions: nextList });
+        savedAt = Date.now();
+        if (okText) toast(okText, "success");
+      } catch (e) {
+        data.grants[role] = prevList;
+        toast(e.message, "error");
+      }
+      paint();
+      before = null;
+      beforeRole = null;
+    });
+    return saveChain;
   }
 
   function previewHtml(have) {
@@ -92,7 +104,7 @@ export async function mountPermissions(root) {
         <div class="pm-pv-group"><small>${esc(title)}</small><div class="pm-pv-chips">
           ${rows.map(([label, need]) => {
             const on = allows(need, have);
-            const was = before ? allows(need, before) : on;
+            const was = before && beforeRole === current ? allows(need, before) : on;
             return `<span class="pm-pv${on ? " on" : ""}${was !== on ? " chg" : ""}" title="${on ? "видно" : "скрыто"}">
               <svg viewBox="0 0 24 24" aria-hidden="true">${on ? '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>' : '<path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.3 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/>'}</svg>${esc(label)}</span>`;
           }).join("")}

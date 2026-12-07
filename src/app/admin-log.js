@@ -38,21 +38,26 @@ export async function openAdminLogSheet() {
   sheet.classList.add("al-sheet");
   let page = 0;
   let type = "";
+  let reqId = 0;
 
   async function load() {
+    const id = ++reqId;
     const body = sheet.querySelector("#al-body");
     if (body) body.style.opacity = ".5";
+    sheet.querySelectorAll("[data-al-type], [data-al-page]").forEach(b => { b.disabled = true; });
     let d;
     try {
       d = await apiGet("/admin-log", { page, page_size: PAGE_SIZE, action_type: type });
     } catch (e) {
+      if (id !== reqId || !overlay.isConnected) return;
       sheet.innerHTML = `<h2>Журнал действий</h2><div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
       sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
       return;
     }
+    if (id !== reqId || !overlay.isConnected) return;
     const all = d.types.reduce((s, t) => s + t.count, 0);
-    const from = d.total ? page * PAGE_SIZE + 1 : 0;
-    const to = Math.min(d.total, (page + 1) * PAGE_SIZE);
+    const from = d.entries.length ? page * PAGE_SIZE + 1 : 0;
+    const to = d.entries.length ? Math.min(d.total, page * PAGE_SIZE + d.entries.length) : 0;
     sheet.innerHTML = `
       <h2>Журнал действий</h2>
       <p class="tn-hint">Надзор за самими админами: доступ, заявки, удаление отчётов. Видно только владельцу.</p>

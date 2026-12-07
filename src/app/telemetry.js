@@ -61,7 +61,7 @@ export async function flushTelemetry() {
   try {
     await apiPost("/telemetry", { events: batch });
   } catch (_) {
-    queue = batch.concat(queue).slice(-MAX_QUEUE);
+    if (trackingOn() && state.token) queue = batch.concat(queue).slice(-MAX_QUEUE);
   }
 }
 
@@ -157,8 +157,16 @@ async function flushErrors() {
   const batch = errQueue.splice(0, 20);
   try {
     await apiPost("/telemetry/errors", { errors: batch });
+    if (errQueue.length && trackingOn() && state.token) {
+      clearTimeout(errTimer);
+      errTimer = setTimeout(flushErrors, ERR_FLUSH_MS);
+    }
   } catch (_) {
-    errQueue = batch.concat(errQueue).slice(-40);
+    if (trackingOn() && state.token) {
+      errQueue = batch.concat(errQueue).slice(-40);
+      clearTimeout(errTimer);
+      errTimer = setTimeout(flushErrors, 30_000);
+    }
   }
 }
 
@@ -227,7 +235,8 @@ async function netCheckOnce() {
   const timer = setTimeout(() => ctl.abort(), 8000);
   const t0 = window.performance.now();
   try {
-    await fetch(`${API_BASE}/whoami`, { headers: { "X-Init-Data": state.token || "" }, signal: ctl.signal });
+    const resp = await fetch(`${API_BASE}/whoami`, { headers: { "X-Init-Data": state.token || "" }, signal: ctl.signal });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     result.server_ok = true;
     result.server_ms = Math.round(window.performance.now() - t0);
   } catch (e) {
@@ -238,6 +247,7 @@ async function netCheckOnce() {
     const d = await invoke("net_diagnose");
     result.dns_ok = !!d.dns_ok; result.dns_ms = d.dns_ms; result.dns_provider = d.dns_provider; result.dns_servers = d.dns_servers;
   } catch (_) { }
+  if (!trackingOn() || !state.token) return;
   const queue = pendingNet();
   if (!result.server_ok) {
     const last = queue[queue.length - 1];
@@ -246,6 +256,7 @@ async function netCheckOnce() {
   }
   const all = queue.concat([result]);
   for (let i = 0; i < all.length; i++) {
+    if (!trackingOn() || !state.token) return;
     try { await apiPost("/telemetry/net", all[i]); } catch (_) { savePendingNet(all.slice(i)); return; }
   }
   savePendingNet([]);
@@ -257,7 +268,7 @@ function scheduleNetChecks() {
   netScheduled = true;
   runNetCheck();
   setInterval(() => { if (Date.now() - lastNet >= (lastNetOk ? NET_EVERY_MS : 60_000)) runNetCheck(); }, 60_000);
-  window.addEventListener("online", () => runNetCheck());
+  window.addEventListener("online", () => { runNetCheck(); flushErrors(); });
 }
 
 const CONSENT_HTML = `
@@ -291,26 +302,42 @@ function askConsent() {
   asking = true;
   const overlay = openSheet(CONSENT_HTML);
   overlay.querySelector(".sheet")?.classList.add("tm-sheet");
+  const yesBtn = overlay.querySelector('[data-tm="yes"]');
+  const noBtn = overlay.querySelector('[data-tm="no"]');
+  let busy = false;
   const choose = async on => {
+    if (busy) return;
+    busy = true;
+    yesBtn.disabled = true;
+    noBtn.disabled = true;
     try {
       await setTracking(on);
       toast(on ? "Спасибо! Статистика включена — выключить можно в Настройки → Поведение." : "Хорошо, ничего собираться не будет.", on ? "success" : "info");
     } catch (e) { toast(`Не удалось сохранить выбор: ${e.message}`, "error"); }
     dismissSheet(overlay);
   };
-  overlay.querySelector('[data-tm="yes"]').addEventListener("click", () => choose(true));
-  overlay.querySelector('[data-tm="no"]').addEventListener("click", () => choose(false));
+  yesBtn.addEventListener("click", () => choose(true));
+  noBtn.addEventListener("click", () => choose(false));
   overlay.addEventListener("sheet-dismissed", () => { asking = false; });
 }
 
 document.addEventListener("project:tab", ev => { trackScreen(ev.detail); });
 let started = false;
+export function resetTelemetrySession() {
+  started = false;
+  queue = [];
+  errQueue = [];
+  clearTimeout(errTimer);
+  screen = "";
+  screenMs = 0;
+  visibleSince = 0;
+}
 document.addEventListener("media-token-ready", async () => {
   if (started) return;
-  started = true;
   trackScreen(state.activeTab || "");
   try {
     const { enabled, decided } = await apiGet("/telemetry/consent");
+    started = true;
     try { localStorage.setItem(KEY, enabled ? "1" : "0"); } catch (_) { }
     if (decided === false) askConsent();
   } catch (_) { }

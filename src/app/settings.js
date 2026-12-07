@@ -435,12 +435,17 @@ async function openSettings() {
     refreshAlphaBlock(updateChannel);
   });
   overlay.querySelector("#s-upd-source").addEventListener("change", async e => {
+    const next = e.target.value;
     try {
-      await invoke("set_update_source", { source: e.target.value });
+      await invoke("set_update_source", { source: next });
+      updateSource = next;
       const hint = overlay.querySelector("#s-upd-source-hint");
-      if (hint) hint.textContent = UPDATE_SOURCE_HINT[e.target.value];
-      toast(`Источник обновлений: ${UPDATE_SOURCES[e.target.value]}.`, "success");
-    } catch (err) { toast(`Не удалось сменить источник: ${err}`, "error"); }
+      if (hint) hint.textContent = UPDATE_SOURCE_HINT[next];
+      toast(`Источник обновлений: ${UPDATE_SOURCES[next]}.`, "success");
+    } catch (err) {
+      e.target.value = updateSource;
+      toast(`Не удалось сменить источник: ${err}`, "error");
+    }
   });
   overlay.querySelector("#s-installs").addEventListener("click", () => openInstallsSheet());
   overlay.querySelector("#s-reinstall").addEventListener("click", () => reinstallApp());
@@ -605,7 +610,14 @@ async function openSettings() {
       sec.querySelectorAll("[data-st-find]").forEach(el => {
         const ok = title.includes(q) || el.dataset.stFind.includes(q);
         el.hidden = !ok;
-        if (ok) hit++;
+        if (ok) {
+          hit++;
+          let p = el.parentElement;
+          while (p && p !== sec) {
+            if (p.hasAttribute("data-st-find")) p.hidden = false;
+            p = p.parentElement;
+          }
+        }
       });
       sec.classList.toggle("st-hit", hit > 0);
       if (hit) any = true;

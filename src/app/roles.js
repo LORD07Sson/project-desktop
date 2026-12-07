@@ -98,22 +98,28 @@ export async function openRolesSheet(targetTelegramId = null) {
     });
   }
 
+  let assignSeq = 0;
   function wirePeople() {
     sheet.querySelectorAll("[data-rl-person]").forEach(input => input.addEventListener("change", async () => {
       input.disabled = true;
+      const seq = ++assignSeq;
       const personId = input.dataset.rlPerson;
       const roleName = input.dataset.rlRole;
       try {
-        data = await apiPost("/roles/assign", {
+        const res = await apiPost("/roles/assign", {
           telegram_id: Number(personId),
           role: roleName,
           enabled: input.checked,
         });
-        const person = data.people.find(entry => String(entry.telegram_id) === personId);
+        const person = res.people.find(entry => String(entry.telegram_id) === personId);
         toast(`${person ? person.name : "Участник"}: ${roleName} ${input.checked ? "добавлена" : "снята"}`);
-        const scroll = sheet.querySelector("#rl-people").scrollTop;
-        render();
-        sheet.querySelector("#rl-people").scrollTop = scroll;
+        if (seq === assignSeq) {
+          data = res;
+          const scroll = sheet.querySelector("#rl-people")?.scrollTop || 0;
+          render();
+          const list = sheet.querySelector("#rl-people");
+          if (list) list.scrollTop = scroll;
+        }
       } catch (err) {
         toast(err.message, "error");
         input.disabled = false;

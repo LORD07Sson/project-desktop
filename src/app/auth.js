@@ -16,7 +16,10 @@ import { pingPresence } from "./presence.js";
 import { loadTitlebarTeam } from "./profile.js";
 import { refreshInbox, resetInbox } from "./inbox.js";
 import { maybeWelcome, resetTourUi } from "./tour.js";
-import { refreshPermissions, startPermissionsPolling } from "./permissions-refresh.js";
+import { refreshPermissions, startPermissionsPolling, resetPermissionsPolling } from "./permissions-refresh.js";
+import { applyPermVisibility } from "./perm-visibility.js";
+import { clearPreviewSession } from "./role-preview.js";
+import { resetTelemetrySession } from "./telemetry.js";
 import { initAppAtmos } from "./nyaa-atmos.js";
 
 const SPLASH_MIN_MS = 700;
@@ -37,16 +40,26 @@ export function setDisplayName(name) {
   setTitlebarIdentity(state.name);
 }
 
+let restoreTimer = null;
+let submittingCode = false;
+
 async function hydrateIdentity() {
+  const tok = state.token;
+  if (!tok) return;
   try {
     const me = await apiGet("/me");
+    if (state.token !== tok) return;
     setDisplayName(me.display_name || me.name);
     state.isDeveloper = !!me.is_developer;
     document.documentElement.dataset.dev = state.isDeveloper ? "1" : "0";
+    applyPermVisibility();
   } catch (_) { }
 }
 
 export async function tryRestoreSession() {
+  clearTimeout(restoreTimer);
+  restoreTimer = null;
+  if (submittingCode) return;
   const token = await invoke("token_load");
   if (!token) { hideSplash(); return showAuth(); }
   state.token = token;
@@ -55,24 +68,25 @@ export async function tryRestoreSession() {
     state.telegramId = who.telegram_id;
     await applyRole(!!who.is_admin, !!who.nyaa_access);
     await ensureMediaToken();
-    showApp();
-    restoreLastTab();
-    hideSplash();
-    hydrateIdentity();
-    await refreshAll();
   } catch (e) {
-    if (e.network) {
+    if (e.network || (e.status && e.status >= 500)) {
       hideSplash();
       const note = `${e.message} Пробую снова…`;
       if ($("#auth-screen").hidden) showAuth(note); else $("#auth-error").textContent = note;
-      setTimeout(() => { if ($("#app-screen").hidden && state.token) tryRestoreSession(); }, 8000);
+      restoreTimer = setTimeout(() => { if ($("#app-screen").hidden && state.token && !submittingCode) tryRestoreSession(); }, 8000);
       return;
     }
     await invoke("token_clear").catch(() => {});
     resetSessionState();
     hideSplash();
     showAuth(`Сессия истекла: ${e.message}`);
+    return;
   }
+  showApp();
+  restoreLastTab();
+  hideSplash();
+  hydrateIdentity();
+  await refreshAll();
 }
 
 function spawnEmbers() {
@@ -97,9 +111,10 @@ function replayWordmark() {
 
 export async function applyRole(isAdmin, nyaaAccess = false) {
   state.isAdmin = isAdmin;
-  state.nyaaAccess = isAdmin || nyaaAccess;
+  state.crewNyaaAccess = !!nyaaAccess;
+  state.nyaaAccess = isAdmin || state.crewNyaaAccess;
   document.documentElement.dataset.role = isAdmin ? "admin" : "member";
-  document.documentElement.dataset.nyaa = !isAdmin && nyaaAccess ? "1" : "0";
+  document.documentElement.dataset.nyaa = !isAdmin && state.nyaaAccess ? "1" : "0";
   await refreshPermissions();
   startPermissionsPolling();
 }
@@ -189,6 +204,8 @@ export function showApp() {
 }
 
 async function submitCode() {
+  const btn = $("#submit-code");
+  if (submittingCode || btn.disabled) return;
   const code = $("#code-input").value.trim();
   const errEl = $("#auth-error");
   errEl.textContent = "";
@@ -196,7 +213,9 @@ async function submitCode() {
     errEl.textContent = "Введите код из сообщения бота.";
     return;
   }
-  const btn = $("#submit-code");
+  clearTimeout(restoreTimer);
+  restoreTimer = null;
+  submittingCode = true;
   btn.disabled = true;
   try {
     const os = navigator.platform || "desktop";
@@ -210,11 +229,13 @@ async function submitCode() {
     await ensureMediaToken();
     showApp();
     restoreLastTab();
+    hydrateIdentity();
     await refreshAll();
   } catch (e) {
     errEl.textContent = e.message;
     showOops(e.message);
   } finally {
+    submittingCode = false;
     btn.disabled = false;
   }
 }
@@ -332,6 +353,11 @@ $("#code-input").addEventListener("blur", renderCodeCells);
 renderCodeCells();
 
 function logout() {
+  clearTimeout(restoreTimer);
+  restoreTimer = null;
+  resetPermissionsPolling();
+  resetTelemetrySession();
+  clearPreviewSession();
   resetTourUi();
   resetSessionState();
   resetAssignmentsBaseline();

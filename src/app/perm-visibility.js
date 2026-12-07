@@ -10,7 +10,7 @@ const RULES = [
   ['.tab-btn[data-tab="analytics"]', "reports.analytics"],
   ['.tab-btn[data-tab="parser"]', "parser.use"],
   ['.tab-btn[data-tab="luatools"]', "luaproject.use"],
-  ['.tab-btn[data-tab="a365"]', () => !!state.isDeveloper && !state.previewRole],
+  ['.tab-btn[data-tab="a365"]', () => !!(state.isOwner || state.isDeveloper) && !state.previewRole],
   ["#titles-admin-btn", "titles.create"],
   ["#team-roles-btn", "roles.manage"],
   ["#tn-edit", "notice.manage"],

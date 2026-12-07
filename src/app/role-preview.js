@@ -4,6 +4,14 @@ import { esc } from "./utils.js";
 
 const KEY = "preview-role";
 
+export function clearPreviewSession() {
+  state.previewRole = null;
+  state.previewChoices = null;
+  try { sessionStorage.removeItem(KEY); } catch (_) { }
+  document.getElementById("role-preview-bar")?.remove();
+  delete document.documentElement.dataset.preview;
+}
+
 export function setPreviewRole(role) {
   try {
     if (role) sessionStorage.setItem(KEY, role); else sessionStorage.removeItem(KEY);

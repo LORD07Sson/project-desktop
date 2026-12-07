@@ -45,8 +45,8 @@ export async function mountAssembleSettings(root) {
               <button type="button" data-v="bitrate" class="${p.mode === "bitrate" ? "on" : ""}">Битрейт<small>кбит/с</small></button>
             </div>
             <div class="ar-fields">
-              <input class="field-input" id="as-crf" type="number" min="0" max="51" value="${p.crf}" title="CRF: меньше — лучше качество и больше файл (18 — почти без потерь, 23 — обычное)" placeholder="CRF 0–51" ${p.mode === "bitrate" ? "hidden" : ""}>
-              <input class="field-input" id="as-bitrate" type="number" min="100" max="100000" step="100" value="${p.bitrate}" title="Средний битрейт видео, кбит/с" placeholder="кбит/с" ${p.mode === "crf" ? "hidden" : ""}>
+              <input class="field-input" id="as-crf" type="number" min="0" max="51" value="${p.crf}" title="CRF: меньше — лучше качество и больше файл (18 — почти без потерь, 23 — обычное)" placeholder="CRF 0–51" ${p.mode === "bitrate" ? "hidden disabled" : ""}>
+              <input class="field-input" id="as-bitrate" type="number" min="100" max="100000" step="100" value="${p.bitrate}" title="Средний битрейт видео, кбит/с" placeholder="кбит/с" ${p.mode === "crf" ? "hidden disabled" : ""}>
               <select class="field-input" id="as-preset" title="Пресет: медленнее — меньше файл при том же качестве">${data.options.presets.map(x => opt(x, `пресет ${x}`, p.preset)).join("")}</select>
             </div>
           </div>
@@ -165,8 +165,10 @@ export async function mountAssembleSettings(root) {
         root.querySelectorAll(`${id} button`).forEach(x => x.classList.toggle("on", x === b));
         if (id === "#as-vcodec") syncCodec();
         if (id === "#as-mode") {
-          root.querySelector("#as-crf").hidden = b.dataset.v !== "crf";
-          root.querySelector("#as-bitrate").hidden = b.dataset.v !== "bitrate";
+          const crfEl = root.querySelector("#as-crf");
+          const brEl = root.querySelector("#as-bitrate");
+          crfEl.hidden = crfEl.disabled = b.dataset.v !== "crf";
+          brEl.hidden = brEl.disabled = b.dataset.v !== "bitrate";
         }
         refreshPreview();
       }));

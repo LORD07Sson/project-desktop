@@ -58,15 +58,21 @@ export async function openAdminPanel() {
           } catch (e) { toast(`Не удалось отозвать: ${e.message}`, "error"); btn.disabled = false; }
         });
       });
-      slot.querySelector("#access-add-btn").addEventListener("click", async () => {
+      const addBtn = slot.querySelector("#access-add-btn");
+      addBtn.addEventListener("click", async () => {
+        if (addBtn.disabled) return;
         const input = slot.querySelector("#access-add-id");
         const id = parseInt(input.value, 10);
-        if (!id) { toast("Введите telegram_id числом.", "error"); return; }
+        if (!Number.isInteger(id) || id <= 0) { toast("Введите положительный telegram_id числом.", "error"); return; }
+        addBtn.disabled = true;
         try {
           const r = await apiPost("/admin/access", { telegram_id: id });
           toast(r.added ? "Доступ выдан." : (r.pending_approval ? "Отправлено владельцу на подтверждение." : "Уже был допущен."));
           await refreshAccess();
-        } catch (e) { toast(`Не удалось выдать: ${e.message}`, "error"); }
+        } catch (e) {
+          toast(`Не удалось выдать: ${e.message}`, "error");
+          addBtn.disabled = false;
+        }
       });
     } catch (e) {
       slot.innerHTML = `<div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div>`;
@@ -104,6 +110,7 @@ export async function openAdminPanel() {
       }
     } catch (e) {
       slot.innerHTML = `<div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div>`;
+      if (reqSlot) reqSlot.innerHTML = `<div class="no-assignee">Не удалось загрузить</div>`;
     }
   }
 

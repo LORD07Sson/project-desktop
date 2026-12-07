@@ -163,6 +163,13 @@ export async function loadTeam() {
     root.innerHTML = `<div class="bento-empty">Не удалось загрузить команду: ${esc(e.message)}</div>`;
     return false;
   }
+  if (roleFilter) {
+    const users = teamData.users || [];
+    const hasRole = roleFilter === "—"
+      ? users.some(u => !u.roles || !u.roles.length)
+      : users.some(u => (u.roles || []).includes(roleFilter));
+    if (!hasRole) roleFilter = "";
+  }
   root.innerHTML = teamHtml(teamData);
   renderPeople(root);
   const rolesBtn = root.querySelector("#team-roles-btn");
