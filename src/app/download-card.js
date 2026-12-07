@@ -24,7 +24,7 @@ function fmt(bytes) {
   return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
 }
 
-export async function downloadWithCard({ command, args, savePath, name, button = null }) {
+export async function downloadWithCard({ command, args, savePath, name, button = null, initialNote = "" }) {
   const btnAnim = dlButton(button);
   const job = `dl-${Date.now()}-${++seq}`;
   const card = document.createElement("div");
@@ -62,7 +62,7 @@ export async function downloadWithCard({ command, args, savePath, name, button =
   });
   card.classList.add("busy");
   bar.classList.add("indet");
-  note.textContent = "Скачиваю… (если файла нет в кэше, сервер достаёт его из архива Telegram — это может занять минуту)";
+  note.textContent = initialNote || "Скачиваю… (если файла нет в кэше, сервер достаёт его из архива Telegram — это может занять минуту)";
   try {
     await invoke(command, { ...args, initData: state.token || "", savePath, job });
     bar.classList.remove("indet");

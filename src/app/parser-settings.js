@@ -82,9 +82,17 @@ export function mountOwnerAccounts(box) {
   };
 
   async function render() {
-    const res = await fetch(`${API_BASE}/parser/settings/accounts`, { headers: { ...clientHeaders(), ...hdr() } });
+    let res;
+    try {
+      res = await fetch(`${API_BASE}/parser/settings/accounts`, { headers: { ...clientHeaders(), ...hdr() } });
+    } catch (_) {
+      if (box.isConnected) toast("Не удалось загрузить аккаунты каталога", "error");
+      return;
+    }
+    if (!box.isConnected) return;
     if (!res.ok) { locked(); if (res.status === 403) toast("Сессия настроек истекла — введите пароль снова", "info"); return; }
     const { items } = await res.json();
+    if (!box.isConnected) return;
     box.innerHTML = `<div class="pr-set-row"><span><b>Аккаунты каталога</b><small>Сменили пароль или удалили — человек выйдет из каталога сразу.</small></span>
         <span class="pr-set-acts"><button type="button" class="btn sm primary" data-acc-new>Создать</button><button type="button" class="btn sm" data-acc-lock>Закрыть</button></span></div>
       <div class="pr-acc-list">${items.map(a => `
@@ -139,15 +147,20 @@ export function mountOwnerAccounts(box) {
       });
       if (ok) { toast("Пароль сменён", "success"); render(); }
     } else if (el.dataset.accOut) {
-      const problem = await post(`/parser/settings/accounts/${encodeURIComponent(el.dataset.accOut)}/logout`, {}, hdr());
-      toast(problem || "Входы сброшены", problem ? "error" : "success");
-      render();
+      el.disabled = true;
+      try {
+        const problem = await post(`/parser/settings/accounts/${encodeURIComponent(el.dataset.accOut)}/logout`, {}, hdr());
+        toast(problem || "Входы сброшены", problem ? "error" : "success");
+        await render();
+      } finally {
+        el.disabled = false;
+      }
     } else if (el.dataset.accDel) {
       const login = el.dataset.accDel;
       const ok = await formSheet({
         title: `Удалить ${login}?`, sub: "Аккаунт и все его входы пропадут. Чтобы подтвердить, введите логин.",
         fields: [{ name: "confirm", label: "Логин" }], submit: "Удалить",
-        onSubmit: async v => (v.confirm.trim().toLowerCase() === login
+        onSubmit: async v => (v.confirm.trim().toLowerCase() === login.toLowerCase()
           ? post(`/parser/settings/accounts/${encodeURIComponent(login)}/delete`, {}, hdr()) : "Логин не совпадает."),
       });
       if (ok) { toast("Аккаунт удалён", "success"); render(); }

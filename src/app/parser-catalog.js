@@ -2,20 +2,19 @@ import { apiGet, apiPost, toast, clientHeaders } from "./api.js";
 import { invoke, openExternal } from "./tauri.js";
 import { imgProxy } from "./title-page.js";
 
-const PROXY_HOST = /(^|\.)pawchive\.pw$/i;
 const proxied = new WeakMap();
 document.addEventListener("error", e => {
   const im = e.target;
   if (im?.tagName !== "IMG") return;
+  if (!im.closest("#pr-results .pc-wrap, .pp-zoom")) return;
   const src = im.currentSrc || im.src;
-  let host = "";
-  try { host = new URL(src).hostname; } catch { return; }
-  if (!PROXY_HOST.test(host)) return;
+  if (!/^https:\/\//i.test(src) || src.includes("/img_proxy")) return;
   const tried = proxied.get(im) || new Set();
   if (tried.has(src)) return;
   const alt = imgProxy(src);
-  if (!alt) return;
+  if (!alt || alt === src) return;
   tried.add(src);
+  tried.add(alt);
   proxied.set(im, tried);
   e.stopImmediatePropagation();
   im.src = alt;
@@ -56,16 +55,21 @@ function markQueued(btn, jobId, html) {
 const queuedReleases = new Map();
 const isDead = x => Number(x.seeders) === 0 && Number(x.published) > 0 && Date.now() / 1000 - Number(x.published) > 86400;
 document.addEventListener("parser:jobs", ev => {
-  for (const j of ev.detail || []) {
-    if (j.status !== "cancelled" && j.status !== "error") continue;
-    for (const [k, v] of queuedReleases) if (String(v) === String(j.id)) queuedReleases.delete(k);
-    document.querySelectorAll(`[data-job-id="${window.CSS.escape(String(j.id))}"]`).forEach(b => {
-      b.disabled = false;
-      b.classList.remove("done");
-      if (b.dataset.idle) b.innerHTML = b.dataset.idle;
-      delete b.dataset.jobId;
-    });
+  const list = Array.isArray(ev.detail) ? ev.detail : [];
+  const present = new Set(list.map(j => String(j.id)));
+  const reset = new Set(list.filter(j => j.status === "cancelled" || j.status === "error").map(j => String(j.id)));
+  for (const [k, v] of queuedReleases) {
+    const id = String(v);
+    if (reset.has(id) || !present.has(id)) queuedReleases.delete(k);
   }
+  document.querySelectorAll("[data-job-id]").forEach(b => {
+    const id = String(b.dataset.jobId || "");
+    if (!id || (!reset.has(id) && present.has(id))) return;
+    b.disabled = false;
+    b.classList.remove("done");
+    if (b.dataset.idle) b.innerHTML = b.dataset.idle;
+    delete b.dataset.jobId;
+  });
 });
 const prefetch = (path, q) => { cget(path, q).catch(() => { }); };
 
@@ -155,6 +159,7 @@ let detachKeys = null;
 // Full-screen viewer: wheel zooms toward the cursor, drag pans, click on the image toggles
 // zoom, click on the backdrop or Esc closes.
 function openZoom(list, start = 0) {
+  if (!list || !list.length) return;
   let idx = Math.max(0, Math.min(list.length - 1, start));
   const ov = document.createElement("div");
   ov.className = "pp-zoom";
@@ -233,13 +238,42 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     keys(ev);
   }, { signal: keyCtl.signal });
   let hoverTimer = 0;
+  let searchTimer = 0;
+  let activeIo = null;
+  const stopView = () => {
+    clearTimeout(searchTimer);
+    searchTimer = 0;
+    if (activeIo) { activeIo.disconnect(); activeIo = null; }
+  };
+  const cleanup = () => {
+    seq++;
+    stopView();
+    clearTimeout(hoverTimer);
+    hoverTimer = 0;
+    box.onclick = null;
+    box.onpointerover = null;
+    detachKeys();
+  };
+  const splitPair = raw => {
+    const s = String(raw || "");
+    const i = s.indexOf("/");
+    return i < 0 ? [s, ""] : [s.slice(0, i), s.slice(i + 1)];
+  };
+  const captureSearchFocus = input => (document.activeElement === input
+    ? { start: input.selectionStart ?? input.value.length, end: input.selectionEnd ?? input.value.length } : null);
+  const restoreSearchFocus = (input, snap) => {
+    if (!input || !snap) return;
+    input.focus();
+    try { input.setSelectionRange(snap.start, snap.end); } catch (_) { }
+  };
   box.onpointerover = ev => {
     const el = ev.target.closest("[data-pc-post],[data-pc-author]");
     clearTimeout(hoverTimer);
     if (!el) return;
     hoverTimer = setTimeout(() => {
       if (el.dataset.pcPost) { prefetch("/parser/access/post", { url: el.dataset.pcPost }); return; }
-      const [svc, id] = el.dataset.pcAuthor.split("/");
+      const [svc, id] = splitPair(el.dataset.pcAuthor);
+      if (!svc || !id) return;
       prefetch(`/parser/access/creator/${encodeURIComponent(svc)}/${encodeURIComponent(id)}`, { page: 1, site });
     }, 120);
   };
@@ -247,11 +281,12 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   const toTop = () => box.scrollIntoView({ block: "start" });
 
   function tabClick(ev) {
-    if (ev.target.closest("[data-pc-close]")) { seq++; box.onclick = null; detachKeys(); onClose(); return true; }
+    if (ev.target.closest("[data-pc-close]")) { cleanup(); onClose(); return true; }
     const sw = ev.target.closest("[data-pc-src]");
     if (sw) {
-      const keys = Object.keys(tabLabels.sources || {});
-      site = keys[(keys.indexOf(site) + 1) % keys.length] || "a";
+      const srcKeys = Object.keys(tabLabels.sources || {});
+      if (!srcKeys.length) return true;
+      site = srcKeys[(srcKeys.indexOf(site) + 1) % srcKeys.length] || "a";
       try { localStorage.setItem(SITE_KEY, site); } catch (_) { }
       flipNext = true;
       Object.assign(st, { service: "", page: 1 });
@@ -269,7 +304,8 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     return true;
   }
 
-  async function showReleases() {
+  async function showReleases(focusSnap = null) {
+    stopView();
     const my = ++seq;
     keys = null;
     box.innerHTML = `<div class="pc-wrap">${tabs("releases")}${skel("pc-rels", 8)}</div>`;
@@ -312,13 +348,21 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       ${nav}
     </div>`;
     const search = box.querySelector(".pc-search");
-    let timer;
-    search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { rs.q = search.value.trim(); rs.page = 1; showReleases(); }, 450); });
+    restoreSearchFocus(search, focusSnap);
+    search.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        if (my !== seq || !box.isConnected) return;
+        rs.q = search.value.trim();
+        rs.page = 1;
+        showReleases(captureSearchFocus(search));
+      }, 450);
+    });
     box.querySelector("[data-pc-rcat]").addEventListener("change", e => { rs.category = e.target.value; rs.page = 1; showReleases(); });
     box.querySelector("[data-pc-rsort]").addEventListener("change", e => { rs.sort = e.target.value; rs.page = 1; showReleases(); });
-    const io = new window.IntersectionObserver(entries => entries.forEach(en => {
+    activeIo = new window.IntersectionObserver(entries => entries.forEach(en => {
       if (!en.isIntersecting) return;
-      io.unobserve(en.target);
+      activeIo?.unobserve(en.target);
       cget(`/parser/access/release-cover/${encodeURIComponent(en.target.dataset.pcCover)}`)
         .then(c => {
           if (!c?.url || !en.target.isConnected) return;
@@ -331,17 +375,18 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         })
         .catch(() => { });
     }), { rootMargin: "200px" });
-    box.querySelectorAll("[data-pc-cover]").forEach(el => io.observe(el));
+    box.querySelectorAll("[data-pc-cover]").forEach(el => activeIo.observe(el));
     box.querySelectorAll(".pc-cover > img").forEach(img => img.addEventListener("error", () => img.remove()));
     box.onclick = async ev => {
       if (tabClick(ev)) return;
       const pg = ev.target.closest("[data-pc-rpage]");
       if (pg && !pg.disabled) { rs.page = +pg.dataset.pcRpage; toTop(); showReleases(); return; }
       const op = ev.target.closest("[data-pc-open]");
-      if (op) { showRelease(d.items[+op.dataset.pcOpen]); return; }
+      if (op) { const x = d.items?.[+op.dataset.pcOpen]; if (x) showRelease(x); return; }
       const sv = ev.target.closest("[data-pc-server]");
       if (sv) {
-        const x = d.items[+sv.dataset.pcServer];
+        const x = d.items?.[+sv.dataset.pcServer];
+        if (!x) return;
         sv.disabled = true;
         try {
           const r = await apiPost("/parser/download", { url: x.magnet, name: x.title });
@@ -355,13 +400,17 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       }
       const mg = ev.target.closest("[data-pc-magnet]");
       if (mg) {
-        try { await invoke("open_magnet", { magnet: d.items[+mg.dataset.pcMagnet].magnet }); toast("Открыто в торрент-клиенте", "success"); }
+        const x = d.items?.[+mg.dataset.pcMagnet];
+        if (!x?.magnet) return;
+        try { await invoke("open_magnet", { magnet: x.magnet }); toast("Открыто в торрент-клиенте", "success"); }
         catch (e) { toast(String(e?.message || e), "error"); }
         return;
       }
       const cp = ev.target.closest("[data-pc-copy]");
       if (cp) {
-        try { await navigator.clipboard.writeText(d.items[+cp.dataset.pcCopy].magnet); toast("Magnet в буфере", "info"); }
+        const x = d.items?.[+cp.dataset.pcCopy];
+        if (!x?.magnet) return;
+        try { await navigator.clipboard.writeText(x.magnet); toast("Magnet в буфере", "info"); }
         catch { toast("Не вышло скопировать", "error"); }
       }
     };
@@ -372,6 +421,8 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   const fmtBytes = n => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} ГБ` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} МБ` : `${Math.ceil(n / 1024)} КБ`;
 
   async function showRelease(x) {
+    if (!x) return;
+    stopView();
     const toList = keepPlace(showReleases);
     const my = ++seq;
     const back = `<button type="button" class="btn sm" data-pc-rback>← К раздачам</button>`;
@@ -425,7 +476,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     const get = box.querySelector("[data-pc-get]");
     const sum = () => {
       const on = boxes.filter(b => b.checked);
-      const bytes = on.reduce((n, b) => n + toBytes(files[+b.dataset.pcFile].size), 0);
+      const bytes = on.reduce((n, b) => n + toBytes(files[+b.dataset.pcFile]?.size), 0);
       box.querySelector("[data-pc-fsum]").textContent = files.length ? `выбрано ${on.length} · ${fmtBytes(bytes)}` : "";
       all.checked = on.length === boxes.length;
       all.indeterminate = on.length > 0 && on.length < boxes.length;
@@ -441,11 +492,11 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       const gal = ev.target.closest("[data-pc-gal]");
       if (gal) {
         const all = [...box.querySelectorAll("[data-pc-gal]")];
-        openZoom(all.map(i => d.images[+i.dataset.pcGal]), all.indexOf(gal));
+        openZoom(all.map(i => d.images[+i.dataset.pcGal]).filter(Boolean), all.indexOf(gal));
         return;
       }
       if (ev.target.closest("[data-pc-get]")) {
-        const on = boxes.filter(b => b.checked).map(b => files[+b.dataset.pcFile].path);
+        const on = boxes.filter(b => b.checked).map(b => files[+b.dataset.pcFile]?.path).filter(Boolean);
         get.disabled = true;
         try {
           const r = await apiPost("/parser/download", { url: x.magnet, name: x.title, ...(on.length < boxes.length ? { files: on } : {}) });
@@ -507,6 +558,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   let authorsBack = null;
 
   async function showPost(url, back) {
+    stopView();
     back = keepPlace(back);
     const my = ++seq;
     toTop();
@@ -552,7 +604,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         </div>` : ""}
         <div class="pp-info">
           <button type="button" class="pp-author" data-pp-author="${esc(a.service)}/${esc(a.id)}" title="Все посты автора">
-            <img src="${esc(a.icon)}" alt="" referrerpolicy="no-referrer">
+            ${a.icon ? `<img src="${esc(a.icon)}" alt="" referrerpolicy="no-referrer">` : ""}
             <span><b>${esc(a.name)}</b><small>${esc(a.service_name)} · все посты →</small></span>
           </button>
           <h3 class="pp-title">${esc(d.title)}</h3>
@@ -591,8 +643,12 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
 
     box.querySelectorAll(".pp img").forEach(im => im.addEventListener("error", () => {
       if (im.closest(".pp-th")) { im.closest(".pp-th").remove(); return; }
-      if (im.closest(".pp-main") && imgs[0]?.thumb && im.src !== imgs[0].thumb) im.src = imgs[0].thumb;
-      else if (im.closest(".pp-author")) im.remove();
+      const mainBtn = im.closest(".pp-main");
+      if (mainBtn) {
+        const cur = +(mainBtn.dataset.ppZoom || 0);
+        const fb = imgs[cur]?.thumb || imgs[0]?.thumb;
+        if (fb && im.src !== fb) im.src = fb;
+      } else if (im.closest(".pp-author")) im.remove();
     }));
     const showTotal = () => {
       const sum = sizes.reduce((n, x) => n + x, 0);
@@ -630,7 +686,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       if (!el) return;
       if (el.matches("[data-pp-back]")) { back(); return; }
       if (el.dataset.ppGo) { showPost(el.dataset.ppGo, back); return; }
-      if (el.dataset.ppAuthor) { const [s, id] = el.dataset.ppAuthor.split("/"); authorsBack = null; showPosts(s, id, 1); return; }
+      if (el.dataset.ppAuthor) { const [s, id] = splitPair(el.dataset.ppAuthor); if (s && id) { authorsBack = null; showPosts(s, id, 1); } return; }
       if (el.dataset.ppPick) {
         const i = +el.dataset.ppPick;
         const main = box.querySelector(".pp-main");
@@ -667,29 +723,50 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         return;
       }
       if (el.matches("[data-pp-imgs]")) {
+        const idle = el.innerHTML;
         el.disabled = true;
         let ok = 0;
-        for (const i of imgs.keys()) { try { await apiPost("/parser/download", imgBody(i)); ok++; } catch (_) { } }
-        el.innerHTML = `${svg("ok")}В очереди · ${ok}`;
-        toast(`Картинок в очереди: ${ok}. Заберите их в «Очереди и загрузках»`, "success");
+        for (const i of imgs.keys()) {
+          if (my !== seq || !box.isConnected) return;
+          try { await apiPost("/parser/download", imgBody(i)); ok++; } catch (_) { }
+        }
+        if (my !== seq || !box.isConnected) return;
+        if (!ok) {
+          el.disabled = false;
+          el.innerHTML = idle;
+          toast("Не удалось поставить картинки в очередь", "error");
+          return;
+        }
+        el.innerHTML = `${svg("ok")}В очереди · ${ok}${ok < imgs.length ? ` из ${imgs.length}` : ""}`;
+        toast(`Картинок в очереди: ${ok}${ok < imgs.length ? ` из ${imgs.length}` : ""}. Заберите их в «Очереди и загрузках»`, ok < imgs.length ? "info" : "success");
         onQueued?.();
         return;
       }
-      if (el.dataset.ppLink) { queue(el, { url: links[+el.dataset.ppLink].url, name: d.title }); return; }
+      if (el.dataset.ppLink) { const l = links[+el.dataset.ppLink]; if (l) queue(el, { url: l.url, name: d.title }); return; }
       if (el.matches("[data-pp-all]")) {
+        const idle = el.innerHTML;
         el.disabled = true;
+        const btns = [...box.querySelectorAll("[data-pp-dl], [data-pp-link]")];
         let ok = 0;
-        for (const b of box.querySelectorAll("[data-pp-dl], [data-pp-link]")) {
+        for (const b of btns) {
+          if (my !== seq || !box.isConnected) return;
           const body = b.dataset.ppDl ? fileBody(files[+b.dataset.ppDl]) : { url: links[+b.dataset.ppLink].url, name: d.title };
           if (await queue(b, body, true)) ok++;
         }
-        el.innerHTML = `${svg("ok")}В очереди · ${ok}`;
-        toast(`В очереди загрузок: ${ok}. Когда будут готовы — «Сохранить все готовые»`, "success");
+        if (my !== seq || !box.isConnected) return;
+        if (!ok) {
+          el.disabled = false;
+          el.innerHTML = idle;
+          toast("Не удалось поставить файлы в очередь", "error");
+          return;
+        }
+        el.innerHTML = `${svg("ok")}В очереди · ${ok}${ok < btns.length ? ` из ${btns.length}` : ""}`;
+        toast(`В очереди загрузок: ${ok}${ok < btns.length ? ` из ${btns.length}` : ""}. Когда будут готовы — «Сохранить все готовые»`, ok < btns.length ? "info" : "success");
         onQueued?.();
         return;
       }
       if (el.dataset.ppOpen) { openExternal(el.dataset.ppOpen).catch(e => toast(String(e), "error")); return; }
-      if (el.matches("[data-pp-analyze]")) { seq++; box.onclick = null; onPick(d.url); return; }
+      if (el.matches("[data-pp-analyze]")) { cleanup(); onPick(d.url); return; }
       if (el.matches("[data-pp-copy]")) {
         try { await navigator.clipboard.writeText(d.url); toast("Ссылка в буфере", "info"); } catch { toast("Не вышло скопировать", "error"); }
       }
@@ -706,7 +783,8 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   const MODES = [["search", "Новые и поиск"], ["popular", "Популярные"], ["tags", "Теги"]];
   const can = f => { const list = tabLabels.features?.[site]; return !list || list.includes(f); };
 
-  async function showFeed() {
+  async function showFeed(focusSnap = null) {
+    stopView();
     const my = ++seq;
     keys = null;
     if ((fs.mode === "popular" && !can("popular")) || ((fs.mode === "tags" || fs.mode === "tag") && !can("tags"))) fs.mode = "search";
@@ -752,8 +830,16 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     }
     box.innerHTML = head(body + "</div>", sub);
     const search = box.querySelector(".pc-search:not([data-pc-tagq])");
-    let timer;
-    search?.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { fs.q = search.value.trim(); fs.page = 1; showFeed(); }, 450); });
+    restoreSearchFocus(search, focusSnap);
+    search?.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        if (my !== seq || !box.isConnected) return;
+        fs.q = search.value.trim();
+        fs.page = 1;
+        showFeed(captureSearchFocus(search));
+      }, 450);
+    });
     const tagq = box.querySelector("[data-pc-tagq]");
     tagq?.addEventListener("input", () => {
       const q = tagq.value.trim().toLowerCase();
@@ -773,7 +859,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       const pg = ev.target.closest("[data-pc-fpage]");
       if (pg && !pg.disabled) { fs.page = +pg.dataset.pcFpage; toTop(); showFeed(); return; }
       const au = ev.target.closest("[data-pc-author]");
-      if (au) { const [service, id] = au.dataset.pcAuthor.split("/"); authorsBack = null; showPosts(service, id, 1); return; }
+      if (au) { const [service, id] = splitPair(au.dataset.pcAuthor); if (service && id) { authorsBack = null; showPosts(service, id, 1); } return; }
       const post = ev.target.closest("[data-pc-post]");
       if (post) { showPost(post.dataset.pcPost, showFeed); }
     };
@@ -790,7 +876,8 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     return shelfRow(`★ Избранное · ${favs.length}`, favs, " fav") + shelfRow("Недавние", recent);
   }
 
-  async function showAuthors() {
+  async function showAuthors(focusSnap = null) {
+    stopView();
     const my = ++seq;
     keys = null;
     box.innerHTML = `<div class="pc-wrap">${tabs("authors")}${skel("pc-grid", 12)}</div>`;
@@ -820,15 +907,23 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       <div class="pc-grid">${(d.items || []).map(a => `
         <button type="button" class="pc-card" data-pc-author="${esc(a.service)}/${esc(a.id)}" style="--pc-banner:${esc(cssUrl(a.banner))}">
           ${isFav(a.service, a.id) ? `<span class="pc-favmark" title="В избранном">★</span>` : ""}
-          <img class="pc-ava" src="${esc(a.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+          ${a.icon ? `<img class="pc-ava" src="${esc(a.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="pc-ava" aria-hidden="true"></span>`}
           <span class="pc-meta"><span class="pc-badge" data-svc="${esc(a.service)}">${esc(a.service_name)}</span>
             <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}${fmtAgo(a.updated) ? `<span class="pc-upd">· обновлено ${fmtAgo(a.updated)}</span>` : ""}</small></span>
         </button>`).join("") || `<div class="pc-empty">Никого не нашлось.</div>`}</div>
       ${pager(d.page, d.pages, "data-pc-page")}
     </div>`;
     const search = box.querySelector(".pc-search");
-    let timer;
-    search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { st.q = search.value.trim(); st.page = 1; showAuthors(); }, 350); });
+    restoreSearchFocus(search, focusSnap);
+    search.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        if (my !== seq || !box.isConnected) return;
+        st.q = search.value.trim();
+        st.page = 1;
+        showAuthors(captureSearchFocus(search));
+      }, 350);
+    });
     box.querySelector("[data-pc-service]").addEventListener("change", e => { st.service = e.target.value; st.page = 1; showAuthors(); });
     box.querySelector("[data-pc-sort]").addEventListener("change", e => { st.sort = e.target.value; st.page = 1; showAuthors(); });
     box.querySelectorAll(".pc-chipa img").forEach(img => img.addEventListener("error", () => img.replaceWith(document.createElement("i")), { once: true }));
@@ -838,11 +933,12 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       if (pg) { st.page = +pg.dataset.pcPage; toTop(); showAuthors(); return; }
       if (ev.target.closest("[data-pc-random]")) { randomPick("author"); return; }
       const card = ev.target.closest("[data-pc-author]");
-      if (card) { const [service, id] = card.dataset.pcAuthor.split("/"); authorsBack = keepPlace(showAuthors); showPosts(service, id, 1); }
+      if (card) { const [service, id] = splitPair(card.dataset.pcAuthor); if (service && id) { authorsBack = keepPlace(showAuthors); showPosts(service, id, 1); } }
     };
   }
 
   async function showPosts(service, id, page) {
+    stopView();
     const my = ++seq;
     keys = ev => { if (ev.key === "Escape" || ev.key === "Backspace") { ev.preventDefault(); (authorsBack || showAuthors)(); } };
     box.innerHTML = `<div class="pc-wrap">${skel("pc-posts", 12)}</div>`;
@@ -851,8 +947,10 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       d = await cget(`/parser/access/creator/${encodeURIComponent(service)}/${encodeURIComponent(id)}`, { page, site });
       prefetch(`/parser/access/creator/${encodeURIComponent(service)}/${encodeURIComponent(id)}`, { page: page + 1, site });
     } catch (e) {
-      if (my === seq) box.innerHTML = `<div class="pc-wrap"><button type="button" class="btn sm" data-pc-back>← К авторам</button><div class="pc-empty">Посты недоступны: ${esc(e.message || e)}</div></div>`;
-      box.onclick = ev => { if (ev.target.closest("[data-pc-back]")) (authorsBack || showAuthors)(); };
+      if (my === seq) {
+        box.innerHTML = `<div class="pc-wrap"><button type="button" class="btn sm" data-pc-back>← К авторам</button><div class="pc-empty">Посты недоступны: ${esc(e.message || e)}</div></div>`;
+        box.onclick = ev => { if (ev.target.closest("[data-pc-back]")) (authorsBack || showAuthors)(); };
+      }
       return;
     }
     if (my !== seq) return;
@@ -862,7 +960,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     box.innerHTML = `<div class="pc-wrap">
       <div class="pc-head" style="--pc-banner:${esc(cssUrl(d.banner))}">
         <button type="button" class="btn sm" data-pc-back>← К авторам</button>
-        <img class="pc-ava lg" src="${esc(d.icon)}" alt="" referrerpolicy="no-referrer">
+        ${d.icon ? `<img class="pc-ava lg" src="${esc(d.icon)}" alt="" referrerpolicy="no-referrer">` : `<span class="pc-ava lg" aria-hidden="true"></span>`}
         <span class="pc-meta"><span class="pc-badge" data-svc="${esc(d.service)}">${esc(d.service_name)}</span><b class="pc-name">${esc(d.name)}</b>
           <small>${d.total ? `Постов: ${fmtNum(d.total)}` : ""}</small></span>
         ${favBtn(isFav(service, id))}
@@ -904,8 +1002,10 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   toTop();
   if (last === "releases") showReleases(); else if (last === "posts") showFeed(); else showAuthors();
   setTimeout(() => {
+    if (!box.isConnected) return;
     prefetch("/parser/access/catalog", { q: st.q, service: st.service, sort: st.sort, page: 1, site });
     prefetch("/parser/access/posts", { mode: fs.mode, q: fs.q, tag: fs.tag, period: fs.period, page: 1, site });
     prefetch("/parser/access/releases", { q: rs.q, category: rs.category, sort: rs.sort, page: 1 });
   }, 600);
+  return cleanup;
 }
