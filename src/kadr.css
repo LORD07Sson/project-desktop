@@ -3475,11 +3475,13 @@ body:has(.tab-panel[data-panel="nyaa"].active) .tb-banner { opacity: 0; }
 .pf-folio .pff-banner { position: absolute; inset: 0; z-index: auto; height: auto; opacity: 1; filter: none; pointer-events: none; -webkit-mask-image: none; mask-image: none; }
 .pf-folio .pff-banner::after { content: ""; display: block; position: absolute; inset: 0; opacity: 1; pointer-events: none; transition: opacity .25s;
   background: linear-gradient(110deg, var(--surface-2) 30%, color-mix(in srgb, var(--surface-2) 66%, transparent) 100%); }
-.pf-folio .pff-banner .pf-ban-bar { pointer-events: auto; top: auto; right: auto; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 3; }
-/* Top centre: the bottom centre collides with the action buttons (voice sample, edit, graffiti). */
-.pf-folio .pff-banner .pf-ban-move { pointer-events: auto; top: 10px; right: auto; bottom: auto; left: 50%; transform: translateX(-50%); z-index: 3; }
-.pf-folio .pff-banner.adjust { pointer-events: auto; z-index: 2; }
+.pf-folio .pff-banner .pf-ban-bar { pointer-events: auto; top: 12px; right: auto; bottom: auto; left: 50%; transform: translateX(-50%); z-index: 3; padding: 5px 6px 5px 12px; border-radius: 14px; background: rgba(10, 8, 16, .68); border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(18px) saturate(1.3); box-shadow: 0 14px 32px -12px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .14); white-space: nowrap; }
+.pf-folio .pff-banner .pf-ban-bar .pf-ban-hint { padding: 0 4px 0 0; background: none; backdrop-filter: none; font-weight: 600; color: rgba(255, 255, 255, .92); }
+.pf-folio .pff-banner .pf-ban-move { pointer-events: auto; top: 12px; right: auto; bottom: auto; left: 50%; transform: translateX(-50%); z-index: 3; }
+.pf-folio .pff-banner.adjust { pointer-events: auto; z-index: 3; }
 .pf-folio .pff-banner.adjust::after { opacity: 0; }
+.pf-folio .pff-hero-row, .pf-folio .pff-actions { transition: opacity .2s; }
+.pf-folio .pff-hero:has(.pff-banner.adjust) .pff-hero-row, .pf-folio .pff-hero:has(.pff-banner.adjust) .pff-actions { opacity: 0; pointer-events: none; }
 .pff-hero-row { position: relative; display: flex; align-items: flex-start; gap: 28px; justify-content: space-between; }
 .pff-intro { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .pff-hi { margin: 0; font-size: 30px; line-height: 1.15; font-weight: 600; letter-spacing: -.025em; color: var(--ink-soft); }

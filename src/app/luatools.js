@@ -758,7 +758,7 @@ function markOutdatedCards(root) {
 
 function gameCardHtml({ appId, name, img, sub, sub2, tags }) {
   return `<button class="lt-gc" data-appid="${appId}">
-    <img data-lt-img="${appId}" src="${esc(img || steamHeader(appId))}" alt="" loading="lazy">
+    <span class="lt-gc-media"><img data-lt-img="${appId}" src="${esc(img || steamHeader(appId))}" alt="" loading="lazy"></span>
     <span class="lt-gc-body"><span class="lt-gc-name">${esc(name)}</span>
     ${sub ? `<span class="lt-gc-sub">${sub}</span>` : ""}${sub2 ? `<span class="lt-gc-sub2">${sub2}</span>` : ""}${tags ? `<span class="lt-gc-tags">${tags}</span>` : ""}</span>
   </button>`;
@@ -2129,22 +2129,32 @@ async function renderLibrary(el) {
     const total = games.reduce((s, g) => s + (g.size_on_disk || 0), 0);
     const renpyGames = games.filter(g => g.renpy);
     const renpyAllOn = renpyGames.length > 0 && renpyGames.every(g => g.renpy === 2);
-    el.innerHTML = `<div class="lt-builds-header">
-        <h2 class="lt-page-title">Библиотека</h2>
-        <div class="lt-builds-bar">
-          <input type="text" class="lt-input" id="lt-lib-search" placeholder="Поиск по названию или AppID…" value="${esc(filter)}">
-          <label class="lt-muted"><input type="checkbox" id="lt-lib-lua" ${onlyLua ? "checked" : ""}> только с lua</label>
-          <span class="lt-muted">${list.length} из ${games.length} · ${fmtSize(total)}</span>
-          ${renpyGames.length ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-lib-renpy" title="Мод подсказок к выборам для всех установленных Ren'Py-игр (${renpyGames.length})">${renpyAllOn ? "Выключить подсказки во всех Ren'Py" : `Подсказки во всех Ren'Py (${renpyGames.length})`}</button>` : ""}
+    el.innerHTML = `<div class="lt-head">
+        <div>
+          <h2 class="lt-page-title lt-title-tight">Библиотека</h2>
+          <p class="lt-page-sub">${list.length} из ${games.length} · ${fmtSize(total)}</p>
         </div>
+        ${renpyGames.length ? `<div class="lt-head-actions"><button class="lt-btn lt-btn-ghost" id="lt-lib-renpy" title="Мод подсказок к выборам для всех установленных Ren'Py-игр (${renpyGames.length})">${renpyAllOn ? "Выключить подсказки во всех Ren'Py" : `Подсказки во всех Ren'Py (${renpyGames.length})`}</button></div>` : ""}
       </div>
-      ${list.length ? `<div class="lt-builds-grid">${list.map(g => `<div class="lt-build-tile" data-appid="${g.app_id}" title="${esc(g.install_dir)}">
-          <img data-lt-img="${g.app_id}" src="${esc(steamHeader(g.app_id))}" alt="" loading="lazy">
+      <div class="lt-toolbar lt-lib-bar">
+        <label class="lt-search lt-grow">${UI_ICONS.search}<input type="text" id="lt-lib-search" placeholder="Поиск по названию или App ID…" value="${esc(filter)}"></label>
+        <label class="lt-chip2 lt-lib-toggle ${onlyLua ? "is-active" : ""}"><input type="checkbox" id="lt-lib-lua" ${onlyLua ? "checked" : ""}><span>Только с Lua</span></label>
+      </div>
+      ${list.length ? `<div class="lt-builds-grid">${list.map(g => {
+        const pills = [];
+        if (g.has_lua) pills.push('<span class="lt-gc-tag is-ok">Lua</span>');
+        if (g.needs_manifest) pills.push('<span class="lt-gc-tag is-bad">Нужен манифест</span>');
+        if (g.renpy === 2) pills.push('<span class="lt-gc-tag is-accent" title="Мод подсказок к выборам включён">Подсказки</span>');
+        else if (g.renpy === 1) pills.push('<span class="lt-gc-tag" title="Можно включить подсказки к выборам">Ren\'Py</span>');
+        return `<div class="lt-build-tile" data-appid="${g.app_id}" title="${esc(g.install_dir)}">
+          <span class="lt-gc-media"><img data-lt-img="${g.app_id}" src="${esc(steamHeader(g.app_id))}" alt="" loading="lazy"></span>
           <div class="lt-build-info">
             <span class="lt-build-name">${esc(g.name || gameName(g.app_id))}</span>
-            <span class="lt-build-meta">${g.app_id} · ${fmtSize(g.size_on_disk || 0)}${g.has_lua ? ' · <span class="lt-ok">lua</span>' : ""}${g.needs_manifest ? ' · <span class="lt-error">нужен манифест</span>' : ""}${g.renpy === 2 ? ' · <span class="lt-ok" title="Мод подсказок к выборам включён">подсказки</span>' : g.renpy === 1 ? ' · <span class="lt-muted" title="Можно включить подсказки к выборам">Ren\'Py</span>' : ""}</span>
+            <span class="lt-build-meta">${g.app_id} · ${fmtSize(g.size_on_disk || 0)}</span>
+            ${pills.length ? `<span class="lt-gc-tags">${pills.join("")}</span>` : ""}
           </div>
-        </div>`).join("")}</div>` : '<div class="lt-empty">Ничего не найдено</div>'}
+        </div>`;
+      }).join("")}</div>` : '<div class="lt-empty">Ничего не найдено</div>'}
       ${manualHtml()}`;
     bindManual();
     const search = el.querySelector("#lt-lib-search");
