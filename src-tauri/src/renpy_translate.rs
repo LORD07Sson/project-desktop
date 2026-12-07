@@ -27,6 +27,19 @@ pub struct RenpyTlConfig {
     pub workers: usize,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GlossaryEntry {
+    pub src: String,
+    pub dst: String,
+}
+
+#[derive(Clone, Serialize)]
+pub struct WordStat {
+    pub word: String,
+    pub count: usize,
+    pub translation: Option<String>,
+}
+
 #[derive(Clone, Serialize)]
 pub struct RenpyTlState {
     pub enabled: bool,
@@ -127,6 +140,216 @@ fn tm_path(app: &AppHandle) -> Option<PathBuf> {
 
 fn config_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_config.json"))
+}
+
+fn glossary_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_glossary.json"))
+}
+
+fn load_glossary(app: &AppHandle) -> Vec<GlossaryEntry> {
+    glossary_path(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Vec<GlossaryEntry>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_glossary(app: &AppHandle, entries: &[GlossaryEntry]) -> Result<usize, String> {
+    let mut seen = HashSet::new();
+    let mut clean = Vec::new();
+    for e in entries {
+        let src = e.src.trim().to_string();
+        let dst = e.dst.trim().to_string();
+        if src.is_empty() || dst.is_empty() {
+            continue;
+        }
+        let key = src.to_lowercase();
+        if seen.insert(key) {
+            clean.push(GlossaryEntry { src, dst });
+        }
+    }
+    let p = glossary_path(app).ok_or("Нет папки данных приложения")?;
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let body = serde_json::to_string_pretty(&clean).map_err(|e| e.to_string())?;
+    std::fs::write(p, body).map_err(|e| e.to_string())?;
+    Ok(clean.len())
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn glossary_exact_match<'a>(s: &str, glossary: &'a [GlossaryEntry]) -> Option<&'a str> {
+    let trimmed = s.trim();
+    for e in glossary {
+        if e.src.eq_ignore_ascii_case(trimmed) {
+            return Some(&e.dst);
+        }
+    }
+    None
+}
+
+fn shield_glossary(shielded: &str, tokens: &mut Vec<String>, glossary: &[GlossaryEntry]) -> String {
+    if glossary.is_empty() {
+        return shielded.to_string();
+    }
+    let mut sorted: Vec<&GlossaryEntry> = glossary.iter().collect();
+    sorted.sort_by(|a, b| b.src.chars().count().cmp(&a.src.chars().count()));
+    let mut cur = shielded.to_string();
+    for entry in sorted {
+        let needle: Vec<char> = entry.src.chars().map(|c| c.to_ascii_lowercase()).collect();
+        let nlen = needle.len();
+        if nlen == 0 {
+            continue;
+        }
+        let chars: Vec<char> = cur.chars().collect();
+        let len = chars.len();
+        if len < nlen {
+            continue;
+        }
+        let mut out = String::with_capacity(cur.len());
+        let mut i = 0;
+        let mut in_token = false;
+        let mut matched_any = false;
+        while i < len {
+            if chars[i] == '⟦' {
+                in_token = true;
+                out.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            if in_token {
+                if chars[i] == '⟧' {
+                    in_token = false;
+                }
+                out.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            if i + nlen <= len {
+                let prev_ok = i == 0 || !is_word_char(chars[i - 1]);
+                let next_ok = i + nlen == len || !is_word_char(chars[i + nlen]);
+                if prev_ok && next_ok {
+                    let mut eq = true;
+                    for k in 0..nlen {
+                        if chars[i + k].to_ascii_lowercase() != needle[k] {
+                            eq = false;
+                            break;
+                        }
+                    }
+                    if eq {
+                        let idx = tokens.len();
+                        tokens.push(entry.dst.clone());
+                        out.push_str(&format!("⟦{idx}⟧"));
+                        i += nlen;
+                        matched_any = true;
+                        continue;
+                    }
+                }
+            }
+            out.push(chars[i]);
+            i += 1;
+        }
+        if matched_any {
+            cur = out;
+        }
+    }
+    cur
+}
+
+fn is_stop_word(w: &str) -> bool {
+    matches!(
+        w,
+        "the" | "and" | "that" | "this" | "with" | "from" | "have" | "your" | "what"
+            | "just" | "like" | "know" | "will" | "would" | "could" | "should" | "about"
+            | "there" | "their" | "they" | "them" | "then" | "than" | "when" | "where"
+            | "were" | "been" | "into" | "only" | "also" | "some" | "more" | "very"
+            | "here" | "back" | "down" | "over" | "much" | "even" | "well" | "good"
+            | "make" | "take" | "come" | "want" | "think" | "look" | "time" | "going"
+            | "you" | "for" | "are" | "not" | "but" | "can" | "all" | "out" | "one"
+            | "had" | "her" | "his" | "she" | "him" | "was" | "did" | "get" | "got"
+            | "has" | "how" | "now" | "see" | "way" | "who" | "why" | "too" | "any"
+            | "our" | "let" | "put" | "say" | "said" | "still" | "right" | "really"
+            | "something" | "anything" | "nothing" | "don" | "didn" | "won"
+            | "isn" | "aren" | "wasn" | "cant" | "dont" | "thats" | "youre" | "theyre"
+            | "okay" | "yeah" | "sure" | "maybe" | "never" | "always" | "again"
+            | "after" | "before" | "because" | "while" | "though" | "through" | "other"
+            | "first" | "little" | "doing" | "being" | "having" | "thing"
+            | "things" | "around" | "might" | "must" | "need" | "feel" | "tell" | "told"
+            | "mean" | "give" | "keep" | "find" | "found" | "every" | "wait"
+    )
+}
+
+fn analyze_top_words(strings: &[String], glossary: &[GlossaryEntry], limit: usize) -> Vec<WordStat> {
+    let mut counts: HashMap<String, (usize, String)> = HashMap::new();
+    for s in strings {
+        let (shielded, _) = shield_text(s);
+        let mut word = String::new();
+        let mut in_tok = false;
+        for c in shielded.chars() {
+            if c == '⟦' {
+                in_tok = true;
+                if !word.is_empty() {
+                    let lw = word.to_ascii_lowercase();
+                    if lw.len() >= 3 && !is_stop_word(&lw) && lw.chars().all(|ch| ch.is_ascii_alphabetic()) {
+                        let e = counts.entry(lw).or_insert_with(|| (0, word.clone()));
+                        e.0 += 1;
+                        if word.chars().next().map(|ch| ch.is_ascii_uppercase()).unwrap_or(false) {
+                            e.1 = word.clone();
+                        }
+                    }
+                    word.clear();
+                }
+                continue;
+            }
+            if in_tok {
+                if c == '⟧' {
+                    in_tok = false;
+                }
+                continue;
+            }
+            if c.is_ascii_alphabetic() {
+                word.push(c);
+            } else if !word.is_empty() {
+                let lw = word.to_ascii_lowercase();
+                if lw.len() >= 3 && !is_stop_word(&lw) {
+                    let e = counts.entry(lw).or_insert_with(|| (0, word.clone()));
+                    e.0 += 1;
+                    if word.chars().next().map(|ch| ch.is_ascii_uppercase()).unwrap_or(false) {
+                        e.1 = word.clone();
+                    }
+                }
+                word.clear();
+            }
+        }
+        if !word.is_empty() {
+            let lw = word.to_ascii_lowercase();
+            if lw.len() >= 3 && !is_stop_word(&lw) {
+                let e = counts.entry(lw).or_insert_with(|| (0, word.clone()));
+                e.0 += 1;
+                if word.chars().next().map(|ch| ch.is_ascii_uppercase()).unwrap_or(false) {
+                    e.1 = word.clone();
+                }
+            }
+        }
+    }
+    let gl_map: HashMap<String, String> = glossary
+        .iter()
+        .map(|g| (g.src.to_lowercase(), g.dst.clone()))
+        .collect();
+    let mut list: Vec<WordStat> = counts
+        .into_iter()
+        .filter(|(_, (cnt, _))| *cnt >= 2)
+        .map(|(lw, (count, display))| WordStat {
+            translation: gl_map.get(&lw).cloned(),
+            word: display,
+            count,
+        })
+        .collect();
+    list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.word.cmp(&b.word)));
+    list.truncate(limit);
+    list
 }
 
 fn load_config(app: &AppHandle) -> RenpyTlConfig {
@@ -872,6 +1095,64 @@ pub fn lt_renpy_tl_config_set(app: AppHandle, config: RenpyTlConfig) -> Result<(
 }
 
 #[tauri::command]
+pub fn lt_renpy_tl_glossary_get(app: AppHandle) -> Vec<GlossaryEntry> {
+    load_glossary(&app)
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_glossary_set(app: AppHandle, entries: Vec<GlossaryEntry>) -> Result<usize, String> {
+    save_glossary(&app, &entries)
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_glossary_apply(
+    app: AppHandle,
+    app_id: Option<u64>,
+    path: Option<String>,
+) -> Result<usize, String> {
+    let game = resolve_game_dir(&app, app_id, path)?;
+    let glossary = load_glossary(&app);
+    if glossary.is_empty() {
+        return Ok(0);
+    }
+    let ru_path = game.join(RENPY_TL_RU);
+    let mut ru_map = read_json_map(&ru_path);
+    let strings = load_extracted_strings(&game);
+    let mut updated = 0usize;
+    for s in &strings {
+        if let Some(dst) = glossary_exact_match(s, &glossary) {
+            if ru_map.get(s).map(|v| v.as_str()) != Some(dst) {
+                ru_map.insert(s.clone(), dst.to_string());
+                updated += 1;
+            }
+        }
+    }
+    for e in &glossary {
+        if ru_map.get(&e.src).map(|v| v.as_str()) != Some(e.dst.as_str()) {
+            ru_map.insert(e.src.clone(), e.dst.clone());
+            updated += 1;
+        }
+    }
+    if updated > 0 {
+        write_json_atomic(&ru_path, &ru_map)?;
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_words(
+    app: AppHandle,
+    app_id: Option<u64>,
+    path: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<WordStat>, String> {
+    let game = resolve_game_dir(&app, app_id, path)?;
+    let strings = load_extracted_strings(&game);
+    let glossary = load_glossary(&app);
+    Ok(analyze_top_words(&strings, &glossary, limit.unwrap_or(60).clamp(10, 300)))
+}
+
+#[tauri::command]
 pub async fn lt_renpy_tl_start(
     app: AppHandle,
     app_id: Option<u64>,
@@ -963,16 +1244,21 @@ pub async fn lt_renpy_tl_start(
         .await
         .unwrap_or_default();
 
+        let glossary = load_glossary(&app_bg);
         let mut todo: Vec<(String, String, Vec<String>)> = Vec::new();
         let mut cached_count = 0usize;
         for s in &strings {
-            if ru_map.contains_key(s) {
+            if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
+                ru_map.insert(s.clone(), gl_hit.to_string());
+                cached_count += 1;
+            } else if ru_map.contains_key(s) {
                 cached_count += 1;
             } else if let Some(hit) = tm_map.get(s) {
                 ru_map.insert(s.clone(), hit.clone());
                 cached_count += 1;
             } else {
-                let (shielded, tokens) = shield_text(s);
+                let (mut shielded, mut tokens) = shield_text(s);
+                shielded = shield_glossary(&shielded, &mut tokens, &glossary);
                 todo.push((s.clone(), shielded, tokens));
             }
         }

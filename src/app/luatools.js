@@ -3218,18 +3218,45 @@ function fmtTlEta(sec) {
   return `${Math.floor(m / 60)}ч ${m % 60}м`;
 }
 
+function parseGlossaryText(text) {
+  const out = [];
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const m = line.match(/^(.+?)\s*(?:->|=>|→|=)\s*(.+)$/);
+    if (!m) continue;
+    const src = m[1].trim();
+    const dst = m[2].trim();
+    if (src && dst) out.push({ src, dst });
+  }
+  return out;
+}
+
+function formatGlossaryText(entries) {
+  return (entries || []).map(e => `${e.src} -> ${e.dst}`).join("\n");
+}
+
 async function renderRenpyTlCard(box, appId) {
   if (!box || !box.isConnected) return;
   let tl;
   let cfg;
+  let glossary = [];
+  let topWords = [];
   try {
-    [tl, cfg] = await Promise.all([
+    [tl, cfg, glossary] = await Promise.all([
       invoke("lt_renpy_tl_state", { appId }),
       invoke("lt_renpy_tl_config_get"),
+      invoke("lt_renpy_tl_glossary_get"),
     ]);
   } catch { return; }
   if (!box.isConnected) return;
   let cfgOpen = false;
+  let glOpen = false;
+  let wordsLoaded = false;
+  const loadWords = async () => {
+    try { topWords = await invoke("lt_renpy_tl_words", { appId, limit: 60 }); } catch { topWords = []; }
+    wordsLoaded = true;
+  };
   const drawTl = () => {
     if (!box.isConnected) return;
     const pct = tl.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
@@ -3281,12 +3308,22 @@ async function renderRenpyTlCard(box, appId) {
             <button class="lt-btn lt-btn-sm" id="lt-tl-cfg-save">Сохранить настройки</button>
           </div>
         </div>` : ""}
+        ${glOpen ? `<div class="lt-tl-cfg">
+          <div class="lt-tl-meta"><span>Словарь замен (общий для всех игр): строки вида <code>Home -> Дом</code>, <code>Loner -> Одинокий</code></span></div>
+          ${topWords.length ? `<div class="lt-tl-words">${topWords.map(w => `<button type="button" class="lt-tl-word${w.translation ? " is-set" : ""}" data-gl-word="${esc(w.word)}" title="${w.translation ? `${esc(w.word)} → ${esc(w.translation)}` : "Нажмите, чтобы добавить в словарь"}">${esc(w.word)}${w.translation ? ` → ${esc(w.translation)}` : ""} <b>${w.count}</b></button>`).join("")}</div>` : `<div class="lt-tl-meta"><span>${tl.total > 0 ? "Частых слов не найдено" : "Сначала запустите перевод или извлечение строк, чтобы увидеть частые слова игры"}</span></div>`}
+          <textarea class="lt-tl-glossary-ta" id="lt-tl-gl-ta" placeholder="Home -> Дом&#10;Loner -> Одинокий&#10;По одной паре на строку (поддерживает ->, =>, =)">${esc(formatGlossaryText(glossary))}</textarea>
+          <div class="lt-tl-cfg-row">
+            <button class="lt-btn lt-btn-sm" id="lt-tl-gl-save">Сохранить словарь</button>
+            ${tl.total > 0 ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tl-gl-apply">Применить к игре</button>` : ""}
+          </div>
+        </div>` : ""}
       </div>
       <div class="lt-row-gap">
         ${tl.running
           ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cancel">Пауза</button>`
           : `<button class="lt-btn lt-btn-accent" id="lt-tl-start">${startLabel}</button>`}
         ${!tl.running && tl.total > 0 ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-toggle">${tl.enabled ? "Выключить" : "Включить"}</button>` : ""}
+        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-gl-btn" title="Свой словарь замен и частые слова игры">Словарь${glossary.length ? ` (${glossary.length})` : ""}</button>` : ""}
         ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cfg-btn" title="Настройки движка и потоков">Настройки</button>` : ""}
         ${!tl.running && tl.total > 0 ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-tl-clear" title="Удалить словарь перевода этой игры">${UI_ICONS.trash}</button>` : ""}
       </div>
@@ -3321,7 +3358,48 @@ async function renderRenpyTlCard(box, appId) {
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
-    box.querySelector("#lt-tl-cfg-btn")?.addEventListener("click", () => { cfgOpen = !cfgOpen; drawTl(); });
+    box.querySelector("#lt-tl-cfg-btn")?.addEventListener("click", () => { cfgOpen = !cfgOpen; if (cfgOpen) glOpen = false; drawTl(); });
+    box.querySelector("#lt-tl-gl-btn")?.addEventListener("click", async () => {
+      glOpen = !glOpen;
+      if (glOpen) {
+        cfgOpen = false;
+        if (!wordsLoaded) await loadWords();
+      }
+      drawTl();
+    });
+    box.querySelectorAll("[data-gl-word]").forEach(btn => btn.addEventListener("click", () => {
+      const ta = box.querySelector("#lt-tl-gl-ta");
+      if (!ta) return;
+      const w = btn.dataset.glWord;
+      const cur = ta.value.trimEnd();
+      const exists = parseGlossaryText(cur).some(e => e.src.toLowerCase() === w.toLowerCase());
+      if (!exists) {
+        ta.value = `${cur ? `${cur}\n` : ""}${w} -> `;
+      }
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }));
+    box.querySelector("#lt-tl-gl-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        const entries = parseGlossaryText(box.querySelector("#lt-tl-gl-ta")?.value || "");
+        const count = await invoke("lt_renpy_tl_glossary_set", { entries });
+        glossary = await invoke("lt_renpy_tl_glossary_get");
+        await loadWords();
+        toast(`Словарь сохранён (${count} ${plural(count, "слово", "слова", "слов")})`, "ok");
+        drawTl();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    box.querySelector("#lt-tl-gl-apply")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      try {
+        const entries = parseGlossaryText(box.querySelector("#lt-tl-gl-ta")?.value || "");
+        await invoke("lt_renpy_tl_glossary_set", { entries });
+        glossary = await invoke("lt_renpy_tl_glossary_get");
+        const updated = await invoke("lt_renpy_tl_glossary_apply", { appId });
+        await loadWords();
+        toast(updated ? `Обновлено ${updated} записей — в игре нажмите F8 → Обновить словарь` : "Все слова из словаря уже применены", "ok");
+        drawTl();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
     box.querySelector("#lt-tl-engine")?.addEventListener("change", e => {
       const row = box.querySelector("#lt-tl-custom-row");
       if (row) row.hidden = e.target.value !== "custom";
