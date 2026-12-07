@@ -5558,8 +5558,6 @@ button.pp-chip.tag:hover { color: #fff; border-color: rgba(183, 148, 246, .6); }
 .pr-link { padding: 0; border: 0; background: none; color: color-mix(in srgb, #fff 68%, var(--fire, #d6bcff)); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--fire, #d6bcff) 45%, transparent); text-underline-offset: 3px; }
 .pr-link:hover { color: #fff; text-decoration-color: currentColor; }
 .pr-link:disabled { opacity: .5; cursor: default; }
-.pr-kbd-hint { color: rgba(255, 255, 255, .56); font-size: 12px; }
-.pr-hints kbd { padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .07); font: 600 11px/1.4 inherit; color: rgba(255, 255, 255, .86); }
 /* drag & drop */
 .pr-drop-hint { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; border-radius: inherit; border: 2px dashed color-mix(in srgb, #fff 65%, var(--fire, #d6bcff));
   background: color-mix(in srgb, var(--fire, #a855f7) 24%, rgba(12, 8, 22, .88)); color: #fff; font-size: 16px; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity .15s; }
@@ -5582,7 +5580,7 @@ button.pp-chip.tag:hover { color: #fff; border-color: rgba(183, 148, 246, .6); }
 .pr-tip-cat .pr-tip-ic { background: color-mix(in srgb, var(--fire, #a855f7) 20%, transparent); color: color-mix(in srgb, #fff 60%, var(--fire, #c4a5ff)); }
 .pr-tip-arr { font-weight: 700; color: color-mix(in srgb, #fff 55%, var(--fire, #c4a5ff)); transition: transform .15s; }
 .pr-tip-cat:hover .pr-tip-arr { transform: translateX(3px); }
-@media (max-width: 720px) { .pr-empty-tips { grid-template-columns: 1fr; } .pr-kbd-hint { display: none; } }
+@media (max-width: 720px) { .pr-empty-tips { grid-template-columns: 1fr; } }
 @keyframes pr-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 /* skeleton while searching */
 .pr-skel i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, rgba(255, 255, 255, .05) 25%, rgba(255, 255, 255, .12) 50%, rgba(255, 255, 255, .05) 75%);
