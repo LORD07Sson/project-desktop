@@ -3276,7 +3276,7 @@ async function renderRenpyTlCard(box, appId) {
     if (tl.running && tl.eta_sec > 0) metaParts.push(`осталось ~${fmtTlEta(tl.eta_sec)}`);
     if (tl.cached > 0 && tl.running) metaParts.push(`из кэша: ${tl.cached.toLocaleString("ru-RU")}`);
     if (tl.failed > 0) metaParts.push(`ошибок: ${tl.failed}`);
-    const startLabel = tl.total > 0 && tl.translated < tl.total ? "Продолжить перевод" : tl.total > 0 ? "Перевести заново" : "Перевести (EN → RU)";
+    const startLabel = tl.total > 0 && (tl.translated < tl.total || tl.phase !== "done") ? "Продолжить перевод" : tl.total > 0 ? "Перевести заново" : "Перевести (EN → RU)";
     box.innerHTML = `<div class="lt-mcard${tl.enabled && tl.translated > 0 ? " is-active" : ""}">
       <div class="lt-mcard-main">
         <div class="lt-mcard-title"><strong>Автоперевод Ren'Py (EN → RU)</strong>${tl.enabled && tl.translated > 0 ? '<span class="lt-badge2 is-ok">RU</span>' : ""}</div>
@@ -3329,7 +3329,7 @@ async function renderRenpyTlCard(box, appId) {
     </div>`;
     box.querySelector("#lt-tl-start")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
-        const reextract = tl.total > 0 && tl.translated >= tl.total;
+        const reextract = tl.total > 0 && tl.translated >= tl.total && tl.phase === "done";
         tl = await invoke("lt_renpy_tl_start", { appId, reextract });
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }

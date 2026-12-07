@@ -2844,12 +2844,16 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
     }
     let mut total = 0usize;
     let mut translated = 0usize;
+    let mut all_extracted = !dirs.is_empty();
     for g in &dirs {
         let st = state_from_disk(g);
+        if st.total == 0 {
+            all_extracted = false;
+        }
         total += st.total;
         translated += st.translated;
     }
-    let phase = if total > 0 && translated >= total { "done" } else { "idle" };
+    let phase = if all_extracted && total > 0 && translated >= total { "done" } else { "idle" };
     Ok(RenpyTlState {
         enabled,
         running: false,
