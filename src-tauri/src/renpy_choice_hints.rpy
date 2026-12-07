@@ -7,6 +7,7 @@
 # To remove: delete the zz_pd_choice_hints.* files.
 
 init 999 python hide:
+    import ast as py_ast
     import re
     import store
 
@@ -28,6 +29,14 @@ init 999 python hide:
     FIGHT = re.compile(r'(?:^|_)(fight|battle|combat|duel|boj|bitva|srazhenie|draka)(?:_|\d|$)', re.I)
     FIGHT_WORD = u"бой"
     FIGHT_COLOR = u"#f0a35e"
+    RNG_WORD = u"шанс"
+    RNG_COLOR = u"#7cc4fa"
+    RNG_CALL = re.compile(r'\b(?:renpy\.)?random\.(?:randint|randrange|choice|random|uniform)\s*\(', re.I)
+    CG_CALL = re.compile(r'\b(?:renpy\.movie_cutscene|unlock_(?:cg|gallery|scene))\s*\(', re.I)
+    CG_IMG = re.compile(r'(?:^|_)(?:cg|h_?scene|lewd|sex|nsfw|kiss|gallery)(?:_|\d|$)', re.I)
+    RESTART_CALL = re.compile(r'\b(?:renpy\.full_restart|MainMenu)\s*\(', re.I)
+    PY_FLOW = re.compile(r'\brenpy\.(jump|call)\s*\(\s*["\']([A-Za-z_]\w*)["\']\s*\)')
+    METHOD_DELTA = re.compile(r'\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\(\s*([+-]?)\s*(\d+(?:\.\d+)?)\s*\)')
     ITEM_CALL = re.compile(r'\b(add|give|get|gain|remove|take|del|delete|lose|use)_items?\s*\(\s*([A-Za-z_][\w\.]*)\s*(?:,\s*(\d+))?', re.I)
     ITEM_LIST = re.compile(r'\b(?:inventory|inv|backpack|bag)\.(append|add|remove|discard)\(\s*([A-Za-z_][\w\.]*)\s*(?:,\s*(\d+))?', re.I)
     ITEM_WORD = u"предмет"
@@ -766,12 +775,111 @@ init 999 python hide:
                 return None
         return None
 
-    def line_hints(source, out, env):
+    SAFE_BUILTINS = {"min": min, "max": max, "abs": abs, "int": int, "float": float, "round": round, "len": len, "bool": bool}
+    SAFE_METHOD = re.compile(r'^(?:mod\w*|calc\w*|get\w*|scale\w*|adjust\w*|clamp\w*|count|has_item)$', re.I)
+
+    def ast_const(n):
+        if hasattr(py_ast, "Constant") and isinstance(n, py_ast.Constant):
+            return True, n.value
+        if hasattr(py_ast, "Num") and isinstance(n, py_ast.Num):
+            return True, n.n
+        if hasattr(py_ast, "Str") and isinstance(n, py_ast.Str):
+            return True, n.s
+        if hasattr(py_ast, "NameConstant") and isinstance(n, py_ast.NameConstant):
+            return True, n.value
+        if isinstance(n, py_ast.Name) and n.id in ("True", "False", "None"):
+            return True, {"True": True, "False": False, "None": None}[n.id]
+        return False, None
+
+    def ast_safe(n):
+        if isinstance(n, (py_ast.Name, py_ast.Load)):
+            return True
+        if ast_const(n)[0]:
+            return True
+        if isinstance(n, py_ast.Attribute):
+            return ast_safe(n.value)
+        if isinstance(n, py_ast.Subscript):
+            sl = getattr(n.slice, "value", n.slice)
+            return ast_safe(n.value) and ast_safe(sl)
+        if isinstance(n, (py_ast.BinOp, py_ast.BoolOp, py_ast.Compare, py_ast.UnaryOp, py_ast.IfExp, py_ast.Tuple, py_ast.List)):
+            return all(ast_safe(c) for c in py_ast.iter_child_nodes(n) if isinstance(c, py_ast.expr))
+        if isinstance(n, py_ast.Call):
+            fn = n.func
+            ok_fn = (isinstance(fn, py_ast.Name) and fn.id in SAFE_BUILTINS) or (
+                isinstance(fn, py_ast.Attribute) and SAFE_METHOD.match(fn.attr) and ast_safe(fn.value)
+            )
+            if not ok_fn or getattr(n, "starargs", None) or getattr(n, "kwargs", None):
+                return False
+            return all(ast_safe(a) for a in n.args) and all(ast_safe(k.value) for k in n.keywords)
+        return False
+
+    def eval_safe(expr_or_src, env):
+        try:
+            if isinstance(expr_or_src, (text_type, str)):
+                tree = py_ast.parse(expr_or_src.strip(), mode="eval")
+            else:
+                tree = py_ast.Expression(body=expr_or_src)
+                py_ast.fix_missing_locations(tree)
+            if not ast_safe(tree.body):
+                return False, None
+            ns = dict(store_ns)
+            ns.update(SAFE_BUILTINS)
+            return True, eval(compile(tree, "<pd>", "eval"), ns, env)
+        except Exception:
+            return False, None
+
+    def ast_target_name(t):
+        if isinstance(t, py_ast.Name):
+            return t.id, False
+        if isinstance(t, py_ast.Attribute):
+            parts = []
+            cur = t
+            while isinstance(cur, py_ast.Attribute):
+                parts.append(cur.attr)
+                cur = cur.value
+            if isinstance(cur, py_ast.Name):
+                parts.append(cur.id)
+                parts.reverse()
+                return ".".join(parts), False
+        if isinstance(t, py_ast.Subscript):
+            sl = getattr(t.slice, "value", t.slice)
+            ok, k = ast_const(sl)
+            if ok and isinstance(k, (text_type, str)):
+                return k, True
+        return None, False
+
+    def emit_num_delta(out, name, keyed, delta):
+        if not isinstance(delta, (int, float)) or isinstance(delta, bool) or delta == 0:
+            return
+        leaf = name.split(".")[-1]
+        if SKIP_NAME.search(leaf):
+            return
+        val = int(delta) if float(delta).is_integer() else round(delta, 1)
+        label = wallet_word(leaf) if WALLET.match(leaf) else pretty(leaf)
+        out.num((u"key:" if keyed else u"var:") + name, label, val, None if keyed else name)
+
+    def read_target_num(t, env):
+        ok, cur = eval_safe(t, env)
+        if ok and isinstance(cur, (int, float)) and not isinstance(cur, bool):
+            return cur
+        return None
+
+    def line_hints(source, out, env, jumps=None):
         for line in source.splitlines():
             s = line.strip()
             if not s or s.startswith("#"):
                 continue
             track(s, env)
+            if RESTART_CALL.search(s):
+                add(out, (DANGER, BADC))
+                continue
+            if RNG_CALL.search(s):
+                add(out, (RNG_WORD, RNG_COLOR))
+            if CG_CALL.search(s):
+                add(out, (LEWD_WORD, u"#f08ac0"))
+            pf = PY_FLOW.search(s)
+            if pf and jumps is not None:
+                jumps.append((pf.group(1), pf.group(2)))
             mm = MONEY.search(s)
             if mm:
                 gain = mm.group(1).lower() in ("give", "add", "gain")
@@ -835,6 +943,21 @@ init 999 python hide:
                     label = label + u" " + pretty(stem).lower()
                 out.num(u"call:%s:%s" % (stem, who), label, -int(num) if neg else int(num))
                 continue
+            mdm = METHOD_DELTA.search(s)
+            if mdm and CALL_VERB.search(mdm.group(2)) and not SKIP_NAME.search(mdm.group(1)):
+                obj, func, sign, num = mdm.groups()
+                val = float(num) if "." in num else int(num)
+                if val == 0:
+                    continue
+                neg = (sign == "-") != bool(CALL_NEG.search(func))
+                stem = CALL_VERB.sub("", func).strip("_").lower()
+                who_lbl = pretty(obj)
+                if stem and stem not in CALL_STEM_SKIP:
+                    label = pretty(stem) if obj.lower() in ("mc", "player", "hero", "protagonist", "self", "game", "stats", "store") else who_lbl + u" " + pretty(stem).lower()
+                else:
+                    label = who_lbl
+                out.num(u"mcall:%s:%s" % (obj, stem), label, -val if neg else val)
+                continue
             m = DELTA.match(s) or KEYED.match(s) or SELF.match(s)
             if not m:
                 continue
@@ -852,10 +975,14 @@ init 999 python hide:
                         value = int(v) if float(v).is_integer() else round(v, 1)
                 except Exception:
                     value = None
+            else:
+                ok_r, v = eval_safe(rhs, env)
+                if ok_r and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    value = int(v) if float(v).is_integer() else round(v, 1)
             if value is not None and value == 0:
-                continue  # "+= 0" placeholders change nothing
+                continue
             if value is None and not re.search(r'money|gold|cash|hp|food', leaf, re.I):
-                continue  # "x += amount" says nothing useful
+                continue
             label = wallet_word(leaf) if WALLET.match(leaf) else pretty(leaf)
             if value is not None:
                 keyed = m.re is KEYED
@@ -863,49 +990,131 @@ init 999 python hide:
             else:
                 add(out, ((u"+" if op == "+" else MINUS) + u" " + label, GOOD if op == "+" else BADC))
 
+    def py_stmts_hints(stmts, lines, out, env, jumps):
+        for st in stmts:
+            if isinstance(st, py_ast.If):
+                ok, cond_val = eval_safe(st.test, env)
+                if ok:
+                    branch = st.body if cond_val else st.orelse
+                    py_stmts_hints(branch, lines, out, env, jumps)
+                continue
+            if isinstance(st, py_ast.AugAssign) and isinstance(st.op, (py_ast.Add, py_ast.Sub)):
+                name, keyed = ast_target_name(st.target)
+                if name:
+                    ok_v, v = eval_safe(st.value, env)
+                    if ok_v and isinstance(v, (int, float)) and not isinstance(v, bool):
+                        delta = v if isinstance(st.op, py_ast.Add) else -v
+                        if not keyed and "." not in name:
+                            base = env.get(name, store_ns.get(name))
+                            if isinstance(base, (int, float)) and not isinstance(base, bool):
+                                env[name] = base + delta
+                        emit_num_delta(out, name, keyed, delta)
+                        continue
+            if isinstance(st, py_ast.Assign) and len(st.targets) == 1:
+                t = st.targets[0]
+                name, keyed = ast_target_name(t)
+                if name and not keyed:
+                    ok_v, v = eval_safe(st.value, env)
+                    if ok_v:
+                        cur = read_target_num(t, env)
+                        if "." not in name:
+                            env[name] = v
+                        if cur is not None and isinstance(v, (int, float)) and not isinstance(v, bool) and v != cur:
+                            root_id = name.split(".")[0]
+                            if any(isinstance(c, py_ast.Name) and c.id == root_id for c in py_ast.walk(st.value)):
+                                emit_num_delta(out, name, False, v - cur)
+                                continue
+            ln = getattr(st, "lineno", 0)
+            if 1 <= ln <= len(lines):
+                line_hints(lines[ln - 1], out, env, jumps)
+
+    def py_block_hints(source, out, env, jumps):
+        try:
+            tree = py_ast.parse(source)
+        except Exception:
+            line_hints(source, out, env, jumps)
+            return
+        lines = source.splitlines()
+        py_stmts_hints(tree.body, lines, out, env, jumps)
+
+    def bind_call_args(lab, node, env):
+        params = getattr(lab, "parameters", None)
+        args = getattr(node, "arguments", None)
+        if not params or not args:
+            return env
+        child = dict(env)
+        pnames = [p[0] for p in getattr(params, "parameters", ()) or ()]
+        pos = 0
+        for kw, expr in getattr(args, "arguments", ()) or ():
+            ok, val = eval_safe(expr, env)
+            if not ok:
+                continue
+            if kw:
+                child[kw] = val
+            elif pos < len(pnames):
+                child[pnames[pos]] = val
+                pos += 1
+        return child
+
+    def follow_target(target, is_jump, depth, seen, out, budget, env, call_node=None):
+        if BAD.search(target):
+            add(out, (DANGER, BADC))
+        elif ENDING.search(target):
+            add(out, (END_WORD, u"#f0c75e"))
+        elif FIGHT.search(target):
+            add(out, (FIGHT_WORD, FIGHT_COLOR))
+            if is_jump:
+                return True
+            return False
+        if LEWD.search(target):
+            add(out, (LEWD_WORD, u"#f08ac0"))
+        if depth > 0 and target not in seen:
+            seen.add(target)
+            try:
+                lab = script.lookup(target)
+            except Exception:
+                lab = None
+            sub = getattr(lab, "block", None)
+            if sub:
+                sub_env = bind_call_args(lab, call_node, env) if call_node is not None else env
+                walk(sub, depth - 1, seen, out, budget, sub_env)
+        return is_jump
+
     def walk(block, depth, seen, out, budget, env):
         for node in block or ():
             if budget[0] <= 0:
                 return True
             budget[0] -= 1
             if isinstance(node, ast.Python):
+                jumps = []
                 try:
-                    line_hints(node.code.source, out, env)
+                    py_block_hints(node.code.source, out, env, jumps)
                 except Exception:
                     pass
+                for kind, tgt in jumps:
+                    if follow_target(tgt, kind == "jump", depth, seen, out, budget, env):
+                        return True
             elif isinstance(node, ast.If):
                 sub = pick_branch(node.entries, env)
                 if sub is not None and walk(sub, depth, seen, out, budget, env):
                     return True
+            elif isinstance(node, (ast.Scene, ast.Show)):
+                imspec = getattr(node, "imspec", None)
+                iname = u"_".join(imspec[0]) if imspec and imspec[0] else u""
+                if iname and CG_IMG.search(iname):
+                    add(out, (LEWD_WORD, u"#f08ac0"))
             elif isinstance(node, (ast.Menu, ast.Return)):
                 return True
             elif isinstance(node, (ast.Jump, ast.Call)):
                 target = node.target if isinstance(node, ast.Jump) else node.label
-                if node.expression or not isinstance(target, (text_type, str)):
+                if node.expression and isinstance(target, (text_type, str)):
+                    ok_t, resolved = eval_safe(target, env)
+                    target = resolved if ok_t and isinstance(resolved, (text_type, str)) else None
+                if not isinstance(target, (text_type, str)):
                     if isinstance(node, ast.Jump):
                         return True
                     continue
-                if BAD.search(target):
-                    add(out, (DANGER, BADC))
-                elif ENDING.search(target):
-                    add(out, (END_WORD, u"#f0c75e"))
-                elif FIGHT.search(target):
-                    add(out, (FIGHT_WORD, FIGHT_COLOR))
-                    if isinstance(node, ast.Jump):
-                        return True
-                    continue
-                if LEWD.search(target):
-                    add(out, (LEWD_WORD, u"#f08ac0"))
-                if depth > 0 and target not in seen:
-                    seen.add(target)
-                    try:
-                        lab = script.lookup(target)
-                    except Exception:
-                        lab = None
-                    sub = getattr(lab, "block", None)
-                    if sub:
-                        walk(sub, depth - 1, seen, out, budget, env)
-                if isinstance(node, ast.Jump):
+                if follow_target(target, isinstance(node, ast.Jump), depth, seen, out, budget, env, node if isinstance(node, ast.Call) else None):
                     return True
         return False
 
@@ -1066,7 +1275,7 @@ init 999 python hide:
 
     def markup(hints, locked=None):
         if opt("pd_hints_compact"):
-            hints = [h for h in hints if h[0][:1] in (u"+", MINUS) or h[0] in (DANGER, END_WORD, FIGHT_WORD, NEW_WORD)]
+            hints = [h for h in hints if h[0][:1] in (u"+", MINUS) or h[0] in (DANGER, END_WORD, FIGHT_WORD, NEW_WORD, RNG_WORD)]
         if opt("pd_hints_bright"):
             swap = {GOOD: u"#3dff7a", BADC: u"#ff4d4d"}
             hints = [(t, swap.get(c, c)) for t, c in hints]
@@ -1076,7 +1285,7 @@ init 999 python hide:
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", COIN_WORD: u"coins", CASH_WORD: u"money",
                   LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", CHOSEN_WORD: u"chosen before",
                   LOCK_WORD: u"needs", LOCK_ANY: u"locked", FIGHT_WORD: u"fight", NEW_WORD: u"new", ITEM_WORD: u"item",
-                  u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
+                  RNG_WORD: u"RNG", u"очк. навыка": u"skill points", u"макс. HP": u"max HP"}
             def to_en(t):
                 if t in en:
                     return en[t]
@@ -1105,6 +1314,9 @@ init 999 python hide:
     HAS_ITEM = re.compile(r'^(?:[A-Za-z_][\w\.]*\.)?has_item\(\s*([A-Za-z_][\w\.]*)\s*\)$')
     PROGRESS_NAME = re.compile(r'mission|quest|kontrakt|contract|stage|chapter|progress|story|plot|episode', re.I)
     NUM_ATOM = re.compile(r'^([A-Za-z_][\w\.]*)\s*(>=|<=|==|!=|>|<)\s*(-?\d+(?:\.\d+)?)$')
+    KEYED_ATOM = re.compile(r'^([A-Za-z_][\w\.]*)\[\s*["\']([^"\']+)["\']\s*\]\s*(>=|<=|==|!=|>|<)\s*(-?\d+(?:\.\d+)?)$')
+    CHAIN_ATOM = re.compile(r'^(-?\d+(?:\.\d+)?)\s*(<=|<)\s*([A-Za-z_][\w\.]*)\s*(<=|<)\s*(-?\d+(?:\.\d+)?)$')
+    STR_ATOM = re.compile(r'^([A-Za-z_][\w\.]*)\s*(==|!=)\s*["\']([^"\']+)["\']$')
     FLAG_ON = re.compile(r'^([A-Za-z_][\w\.]*)(?:\s*(?:==|is)\s*True)?$')
     FLAG_OFF = re.compile(r'^(?:not\s+([A-Za-z_][\w\.]*)|([A-Za-z_][\w\.]*)\s*(?:==|is)\s*(?:False|None))$')
     QUEST_ON = re.compile(r'\.(?:is_)?(?:active|started)(?:\(\))?(?:\s*(?:==|is)\s*True)?$', re.I)
@@ -1146,7 +1358,13 @@ init 999 python hide:
             i += 1
         parts.append(u"".join(buf))
         if len(parts) == 1:
-            return [parts[0].strip()]
+            one = parts[0].strip()
+            mc = CHAIN_ATOM.match(one)
+            if mc:
+                lo, op1, var, op2, hi = mc.groups()
+                inv = {"<=": ">=", "<": ">"}[op1]
+                return [u"%s %s %s" % (var, inv, lo), u"%s %s %s" % (var, op2, hi)]
+            return [one]
         out = []
         for p in parts:
             sub = split_and(p)
@@ -1232,6 +1450,25 @@ init 999 python hide:
                 return "later", None
             if now > max(vals):
                 return "passed", None
+            return None, None
+        mk = KEYED_ATOM.match(atom)
+        if mk:
+            box_name, key, op, num = mk.groups()
+            box = resolve(box_name)[2]
+            now = None
+            if isinstance(box, dict):
+                v = box.get(key)
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    now = v
+            if readable_stat(key):
+                have = u"" if now is None else (u" (сейчас %s)" if ru else u" (now %s)") % fmt_num(now)
+                return "stat", u"%s %s %s%s" % (pretty(key), COND_OPS[op], num, have)
+            return None, None
+        ms = STR_ATOM.match(atom)
+        if ms:
+            leaf = ms.group(1).split(".")[-1]
+            if TIME_NAME.search(leaf):
+                return "time", None
             return None, None
         m = NUM_ATOM.match(atom) or VAR_ATOM.match(atom)
         if m:
