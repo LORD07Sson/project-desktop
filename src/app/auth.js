@@ -203,9 +203,35 @@ export function showApp() {
   maybeAskNda();
 }
 
+let pairFailStreak = 0;
+let pairCooldownUntil = 0;
+let pairCooldownTimer = null;
+
+function armPairCooldown(seconds) {
+  const btn = $("#submit-code");
+  const baseLabel = btn.dataset.baseLabel || btn.textContent || "Войти";
+  btn.dataset.baseLabel = baseLabel;
+  pairCooldownUntil = Date.now() + seconds * 1000;
+  clearInterval(pairCooldownTimer);
+  const tick = () => {
+    const left = Math.ceil((pairCooldownUntil - Date.now()) / 1000);
+    if (left <= 0) {
+      clearInterval(pairCooldownTimer);
+      pairCooldownTimer = null;
+      btn.textContent = baseLabel;
+      if (!submittingCode) btn.disabled = false;
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = `Подождите (${left} с)`;
+  };
+  tick();
+  pairCooldownTimer = setInterval(tick, 500);
+}
+
 async function submitCode() {
   const btn = $("#submit-code");
-  if (submittingCode || btn.disabled) return;
+  if (submittingCode || btn.disabled || Date.now() < pairCooldownUntil) return;
   const code = $("#code-input").value.trim();
   const errEl = $("#auth-error");
   errEl.textContent = "";
@@ -221,6 +247,10 @@ async function submitCode() {
     const os = navigator.platform || "desktop";
     const label = (await invoke("device_name").catch(() => "")) || `Desktop (${os})`;
     const result = await api("POST", "/desktop/pair", { code, label });
+    pairFailStreak = 0;
+    pairCooldownUntil = 0;
+    clearInterval(pairCooldownTimer);
+    pairCooldownTimer = null;
     armSessionExpiry();
     state.token = result.token;
     state.telegramId = result.telegram_id;
@@ -233,11 +263,16 @@ async function submitCode() {
     hydrateIdentity();
     await refreshAll();
   } catch (e) {
+    pairFailStreak += 1;
+    $("#code-input").value = "";
+    renderCodeCells();
     errEl.textContent = e.message;
     showOops(e.message);
+    const delay = Math.min(15, 2 ** Math.min(pairFailStreak, 4));
+    armPairCooldown(delay);
   } finally {
     submittingCode = false;
-    btn.disabled = false;
+    if (Date.now() >= pairCooldownUntil) btn.disabled = false;
   }
 }
 
