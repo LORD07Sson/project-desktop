@@ -1216,9 +1216,9 @@ function mountUpload(box) {
     const f = e.target.closest("[data-up-f]");
     if (f) { up.f = up.f === f.dataset.upF ? "" : f.dataset.upF; paintUpload(box); return; }
     const ep = e.target.closest("[data-up-key]");
-    if (ep) {
+    if (ep && ep.dataset.upKey) {
       const it = upData?.items.find(x => x.key === ep.dataset.upKey);
-      if (it) openUploadForm(it, () => renderUpload(box));
+      if (it && !it.readonly) openUploadForm(it, () => renderUpload(box));
       return;
     }
     const pl = e.target.closest("[data-up-play]");
@@ -1275,6 +1275,9 @@ function paintUpload(box) {
           <b class="kk-clamp2">${esc(g.title || "?")}</b>
           <div class="kk-up-sub"><span class="kk-dim">${on} из ${g.eps.length} на Kodik</span>${canPlay && g.shiki && on ? `<button type="button" class="btn ghost sm" data-up-play="${esc(String(g.shiki))}" data-up-title="${esc(g.title || "")}" title="Открыть наш плеер на Kodik и проверить залитые серии">▶ Наш плеер</button>` : ""}</div>
           <div class="kk-eps">${[...g.eps].sort((a, b) => (Number(a.episode) || 0) - (Number(b.episode) || 0)).map(it => {
+            if (it.readonly || !it.key) {
+              return `<span class="kk-ep ok" title="уже на Kodik (файла нет в отчётах и архиве)"><b>${esc(String(it.episode ?? "?"))}</b><span>✓</span></span>`;
+            }
             const stage = upStage(it);
             const busy = UP_BUSY.includes(stage);
             const cls = busy ? "run" : stage === "failed" ? "bad" : it.presence === "base" ? "ok" : it.presence === "converter" ? "run" : it.presence === "none" ? "warn" : "";
