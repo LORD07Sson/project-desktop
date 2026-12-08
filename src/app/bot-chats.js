@@ -6,7 +6,7 @@ const TYPE_LABEL = { group: "группа", supergroup: "группа", channel:
 
 function chatHtml(c, features) {
   const off = !c.active;
-  const kind = `${TYPE_LABEL[c.type] || c.type || "чат"}${c.is_forum ? " · с темами" : ""}${c.username ? ` · @${c.username}` : ""}`;
+  const kind = `${TYPE_LABEL[c.type] || c.type || "чат"}${c.is_forum ? " · с темами" : ""}${c.username ? ` · @${c.username}` : ""} · ${c.chat_id}`;
   return `
     <div class="bcn${off ? " off" : ""}${c.mention ? " work" : ""}" data-chat="${c.chat_id}">
       <div class="bcn-head">
@@ -30,10 +30,21 @@ export async function mountBotChats(root) {
 
   function paint(d) {
     const chats = d.chats || [];
+    const mentionCandidates = chats.filter(c => c.active && c.type !== "channel");
+    const titleCount = new Map();
+    for (const c of mentionCandidates) {
+      const k = c.title || String(c.chat_id);
+      titleCount.set(k, (titleCount.get(k) || 0) + 1);
+    }
+    const pickLabel = c => {
+      const base = c.title || String(c.chat_id);
+      if ((titleCount.get(base) || 0) <= 1) return base;
+      return `${base} (${c.is_forum ? "с темами" : c.chat_id})`;
+    };
     root.innerHTML = `
       <div class="ar">
         <p class="ar-hint u-m0">Группы и каналы, где состоит бот. Добавьте бота в группу и напишите там любое сообщение — она появится здесь. В новой группе всё включено.</p>
-        ${chats.some(c => c.active) && !chats.some(c => c.mention && c.active) ? `<div class="bc-warn bc-warn-act"><span>Рабочий чат для упоминаний не выбран — рассылка по расписанию сейчас никуда не уходит.</span><span class="bc-pick">${chats.filter(c => c.active).map(c => `<button type="button" class="btn" data-pick-mention="${c.chat_id}">Выбрать «${esc(c.title || c.chat_id)}»</button>`).join("")}</span></div>` : ""}
+        ${mentionCandidates.length && !chats.some(c => c.mention && c.active) ? `<div class="bc-warn bc-warn-act"><span>Рабочий чат для упоминаний не выбран — рассылка по расписанию сейчас никуда не уходит.</span><span class="bc-pick">${mentionCandidates.map(c => `<button type="button" class="btn" data-pick-mention="${c.chat_id}">Выбрать «${esc(pickLabel(c))}»</button>`).join("")}</span></div>` : ""}
         ${chats.length ? `<div class="bcn-grid">${chats.map(c => chatHtml(c, d.features || [])).join("")}</div>` : `<div class="ar-empty">Бот пока ни в одной группе.</div>`}
       </div>`;
 

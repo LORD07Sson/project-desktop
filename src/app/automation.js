@@ -177,7 +177,8 @@ async function mountSpeed(root) {
       </div>
     </div>`;
 
-  root.innerHTML = `
+  const paint = () => {
+    root.innerHTML = `
     <div class="ar u-grid-14">
       <p class="ar-hint u-m0">Хостинг сервера включает ограничение канала, если нагрузка долго держится выше ~50 Мбит/с. Задайте потолок для каждого вида загрузки: изменения подхватываются на ходу, перезапуск не нужен.</p>
       ${field("archive", "Заливка архива серий в Telegram", "Сколько бот заливает в архивную группу. Когда очередь пуста, бот сам снимает лимит; для большой пачки серий верните 45.", d.archive_mbit)}
@@ -202,36 +203,38 @@ async function mountSpeed(root) {
       ${field("total", "Общий потолок", "Если одновременно идут две большие загрузки — архив, торренты или заливка на Anime 365, — канал делится: каждая получает не больше половины этого потолка. 0 — не делить.", d.total_mbit)}
     </div>`;
 
-  root.querySelectorAll("[data-sp-preset]").forEach(b => b.addEventListener("click", () => {
-    const [key, v] = b.dataset.spPreset.split(":");
-    root.querySelector(`#sp-${key}`).value = v;
-  }));
-  root.querySelector("#sp-night-save").addEventListener("click", async e => {
-    e.currentTarget.disabled = true;
-    try {
-      d = await apiPost("/speed", {
-        night_on: root.querySelector("#sp-night-on").checked,
-        night_from: Number(root.querySelector("#sp-night-from").value),
-        night_to: Number(root.querySelector("#sp-night-to").value),
-        night_archive: Number(root.querySelector("#sp-night-archive").value),
-        night_torrent: Number(root.querySelector("#sp-night-torrent").value),
-        night_a365: Number(root.querySelector("#sp-night-a365").value),
-      });
-      toast("Ночной режим сохранён.", "success");
-    } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); }
-    finally { e.currentTarget.disabled = false; }
-  });
-  root.querySelectorAll("[data-sp-save]").forEach(b => b.addEventListener("click", async () => {
-    const key = b.dataset.spSave;
-    const v = Number(root.querySelector(`#sp-${key}`).value);
-    b.disabled = true;
-    try {
-      const r = await apiPost("/speed", { [key]: v });
-      const saved = r[key + "_mbit"] ?? r[key];
-      toast(`Сохранено: ${saved || "без ограничения"}${saved ? " Мбит/с" : ""}.`, "success");
-    } catch (e) { toast(`Не сохранилось: ${e.message}`, "error"); }
-    finally { b.disabled = false; }
-  }));
+    root.querySelectorAll("[data-sp-preset]").forEach(b => b.addEventListener("click", () => {
+      const [key, v] = b.dataset.spPreset.split(":");
+      root.querySelector(`#sp-${key}`).value = v;
+    }));
+    root.querySelector("#sp-night-save").addEventListener("click", async e => {
+      e.currentTarget.disabled = true;
+      try {
+        d = await apiPost("/speed", {
+          night_on: root.querySelector("#sp-night-on").checked,
+          night_from: Number(root.querySelector("#sp-night-from").value),
+          night_to: Number(root.querySelector("#sp-night-to").value),
+          night_archive: Number(root.querySelector("#sp-night-archive").value),
+          night_torrent: Number(root.querySelector("#sp-night-torrent").value),
+          night_a365: Number(root.querySelector("#sp-night-a365").value),
+        });
+        toast("Ночной режим сохранён.", "success");
+        paint();
+      } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); e.currentTarget.disabled = false; }
+    });
+    root.querySelectorAll("[data-sp-save]").forEach(b => b.addEventListener("click", async () => {
+      const key = b.dataset.spSave;
+      const v = Number(root.querySelector(`#sp-${key}`).value);
+      b.disabled = true;
+      try {
+        d = await apiPost("/speed", { [key]: v });
+        const saved = d[key + "_mbit"] ?? d[key];
+        toast(`Сохранено: ${saved || "без ограничения"}${saved ? " Мбит/с" : ""}.`, "success");
+        paint();
+      } catch (e) { toast(`Не сохранилось: ${e.message}`, "error"); b.disabled = false; }
+    }));
+  };
+  paint();
 }
 
 const STATE = { done: "отправлен", failed: "ошибка", retry: "повтор", dup: "дубль — пропущен", skipped: "исключён" };
@@ -501,7 +504,17 @@ export function mountAutomation(root) {
   const show = name => {
     root.querySelectorAll("[data-au-tab]").forEach(b => b.classList.toggle("on", b.dataset.auTab === name));
     pane.querySelectorAll("[data-au-pane]").forEach(p => { p.hidden = p.dataset.auPane !== name; });
-    if (mounted[name]) return;
+    if (mounted[name]) {
+      if (name === "overview" || name === "logs") {
+        const existing = pane.querySelector(`[data-au-pane="${name}"]`);
+        const target = existing?.__body || existing;
+        if (target) {
+          if (name === "overview") mountOverview(target, show);
+          else mountLogs(target);
+        }
+      }
+      return;
+    }
     mounted[name] = true;
     const host = document.createElement("div");
     host.dataset.auPane = name;

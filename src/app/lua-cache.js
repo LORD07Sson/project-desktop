@@ -12,7 +12,7 @@ const when = ts => {
 export async function mountLuaCache(root) {
   let d;
   const save = async (patch, quiet) => {
-    try { d = await apiPost("/lua-cache", patch); if (!quiet) toast("Сохранено", "ok"); render(); }
+    try { d = await apiPost("/lua-cache", patch); if (!quiet) toast("Сохранено", "success"); render(); }
     catch (e) { toast(e.message, "error"); }
   };
   const load = async () => {
