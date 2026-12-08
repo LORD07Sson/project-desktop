@@ -135,12 +135,22 @@ async function mountLogs(root) {
       } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); e.currentTarget.disabled = false; }
     });
     root.querySelectorAll("[data-lg-clean]").forEach(b => b.addEventListener("click", async () => {
+      const src = b.dataset.lgClean;
+      const everything = src !== "all";
       b.disabled = true;
       try {
-        const r = await apiPost("/logs/clean", { source: b.dataset.lgClean });
+        const r = await apiPost("/logs/clean", { source: src, everything });
         d = r;
-        const freed = Object.entries(r.freed || {}).reduce((a, [k, v]) => a + (["snapshots", "messages"].includes(k) ? 0 : v), 0);
-        toast(freed ? `Освобождено ${fmtBytes(freed)}.` : "Очищено: старше срока хранения ничего не было.", "success");
+        let freedBytes = 0;
+        let freedRows = 0;
+        for (const [k, v] of Object.entries(r.freed || {})) {
+          if (["snapshots", "messages"].includes(k)) freedRows += Number(v) || 0;
+          else freedBytes += Number(v) || 0;
+        }
+        const parts = [];
+        if (freedBytes > 0) parts.push(`освобождено ${fmtBytes(freedBytes)}`);
+        if (freedRows > 0) parts.push(`удалено ${freedRows.toLocaleString("ru-RU")} записей`);
+        toast(parts.length ? `Очищено: ${parts.join(" · ")}.` : (everything ? "Уже пусто." : "Очищено: старше срока хранения ничего не было."), "success");
         paint();
       } catch (err) { toast(`Не получилось очистить: ${err.message}`, "error"); b.disabled = false; }
     }));
