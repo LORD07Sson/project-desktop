@@ -8,9 +8,13 @@ import { markFeedSeen, getFeedLastSeen } from "./feed-badge.js";
 import { loadAvatars } from "./profile.js";
 
 const FEED_PAGE_SIZE = 60;
+const AUTO_REFRESH_MS = 25_000;
 const CHAIN_WINDOW_MS = 30 * 60 * 1000;
 const GROUP_WINDOW_MS = 60 * 60 * 1000;
 const GROUP_TYPES = new Set(["note", "file", "edit", "deadline", "pipeline"]);
+let autoTimer = null;
+let feedGen = 0;
+const evKey = e => `${e.kind || ""}|${e.created_at || ""}|${e.public_id || ""}|${e.action || ""}|${e.detail || ""}|${e.actor || ""}`;
 
 const ICONS = {
   status: '<path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.7L4 15.5M4 20v-4.5h4.5"/>',
@@ -270,7 +274,7 @@ function headerHtml(isOwner) {
     <div class="page-header">
       <div>
         <span class="kd-label">Команда · журнал изменений</span>
-        <h1>Лента</h1>
+        <div class="fd-title-row"><h1>Лента</h1><span class="fd-live-spin" id="fd-live-spin" role="status" aria-label="Обновляю ленту" title="Обновляю ленту…"></span></div>
       </div>
       <div class="page-header-actions">
         <select id="fd-person" class="fd-person-sel" aria-label="Человек"></select>
@@ -295,6 +299,8 @@ function wire(root) {
 }
 
 export async function loadFeed() {
+  const gen = ++feedGen;
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
   const root = $("#feed-body");
   tabSkeleton(root, dialogSkeletonHtml(6));
   let d;
@@ -305,8 +311,9 @@ export async function loadFeed() {
     root.innerHTML = `<div class="bento-empty">Не удалось загрузить ленту: ${esc(e.message)}</div>`;
     return false;
   }
+  if (gen !== feedGen) return;
   const events = d.events || [];
-  const lastSeen = getFeedLastSeen();
+  let lastSeen = getFeedLastSeen();
   markFeedSeen(events[0]?.created_at);
 
   if (!events.length) {
@@ -351,6 +358,58 @@ export async function loadFeed() {
     applyFilters(root);
   }));
   root.querySelector("#fd-q").addEventListener("input", e => { query = e.target.value; applyFilters(root); });
+
+  let refreshing = false;
+  const silentRefresh = async () => {
+    if (gen !== feedGen || refreshing || document.hidden || state.activeTab !== "feed") return;
+    const list = root.querySelector("#fd-list");
+    if (!list || !list.isConnected) return;
+    if (document.activeElement === sel) return;
+    refreshing = true;
+    const spin = root.querySelector("#fd-live-spin");
+    const started = Date.now();
+    if (spin) spin.classList.add("on");
+    try {
+      const res = await apiGet("/feed", { offset: 0, page_size: FEED_PAGE_SIZE });
+      if (gen !== feedGen || !list.isConnected) return;
+      humanizeEvents(res?.events);
+      const fresh = res.events || [];
+      if (!fresh.length) return;
+      const oldHead = all.slice(0, fresh.length).map(evKey).join("\n");
+      const newHead = fresh.map(evKey).join("\n");
+      if (oldHead !== newHead) {
+        const prevTop = all[0]?.created_at || lastSeen;
+        const freshKeys = new Set(fresh.map(evKey));
+        const extra = all.slice(FEED_PAGE_SIZE).filter(e => !freshKeys.has(evKey(e)));
+        all = fresh.concat(extra);
+        lastSeen = prevTop;
+        markFeedSeen(fresh[0]?.created_at);
+        const rebuilt = groupsHtml(collapse(all), lastSeen, null);
+        lastDay = rebuilt.lastDayKey;
+        list.innerHTML = rebuilt.html;
+        list.dataset.count = String(all.length);
+        const side = root.querySelector("#fd-side-slot");
+        if (side) side.innerHTML = summaryHtml(all);
+        const moreBtn = root.querySelector("#feed-loadmore");
+        if (moreBtn) {
+          const left = Math.max(0, (res.total || all.length) - all.length);
+          if (left > 0) moreBtn.textContent = `Показать ещё (${left})`;
+          else moreBtn.remove();
+        }
+        wirePeople();
+        wire(root);
+        applyFilters(root);
+      }
+    } catch (_) {
+    } finally {
+      const wait = Math.max(0, 420 - (Date.now() - started));
+      setTimeout(() => {
+        if (spin && spin.isConnected) spin.classList.remove("on");
+        refreshing = false;
+      }, wait);
+    }
+  };
+  autoTimer = setInterval(silentRefresh, AUTO_REFRESH_MS);
 
   const more = $("#feed-loadmore");
   if (more) more.addEventListener("click", async () => {

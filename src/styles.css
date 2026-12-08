@@ -2901,6 +2901,10 @@ body.watch-open #app-screen { pointer-events: none; }
 .fd-search:focus-within { border-color: var(--fire); }
 .fd-search svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; flex: none; }
 .fd-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.fd-title-row { display: flex; align-items: center; gap: 10px; }
+.fd-live-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink-dim) 28%, transparent); border-top-color: var(--fire); opacity: 0; transition: opacity .25s ease; pointer-events: none; flex: none; }
+.fd-live-spin.on { opacity: 1; animation: spin .75s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .fd-live-spin.on { animation: none; border-color: var(--fire); } }
 .fd-filters { padding: 0 0 14px; }
 
 .fd-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.6fr); gap: 10px; margin-bottom: 18px; }
