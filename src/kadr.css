@@ -2553,24 +2553,31 @@ td.row-actions { white-space: nowrap; opacity: 1; transition: none; }
 #tabstrip > .tab-btn.active:focus-visible, #tabstrip.liquid > .tab-btn.active:focus-visible { box-shadow: inset 0 0 0 1.5px var(--fire); }
 .rd-step:disabled, .rd-step-side:disabled { cursor: default; pointer-events: none; }
 .rd-step:disabled:not(.cur):not(.done), .rd-step-side:disabled:not(.on) { opacity: .55; }
-.ar-tabs.au-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-.ar-tabs.au-tabs button { min-width: 0; padding: 9px 8px; overflow: hidden; text-overflow: ellipsis; }
+.ar-tabs.au-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; }
+.ar-tabs.au-tabs button { flex: 1 1 auto; min-width: 0; padding: 7px 11px; gap: 6px; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
 .fc-gauge { height: 8px; border-radius: var(--radius-pill); border: 0; background: var(--glass-hi); }
 .fc-gauge i { border-radius: var(--radius-pill); background: var(--accent-grad); }
-.fc-trunk-title { align-items: baseline; }
+.fc-trunk-title { align-items: center; }
+.fc-trunk-r { display: inline-flex; align-items: center; gap: 10px; }
+.fc-trunk-go { border: 0; background: none; padding: 0; font: inherit; font-size: var(--fs-xs); font-weight: 600; color: var(--fire); cursor: pointer; }
+.fc-trunk-go:hover { text-decoration: underline; }
+.fc-trunk-sub { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fc-trunk-mode { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-soft); }
 .fc-line header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .fc-l-title { display: grid; gap: 2px; min-width: 0; }
 .fc-l-ctl { display: flex; align-items: center; gap: 6px; flex: none; }
 .fc-pill { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 650; color: var(--ink-soft); padding: 4px 10px; border-radius: var(--radius-pill); background: var(--line-soft); border: 1px solid var(--line-soft); }
 .fc-pill .fc-led { width: 7px; height: 7px; }
 .fc-btn { padding: 5px 12px; font-size: var(--fs-sm); border-radius: var(--radius-sm); }
-.fc-gear { padding: 5px 9px; }
+.fc-gear { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; color: var(--ink-soft); }
+.fc-gear:hover { color: var(--ink); }
 .fc-line[data-led="off"] .fc-row { opacity: .55; }
 .fc-row { align-items: stretch; gap: 0; padding: 2px 0; overflow: visible; }
-.fc-machine { all: unset; box-sizing: border-box; flex: 1 1 0; min-width: 0; display: grid; grid-template-rows: auto auto 1fr; gap: 6px; padding: 10px 12px; border-radius: var(--radius-md); cursor: pointer;
-  background: rgba(255, 255, 255, .035); border: 1px solid var(--line); border-top: 3px solid #555; transition: background .15s, transform .15s, border-color .15s; }
-.fc-machine[data-led="run"] { border-top-color: #4ade80; } .fc-machine[data-led="idle"] { border-top-color: #38bdf8; }
-.fc-machine[data-led="pause"] { border-top-color: #fbbf24; } .fc-machine[data-led="err"] { border-top-color: #f87171; }
+.fc-machine { all: unset; position: relative; overflow: hidden; box-sizing: border-box; flex: 1 1 0; min-width: 0; display: grid; grid-template-rows: auto auto 1fr; gap: 6px; padding: 11px 12px 10px; border-radius: var(--radius-md); cursor: pointer;
+  background: rgba(255, 255, 255, .035); border: 1px solid var(--line); --fc-c: #555; transition: background .15s, transform .15s, border-color .15s; }
+.fc-machine::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--fc-c); opacity: .9; pointer-events: none; }
+.fc-machine[data-led="run"] { --fc-c: #4ade80; } .fc-machine[data-led="idle"] { --fc-c: #38bdf8; }
+.fc-machine[data-led="pause"] { --fc-c: #fbbf24; } .fc-machine[data-led="err"] { --fc-c: #f87171; }
 .fc-machine:disabled { cursor: default; }
 .fc-machine:not(:disabled):hover { background: var(--glass-hi); transform: translateY(-1px); }
 .fc-machine:focus-visible { outline: 2px solid var(--fire); outline-offset: 2px; }
