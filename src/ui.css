@@ -151,3 +151,34 @@
   border-radius: inherit;
   transition: width .35s var(--ease);
 }
+
+.field-input, .st-sel {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 500 var(--fs-md)/1.4 var(--font);
+  transition: border-color .15s var(--ease), box-shadow .15s var(--ease), background .15s var(--ease);
+}
+textarea.field-input {
+  padding: 9px 12px;
+}
+.field-input:focus, .st-sel:focus {
+  outline: none;
+  border-color: rgba(var(--fire-rgb), .55);
+  box-shadow: 0 0 0 3px rgba(var(--fire-rgb), .15);
+}
+.field-input::placeholder {
+  color: var(--ink-dim);
+}
+.empty-state {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--ink-dim);
+  font-size: var(--fs-md);
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--line);
+  background: var(--surface);
+}
