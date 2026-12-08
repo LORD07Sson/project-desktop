@@ -363,8 +363,8 @@ async function openSettings() {
           <div class="st-learn-grid" id="st-learn-grid"></div>
           <div class="st-group">
             ${row(ICONS.hint, "Подсказки «Впервые в разделе?»", "При первом входе в раздел предложить его разбор — показать или пропустить", sw("s-learn-hints", tourHintsEnabled()), "обучение подсказки")}
+            ${row(ICONS.update, "Начать обучение с нуля", "Снова покажет приветствие и все подсказки", `<button type="button" class="btn" id="s-learn-reset">Сбросить</button>`, "обучение сброс приветствие")}
           </div>
-          <div class="st-learn-foot"><button type="button" class="btn ghost" id="s-learn-reset">Начать обучение с нуля</button><span>снова покажет приветствие и все подсказки</span></div>
         </section>
 
         <section class="st-sec" id="st-av">
@@ -692,10 +692,11 @@ async function openSettings() {
 
   const renderLearn = () => {
     const tours = availableTours();
+    const cards = tours.filter(t => t.id !== "intro");
     const done = tours.filter(t => t.done).length;
     overlay.querySelector("#st-learn-count").textContent = `${done} из ${tours.length}`;
     overlay.querySelector("#st-learn-bar").style.width = `${tours.length ? (done / tours.length) * 100 : 0}%`;
-    overlay.querySelector("#st-learn-grid").innerHTML = tours.map(t => `
+    overlay.querySelector("#st-learn-grid").innerHTML = cards.map(t => `
       <button type="button" class="st-lesson${t.done ? " done" : ""}" data-learn="${t.id}">
         <span class="st-lesson-ic">${t.icon}</span>
         <span class="st-lesson-t"><b>${esc(t.name)}</b><span title="${esc(t.about)}">${esc(t.about)}</span></span>
