@@ -498,7 +498,7 @@ export function openKodikPlayer(link, title) {
   const send = value => frame.contentWindow?.postMessage({ key: "kodik_player_api", value }, "*");
   let lastSave = 0;
   const onMessage = e => {
-    if (e.source !== frame.contentWindow || !e.data || typeof e.data.key !== "string") return;
+    if (e.source !== frame.contentWindow || !/^https:\/\/([a-z0-9-]+\.)?kodikplayer\.com$/i.test(e.origin) || !e.data || typeof e.data.key !== "string") return;
     const { key, value } = e.data;
     if (key === "kodik_player_current_episode" && value) {
       cur.season = value.season; cur.episode = value.episode;

@@ -19,7 +19,12 @@ function setView(view) {
 
 function showEmpty(text) {
   const wrap = document.querySelector("#wrap");
-  wrap.innerHTML = `<div class="pl-empty"><b>Пульс пока пуст</b>${text}</div>`;
+  const box = document.createElement("div");
+  box.className = "pl-empty";
+  const b = document.createElement("b");
+  b.textContent = "Пульс пока пуст";
+  box.append(b, document.createTextNode(String(text || "")));
+  wrap.replaceChildren(box);
 }
 
 window.addEventListener("message", ev => {
