@@ -53,9 +53,10 @@ function cardHtml(b, i) {
   const foot = b.unlocked
     ? `<span class="ac-state">получено</span>`
     : `<span class="ac-state">${b.target ? `${has} / ${b.target}` : "не получено"}</span>${b.target ? `<span class="ac-bar"><i style="width:${pct}%"></i></span>` : ""}`;
+  const tip = `${b.label} — ${RARITY[r]}${b.unlocked ? ", получено" : (b.target ? ` (${has} / ${b.target})` : "")}`;
   return `
     <button type="button" class="ac-card r-${r}${b.unlocked ? " won" : " locked"}${b.is_nearest ? " near" : ""}"
-      data-i="${i}" style="--rot:${tilt}deg" aria-label="${esc(b.label)} — ${RARITY[r]}${b.unlocked ? ", получено" : ""}">
+      data-i="${i}" style="--rot:${tilt}deg" title="${esc(tip)}" aria-label="${esc(tip)}">
       <span class="ac-chip">${cardId(b, i)} • ${b.unlocked ? "ПОЛУЧЕНО" : "В ПРОЦЕССЕ"}</span>
       <span class="ac-stamp">
         <span class="ac-face">

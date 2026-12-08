@@ -40,18 +40,25 @@ export function devPanelHtml(d) {
       </div>
       <div class="dev-bcell">
         <div class="h">Имя в команде</div>
-        <input type="text" id="dev-name-input" class="field-input" maxlength="40" placeholder="Пусто — имя из Telegram">
-        <button id="dev-name-save" class="dev-save-btn">Сохранить</button>
+        <div class="dev-inline-row">
+          <input type="text" id="dev-name-input" class="field-input" maxlength="40" placeholder="Пусто — имя из Telegram">
+          <button id="dev-name-save" class="dev-save-btn">Сохранить</button>
+        </div>
       </div>
       <div class="dev-bcell">
         <div class="h">Цель месяца</div>
-        <input type="number" id="dev-goal-input" class="field-input" min="0" max="500" placeholder="0 — без цели">
-        <button id="dev-goal-save" class="dev-save-btn">Сохранить</button>
+        <div class="dev-inline-row">
+          <input type="number" id="dev-goal-input" class="field-input" min="0" max="500" placeholder="0 — без цели">
+          <button id="dev-goal-save" class="dev-save-btn">Сохранить</button>
+        </div>
       </div>
       <div class="dev-bcell wide">
         <div class="h">Положение баннера</div>
-        <input type="range" id="dev-banner-input" min="0" max="100" value="${Number(d.banner_pos_y ?? 50)}" aria-label="Положение баннера по вертикали">
-        <button id="dev-banner-save" class="dev-save-btn">Сохранить</button>
+        <div class="dev-inline-row">
+          <input type="range" id="dev-banner-input" min="0" max="100" value="${Number(d.banner_pos_y ?? 50)}" aria-label="Положение баннера по вертикали">
+          <span class="dev-range-val" id="dev-banner-val">${Number(d.banner_pos_y ?? 50)}%</span>
+          <button id="dev-banner-save" class="dev-save-btn">Сохранить</button>
+        </div>
       </div>
       <div class="dev-bcell wide" id="dev-overdue" hidden>
         <div class="h">Просроченные серии</div>
@@ -75,8 +82,10 @@ export function devPanelHtml(d) {
       </div>
       <div class="dev-bcell">
         <div class="h">Дата вступления</div>
-        <input type="text" inputmode="numeric" maxlength="10" placeholder="дд.мм.гггг" autocomplete="off" id="dev-joined-input" class="field-input" value="${esc((d.created_at || "").slice(0, 10).split("-").reverse().join("."))}">
-        <button id="dev-joined-save" class="dev-save-btn">Сохранить</button>
+        <div class="dev-inline-row">
+          <input type="text" inputmode="numeric" maxlength="10" placeholder="дд.мм.гггг" autocomplete="off" id="dev-joined-input" class="field-input" value="${esc((d.created_at || "").slice(0, 10).split("-").reverse().join("."))}">
+          <button id="dev-joined-save" class="dev-save-btn">Сохранить</button>
+        </div>
       </div>
       <div class="dev-bcell">
         <div class="h">Выдать награду</div>
@@ -173,6 +182,11 @@ export function wireDevPanel(root, telegramId, onSaved, d) {
     forgetPeopleNames();
   }, "Имя сохранено.", onSaved);
   wireSave(root, "#dev-goal-save", () => apiPost(`/dev/user/${telegramId}/goal`, { goal: Number(root.querySelector("#dev-goal-input").value) || 0 }), "Цель сохранена.", onSaved);
+  const bannerRange = root.querySelector("#dev-banner-input");
+  const bannerVal = root.querySelector("#dev-banner-val");
+  if (bannerRange && bannerVal) {
+    bannerRange.addEventListener("input", () => { bannerVal.textContent = `${bannerRange.value}%`; });
+  }
   wireSave(root, "#dev-banner-save", () => apiPost(`/dev/user/${telegramId}/profile`, { banner_pos_y: Number(root.querySelector("#dev-banner-input").value) }), "Положение сохранено.", onSaved);
   root.querySelectorAll("[data-copy]").forEach(btn => btn.addEventListener("click", async () => {
     const v = btn.dataset.copy;

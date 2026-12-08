@@ -1,7 +1,7 @@
 
 import { apiGet, tabSkeleton, mediaUrl } from "./api.js";
 import { can } from "./state.js";
-import { $, esc } from "./utils.js";
+import { $, esc, plural } from "./utils.js";
 import { avatarHtml, loadAvatars, openUserProfile } from "./profile.js";
 import { openRolesSheet } from "./roles.js";
 import { switchTab } from "./tabs.js";
@@ -54,10 +54,11 @@ function matches(u) {
 function personHtml(u, maxLoad) {
   const roles = rolesOf(u);
   const load = maxLoad ? Math.round((u.assigned / maxLoad) * 100) : 0;
+  const extra = u.current && u.assigned > 1 ? ` +${u.assigned - 1}` : "";
   const work = u.paused_until
     ? `<span class="tm-state paused">в отпуске до ${esc(fmtDay(u.paused_until))}</span>`
     : u.assigned
-      ? `<span class="tm-state busy" title="${esc(u.current || "")}">${u.current ? `на руках: ${esc(u.current)}` : `на руках ${u.assigned}`}</span>`
+      ? `<span class="tm-state busy" title="${esc(u.current ? `${u.current}${u.assigned > 1 ? ` (всего ${u.assigned})` : ""}` : `Серий на руках: ${u.assigned}`)}">${u.current ? `на руках: ${esc(u.current)}${extra}` : `на руках ${u.assigned}`}</span>`
       : `<span class="tm-state free">свободен</span>`;
   const banSrc = u.has_banner ? mediaUrl(`/banner/${encodeURIComponent(u.telegram_id)}`) : "";
   const banPos = Math.min(100, Math.max(0, Number(u.banner_pos_y ?? 50) || 0));
@@ -131,7 +132,7 @@ function teamHtml(d) {
   return `
     <div class="page-header">
       <div>
-        <span class="kd-label">Команда · ${users.length} ${users.length === 1 ? "человек" : "людей"}</span>
+        <span class="kd-label">Команда · ${users.length} ${plural(users.length, "человек", "человека", "человек")}</span>
         <h1>Команда</h1>
       </div>
       <div class="page-header-actions">

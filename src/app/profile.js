@@ -19,6 +19,7 @@ import { openExternal, sendNotification } from "./tauri.js";
 import { markMyReportsSeen } from "./notifications.js";
 import { wireGraffiti } from "./graffiti.js";
 import { imgProxy } from "./title-page.js";
+import { openAwardCollection } from "./award-cards.js";
 import mascotUrl from "../assets/ayaya-club-ayaya.gif";
 
 export function avatarHtml(telegramId, name, size) {
@@ -175,9 +176,12 @@ function tenureProgressHtml(days) {
         <span class="tl-main"><b style="color:${color};">${esc(title)}</b> · ${days} ${pluralDays(days)} в команде</span>
         ${next ? `<span>${left} ${pluralDays(left)} до «${esc(next.label)}»</span>` : `<span>высший ранг</span>`}
       </div>
-      <div class="tenure-track"><i style="width:${pct}%; background:${color};"></i></div>
+      <div class="tenure-track">
+        <i style="width:${pct}%; background:${color};"></i>
+        ${TENURE_STEPS.slice(0, -1).map(st => `<b class="tenure-mark${days >= st.at ? " on" : ""}" style="left:${at(st.at)}%;" title="${esc(st.label)} — ${st.at} ${pluralDays(st.at)}"></b>`).join("")}
+      </div>
       <div class="tenure-ticks">
-        ${TENURE_STEPS.map(st => `<span class="${days >= st.at ? "on" : ""}" style="left:${at(st.at)}%;${days >= st.at ? `color:${st.color};` : ""}">${st.at}</span>`).join("")}
+        ${TENURE_STEPS.map(st => `<span class="${days >= st.at ? "on" : ""}" style="left:${at(st.at)}%;${days >= st.at ? `color:${st.color};` : ""}" title="${esc(st.label)} — ${st.at} ${pluralDays(st.at)}">${st.at}</span>`).join("")}
       </div>
     </div>`;
 }
@@ -303,6 +307,9 @@ function wireProfileCommon(root, telegramId, onReload) {
   });
   const teaser = root.querySelector("#team-teaser");
   if (teaser) teaser.addEventListener("click", openTeamSheet);
+  root.querySelectorAll("[data-open-awards]").forEach(btn => {
+    btn.addEventListener("click", () => openAwardCollection(null, btn.dataset.openAwards || ""));
+  });
   // Voiced titles: the poster swings its characters out like a lighter lid; one open at a time.
   const setVr = (card, open) => {
     const lid = card.querySelector(".pf-vr-lid");
@@ -841,7 +848,7 @@ function myBadgesHtml(d) {
   }).join("");
   return `
     <section class="pf-card">
-      <div class="pf-card-head"><h3>Достижения <span class="n">${won} из ${all.length}</span></h3></div>
+      <div class="pf-card-head"><h3>Достижения <span class="n">${won} из ${all.length}</span></h3><button type="button" class="pf-link" data-open-awards="${d.telegram_id ? esc(String(d.telegram_id)) : ""}">коллекция →</button></div>
       <div class="pf-badges"${d.telegram_id ? ` data-user="${esc(String(d.telegram_id))}"` : ""}${tiles.includes("data-revoke-badge") ? "" : " data-ac-wait"}>${tiles}</div>
     </section>`;
 }

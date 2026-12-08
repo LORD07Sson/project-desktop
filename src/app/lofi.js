@@ -193,9 +193,9 @@ function panelHtml() {
     <div class="lr-list" role="listbox" aria-label="Станции">
       ${STATIONS.map((s, i) => `${s.jp && !STATIONS[i - 1]?.jp ? `<div class="lr-group">日本 · японское</div>` : ""}<button type="button" class="lr-st" data-lr-st="${s.id}" role="option"><b>${esc(s.name)}</b><small>${esc(s.note)}</small></button>`).join("")}
     </div>
-    <label class="lr-row"><span>Громкость</span><input type="range" min="0" max="1" step="0.01" data-lr-vol value="${volume}"></label>
-    <label class="lr-row"><span>🌧 Дождь</span><input type="range" min="0" max="1" step="0.01" data-lr-rain value="${rain}"></label>
-    <label class="lr-row"><span>💿 Винил</span><input type="range" min="0" max="1" step="0.01" data-lr-crackle value="${crackle}"></label>`;
+    <label class="lr-row"><span class="lr-lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>Громкость</span><input type="range" min="0" max="1" step="0.01" data-lr-vol value="${volume}"><output class="lr-val" data-lr-vol-val>${Math.round(volume * 100)}%</output></label>
+    <label class="lr-row"><span class="lr-lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 14a4.5 4.5 0 0 1 .4-9 5.5 5.5 0 0 1 10.6 1.5A3.5 3.5 0 0 1 17 14H6.5Z"/><path d="M9 17.5 8 20M13 17.5 12 20M17 17.5 16 20"/></svg>Дождь</span><input type="range" min="0" max="1" step="0.01" data-lr-rain value="${rain}"><output class="lr-val" data-lr-rain-val>${Math.round(rain * 100)}%</output></label>
+    <label class="lr-row"><span class="lr-lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>Винил</span><input type="range" min="0" max="1" step="0.01" data-lr-crackle value="${crackle}"><output class="lr-val" data-lr-crackle-val>${Math.round(crackle * 100)}%</output></label>`;
 }
 
 function openPanel() {
@@ -205,9 +205,27 @@ function openPanel() {
     panel.dataset.built = "1";
     panel.querySelector("[data-lr-play]").addEventListener("click", toggle);
     panel.querySelectorAll("[data-lr-st]").forEach(b => b.addEventListener("click", () => pick(b.dataset.lrSt)));
-    panel.querySelector("[data-lr-vol]").addEventListener("input", e => { volume = +e.target.value; if (audio) audio.volume = volume; applyAmbience(); save(); });
-    panel.querySelector("[data-lr-rain]").addEventListener("input", e => { rain = +e.target.value; if (rain) ensureAmbience(); applyAmbience(); save(); });
-    panel.querySelector("[data-lr-crackle]").addEventListener("input", e => { crackle = +e.target.value; if (crackle) ensureAmbience(); applyAmbience(); save(); });
+    panel.querySelector("[data-lr-vol]").addEventListener("input", e => {
+      volume = +e.target.value;
+      panel.querySelector("[data-lr-vol-val]").textContent = `${Math.round(volume * 100)}%`;
+      if (audio) audio.volume = volume;
+      applyAmbience();
+      save();
+    });
+    panel.querySelector("[data-lr-rain]").addEventListener("input", e => {
+      rain = +e.target.value;
+      panel.querySelector("[data-lr-rain-val]").textContent = `${Math.round(rain * 100)}%`;
+      if (rain) ensureAmbience();
+      applyAmbience();
+      save();
+    });
+    panel.querySelector("[data-lr-crackle]").addEventListener("input", e => {
+      crackle = +e.target.value;
+      panel.querySelector("[data-lr-crackle-val]").textContent = `${Math.round(crackle * 100)}%`;
+      if (crackle) ensureAmbience();
+      applyAmbience();
+      save();
+    });
   }
   panel.hidden = false;
   $("#lofi-btn").setAttribute("aria-expanded", "true");
