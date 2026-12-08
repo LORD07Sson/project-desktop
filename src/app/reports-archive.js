@@ -31,7 +31,7 @@ export async function mountReportsArchive(root) {
     const skipTitles = new Set(d.skip_titles);
     const windowOn = d.win_from !== null && d.win_to !== null;
 
-    const stat = (n, label, warn) => `<div class="ar-card" style="padding:12px 16px;"><b style="font-size:22px;${warn ? "color:var(--danger,#ff6b6b);" : ""}">${n}</b><div class="ar-meta">${label}</div></div>`;
+    const stat = (n, label, warn) => `<div class="ar-card u-p12-16"><b style="font-size:22px;${warn ? "color:var(--danger,#ff6b6b);" : ""}">${n}</b><div class="ar-meta">${label}</div></div>`;
 
     const statePill = d.enabled
       ? (d.paused ? "на общей паузе" : d.busy ? "сервер занят — жду" : !d.in_window ? "вне окна времени" : d.current ? `переношу ${esc(d.current)}` : "работает")
@@ -67,7 +67,7 @@ export async function mountReportsArchive(root) {
             const t = d.titles.find(x => x.id === id);
             return `<button type="button" class="btn" data-ra-unskip-title="${id}" title="Убрать из исключений">${esc(t ? t.name : `№${id}`)} ✕</button>`;
           }).join("") || `<span class="ar-meta">нет</span>`}
-          <select id="ra-skip-title" class="field-input ar-select" style="max-width:260px;">
+          <select id="ra-skip-title" class="field-input ar-select u-mw260">
             <option value="">+ добавить тайтл…</option>
             ${d.titles.filter(t => !skipTitles.has(t.id)).map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}
           </select>
@@ -116,9 +116,9 @@ export async function mountReportsArchive(root) {
     const chatOpts = sel => `<option value="">— выберите группу —</option>${d.chats.map(c => `<option value="${c.chat_id}"${String(c.chat_id) === String(sel) ? " selected" : ""}>${esc(c.title)}${c.is_forum ? " · с темами" : " · без тем"}</option>`).join("")}`;
     const multi = (field, i, label, hint, chosen, options, noun) => `
       <div class="ar-field"><span class="ar-label">${label} <small class="ar-meta">${hint}</small></span>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        <div class="u-row6-wrap">
           ${chosen.map(v => `<button type="button" class="btn" data-rt-del="${i}:${field}:${esc(String(v))}" title="Убрать условие">${esc((options.find(o => String(o.id) === String(v)) || { name: v }).name)} ✕</button>`).join("") || `<span class="ar-meta">любые</span>`}
-          <select class="field-input ar-select" data-rt-add="${i}:${field}" style="max-width:220px;"><option value="">+ ${noun}…</option>${options.filter(o => !chosen.map(String).includes(String(o.id))).map(o => `<option value="${esc(String(o.id))}">${esc(o.name)}</option>`).join("")}</select>
+          <select class="field-input ar-select u-mw220" data-rt-add="${i}:${field}"><option value="">+ ${noun}…</option>${options.filter(o => !chosen.map(String).includes(String(o.id))).map(o => `<option value="${esc(String(o.id))}">${esc(o.name)}</option>`).join("")}</select>
         </div></div>`;
     const statusOptions = Object.entries(d.status_choices).map(([id, name]) => ({ id, name }));
     const roleOptions = d.roles.map(r => ({ id: r, name: r }));
@@ -156,7 +156,7 @@ export async function mountReportsArchive(root) {
         ${multi("roles", i, "Роль", "кем сделан отчёт (озвучка, звук…)", r.roles || [], roleOptions, "роль")}
         ${multi("authors", i, "Автор", "", r.authors || [], d.users, "автора")}
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px;">
-          <input class="field-input" data-rt-check-id="${i}" placeholder="R-000022" style="max-width:150px;">
+          <input class="field-input u-mw150" data-rt-check-id="${i}" placeholder="R-000022">
           <button class="btn" data-rt-check="${i}" title="Показать, куда этот отчёт уедет сейчас (по сохранённым маршрутам)">Проверить на отчёте</button>
           ${checkResult[r.id] ? `<span class="ar-meta">${checkResult[r.id]}</span>` : ""}
         </div>
@@ -164,8 +164,8 @@ export async function mountReportsArchive(root) {
       <div class="ar-card">
         <h4>Общая группа (по умолчанию) <em>перенесено: ${d.default_count}</em></h4>
         <p class="ar-hint u-m0">${target ? `Сюда едут отчёты, не попавшие ни под один маршрут: <b>${esc(target.title)}</b>, тема на тайтл.` : "Общая группа не задана — отчёты без подходящего маршрута никуда не поедут."} Меняется во вкладке «Настройки».</p>
-        <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
-          <input class="field-input" id="rt-check-default" placeholder="R-000022" style="max-width:150px;">
+        <div class="u-row8-mt8">
+          <input class="field-input u-mw150" id="rt-check-default" placeholder="R-000022">
           <button class="btn" id="rt-check-any">Проверить на отчёте</button>
           ${checkResult.any ? `<span class="ar-meta">${checkResult.any}</span>` : ""}
         </div>

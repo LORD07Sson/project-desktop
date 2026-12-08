@@ -255,7 +255,7 @@ function pickTorrentFile(videos, limit) {
   return new Promise(resolve => {
     const overlay = openSheet(`
       <h2>Какое видео скачать?</h2>
-      <p class="ar-hint" style="margin-top:0;">В раздаче несколько видеофайлов. Сервер скачает выбранный и прикрепит к отчёту (файл не больше 2 ГБ).</p>
+      <p class="ar-hint u-mt0">В раздаче несколько видеофайлов. Сервер скачает выбранный и прикрепит к отчёту (файл не больше 2 ГБ).</p>
       <div class="ar-list" style="max-height:50vh; overflow-y:auto;">${videos.map((f, i) => `
         <label class="ar-row ad-pick"><input type="radio" name="tp" value="${f.i}" ${i === 0 ? "checked" : ""} ${f.size > limit ? "disabled" : ""}>
           <b>${esc(String(f.path).split("/").pop())}</b><span class="ar-meta">${fmtSize(f.size)}${f.size > limit ? " · больше 2 ГБ" : ""}</span></label>`).join("")}</div>

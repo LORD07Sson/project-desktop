@@ -241,7 +241,7 @@ function wireDocsRoutes(box, d, saveAll) {
       ${st.routes.map((r, i) => `
       <div class="ar-result" data-rt="${i}" style="display:grid; gap:8px; margin-bottom:10px;">
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input class="field-input" data-f="name" value="${esc(r.name)}" style="max-width:220px;" title="Название маршрута — только для вас">
+          <input class="field-input u-mw220" data-f="name" value="${esc(r.name)}" title="Название маршрута — только для вас">
           <span class="ar-meta">отправлено <b>${r.sent || 0}</b></span>
           <span class="u-flex1"></span>
           <button class="btn" data-up title="Выше — приоритетнее">↑</button><button class="btn" data-down title="Ниже">↓</button>
@@ -255,7 +255,7 @@ function wireDocsRoutes(box, d, saveAll) {
         </div>
         <div>
           <span class="ar-label">Только эти тайтлы <small>— пусто: любые</small></span>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <div class="u-row6-wrap">
             ${r.titles.map(id => `<button type="button" class="btn" data-untitle="${id}">${esc(titleName(id))} ✕</button>`).join("")}
             <select class="field-input ar-select" data-addtitle style="max-width:240px;"><option value="">+ тайтл…</option>${d.titles.filter(t => !r.titles.includes(t.id)).map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select>
           </div>
@@ -372,7 +372,7 @@ async function mountDocs(root) {
           <span class="ar-meta">Отправлено <b>${d.done}</b></span>
           ${d.dup ? `<span class="ar-meta">дублей пропущено <b>${d.dup}</b></span>` : ""}
           ${d.skipped ? `<span class="ar-meta">по правилам пропущено <b>${d.skipped}</b></span>` : ""}
-          ${d.failed ? `<span class="ar-meta" style="color:#ff8f8f;">ошибок <b>${d.failed}</b></span>` : ""}
+          ${d.failed ? `<span class="ar-meta u-err">ошибок <b>${d.failed}</b></span>` : ""}
           <span class="ar-meta">освобождено на диске сервера <b>${fmtBytes(d.freed_bytes)}</b></span>
         </div>
       </div>
@@ -383,7 +383,7 @@ async function mountDocs(root) {
         ${d.rules.map(r => `
         <div class="bcn-feature" data-dc-rule="${r.cat}" style="gap:10px; align-items:center;">
           <span class="u-flex1">${CAT_ICON[r.cat] || ""} ${esc(r.label)}</span>
-          <input class="field-input" type="number" min="0" step="1" value="${r.max_mb}" data-dc-max style="max-width:90px;" title="Максимум, МБ">
+          <input class="field-input u-mw90" type="number" min="0" step="1" value="${r.max_mb}" data-dc-max title="Максимум, МБ">
           <span class="ar-meta">МБ</span>
           <label class="ar-switch sm"><input type="checkbox" data-dc-on ${r.on ? "checked" : ""}><i></i></label>
         </div>`).join("")}
@@ -398,7 +398,7 @@ async function mountDocs(root) {
           <label class="u-grid-4"><span class="ar-label u-m0">Файлов за проход (раз в минуту)</span>
             <input class="field-input u-mw110" type="number" min="1" max="50" id="dc-batch" value="${d.batch}"></label>
           <label class="u-grid-4"><span class="ar-label u-m0">Окно работы по Москве (например 02:00-08:00; пусто — всегда)</span>
-            <input class="field-input" id="dc-window" value="${esc(d.window)}" placeholder="круглосуточно" style="max-width:180px;"></label>
+            <input class="field-input u-mw180" id="dc-window" value="${esc(d.window)}" placeholder="круглосуточно"></label>
           <button class="btn" id="dc-feed-save">Сохранить</button>
         </div>
         ${d.window && !d.in_window ? `<p class="ar-hint" style="margin:8px 0 0;">Сейчас вне окна — бот ждёт.</p>` : ""}
@@ -440,7 +440,7 @@ async function mountDocs(root) {
         <h4>Журнал</h4>
         ${d.recent.length ? `<div class="ar-list">${d.recent.map(r => `
           <div class="ar-row"><b>${esc(r.public_id || "")} · ${esc(r.name || r.type || "файл")}</b>
-            <span class="ar-meta"${r.state === "failed" ? ' style="color:#ff8f8f;"' : ""}>${esc(STATE[r.state] || r.state)}${r.error && r.state !== "dup" ? ` — ${esc(r.error)}` : ""}</span>
+            <span class="ar-meta u-err"${r.state === "failed" ? ' ' : ""}>${esc(STATE[r.state] || r.state)}${r.error && r.state !== "dup" ? ` — ${esc(r.error)}` : ""}</span>
             ${r.state === "skipped" ? `<button class="btn" data-dc-restore="${r.file}">Вернуть</button>` : ""}</div>`).join("")}</div>` : `<p class="ar-hint">Пока ничего не отправлено.</p>`}
       </div>
     </div>`;

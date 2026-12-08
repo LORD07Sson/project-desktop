@@ -1797,7 +1797,7 @@ async function renderUtilities(el) {
           <input type="text" class="lt-input" id="lt-ddm-appid" placeholder="AppID"><input type="text" class="lt-input" id="lt-ddm-depot" placeholder="DepotID">
         </div>
         <div class="lt-tool-form"><button class="lt-btn" id="lt-ddm-install">Установить/Обновить</button><button class="lt-btn lt-btn-primary" id="lt-ddm-run">Скачать</button></div>
-        <pre id="lt-ddm-out" class="lt-muted" style="font-size:.75rem;max-height:200px;overflow:auto;margin-top:8px"></pre>
+        <pre id="lt-ddm-out" class="lt-muted u-logbox"></pre>
       </div>
       <div class="lt-tool-card"><h3>🔑 Hubcap</h3><p class="lt-muted">Альтернативный источник манифестов</p>
         <div class="lt-tool-form"><input type="text" class="lt-input" id="lt-hubcap-key" placeholder="API-ключ"><button class="lt-btn" id="lt-hubcap-save">Сохранить</button></div>
@@ -1830,7 +1830,7 @@ async function renderUtilities(el) {
           <button class="lt-btn" id="lt-steamless-install-btn">Установить / Обновить</button>
           <button class="lt-btn lt-btn-primary" id="lt-steamless-run-btn">Снять DRM</button>
         </div>
-        <pre id="lt-steamless-out" class="lt-muted" style="font-size:.75rem;max-height:200px;overflow:auto;margin-top:8px"></pre>
+        <pre id="lt-steamless-out" class="lt-muted u-logbox"></pre>
       </div>
       <div class="lt-tool-card"><h3>🧩 SteamAutoCrack</h3><p class="lt-muted">Эмулятор Steam API (Goldberg) для запуска без Steam. Скачивается с GitHub в папку приложения.</p>
         <div id="lt-sac-status" class="lt-muted">—</div>
@@ -2423,7 +2423,7 @@ async function renderSettings(el) {
 
     <div class="lt-section"><h3>CEF интеграция</h3>
     <p class="lt-muted">Подключение к отладочному порту Steam-клиента (8080) для инъекции в магазин.</p>
-    <div style="display:flex;gap:8px;margin-top:8px">
+    <div class="u-flex8-mt8">
       <button class="lt-btn lt-btn-sm" id="lt-cef-check">Проверить CEF</button>
       <button class="lt-btn lt-btn-sm" id="lt-cef-dismiss">Сбросить загруженные</button>
     </div>
@@ -2443,7 +2443,7 @@ async function renderSettings(el) {
     <p class="lt-muted">Конфигурация OpenSteamTool / BetterSteamTools. Секции: [manifest], [stats], [inject], [lua], [donate], [remote], [log].</p>
     <textarea id="lt-ost-editor" class="lt-input" style="width:100%;min-height:200px;font-family:monospace;font-size:.8rem;resize:vertical" placeholder="Загружаю…"></textarea>
     <div class="lt-ost-status" id="lt-ost-status"></div>
-    <div style="display:flex;gap:8px;margin-top:8px">
+    <div class="u-flex8-mt8">
       <button class="lt-btn lt-btn-sm" id="lt-ost-reload">Перечитать</button>
       <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-ost-save">Сохранить</button>
       <button class="lt-btn lt-btn-sm" id="lt-ost-undo" hidden>Откатить к прошлой версии</button>
@@ -3229,7 +3229,7 @@ function promptName(title, value = "") {
   return new Promise(resolve => {
   const ov = document.createElement("div");
   ov.className = "lt-confirm-overlay";
-  ov.innerHTML = `<div class="lt-confirm-box"><p>${esc(title)}</p><input type="text" class="lt-input" value="${esc(value)}" style="width:100%"><div class="lt-confirm-actions"><button class="lt-btn lt-btn-primary">OK</button><button class="lt-btn">Отмена</button></div></div>`;
+  ov.innerHTML = `<div class="lt-confirm-box"><p>${esc(title)}</p><input type="text" class="lt-input u-w100p" value="${esc(value)}"><div class="lt-confirm-actions"><button class="lt-btn lt-btn-primary">OK</button><button class="lt-btn">Отмена</button></div></div>`;
   document.body.appendChild(ov);
   const inp = ov.querySelector("input"); inp.focus(); inp.select();
   const done = v => { ov.remove(); resolve(v); };

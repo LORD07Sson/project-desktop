@@ -210,7 +210,7 @@ export async function mountAntivirus(root) {
           <b class="u-flex1-200">${esc(d.title)}</b>
           <span class="bc-hint u-m0">${esc(KIND_LABEL[d.kind] || d.kind)}${d.pid ? ` · PID ${d.pid}` : ""}</span>
         </div>
-        <div class="bc-hint" style="margin:4px 0 0;">${esc(d.detail)}</div>
+        <div class="bc-hint u-mt4">${esc(d.detail)}</div>
         ${d.path ? `<div class="av-path">${esc(d.path)}</div>` : ""}
         <div class="u-row-wrap-8">${actions.join("")}</div>
       </div>`;
@@ -258,7 +258,7 @@ export async function mountAntivirus(root) {
           <div class="u-mt8"><button class="btn primary" id="av-rescan-admin">Проверить с правами администратора</button></div></div>` : ""}
         ${report.coverage && report.coverage.elevated ? `<div class="bc-hint u-mb8">Проверка выполнена <b>с правами администратора</b>.${report.coverage.denied_dirs ? ` Всё равно закрыто: ${report.coverage.denied_dirs} папок (служебные каталоги, защищённые самой системой) — для них запустите проверку Защитником Windows (он работает от имени системы).` : ""}</div>` : ""}
         ${report.coverage ? `<details class="av-cover"><summary>Что именно проверено</summary>
-          <div class="bc-hint" style="margin:6px 0;">Просмотрено файлов: <b>${(report.coverage.total_files || report.coverage.files).toLocaleString("ru-RU")}</b>, из них проверено по базе: <b>${report.coverage.files.toLocaleString("ru-RU")}</b>.
+          <div class="bc-hint u-my6">Просмотрено файлов: <b>${(report.coverage.total_files || report.coverage.files).toLocaleString("ru-RU")}</b>, из них проверено по базе: <b>${report.coverage.files.toLocaleString("ru-RU")}</b>.
             Процессов: <b>${report.coverage.processes}</b> · папок: <b>${report.coverage.folders.toLocaleString("ru-RU")}</b>.<br>
             Не проверялось: файлов других типов (картинки, видео, текст, данные программ) — <b>${(report.coverage.skipped_type || 0).toLocaleString("ru-RU")}</b>${report.coverage.all_files ? "" : " — вредоносный код они сами не запускают; чтобы проверить и их, включите «Все файлы» (дольше)"}; файлов больше 300 МБ — ${report.coverage.skipped_large} (только по имени); папок без доступа — ${report.coverage.denied_dirs}.<br>
             Типы файлов: ${report.coverage.types.map(t => `.${esc(t)}`).join(" ")}. Проверяются также запущенные процессы, сетевые соединения, автозапуск и исключения Защитника.</div>
@@ -311,7 +311,7 @@ export async function mountAntivirus(root) {
           const [sevText, sevColor] = a.severity === "critical" ? ["Критично", "var(--s-stop)"] : (SEV[a.severity] || SEV.low);
           return `<div class="bc-chat av-row">
             <div class="u-row-base"><span class="av-sev" style="--c:${sevColor}">${sevText}</span><b class="u-flex1-200">${esc(a.title)}</b><span class="bc-hint u-m0">${fmtDate(a.at)}${a.pid ? ` · PID ${a.pid}` : ""}</span></div>
-            <div class="bc-hint" style="margin:4px 0 0;">${esc(a.detail)}</div>
+            <div class="bc-hint u-mt4">${esc(a.detail)}</div>
             ${a.path ? `<div class="av-path">${esc(a.path)}</div>` : ""}
             <div class="u-row-wrap-8">
               ${a.pid ? `<button class="btn danger" data-bh="kill" data-i="${i}">Завершить процесс</button>` : ""}
@@ -320,7 +320,7 @@ export async function mountAntivirus(root) {
               <button class="btn" data-bh="dismiss" data-i="${i}">Скрыть</button>
             </div></div>`;
         }).join("") : `<div class="av-clean u-mt10">Подозрительного поведения не замечено</div>`}
-        ${st && st.trusted && st.trusted.length ? `<h4 style="margin:16px 0 6px;">Доверенные</h4>` + st.trusted.map(t => `<div class="bc-chat av-row u-row"><span class="av-path" style="flex:1; margin:0;">${esc(t)}</span><button class="btn" data-bh-untrust="${esc(t)}">Убрать</button></div>`).join("") : ""}`;
+        ${st && st.trusted && st.trusted.length ? `<h4 style="margin:16px 0 6px;">Доверенные</h4>` + st.trusted.map(t => `<div class="bc-chat av-row u-row"><span class="av-path u-flex1-m0">${esc(t)}</span><button class="btn" data-bh-untrust="${esc(t)}">Убрать</button></div>`).join("") : ""}`;
       host.querySelector("#bh-on").addEventListener("change", async e => { await call("bh_set_enabled", { enabled: e.target.checked }); setTimeout(paintBody, 400); });
       host.querySelector("#bh-clear")?.addEventListener("click", async () => { await call("bh_dismiss", { id: null }); paintBody(); });
       host.querySelectorAll("[data-bh-untrust]").forEach(b => b.addEventListener("click", async () => { await call("bh_untrust", { value: b.dataset.bhUntrust }); paintBody(); }));
@@ -340,7 +340,7 @@ ${a.path}`)) return; await call("av_quarantine", { path: a.path, pid: a.pid || n
       const ex = await call("av_exclusions").catch(() => ({ paths: [], hashes: [] }));
       const all = [...ex.paths.map(v => ["Путь", v]), ...ex.hashes.map(v => ["Хеш", v])];
       host.innerHTML = all.length ? `<p class="bc-hint">Из исключений проверка файлы не считает угрозой. Уберите запись, чтобы они снова проверялись.</p>` + all.map(([k, v]) => `
-        <div class="bc-chat av-row u-row"><span class="bc-hint" style="margin:0; width:44px;">${k}</span><span class="av-path" style="flex:1; margin:0;">${esc(v)}</span><button class="btn" data-ex="${esc(v)}">Убрать</button></div>`).join("") : `<div class="no-assignee">Исключений нет.</div>`;
+        <div class="bc-chat av-row u-row"><span class="bc-hint" style="margin:0; width:44px;">${k}</span><span class="av-path u-flex1-m0">${esc(v)}</span><button class="btn" data-ex="${esc(v)}">Убрать</button></div>`).join("") : `<div class="no-assignee">Исключений нет.</div>`;
       host.querySelectorAll("[data-ex]").forEach(b => b.addEventListener("click", async () => { await call("av_exclusion_remove", { value: b.dataset.ex }); paintBody(); }));
     }
   }
@@ -355,8 +355,8 @@ ${a.path}`)) return; await call("av_quarantine", { path: a.path, pid: a.pid || n
         <button type="button" class="seg-btn" data-av-mode="custom" title="Выбрать папку">Папка…</button>
       </div>
       <button class="btn danger" id="av-stop" hidden>Остановить</button>
-      <label class="bc-feature" style="margin:0 0 0 6px;" title="По умолчанию проверяются программы, скрипты, документы с макросами, архивы и ярлыки. Со всеми файлами проверка идёт заметно дольше."><input type="checkbox" id="av-allfiles"><span>Все файлы</span></label>
-      <label class="bc-feature" style="margin:0 0 0 6px;" title="Откроет папки, закрытые обычному пользователю: чужие профили, служебные каталоги системы. Windows спросит подтверждение (UAC)."><input type="checkbox" id="av-admin"><span>С правами администратора</span></label>
+      <label class="bc-feature u-ml6" title="По умолчанию проверяются программы, скрипты, документы с макросами, архивы и ярлыки. Со всеми файлами проверка идёт заметно дольше."><input type="checkbox" id="av-allfiles"><span>Все файлы</span></label>
+      <label class="bc-feature u-ml6" title="Откроет папки, закрытые обычному пользователю: чужие профили, служебные каталоги системы. Windows спросит подтверждение (UAC)."><input type="checkbox" id="av-admin"><span>С правами администратора</span></label>
     </div>
     <div id="av-progress" class="av-progress" hidden><div class="av-bar"><i></i></div><div id="av-prog-text" class="bc-hint u-mt6"></div></div>
     <h4 class="av-h">Защита</h4>

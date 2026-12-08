@@ -274,7 +274,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
     const charRows = (d.characters || []).map(c => `
       <div class="mini-row" data-char="${c.id}">
         <span class="name">${esc(c.name)}${c.original_va_name ? ` <span class="meta" style="color:var(--ink-dim); font-size:11px;">(ориг. ${esc(c.original_va_name)})</span>` : ""}</span>
-        <select class="field-input people-pick" data-char-voice="${c.id}" style="max-width:180px;">${userOptionsHtml(assignable, c.voiced_by ? c.voiced_by.telegram_id : null)}</select>
+        <select class="field-input people-pick u-mw180" data-char-voice="${c.id}">${userOptionsHtml(assignable, c.voiced_by ? c.voiced_by.telegram_id : null)}</select>
         ${voiceSlotHtml(c.voiced_by ? c.voiced_by.telegram_id : "", { mini: true })}
         <button class="icon-btn" data-char-listen="${c.id}" title="Выбрать, прослушав голоса">🎧</button>
         <button class="icon-btn" data-char-delete="${c.id}" title="Удалить персонажа">✕</button>
@@ -322,7 +322,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
         ${d.characters.length ? `<div class="add-row" style="margin-top:8px; flex-wrap:wrap;">
           <button class="btn" id="char-import-ass" title="Взять пары «персонаж — даббер» из поля Actor и назначить дабберов">⤓ Импорт актёров из .ass</button>
           <button class="btn" id="char-mark-ass" title="Проставить дабберов в поле Actor каждой реплики и сохранить копию файла">✎ Разметить .ass дабберами</button>
-          <button class="btn ghost" id="char-delete-all" style="margin-left:auto;">Удалить всех персонажей</button>
+          <button class="btn ghost u-mla" id="char-delete-all">Удалить всех персонажей</button>
         </div>` : ""}
       </div>
 

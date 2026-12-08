@@ -22,7 +22,7 @@ export async function mountLuaCache(root) {
   const render = () => {
     const effective = d.target || d.docs_target;
     const fallback = d.chats.find(c => String(c.chat_id) === String(d.docs_target));
-    const stat = (n, label) => `<div class="ar-card" style="padding:12px 16px;"><b style="font-size:22px;">${n}</b><div class="ar-meta">${label}</div></div>`;
+    const stat = (n, label) => `<div class="ar-card u-p12-16"><b style="font-size:22px;">${n}</b><div class="ar-meta">${label}</div></div>`;
     root.innerHTML = `
       <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px;">
         ${stat(d.stats.entries, "файлов в кэше")}${stat(mb(d.stats.bytes), "объём")}${stat(d.stats.hits, "загрузок из кэша")}
@@ -38,16 +38,16 @@ export async function mountLuaCache(root) {
         </select>
         <label class="ar-meta" style="display:block; margin-top:10px;">Копия свежая, дней (старше — качается заново с lua.tools; если файл не изменился, в Telegram заново не заливается)</label>
         <div style="display:flex; gap:8px; align-items:center;">
-          <input id="lc-ttl" class="field-input" type="number" min="1" max="365" step="1" value="${d.ttl_days}" style="max-width:90px;">
+          <input id="lc-ttl" class="field-input u-mw90" type="number" min="1" max="365" step="1" value="${d.ttl_days}">
           <button class="btn" id="lc-ttl-save">Сохранить</button>
-          <button class="btn" id="lc-refresh" style="margin-left:auto;">Обновить</button>
+          <button class="btn u-mla" id="lc-refresh">Обновить</button>
         </div>
       </div>
       <div class="ar-card u-mt12">
         <div class="ar-card-head"><h4>Файлы</h4></div>
         ${d.items.length ? d.items.map(i => `
           <div class="ar-row" style="display:flex; gap:10px; align-items:center; justify-content:space-between; padding:6px 0; border-top:1px solid var(--line,rgba(127,127,127,.15));">
-            <div style="min-width:0;">
+            <div class="u-minw0">
               <div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(i.label || i.name)}</div>
               <div class="ar-meta">${esc(i.name)} · ${mb(i.size)}${i.buildid ? ` · сборка Steam ${esc(i.buildid)}` : ""} · сверено ${when(i.checked_at)} · из кэша ${i.hits}× · ${i.fresh ? "свежий" : '<span style="color:var(--warn,#e0a030);">устарел</span>'}</div>
             </div>

@@ -17,7 +17,7 @@ function peopleHtml(data, targetTelegramId = null) {
     .filter(person => filterRole === null || (filterRole === "" ? rolesOf(person).length === 0 : rolesOf(person).includes(filterRole)))
     .filter(person => !search || `${person.name} ${person.username || ""} ${rolesOf(person).join(" ")}`.toLowerCase().includes(search))
     .sort((a, b) => (rolesOf(a).length ? 0 : 1) - (rolesOf(b).length ? 0 : 1) || a.name.localeCompare(b.name, "ru"));
-  if (!people.length) return `<div class="no-assignee" style="padding:12px;">Никого</div>`;
+  if (!people.length) return `<div class="no-assignee u-p12">Никого</div>`;
   return people.map(person => {
     const active = new Set(rolesOf(person));
     return `

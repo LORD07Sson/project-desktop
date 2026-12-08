@@ -44,14 +44,14 @@ export function watermarkSectionHtml(titleId, wm) {
     <div class="no-assignee">Перетащите знак мышью или кликните в нужную точку. Колесо мыши приближает (как лупа), приблизенный кадр двигается полосами прокрутки или средней кнопкой мыши. Стрелки на клавиатуре двигают знак на 1%, с Shift — на 5%.</div>
   </div>` : ""}
   <div class="add-row u-align-10">
-    <span class="meta" style="min-width:90px;">Прозрачность</span>
+    <span class="meta u-minw90">Прозрачность</span>
     <input class="u-flex1" id="wm-opacity" type="range" min="5" max="100" step="5" value="${wm.opacity}">
-    <b id="wm-opacity-val" style="min-width:44px; text-align:right;">${wm.opacity}%</b>
+    <b class="u-minw44-r" id="wm-opacity-val">${wm.opacity}%</b>
   </div>
   <div class="add-row u-align-10">
-    <span class="meta" style="min-width:90px;">Размер</span>
+    <span class="meta u-minw90">Размер</span>
     <input class="u-flex1" id="wm-scale" type="range" min="1" max="100" step="1" value="${wm.scale}">
-    <b id="wm-scale-val" style="min-width:44px; text-align:right;">${wm.scale}%</b>
+    <b class="u-minw44-r" id="wm-scale-val">${wm.scale}%</b>
   </div>
   <div class="no-assignee">Размер — доля ширины видео. Настройки сохраняются кнопкой ниже.</div>
   <div class="add-row"><button class="btn primary" id="wm-save"${wm.has ? "" : " disabled"}>Сохранить настройки знака</button></div>

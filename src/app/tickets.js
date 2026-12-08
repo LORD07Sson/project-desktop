@@ -103,7 +103,7 @@ export async function openTicketsSheet(initialId) {
   function renderList() {
     listEl.innerHTML = list.length
       ? list.map(t => listItemHtml(t, activeId)).join("")
-      : `<div class="no-assignee" style="padding:12px;">Пусто</div>`;
+      : `<div class="no-assignee u-p12">Пусто</div>`;
     listEl.querySelectorAll("[data-tk]").forEach(b => b.addEventListener("click", () => openThread(Number(b.dataset.tk))));
   }
 

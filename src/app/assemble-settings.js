@@ -89,7 +89,7 @@ export async function mountAssembleSettings(root) {
                 <select class="field-input" id="as-arate">${ARATES.map(([v, l]) => opt(v, l, p.arate)).join("")}</select>
                 <select class="field-input" id="as-achannels">${ACHANNELS.map(([v, l]) => opt(v, l, p.achannels)).join("")}</select>
               </div>
-              <label class="ar-hint" style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+              <label class="ar-hint u-row8-mt8">
                 <input type="checkbox" id="as-loudnorm" ${p.loudnorm ? "checked" : ""}> Выровнять громкость (−16 LUFS, как у стримингов)
               </label>
             </div>
