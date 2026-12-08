@@ -19,7 +19,7 @@ import { openExternal, sendNotification } from "./tauri.js";
 import { markMyReportsSeen } from "./notifications.js";
 import { wireGraffiti } from "./graffiti.js";
 import { imgProxy } from "./title-page.js";
-import { openAwardCollection } from "./award-cards.js";
+import { openAwardCollection, badgeIconHtml } from "./award-cards.js";
 import mascotUrl from "../assets/ayaya-club-ayaya.gif";
 
 export function avatarHtml(telegramId, name, size) {
@@ -840,7 +840,7 @@ function myBadgesHtml(d) {
     const pct = b.target ? Math.round((has / b.target) * 100) : 0;
     return `
       <div class="pf-badge${b.unlocked ? " won" : ""} r-${esc(b.rarity || "common")}" title="${esc(b.label)}">
-        <span class="ic">${esc(b.icon)}</span>
+        <span class="ic">${badgeIconHtml(b)}</span>
         <span class="lb">${esc(b.label)}</span>
         ${b.unlocked ? `<span class="pr">получено</span>` : `<span class="pr">${b.target ? `${has} / ${b.target}` : "нет данных"}</span><span class="tr"><i style="width:${pct}%;"></i></span>`}
         ${b.unlocked && b.custom && devModeActive() ? `<button class="icon-btn badge-revoke" data-revoke-badge="${b.id}" title="Отозвать награду">✕</button>` : ""}

@@ -25,6 +25,33 @@ const ART_BY_LABEL = {
   "250 исправлено": "dev-fixes-250",
   "10 критических": "dev-critical-10",
 };
+const ICON_BY_SLUG = {
+  "first-report": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M9 14l2 2 4-4"/>',
+  "zero-overdue": '<path d="M12 3l7 3v5c0 5-3.2 8.5-7 10-3.8-1.5-7-5-7-10V6l7-3Z"/><path d="M9 12.2l2 2 4-4.2"/>',
+  "clean-month": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M9 15l2 2 4-4"/>',
+  "on-time-90": '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+  "closed-10": '<circle cx="12" cy="9" r="5"/><path d="M8.5 13.5 7 21l5-2.5L17 21l-1.5-7.5"/>',
+  "closed-50": '<path d="M8 4h8v5a4 4 0 0 1-8 0V4Z"/><path d="M8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 13v4M8 20h8M10 17h4"/>',
+  "best-week": '<path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18Z"/>',
+  "first-prep": '<path d="M12 19l7-7 3 3-7 7-3-3Z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5Z"/><path d="M2 2l7.6 7.6"/><circle cx="11" cy="11" r="1.5"/>',
+  "subs-10": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h4M13 12h4M7 15h6M15 15h2"/>',
+  "conductor": '<path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/>',
+  "series-25": '<path d="M4 11v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8H4Z"/><path d="M4 11V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4M8 5l2 6M14 5l2 6"/>',
+  "dev-first-commit": '<circle cx="12" cy="12" r="3.5"/><path d="M12 3v5.5M12 15.5V21"/>',
+  "dev-commits-100": '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 8.5c0 4-3.5 5-12 5"/>',
+  "dev-commits-1000": '<path d="M12 3l7 6-7 12L5 9l7-6Z"/><path d="M5 9h14M12 3l-2.5 6L12 21l2.5-12L12 3Z"/>',
+  "dev-fixes-50": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.1-3.1a5.5 5.5 0 0 1-7.4 7.4l-6.3 6.3a2.1 2.1 0 0 1-3-3l6.3-6.3a5.5 5.5 0 0 1 7.4-7.4l-3.1 3.1Z"/>',
+  "dev-fixes-250": '<path d="M12 3l7 3v5c0 5-3.2 8.5-7 10-3.8-1.5-7-5-7-10V6l7-3Z"/><path d="M12 8v5M12 16h.01"/>',
+  "dev-critical-10": '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8Z"/>',
+};
+const DEFAULT_ICON = '<path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>';
+export function badgeIconHtml(b) {
+  const slug = ART_BY_LABEL[b?.label];
+  const path = slug && ICON_BY_SLUG[slug];
+  if (path) return `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+  if (b?.icon && b?.custom) return esc(b.icon);
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${DEFAULT_ICON}</svg>`;
+}
 const artFor = (b, hi) => art(ART_BY_LABEL[b.label] || "custom", hi) || (b.dev ? "" : art("custom", hi));
 
 const RARITY = {
@@ -62,7 +89,7 @@ function cardHtml(b, i) {
         <span class="ac-face">
           ${artFor(b) ? `<span class="ac-field"><img class="ac-char" src="${artFor(b)}" data-hi="${artFor(b, true)}" alt="" draggable="false" loading="lazy"></span>` : ""}
           <span class="ac-top"><span class="ac-rar">${RARITY[r]}</span><span class="ac-no">${String(i + 1).padStart(3, "0")}</span></span>
-          <span class="ac-art${artFor(b) ? " has-char" : ""}"><span class="ac-ic">${esc(b.icon || "★")}</span></span>
+          <span class="ac-art${artFor(b) ? " has-char" : ""}"><span class="ac-ic">${badgeIconHtml(b)}</span></span>
           <span class="ac-lb">${esc(b.label)}</span>
           <span class="ac-foot">${foot}</span>
           <span class="ac-glit" aria-hidden="true"></span>
