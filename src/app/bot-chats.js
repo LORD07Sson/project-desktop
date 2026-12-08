@@ -19,7 +19,7 @@ function chatHtml(c, features) {
         <label class="bcn-feature"><span>${esc(f.label)}</span><span class="ar-switch sm"><input type="checkbox" data-feature="${f.key}" ${c.features[f.key] ? "checked" : ""}><i></i></span></label>`).join("")}
       </div>
       <div class="bcn-mention">
-        <label class="bcn-feature"><span>📣 Упоминания по расписанию — сюда</span><span class="ar-switch sm"><input type="radio" name="bc-mention" data-mention ${c.mention ? "checked" : ""}><i></i></span></label>
+        <label class="bcn-feature"><span class="au-cat-lbl"><svg class="au-cat-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg><span>Упоминания по расписанию — сюда</span></span><span class="ar-switch sm"><input type="radio" name="bc-mention" data-mention ${c.mention ? "checked" : ""}><i></i></span></label>
         ${c.mention && c.is_forum ? `<label class="bcn-thread">Тема №<input class="field-input" type="number" min="0" data-thread value="${c.mention_thread_id || ""}" placeholder="общая"></label>` : ""}
       </div>`}
     </div>`;

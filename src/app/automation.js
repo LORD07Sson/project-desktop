@@ -72,17 +72,17 @@ async function mountOverview(root, go) {
   const state = (on, paused) => (!on ? ["выключен", "off"] : paused ? ["на паузе", "warn"] : ["работает", "ok"]);
   const card = (tab, title, st, lines) => {
     const [label, cls] = st;
-    return `<button type="button" class="ar-card" data-au-go="${tab}" style="text-align:left; cursor:pointer; display:grid; gap:6px;">
-      <div class="ar-card-head"><h4>${title}</h4><span class="bcn-badge ${cls === "ok" ? "work" : cls === "warn" ? "" : "gone"}">${label}</span></div>
-      ${lines.map(l => `<span class="ar-hint u-m0">${l}</span>`).join("")}
+    return `<button type="button" class="ar-card au-ov-card" data-au-go="${tab}">
+      <div class="ar-card-head"><h4>${title}</h4><span class="bcn-badge ${cls === "ok" ? "work" : cls === "warn" ? "warn" : "gone"}">${label}</span></div>
+      <div class="au-ov-lines">${lines.map(l => `<span class="ar-hint u-m0">${l}</span>`).join("")}</div>
     </button>`;
   };
   root.innerHTML = `
     <div class="ar u-grid-14">
-      ${d.problems.length ? `<div class="ar-card" style="border-color:rgba(255,120,90,.5);"><div class="ar-card-head"><h4>Нужно внимание · ${d.problems.length}</h4></div>
-        ${d.problems.map(p => `<div class="ar-row" style="display:flex; justify-content:space-between; gap:12px; align-items:center;"><span>${esc(p.text)}</span><button type="button" class="btn" data-au-go="${p.tab}">Открыть</button></div>`).join("")}</div>`
-        : `<div class="ar-card"><div class="ar-card-head"><h4>Всё в порядке</h4></div><p class="ar-hint u-m0">Ошибок и зависших очередей нет. Свободно на диске сервера: ${(d.disk_free / 1024 ** 3).toFixed(1)} ГБ.</p></div>`}
-      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px;">
+      ${d.problems.length ? `<div class="ar-card au-ov-warn"><div class="ar-card-head"><h4>Нужно внимание <em>${d.problems.length}</em></h4></div>
+        <div class="au-ov-probs">${d.problems.map(p => `<div class="ar-row"><span>${esc(p.text)}</span><button type="button" class="btn" data-au-go="${p.tab}">Открыть →</button></div>`).join("")}</div></div>`
+        : `<div class="ar-card au-ov-ok"><div class="ar-card-head"><h4><i class="au-ok-dot"></i>Всё в порядке</h4><span class="ar-meta">Свободно на диске: <b>${(d.disk_free / 1024 ** 3).toFixed(1)} ГБ</b></span></div><p class="ar-hint u-m0">Ошибок и зависших очередей нет.</p></div>`}
+      <div class="au-ov-grid">
         ${card("archive", "Архив серий", state(d.archive.enabled, d.archive.paused), [`В очереди: ${d.archive.queue}${d.archive.held ? ` · ждут решения: ${d.archive.held}` : ""}`, `Лимит заливки: ${lim(d.archive.limit)}`])}
         ${card("reports", "Архив отчётов", state(d.reports.enabled, d.reports.paused), [`В очереди: ${d.reports.queue} · перенесено: ${d.reports.done}`, d.reports.failed ? `Ошибок: ${d.reports.failed}` : "Ошибок нет"])}
         ${card("docs", "Архив документов", state(d.docs.enabled, d.docs.paused), [`В очереди: ${d.docs.queue} · отправлено: ${d.docs.done}`, d.docs.failed ? `Ошибок: ${d.docs.failed}` : "Ошибок нет"])}
@@ -114,13 +114,13 @@ async function mountLogs(root) {
         </div>
       </div>
       <div class="ar-card">
-        <div class="ar-card-head"><h4>Все логи${total ? ` · ${fmtBytes(total)} на диске` : ""}</h4>
+        <div class="ar-card-head"><h4>Все логи${total ? ` <em>${fmtBytes(total)}</em>` : ""}</h4>
           <button type="button" class="btn" data-lg-clean="all">Очистить всё (по сроку)</button></div>
-        <div style="display:grid; gap:10px; margin-top:8px;">
+        <div class="au-list">
           ${d.sources.map(x => `
-          <div class="ar-row" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-            <div class="u-flex1-200"><b>${esc(x.title)}</b><div class="ar-hint" style="margin:2px 0 0;">${esc(x.sub)}</div></div>
-            <span class="ar-meta">${x.bytes != null ? fmtBytes(x.bytes) : `${Number(x.rows).toLocaleString("ru-RU")} записей`}</span>
+          <div class="ar-row au-log-row">
+            <div class="u-flex1-200"><b>${esc(x.title)}</b><div class="ar-hint u-m0">${esc(x.sub)}</div></div>
+            <span class="ar-meta au-log-sz">${x.bytes != null ? fmtBytes(x.bytes) : `${Number(x.rows).toLocaleString("ru-RU")} записей`}</span>
             <button type="button" class="btn" data-lg-clean="${x.key}">Очистить</button>
           </div>`).join("")}
         </div>
@@ -190,14 +190,13 @@ async function mountSpeed(root) {
           <label class="ar-switch sm"><input type="checkbox" id="sp-night-on" ${d.night_on ? "checked" : ""}><i></i></label></div>
         <p class="ar-hint u-mb10">В заданные часы по Москве действуют свои лимиты, например ночью, когда студия не работает, можно качать быстрее.
           Сейчас: <b>${d.night_now ? "ночной режим включён" : "обычный режим"}</b>; действующие лимиты — архив ${d.effective_archive || "без ограничения"}, торренты ${d.effective_torrent || "без ограничения"}, Anime 365 ${d.effective_a365 || "без ограничения"} (Мбит/с).</p>
-        <div class="ar-fields u-row-wrap">
-          <span class="ar-meta">с</span><input class="field-input u-mw80" type="number" min="0" max="23" id="sp-night-from" value="${d.night_from}">
-          <span class="ar-meta">до</span><input class="field-input u-mw80" type="number" min="0" max="23" id="sp-night-to" value="${d.night_to}">
-          <span class="ar-meta">часов · архив</span><input class="field-input u-mw100" type="number" min="0" max="1000" id="sp-night-archive" value="${d.night_archive}">
-          <span class="ar-meta">торренты</span><input class="field-input u-mw100" type="number" min="0" max="1000" id="sp-night-torrent" value="${d.night_torrent}">
-          <span class="ar-meta">Anime 365</span><input class="field-input u-mw100" type="number" min="0" max="1000" id="sp-night-a365" value="${d.night_a365 ?? d.a365_mbit ?? 40}">
-          <span class="ar-meta">Мбит/с</span>
-          <button type="button" class="btn primary" id="sp-night-save">Сохранить</button>
+        <div class="au-sp-night">
+          <label class="au-sp-f"><span>С (час МСК)</span><input class="field-input" type="number" min="0" max="23" id="sp-night-from" value="${d.night_from}"></label>
+          <label class="au-sp-f"><span>До (час МСК)</span><input class="field-input" type="number" min="0" max="23" id="sp-night-to" value="${d.night_to}"></label>
+          <label class="au-sp-f"><span>Архив, Мбит/с</span><input class="field-input" type="number" min="0" max="1000" id="sp-night-archive" value="${d.night_archive}"></label>
+          <label class="au-sp-f"><span>Торренты</span><input class="field-input" type="number" min="0" max="1000" id="sp-night-torrent" value="${d.night_torrent}"></label>
+          <label class="au-sp-f"><span>Anime 365</span><input class="field-input" type="number" min="0" max="1000" id="sp-night-a365" value="${d.night_a365 ?? d.a365_mbit ?? 40}"></label>
+          <button type="button" class="btn primary au-sp-btn" id="sp-night-save">Сохранить</button>
         </div>
       </div>
       ${field("total", "Общий потолок", "Если одновременно идут две большие загрузки — архив, торренты или заливка на Anime 365, — канал делится: каждая получает не больше половины этого потолка. 0 — не делить.", d.total_mbit)}
@@ -238,7 +237,17 @@ async function mountSpeed(root) {
 }
 
 const STATE = { done: "отправлен", failed: "ошибка", retry: "повтор", dup: "дубль — пропущен", skipped: "исключён" };
-const CAT_ICON = { video: "🎞", torrent: "🧲", sub: "💬", audio: "🎙", inscr: "🏷", zip: "📦", other: "📄", photo: "🖼" };
+const CAT_SVG = {
+  video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z"/>',
+  torrent: '<path d="M12 3v12M7 10l5 5 5-5M4 19h16"/>',
+  sub: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h4M13 12h4M7 15h6"/>',
+  audio: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  inscr: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
+  zip: '<path d="M4 7h16v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z"/><path d="M10 11h4M12 3v4"/>',
+  other: '<path d="M7 3h7l5 5v13H7Z"/><path d="M14 3v5h5"/>',
+  photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-5-5-8 8"/>',
+};
+const catIcon = k => (CAT_SVG[k] ? `<svg class="au-cat-ic" viewBox="0 0 24 24" aria-hidden="true">${CAT_SVG[k]}</svg>` : "");
 
 function wireDocsRoutes(box, d, saveAll) {
   const st = { routes: d.routes.map(r => ({ ...r })), def: { scheme: d.default_route.scheme, prefix: d.default_route.prefix } };
@@ -395,7 +404,7 @@ async function mountDocs(root) {
         <p class="ar-hint u-mb8">Что отправлять и какого размера максимум (0 — без ограничения). Файлы, не подошедшие по правилам, пропускаются и при смене правил рассматриваются заново.</p>
         ${d.rules.map(r => `
         <div class="bcn-feature" data-dc-rule="${r.cat}" style="gap:10px; align-items:center;">
-          <span class="u-flex1">${CAT_ICON[r.cat] || ""} ${esc(r.label)}</span>
+          <span class="u-flex1 au-cat-lbl">${catIcon(r.cat)}<span>${esc(r.label)}</span></span>
           <input class="field-input u-mw90" type="number" min="0" step="1" value="${r.max_mb}" data-dc-max title="Максимум, МБ">
           <span class="ar-meta">МБ</span>
           <label class="ar-switch sm"><input type="checkbox" data-dc-on ${r.on ? "checked" : ""}><i></i></label>
@@ -437,14 +446,14 @@ async function mountDocs(root) {
       <div class="ar-card">
         <div class="ar-card-head"><h4>Ближайшие файлы <em>${d.pending}</em></h4>
           <div class="ar-actions">
-            <button class="btn" id="dc-pause">${d.paused ? "▶ Снять паузу" : "⏸ Пауза"}</button>
+            <button class="btn" id="dc-pause">${d.paused ? "Снять паузу" : "Пауза"}</button>
             ${d.failed ? `<button class="btn" id="dc-retry">Повторить ошибки (${d.failed})</button>` : ""}
             <button class="btn" id="dc-refresh">Обновить</button>
           </div>
         </div>
         ${d.paused ? `<p class="ar-hint u-mb8"><b>На паузе.</b></p>` : ""}
         ${d.upcoming.length ? `<div class="ar-list">${d.upcoming.map(r => `
-          <div class="ar-row"><b>${CAT_ICON[r.cat] || ""} ${esc(r.public_id || "")} · ${esc(r.name || r.type || "файл")}</b>
+          <div class="ar-row"><b class="au-cat-lbl">${catIcon(r.cat)}<span>${esc(r.public_id || "")} · ${esc(r.name || r.type || "файл")}</span></b>
             <span class="ar-meta">${fmtBytes(r.size)}${r.version > 1 ? ` · v${r.version}` : ""}</span>
             <button class="btn" data-dc-ex="${r.file}">Исключить</button></div>`).join("")}</div>` : `<p class="ar-hint">${d.enabled ? "Очередь пуста." : "Архив выключен — очередь не считается."}</p>`}
       </div>
@@ -526,8 +535,8 @@ export function mountAutomation(root) {
       let open = false;
       try { open = localStorage.getItem(`au-help-${name}`) === "1"; } catch (_) { }
       info.open = open;
-      info.innerHTML = `<summary>Как это работает${help.news.length ? " · что нового" : ""}</summary>
-        <div>${help.how.map(t => `<p>${esc(t)}</p>`).join("")}${help.news.length ? `<p class="au-news"><b>Что нового:</b></p><ul>${help.news.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</div>`;
+      info.innerHTML = `<summary><span class="au-help-sum">Как это работает${help.news.length ? ` <em class="au-help-new">что нового</em>` : ""}</span></summary>
+        <div class="au-help-body">${help.how.map(t => `<p>${esc(t)}</p>`).join("")}${help.news.length ? `<p class="au-news"><b>Что нового</b></p><ul>${help.news.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</div>`;
       info.addEventListener("toggle", () => { try { localStorage.setItem(`au-help-${name}`, info.open ? "1" : "0"); } catch (_) { } });
       host.appendChild(info);
       const body = document.createElement("div");
