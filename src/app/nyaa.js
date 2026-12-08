@@ -911,17 +911,18 @@ function openSources() {
 
 async function openDetail(it) {
   touch(it.id);
-  detail = { item: it, state: "loading", view: null, err: "", tab: "desc", imgs: {}, lightbox: null };
+  const d = { item: it, state: "loading", view: null, err: "", tab: "desc", imgs: {}, lightbox: null };
+  detail = d;
   paintDrawer();
   try {
-    detail.view = parseView(await nyaaView({ base: prefs.base, id: it.id }));
-    detail.state = "ok";
+    d.view = parseView(await nyaaView({ base: prefs.base, id: it.id }));
+    d.state = "ok";
   } catch (e) {
-    detail.state = "error"; detail.err = String(e && e.message ? e.message : e);
+    d.state = "error"; d.err = String(e && e.message ? e.message : e);
   }
-  if (!detail || detail.item !== it) return;
+  if (detail !== d) return;
   paintDrawer();
-  if (detail.state === "ok") loadImages(detail);
+  if (d.state === "ok") loadImages(d);
 }
 
 export async function nyaaCardInfo(id) {
@@ -1132,15 +1133,17 @@ export async function loadSources(d) {
 }
 
 async function loadSimilar(d, text) {
-  d.sim = { q: text, state: "loading", data: null, covers: {}, err: "" };
+  const sim = { q: text, state: "loading", data: null, covers: {}, err: "" };
+  d.sim = sim;
   if ($("#ny-d-body") && d.tab === "sim") $("#ny-d-body").innerHTML = drawerBodyHtml(d);
   try {
     const raw = await invoke("anilist_query", { query: SIMILAR_QUERY, variables: { s: text } });
-    d.sim.data = parseSimilar(raw);
-    d.sim.state = d.sim.data.found ? "ok" : "none";
-  } catch (e) { d.sim.state = "err"; d.sim.err = String(e && e.message ? e.message : e); }
+    sim.data = parseSimilar(raw);
+    sim.state = sim.data.found ? "ok" : "none";
+  } catch (e) { sim.state = "err"; sim.err = String(e && e.message ? e.message : e); }
+  if (d.sim !== sim) return;
   if (detail === d && d.tab === "sim") $("#ny-d-body").innerHTML = drawerBodyHtml(d);
-  if (d.sim.state === "ok") loadCovers(d);
+  if (sim.state === "ok") loadCovers(d);
 }
 
 async function loadCovers(d) {

@@ -95,15 +95,17 @@ export async function openSubtitle(d, subId) {
   const file = d.tosho.files.find(f => f.subs.some(s => s.id === subId));
   const sub = file && file.subs.find(s => s.id === subId);
   if (!sub) return;
-  d.tosho.sub = { id: subId, sub, state: "loading", lines: [], raw: "", q: "" };
+  const cur = { id: subId, sub, state: "loading", lines: [], raw: "", q: "" };
+  d.tosho.sub = cur;
   $("#ny-d-body").innerHTML = drawerBodyHtml(d);
   try {
     const w = await toshoRelay({ kind: "sub", aid: subId });
     if (w.status !== 200) throw new Error(`Сайт ответил ${w.status}`);
-    d.tosho.sub.raw = String(w.body || "");
-    d.tosho.sub.lines = parseSubtitle(d.tosho.sub.raw, sub.codec);
-    d.tosho.sub.state = "ok";
-  } catch (e) { d.tosho.sub.state = "err"; d.tosho.sub.err = String(e.message || e); }
+    cur.raw = String(w.body || "");
+    cur.lines = parseSubtitle(cur.raw, sub.codec);
+    cur.state = "ok";
+  } catch (e) { cur.state = "err"; cur.err = String(e.message || e); }
+  if (d.tosho.sub !== cur) return;
   if (detail === d && d.tab === "tosho") $("#ny-d-body").innerHTML = drawerBodyHtml(d);
 }
 
