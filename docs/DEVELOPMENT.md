@@ -52,8 +52,7 @@ cargo check --manifest-path src-tauri/Cargo.toml --all-targets
 
 `npm run verify` проверяет, что модули собранного бандла импортируются.
 
-`src-tauri/src/mpv_embed.rs` компилируется только под Windows. На другой
-ОС его можно проверить так (тесты при этом не запускаются):
+Кросс-проверка Windows-цели с другой ОС (тесты при этом не запускаются):
 
 ```bash
 rustup target add x86_64-pc-windows-gnu
@@ -69,7 +68,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-gnu
   `check_write` / `check_write_dir`.
 - **Консоль разработчика** в релизе выключена: из неё можно вызвать любую
   команду с правами пользователя. Локально — `cargo run --features devtools`.
-  Для диагностики есть логи: «Настройки» → «Открыть логи».
+  Для диагностики есть логи: «Настройки» → «Диагностика» → «Открыть логи».
 
 ## Релизы
 
@@ -84,19 +83,20 @@ Windows через `vpk`:
 - **alpha** — [`build-alpha.yml`](../.github/workflows/build-alpha.yml):
   каждый пуш в `main`, версия `<VERSION>-alpha.<запуск>+<коммит>`.
 
-Канал выбирается в настройках приложения. Чтобы выпустить stable,
-поднимите `VERSION` и влейте в `main`.
+Канал (`stable` или `alpha`) вшит в сборку через `PROJECT_UPDATE_CHANNEL`;
+в настройках выбирается источник обновлений (GitHub или сервер). Чтобы
+выпустить stable, поднимите `VERSION` и влейте в `main`.
 
 ## Структура
 
 | Путь | Что там |
 |---|---|
-| `src/` | Фронтенд: `index.html`, `styles.css`, модули в `src/app/` |
-| `src-tauri/` | Rust: команды, трей, автообновление, QC звука, ffmpeg, mpv |
+| `src/` | Фронтенд: `index.html`, `styles.css`, `kadr.css`, модули в `src/app/` |
+| `src-tauri/` | Rust: команды, трей, автообновление, QC звука, ffmpeg |
 | `src-tauri/src/file_scope.rs` | Какие файлы вебвью вправе читать и перезаписывать |
 | `src-tauri/src/media_tools.rs` | Операции ffmpeg |
 | `src-tauri/src/board.rs` | Раскладка доски |
-| `src-tauri/binaries/` | `ffmpeg.exe`, `ffprobe.exe`, `mpv.exe` для Windows-сборки |
+| `src-tauri/binaries/` | Плейсхолдеры `ffmpeg.exe`, `ffprobe.exe` (в CI подменяются shared-сборкой с `.dll`) |
 | `scripts/` | Служебные скрипты: `verify-modules.mjs`, `set-server.mjs`, `debug-launch.ps1` |
 | `docs/API.md` | Эндпоинты сервера |
 | `.github/workflows/` | CI: проверки PR, stable/alpha-сборки, CodeQL |
