@@ -68,15 +68,16 @@ jobs:
           path: |
             src-tauri/binaries/ffmpeg.exe
             src-tauri/binaries/ffprobe.exe
-          key: ffmpeg-N-127271-32b374c9
+            src-tauri/binaries/*.dll
+          key: ffmpeg-n9.1-shared-69cf2ae7
 
-      - name: Скачать и проверить статичный ffmpeg.exe
+      - name: Скачать и проверить shared ffmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -e
-          url="https://github.com/LORD07Sson/project-desktop/releases/download/tools-ffmpeg-N-127271/ffmpeg-N-127271-gba987fe24d-win64-lgpl.zip"
-          expected_sha256="32b374c9831ae5640e33977baa4cf04a59704f616a0c3743654697fb3c7f26de"
+          url="https://github.com/LORD07Sson/project-desktop/releases/download/tools-ffmpeg-n9.1-shared/ffmpeg-n9.1-win64-lgpl-shared.zip"
+          expected_sha256="69cf2ae78362286a9ec1d387d8e2ebf4403a05c41913005e014a28be4da21d77"
           curl -fL --retry 5 --retry-all-errors --retry-delay 2 --max-time 300 -o ffmpeg.zip "$url"
           actual_sha256="$(sha256sum ffmpeg.zip | cut -d' ' -f1)"
           if [ "$actual_sha256" != "$expected_sha256" ]; then
@@ -85,11 +86,14 @@ jobs:
           fi
           unzip -t -q ffmpeg.zip
           unzip -q ffmpeg.zip -d ffmpeg_extracted
+          rm -f src-tauri/binaries/*.dll
           find ffmpeg_extracted -iname "ffmpeg.exe" -exec cp {} src-tauri/binaries/ffmpeg.exe \;
           find ffmpeg_extracted -iname "ffprobe.exe" -exec cp {} src-tauri/binaries/ffprobe.exe \;
+          find ffmpeg_extracted -path "*/bin/*.dll" -exec cp {} src-tauri/binaries/ \;
           rm -rf ffmpeg.zip ffmpeg_extracted
           test -s src-tauri/binaries/ffmpeg.exe || { echo "::error::ffmpeg.exe не найден в архиве"; exit 1; }
           test -s src-tauri/binaries/ffprobe.exe || { echo "::error::ffprobe.exe не найден в архиве"; exit 1; }
+          ls src-tauri/binaries/*.dll >/dev/null || { echo "::error::FFmpeg DLL не найдены в архиве"; exit 1; }
 
       - name: cargo build --release
         shell: bash
@@ -109,6 +113,7 @@ jobs:
           cp src-tauri/target/release/project-desktop.exe pack_dir/
           cp src-tauri/binaries/ffmpeg.exe pack_dir/
           cp src-tauri/binaries/ffprobe.exe pack_dir/
+          cp src-tauri/binaries/*.dll pack_dir/
           echo "Альфа-сборка из main (commit ${{ github.sha }}) — тестовая, может быть менее стабильной." > release_notes.md
           vpk pack \
             --packId ProjectDesktop \
