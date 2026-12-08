@@ -4670,6 +4670,17 @@ tr.ls-closed .ls-g b { font-size: 11px; font-weight: 750; letter-spacing: .16em;
 .st-sheet .st-group .st-row { border-radius: 11px; margin: 4px 6px; padding: 12px 14px; transition: background .14s; }
 .st-sheet .st-group .st-row:hover { background: rgba(255, 255, 255, .04); }
 .st-sheet .st-group .st-acc { border-radius: 11px; margin: 4px 6px; padding: 10px 14px; }
+.st-sheet .st-sess-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.st-sheet .st-sess-cnt { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: 0; background: rgba(var(--fire-rgb), .18); color: var(--gold); vertical-align: middle; }
+.st-sheet .st-sess-cnt:empty { display: none; }
+.st-sheet .st-sess-all { padding: 4px 10px; font-size: 11px; letter-spacing: 0; text-transform: none; }
+.st-sheet .st-sess-list { max-height: 290px; overflow-y: auto; scrollbar-width: thin; }
+.st-sheet .st-sess-empty { padding: 14px 16px; font-size: 12.5px; color: var(--ink-dim); }
+.st-sheet .st-sess-top { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.st-sheet .st-sess-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(var(--fire-rgb), .2); color: var(--gold); box-shadow: 0 0 0 1px rgba(var(--fire-rgb), .32) inset; }
+.st-sheet .st-sess-ver { font-size: 11px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.st-sheet .st-sess-cur { background: linear-gradient(110deg, rgba(var(--fire-rgb), .08), rgba(var(--gold-rgb), .02)); }
+.st-sheet .st-sess-kill { padding: 6px 12px; font-size: 12px; flex-shrink: 0; }
 .st-sheet .st-group .st-version { position: relative; border-radius: 13px; margin: 8px 8px 6px; border: 1.5px solid transparent; background: linear-gradient(110deg, color-mix(in srgb, var(--surface) 95%, #0c0916) 0%, color-mix(in srgb, var(--surface-2) 92%, #120d22) 100%) padding-box, conic-gradient(from var(--angle, 0deg), rgba(255, 255, 255, .07) 0deg, rgba(255, 255, 255, .07) 230deg, #ff3b8d 270deg, #ffb444 300deg, #24e599 326deg, #38bdf8 344deg, #a855f7 356deg, rgba(255, 255, 255, .07) 360deg) border-box; box-shadow: none; animation: st-rgb-spin 4s linear infinite; }
 .st-sheet .st-row .st-ic { background: linear-gradient(145deg, rgba(var(--fire-rgb), .16), rgba(var(--gold-rgb), .05)); color: var(--gold); box-shadow: 0 0 0 1px rgba(var(--fire-rgb), .2) inset; }
 .st-sheet .st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 11px; }

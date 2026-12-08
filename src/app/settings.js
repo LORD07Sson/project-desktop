@@ -2,7 +2,7 @@ import brandLogoUrl from "../assets/brand-logo.png";
 
 import { invoke, listen, sendNotification } from "./tauri.js";
 import { state, can } from "./state.js";
-import { apiGet, askConfirm, openSheet, toast, dismissSheet, API_BASE, mediaUrl } from "./api.js";
+import { apiGet, apiPost, askConfirm, openSheet, toast, dismissSheet, API_BASE, mediaUrl } from "./api.js";
 import { $, esc, plural } from "./utils.js";
 import { applyTheme, applyLook } from "./theme.js";
 import { applyDensity, currentDensity } from "./density.js";
@@ -140,6 +140,8 @@ async function openSettings() {
     pause: '<rect x="6.5" y="5" width="3.5" height="14" rx="1"/><rect x="14" y="5" width="3.5" height="14" rx="1"/>',
     home: '<path d="M4 11 12 4l8 7v9H4zM10 20v-5h4v5"/>',
     server: '<rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+    device: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     look: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M12 3.5a8.5 8.5 0 0 1 0 17" fill="currentColor" stroke="none" opacity=".35"/>',
@@ -237,6 +239,15 @@ async function openSettings() {
           ${state.previewChoices ? `<div class="st-group">
             ${row(ICONS.perms, "Смотреть как роль", "Примерить права даббера, звукаря, админа или участника — те же вкладки, кнопки и запреты, что у них. До закрытия программы", `<select id="s-acc-preview" aria-label="Смотреть как">${previewOptionsHtml()}</select>`, "предпросмотр роль даббер звукарь тест права смотреть как")}
           </div>` : ""}
+          <div class="st-group" id="st-acc-devices-group" data-st-find="устройства сессии вход компьютеры токены завершить">
+            <div class="st-group-h st-sess-h">
+              <span>Устройства <span class="st-sess-cnt" id="s-sess-cnt"></span></span>
+              <button type="button" class="btn danger st-sess-all" id="s-sess-kill-all" hidden>Завершить все остальные</button>
+            </div>
+            <div class="st-sess-list" id="s-acc-sessions">
+              <div class="st-sess-empty">Загрузка устройств…</div>
+            </div>
+          </div>
           <div class="st-group">
             ${row(ICONS.power, "Выйти из аккаунта", "На этом компьютере — для входа понадобится новый код из бота", `<button type="button" class="btn danger" id="s-acc-logout">Выйти</button>`, "logout выход")}
           </div>
@@ -773,6 +784,97 @@ async function openSettings() {
     $("#logout-btn").click();
   });
   loadAvatars(overlay.querySelector(".st-acc"));
+
+  const sessBox = overlay.querySelector("#s-acc-sessions");
+  const sessCnt = overlay.querySelector("#s-sess-cnt");
+  const sessKillAll = overlay.querySelector("#s-sess-kill-all");
+  const fmtSessTime = iso => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const diffMin = Math.round((Date.now() - d.getTime()) / 60000);
+    if (diffMin < 2) return "только что";
+    if (diffMin < 60) return `${diffMin} мин назад`;
+    const diffH = Math.round(diffMin / 60);
+    if (diffH < 24) return `${diffH} ч назад`;
+    return d.toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  };
+  const fmtSessDate = iso => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" });
+  };
+  const loadSessions = async () => {
+    try {
+      const data = await apiGet("/me/sessions");
+      const list = Array.isArray(data?.sessions) ? data.sessions : [];
+      sessCnt.textContent = list.length ? String(list.length) : "";
+      const othersCount = list.filter(s => !s.is_current).length;
+      sessKillAll.hidden = othersCount === 0;
+      if (!list.length) {
+        sessBox.innerHTML = `<div class="st-sess-empty">Активных устройств нет.</div>`;
+        return;
+      }
+      sessBox.innerHTML = list.map(s => {
+        const meta = [];
+        meta.push(s.is_current ? "Сейчас в сети" : `Активно ${fmtSessTime(s.last_used_at) || "недавно"}`);
+        if (s.country && s.ip) meta.push(`${s.country} · ${s.ip}`);
+        else if (s.ip) meta.push(s.ip);
+        const created = fmtSessDate(s.created_at);
+        if (created) meta.push(`Вход ${created}`);
+        const isMobile = /android|iphone|ios|mobile/i.test(s.label || "");
+        return `<div class="st-row st-sess${s.is_current ? " st-sess-cur" : ""}" data-st-find="устройства сессии ${esc(s.label || "")} ${esc(s.ip || "")} ${esc(s.country || "")}">
+          ${ic(isMobile ? ICONS.phone : ICONS.device)}
+          <div class="st-text">
+            <div class="st-sess-top">
+              <b>${esc(s.label || "Desktop")}</b>
+              ${s.is_current ? '<span class="st-sess-badge">Это устройство</span>' : ""}
+              ${s.app_version ? `<span class="st-sess-ver">v${esc(s.app_version)}</span>` : ""}
+            </div>
+            <span>${esc(meta.join(" · "))}</span>
+          </div>
+          ${s.is_current ? "" : `<button type="button" class="btn danger st-sess-kill" data-sess-id="${s.id}">Завершить</button>`}
+        </div>`;
+      }).join("");
+    } catch (_) {
+      sessCnt.textContent = "";
+      sessKillAll.hidden = true;
+      sessBox.innerHTML = `<div class="st-sess-empty">Не удалось загрузить список устройств.</div>`;
+    }
+  };
+  sessBox.addEventListener("click", async e => {
+    const btn = e.target.closest(".st-sess-kill");
+    if (!btn) return;
+    const id = Number(btn.dataset.sessId);
+    if (!id) return;
+    const ok = await askConfirm("Завершить сессию?", "Это устройство сразу потеряет доступ и должно будет войти заново через /desktop.", { okText: "Завершить", danger: true });
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await apiPost(`/me/sessions/${id}/revoke`);
+      toast("Сессия завершена", "ok");
+      await loadSessions();
+    } catch (err) {
+      btn.disabled = false;
+      toast(err?.message || "Не удалось завершить сессию", "err");
+    }
+  });
+  sessKillAll.addEventListener("click", async () => {
+    const ok = await askConfirm("Завершить все остальные сессии?", "Все другие компьютеры потеряют доступ. Текущее устройство останется в сети.", { okText: "Завершить все", danger: true });
+    if (!ok) return;
+    sessKillAll.disabled = true;
+    try {
+      const res = await apiPost("/me/sessions/revoke-others");
+      toast(`Завершено сессий: ${res?.revoked ?? 0}`, "ok");
+      await loadSessions();
+    } catch (err) {
+      toast(err?.message || "Не удалось завершить сессии", "err");
+    } finally {
+      sessKillAll.disabled = false;
+    }
+  });
+  loadSessions();
 
   overlay.querySelectorAll("[data-st-themecard]").forEach(b => b.addEventListener("click", () => {
     overlay.querySelectorAll("[data-st-themecard]").forEach(x => x.classList.toggle("on", x === b));

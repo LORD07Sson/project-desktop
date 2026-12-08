@@ -371,6 +371,7 @@ function logout() {
 }
 
 $("#logout-btn").addEventListener("click", async () => {
+  await api("POST", "/me/sessions/logout", {}).catch(() => {});
   await invoke("token_clear").catch(() => {});
   logout();
 });
