@@ -16,9 +16,9 @@
 }
 .ac-overlay.in .ac-panel { transform: none; }
 .ac-head { display: flex; align-items: baseline; gap: 12px; padding: 20px 24px 8px; }
-.ac-head h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.ac-count { color: var(--ink-dim); font-size: 13px; font-variant-numeric: tabular-nums; }
-.ac-close { margin-left: auto; background: none; border: 0; color: inherit; font-size: 16px; cursor: pointer; opacity: .6; }
+.ac-head h2 { margin: 0; font-size: var(--fs-xl); font-weight: 700; }
+.ac-count { color: var(--ink-dim); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.ac-close { margin-left: auto; background: none; border: 0; color: inherit; font-size: var(--fs-lg); cursor: pointer; opacity: .6; }
 .ac-close:hover { opacity: 1; }
 .ac-empty { grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--ink-dim); }
 
@@ -38,7 +38,7 @@
   transform: rotate(var(--rot, 0deg));
   transition: transform .32s cubic-bezier(.16,.84,.24,1), filter .18s ease-out, opacity .18s ease-out;
 }
-.ac-card:focus-visible { outline: 2px solid var(--a); outline-offset: 6px; border-radius: 6px; }
+.ac-card:focus-visible { outline: 2px solid var(--a); outline-offset: 6px; border-radius: var(--radius-xs); }
 .ac-grid.hovering .ac-card:not(.hot) { filter: grayscale(1) brightness(.7); }
 .ac-card.hot { transform: rotate(0deg) translateY(-10px) scale(1.04); z-index: 2; }
 .ac-card.lifted { opacity: 0; }
@@ -76,13 +76,13 @@
 .ac-no { color: rgba(255,255,255,.55); }
 .ac-art { flex: 1; display: grid; place-items: center; }
 .ac-ic { font-size: 46px; line-height: 1; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--a) 70%, transparent)); }
-.ac-lb { font-weight: 700; font-size: 14px; line-height: 1.2; color: #fff; text-wrap: balance; }
+.ac-lb { font-weight: 700; font-size: var(--fs-base); line-height: 1.2; color: #fff; text-wrap: balance; }
 .ac-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; font: 500 10.5px/1 ui-monospace, "JetBrains Mono", monospace; color: rgba(255,255,255,.7); }
 .ac-bar { flex: 1; height: 3px; border-radius: 2px; background: rgba(255,255,255,.15); overflow: hidden; }
 .ac-bar i { display: block; height: 100%; background: var(--a); }
 .ac-sheen {
   position: absolute !important; inset: calc(2 * var(--r) + 2px); pointer-events: none; opacity: 0;
-  background: radial-gradient(circle at var(--mx) var(--my), rgba(255,255,255,.32), rgba(255,255,255,.08) 25%, transparent 50%);
+  background: radial-gradient(circle at var(--mx) var(--my), rgba(255,255,255,.32), var(--line) 25%, transparent 50%);
   mix-blend-mode: screen;
   transition: opacity .25s ease-out;
 }
@@ -134,7 +134,7 @@
 .ac-big { width: min(360px, 42vh); --r: 9px; }
 .ac-big .ac-ic { font-size: 108px; }
 .ac-big .ac-lb { font-size: 24px; }
-.ac-big .ac-top, .ac-big .ac-foot { font-size: 13px; }
+.ac-big .ac-top, .ac-big .ac-foot { font-size: var(--fs-md); }
 .ac-big.locked .ac-face::before { filter: grayscale(.85) brightness(.75); }
 .ac-big.locked .ac-ic { filter: grayscale(1); opacity: .55; }
 
