@@ -2362,8 +2362,8 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .dz-ack { display: flex; gap: 8px; align-items: center; margin: 12px 0; font-size: var(--fs-md); cursor: pointer; }
 .btn.dz-go { background: var(--s-stop); border-color: var(--s-stop); color: #fff; }
 .btn.dz-go:disabled { opacity: .4; cursor: not-allowed; }
-#dl-root { position: fixed; right: 16px; bottom: 16px; z-index: 120; display: flex; flex-direction: column; gap: 8px; }
-#toast-root { bottom: 16px; }
+#dl-root { position: fixed; right: 16px; bottom: 16px; z-index: 225; display: flex; flex-direction: column; gap: 8px; }
+#toast-root { bottom: 16px; z-index: var(--z-toast); }
 .dl-card { padding: 12px 14px; border-radius: var(--radius-md); background: var(--glass-bg-strong, #1b1f27); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); display: grid; gap: 8px; }
 .dl-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; font-size: var(--fs-md); }
 .dl-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3535,7 +3535,10 @@ body:has(.tab-panel[data-panel="nyaa"].active) .season-fx { display: none; }
 .ny-desc-h { display: block; margin: 6px 0 2px; font-size: var(--fs-base); color: var(--ink); }
 .ny-desc a { color: var(--ny-neon, var(--gold)); cursor: pointer; }
 #dl-root { width: 360px; max-width: calc(100vw - 32px); }
-body:has(#tabstrip.fan:not([hidden])) #dl-root { bottom: 84px; }
+body:has(#tabstrip.fan:not([hidden])):not(:has(#titlebar-apps[hidden])) #dl-root { bottom: 84px; }
+body:has(#tabstrip.fan:not([hidden])):not(:has(#titlebar-apps[hidden])) #toast-root { right: 84px; bottom: 24px; }
+body:has(#tabstrip.fan:not([hidden])):not(:has(#titlebar-apps[hidden])) .tr-hint { bottom: 84px; }
+body:has(#tabstrip.fan:not([hidden])):not(:has(#titlebar-apps[hidden])) .ny-drawer { padding-bottom: 84px; }
 .dl-card { min-width: 0; overflow: hidden; }
 .dl-head { min-width: 0; }
 .dl-head b { min-width: 0; flex: 1; }
