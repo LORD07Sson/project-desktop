@@ -54,7 +54,7 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
 #tabstrip .fan-it {
   position: absolute; right: 0; bottom: 6px; display: flex; align-items: center; gap: 10px;
   height: 36px; width: auto; padding: 0 8px 0 14px; margin: 0; border: 0; border-radius: 18px;
-  background: rgba(12, 12, 16, .55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  background: rgba(12, 12, 16, .55); backdrop-filter: blur(10px);
   color: var(--c); font: inherit; font-size: 14px; font-weight: 650; letter-spacing: .005em; white-space: nowrap; cursor: pointer;
   text-shadow: 0 0 12px color-mix(in srgb, var(--c) 55%, transparent);
   transform-origin: calc(100% - 24px) 50%;

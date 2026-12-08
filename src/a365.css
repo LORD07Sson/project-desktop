@@ -441,14 +441,14 @@
 .kc-poster > .kk-noposter { background: radial-gradient(120% 80% at 30% 20%, var(--surface-4), var(--surface-2)); }
 .kc-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .45) 0%, transparent 22%, transparent 55%, rgba(0, 0, 0, .78) 100%); transition: background .35s; z-index: 1; }
 .kc-badges { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px; z-index: 2; }
-.kc-status { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; padding: 3px 8px 3px 7px; border-radius: 999px; background: rgba(8, 8, 10, .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #e7e2df; }
+.kc-status { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; padding: 3px 8px 3px 7px; border-radius: 999px; background: rgba(8, 8, 10, .62); backdrop-filter: blur(8px); color: #e7e2df; }
 .kc-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .kc-status.ongoing { color: #7ee2a0; }
 .kc-status.ongoing::before { box-shadow: 0 0 0 0 rgba(126, 226, 160, .7); animation: kc-ping 2s ease-out infinite; }
 .kc-status.anons { color: #f6cf6a; }
 .kc-status.released { color: #c8c2be; }
 @keyframes kc-ping { 70% { box-shadow: 0 0 0 6px rgba(126, 226, 160, 0); } 100% { box-shadow: 0 0 0 0 rgba(126, 226, 160, 0); } }
-.kc-rate { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 999px; background: rgba(8, 8, 10, .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #ffd36a; font-variant-numeric: tabular-nums; }
+.kc-rate { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 999px; background: rgba(8, 8, 10, .62); backdrop-filter: blur(8px); color: #ffd36a; font-variant-numeric: tabular-nums; }
 .kc-eps { position: absolute; left: 10px; bottom: 10px; z-index: 2; font-size: 12px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0, 0, 0, .6); transition: opacity .25s, transform .35s var(--kc-ease); }
 .kc-hover { position: absolute; inset: auto 0 0 0; z-index: 3; display: flex; flex-direction: column; gap: 10px; padding: 14px 12px 12px; opacity: 0; transform: translateY(14px); transition: opacity .3s var(--kc-ease), transform .45s var(--kc-ease); pointer-events: none; }
 .kc-about { margin: 0; font-size: 12px; line-height: 1.45; color: rgba(255, 255, 255, .86); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
@@ -551,7 +551,7 @@
 .kk-line .dot.prev-dot { stroke: var(--ink-soft); stroke-width: 2; filter: none; }
 @keyframes kk-draw { to { stroke-dashoffset: 0; } }
 @keyframes kk-fade { from { opacity: 0; } }
-.kk-tip { min-width: 0; padding: 10px 12px; gap: 3px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 14px 34px -10px rgba(0, 0, 0, .7); white-space: nowrap; transform: translateY(-50%); transition: left .08s linear, top .08s linear; }
+.kk-tip { min-width: 0; padding: 10px 12px; gap: 3px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); box-shadow: 0 14px 34px -10px rgba(0, 0, 0, .7); white-space: nowrap; transform: translateY(-50%); transition: left .08s linear, top .08s linear; }
 .kk-tip.flip { transform: translate(-100%, -50%); }
 .kk-tip-d { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-dim); }
 .kk-tip b { font-size: 18px; font-variant-numeric: tabular-nums; }
