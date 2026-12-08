@@ -66,6 +66,8 @@ export async function mountPermissions(root) {
   let data = null;
   let current = null;
   let query = "";
+  let filterMode = "all";
+  let previewOpen = false;
   let creating = false;
   let before = null;
   let beforeRole = null;
@@ -98,21 +100,27 @@ export async function mountPermissions(root) {
   }
 
   function previewHtml(have) {
-    return `<section class="pm-preview" aria-label="Что увидит человек с этой ролью">
-      <header><b>Что увидит человек с этой ролью</b><span>обновляется сразу, у людей — в течение минуты</span></header>
-      ${previewGroups(data.permissions).map(([title, rows]) => `
-        <div class="pm-pv-group"><small>${esc(title)}</small><div class="pm-pv-chips">
-          ${rows.map(([label, need]) => {
-            const on = allows(need, have);
-            const was = before && beforeRole === current ? allows(need, before) : on;
-            return `<span class="pm-pv${on ? " on" : ""}${was !== on ? " chg" : ""}" title="${on ? "видно" : "скрыто"}">
-              <svg viewBox="0 0 24 24" aria-hidden="true">${on ? '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>' : '<path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.3 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/>'}</svg>${esc(label)}</span>`;
-          }).join("")}
-        </div></div>`).join("")}
-    </section>`;
+    const pvGroups = previewGroups(data.permissions);
+    let shown = 0, total = 0;
+    const body = pvGroups.map(([title, rows]) => `
+      <div class="pm-pv-group"><small>${esc(title)}</small><div class="pm-pv-chips">
+        ${rows.map(([label, need]) => {
+          total++;
+          const on = allows(need, have);
+          if (on) shown++;
+          const was = before && beforeRole === current ? allows(need, before) : on;
+          return `<span class="pm-pv${on ? " on" : ""}${was !== on ? " chg" : ""}" title="${on ? "видно" : "скрыто"}"><i class="pm-dot"></i>${esc(label)}</span>`;
+        }).join("")}
+      </div></div>`).join("");
+    return `<details class="pm-preview"${previewOpen ? " open" : ""} aria-label="Что увидит человек с этой ролью">
+      <summary><b>Что увидит человек с этой ролью</b><span>видно ${shown} из ${total}</span><em class="pm-chev" aria-hidden="true">›</em></summary>
+      <div class="pm-pv-body">${body}</div>
+    </details>`;
   }
 
   function paint() {
+    const scroller = root.closest(".sheet") || root.parentElement;
+    const prevScroll = scroller ? scroller.scrollTop : 0;
     const roles = data.roles;
     if (!roles.some(r => r.key === current)) current = roles[0] ? roles[0].key : null;
     const role = roles.find(r => r.key === current);
@@ -122,6 +130,8 @@ export async function mountPermissions(root) {
 
     const groups = [];
     for (const p of data.permissions) {
+      if (filterMode === "on" && !have.has(p.key)) continue;
+      if (filterMode === "off" && have.has(p.key)) continue;
       if (q && !(`${p.label} ${p.desc} ${p.group}`).toLowerCase().includes(q)) continue;
       let g = groups.find(x => x.name === p.group);
       if (!g) groups.push(g = { name: p.group, items: [] });
@@ -130,14 +140,13 @@ export async function mountPermissions(root) {
 
     root.innerHTML = `
     <div class="pm">
-      <p class="pm-lead">Выберите роль и отметьте, что она может. Человек получает права всех своих ролей вместе. Владелец может всё всегда; администратор по умолчанию — всё, кроме закрытого владельцу; у остальных ролей по умолчанию прав нет.</p>
+      <p class="pm-lead">Человек получает права всех своих ролей вместе; владелец может всё, изменения применяются у команды в течение минуты.</p>
       <div class="pm-layout">
         <nav class="pm-roles" aria-label="Роли">
           ${roles.map(r => {
             const n = granted(r.key).size;
             return `<button class="pm-role${r.key === current ? " on" : ""}" data-pm-role="${esc(r.key)}">
-              <span class="pm-role-name">${esc(r.name)}</span>
-              <span class="pm-role-count">${n} из ${total}</span>
+              <span class="pm-role-row"><span class="pm-role-name">${esc(r.name)}</span><span class="pm-role-count">${n}/${total}</span></span>
               <i style="--w:${total ? Math.round(n / total * 100) : 0}%"></i>
             </button>`;
           }).join("")}
@@ -148,26 +157,33 @@ export async function mountPermissions(root) {
               <option value="">Без прав (настрою сам)</option>
               ${roles.map(r => `<option value="${esc(r.key)}">Права как у «${esc(r.name)}»</option>`).join("")}
             </select>
-            <div class="pm-new-actions"><button type="submit" class="btn primary">Создать роль</button><button type="button" class="btn" id="pm-new-cancel">Отмена</button></div>
-            <small>Не используйте «,» и «:». Роль потом можно выдать людям в Команда → Роли.</small>
+            <div class="pm-new-actions"><button type="submit" class="btn primary">Создать</button><button type="button" class="btn" id="pm-new-cancel">Отмена</button></div>
+            <small>Не используйте «,» и «:». Роль выдаётся в Команда → Роли.</small>
           </form>` : `<button type="button" class="pm-role pm-add" id="pm-new-open">+ Новая роль</button>`}
         </nav>
         <div class="pm-main">
           ${role ? `
           <div class="pm-head">
-            <div>
-              <h3>${esc(role.name)}</h3>
-              <span>${have.size} из ${total} прав включено${role.kind === "role" ? ` · людей с ролью: ${role.members || 0}` : ""}${Date.now() - savedAt < 4000 ? ` · <em class="pm-saved">сохранено ✓</em>` : ""}</span>
+            <div class="pm-head-top">
+              <div>
+                <h3>${esc(role.name)}</h3>
+                <span>${have.size} из ${total} прав включено${role.kind === "role" ? ` · людей: ${role.members || 0}` : ""}${Date.now() - savedAt < 4000 ? ` · <em class="pm-saved">сохранено ✓</em>` : ""}</span>
+              </div>
+              <div class="pm-head-acts">
+                <button class="btn sm" id="pm-all">Включить всё</button>
+                <button class="btn sm" id="pm-none">Снять всё</button>
+                ${role.kind === "role" ? `<button class="btn danger sm" id="pm-delete" title="${role.members ? `Роль назначена людям: ${role.members}` : "Удалить роль"}">Удалить</button>` : ""}
+              </div>
             </div>
             <div class="pm-tools">
               <input class="field-input" id="pm-search" placeholder="Найти право…" value="${esc(query)}">
+              <div class="pm-seg" role="group" aria-label="Фильтр прав">
+                ${[["all", "Все"], ["on", "Вкл"], ["off", "Выкл"]].map(([k, l]) => `<button type="button" class="${filterMode === k ? "on" : ""}" data-pm-filter="${k}">${l}</button>`).join("")}
+              </div>
               <select class="field-input" id="pm-copy" title="Скопировать набор прав с другой роли">
                 <option value="">Скопировать с роли…</option>
                 ${roles.filter(r => r.key !== role.key).map(r => `<option value="${esc(r.key)}">${esc(r.name)}</option>`).join("")}
               </select>
-              <button class="btn" id="pm-all">Включить всё</button>
-              <button class="btn" id="pm-none">Снять всё</button>
-              ${role.kind === "role" ? `<button class="btn" id="pm-delete" title="${role.members ? `Роль назначена людям: ${role.members}` : "Удалить роль"}">Удалить роль</button>` : ""}
             </div>
           </div>
           ${previewHtml(have)}
@@ -197,6 +213,9 @@ export async function mountPermissions(root) {
       </div>
     </div>`;
 
+    if (scroller) scroller.scrollTop = prevScroll;
+    root.querySelector(".pm-preview")?.addEventListener("toggle", e => { previewOpen = e.currentTarget.open; });
+    root.querySelectorAll("[data-pm-filter]").forEach(b => b.addEventListener("click", () => { filterMode = b.dataset.pmFilter; paint(); }));
     root.querySelectorAll("[data-pm-role]").forEach(b => b.addEventListener("click", () => { current = b.dataset.pmRole; paint(); }));
     const search = root.querySelector("#pm-search");
     search?.addEventListener("input", e => {
