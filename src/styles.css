@@ -5076,6 +5076,7 @@ button.pr-engine.on small { color: color-mix(in srgb, var(--on-accent) 76%, tran
 .pc-tab:hover { color: #fff; background: var(--glass-hi); }
 .pc-tab.on { background: linear-gradient(135deg, var(--fire), var(--ember)); color: var(--on-accent); box-shadow: 0 4px 14px color-mix(in srgb, var(--fire) 35%, transparent); }
 .pc-bar { padding: 10px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line); }
+.pc-bar .btn.on { background: linear-gradient(135deg, var(--fire), var(--ember)); color: var(--on-accent); border-color: transparent; }
 .pc-search, .pc-select { height: 38px; padding: 0 12px; border-radius: var(--radius-sm); background: rgba(0, 0, 0, .25); }
 .pc-search:focus, .pc-select:focus { outline: none; border-color: var(--fire); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fire) 22%, transparent); }
 .pc-count { padding: 0 2px; }

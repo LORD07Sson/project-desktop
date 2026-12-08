@@ -257,7 +257,7 @@ const prefetch = (path, q) => {
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cssUrl = u => `url("${String(u || "").replace(/["\\\n\r]/g, encodeURIComponent)}")`;
-const SORTS = [["favorited", "Популярные"], ["updated", "Недавние"], ["name", "По имени"]];
+const SORTS = [["favorited", "Популярные"], ["updated", "Недавние"], ["indexed", "Новые в базе"], ["name", "По имени"], ["service", "По сервису"]];
 const fmtNum = n => Number(n || 0).toLocaleString("ru-RU");
 // Author "updated" comes as unix seconds or an ISO string depending on the source.
 const parseTsMs = v => {
@@ -345,7 +345,8 @@ function rememberAuthor(a) {
   writeList(RECENT_KEY, [e, ...readList(RECENT_KEY).filter(x => x.key !== e.key)].slice(0, 16));
 }
 
-const st = { q: "", service: "", sort: "favorited", page: 1, services: [] };
+const st = { q: "", service: "", sort: "favorited", order: "", imported: false, page: 1, services: [] };
+const effectiveOrder = () => st.order || (st.sort === "name" || st.sort === "service" ? "asc" : "desc");
 const rs = { q: "", category: "", sort: "id", page: 1 };
 const fs = { mode: "search", q: "", tag: "", period: "week", page: 1 };
 let detachKeys = null;
@@ -516,7 +517,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       site = srcKeys[(srcKeys.indexOf(site) + 1) % srcKeys.length] || "a";
       try { localStorage.setItem(SITE_KEY, site); } catch (_) { }
       flipNext = true;
-      Object.assign(st, { service: "", page: 1 });
+      Object.assign(st, { service: "", order: "", imported: false, page: 1 });
       Object.assign(fs, { page: 1, tag: fs.mode === "tag" ? "" : fs.tag, mode: fs.mode === "tag" ? "tags" : fs.mode });
       const tab = sw.closest("[data-pc-tab]")?.dataset.pcTab;
       saveTab(tab);
@@ -1179,12 +1180,14 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         if (tabClick(ev)) return;
         const pg = ev.target.closest("[data-pc-page]");
         if (pg) { st.page = +pg.dataset.pcPage; toTop(); showAuthors(); return; }
+        if (ev.target.closest("[data-pc-order]")) { st.order = effectiveOrder() === "asc" ? "desc" : "asc"; st.page = 1; showAuthors(); return; }
+        if (ev.target.closest("[data-pc-imported]")) { st.imported = !st.imported; st.page = 1; showAuthors(); return; }
         if (ev.target.closest("[data-pc-random]")) { randomPick("author"); return; }
         const card = ev.target.closest("[data-pc-author]");
         if (card) { const [service, id] = splitPair(card.dataset.pcAuthor); if (service && id) { authorsBack = keepPlace(showAuthors); showPosts(service, id, 1); } }
       };
     };
-    const vkey = `authors:${site}:${st.q}:${st.service}:${st.sort}:${st.page}`;
+    const vkey = `authors:${site}:${st.q}:${st.service}:${st.sort}:${st.order}:${st.imported ? 1 : 0}:${st.page}`;
     const cached = !focusSnap && !flipNext ? getView(vkey) : null;
     if (cached) {
       box.replaceChildren(cached.el);
@@ -1219,7 +1222,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       bindAuthorsClick();
       return;
     }
-    const reqQ = { q: st.q, service: st.service, sort: st.sort, page: st.page, site };
+    const reqQ = { q: st.q, service: st.service, sort: st.sort, order: st.order, imported: st.imported ? "1" : "", page: st.page, site };
     let d = cpeek("/parser/access/catalog", reqQ);
     if (!d) {
       box.innerHTML = `<div class="pc-wrap">${tabs("authors")}${skel("pc-grid", 12)}</div>`;
@@ -1232,16 +1235,29 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       }
       if (my !== seq) return;
     }
-    if (st.page < (d.pages || 1)) prefetch("/parser/access/catalog", { q: st.q, service: st.service, sort: st.sort, page: st.page + 1, site });
+    if (st.page < (d.pages || 1)) prefetch("/parser/access/catalog", { ...reqQ, page: st.page + 1 });
     flipNext = false;
     st.services = d.services || st.services;
-    const services = [["", "Все сервисы"], ...st.services.map(s => [s.id, s.name])];
-    const hasShelf = !st.q && !st.service && st.page === 1;
+    const services = [["", "Все сервисы"], ...st.services.map(s => [s.id, s.count ? `${s.name} (${fmtNum(s.count)})` : s.name])];
+    const hasShelf = !st.q && !st.service && !st.imported && st.page === 1;
+    const ord = effectiveOrder();
+    const authorCardDate = a => {
+      const tip = [
+        a.updated ? `Обновлено: ${fmtDateTime(a.updated)}` : "",
+        a.indexed ? `В базе с: ${fmtDateTime(a.indexed)}` : "",
+      ].filter(Boolean).join("\n");
+      const showIdx = st.sort === "indexed" && a.indexed;
+      const txt = showIdx ? (fmtAgo(a.indexed) ? `· в базе ${fmtAgo(a.indexed)}` : "") : (fmtAgo(a.updated) ? `· обновлено ${fmtAgo(a.updated)}` : "");
+      const noImp = a.ever_imported === false ? `<span class="pc-upd">· без импорта</span>` : "";
+      return `${txt ? `<span class="pc-upd" title="${esc(tip)}">${txt}</span>` : ""}${noImp}`;
+    };
     box.innerHTML = `<div class="pc-wrap">${tabs("authors")}
       <div class="pc-bar">
         <input type="search" class="pc-search" placeholder="Имя автора или id" value="${esc(st.q)}" spellcheck="false">
         <select class="pc-select" data-pc-service>${services.map(([v, n]) => `<option value="${esc(v)}"${v === st.service ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
         <select class="pc-select" data-pc-sort>${SORTS.map(([v, n]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${n}</option>`).join("")}</select>
+        <button type="button" class="btn sm" data-pc-order title="${ord === "asc" ? "По возрастанию — нажми, чтобы перевернуть" : "По убыванию — нажми, чтобы перевернуть"}">${ord === "asc" ? "↑" : "↓"}</button>
+        <button type="button" class="btn sm${st.imported ? " on" : ""}" data-pc-imported title="Показать только авторов с импортированными постами">С постами</button>
         ${can("random") ? `<button type="button" class="btn sm" data-pc-random="author">${DICE}Случайный</button>` : ""}
       </div>
       ${hasShelf ? `<div style="display:contents" data-pc-shelves>${shelfHtml()}</div>` : ""}
@@ -1253,7 +1269,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
           ${isFav(a.service, a.id) ? `<span class="pc-favmark" title="В избранном">★</span>` : ""}
           ${a.icon ? `<img class="pc-ava" src="${esc(pcImg(a.icon))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : `<span class="pc-ava" aria-hidden="true"></span>`}
           <span class="pc-meta"><span class="pc-badge" data-svc="${esc(a.service)}">${esc(a.service_name)}</span>
-            <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}${fmtAgo(a.updated) ? `<span class="pc-upd" title="${esc(`Обновлено: ${fmtDateTime(a.updated)}`)}">· обновлено ${fmtAgo(a.updated)}</span>` : ""}</small></span>
+            <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}${authorCardDate(a)}</small></span>
         </button>`).join("") || `<div class="pc-empty">Никого не нашлось.</div>`}</div>
       ${pager(d.page, d.pages, "data-pc-page")}
     </div>`;
@@ -1274,7 +1290,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       }, 350);
     });
     box.querySelector("[data-pc-service]").addEventListener("change", e => { st.service = e.target.value; st.page = 1; showAuthors(); });
-    box.querySelector("[data-pc-sort]").addEventListener("change", e => { st.sort = e.target.value; st.page = 1; showAuthors(); });
+    box.querySelector("[data-pc-sort]").addEventListener("change", e => { st.sort = e.target.value; st.order = ""; st.page = 1; showAuthors(); });
     box.querySelectorAll(".pc-chipa img").forEach(img => img.addEventListener("error", () => img.replaceWith(document.createElement("i")), { once: true }));
     bindAuthorsClick();
   }
@@ -1343,17 +1359,24 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         <button type="button" class="btn sm" data-pc-back>← К авторам</button>
         ${d.icon ? `<img class="pc-ava lg" src="${esc(pcImg(d.icon))}" alt="" decoding="async" referrerpolicy="no-referrer">` : `<span class="pc-ava lg" aria-hidden="true"></span>`}
         <span class="pc-meta"><span class="pc-badge" data-svc="${esc(d.service)}">${esc(d.service_name)}</span><b class="pc-name">${esc(d.name)}</b>
-          <small>${d.total ? `Постов: ${fmtNum(d.total)}` : ""}</small></span>
+          <small>${[
+            d.total ? `Постов: ${fmtNum(d.total)}` : "",
+            fmtAgo(d.updated) ? `обновлено ${fmtAgo(d.updated)}` : "",
+            d.indexed ? `в базе с ${fmtDate(parseTsMs(d.indexed))}` : "",
+          ].filter(Boolean).join(" · ")}</small></span>
         ${favBtn(isFav(service, id))}
       </div>
       ${pager(d.page, d.pages, "data-pc-ppage")}
-      <div class="pc-posts">${(d.items || []).map(p => `
-        <button type="button" class="pc-post${p.media ? " has-media" : ""}${seenPosts.has(p.url) ? " seen" : ""}" data-pc-post="${esc(p.url)}" title="${esc(p.title)}">
+      <div class="pc-posts">${(d.items || []).map(p => {
+        const postTip = [p.title, p.published ? `Опубликовано: ${fmtDateTime(p.published)}` : "", p.added && p.added !== p.published ? `В базе: ${fmtDateTime(p.added)}` : ""].filter(Boolean).join("\n");
+        return `
+        <button type="button" class="pc-post${p.media ? " has-media" : ""}${seenPosts.has(p.url) ? " seen" : ""}" data-pc-post="${esc(p.url)}" title="${esc(postTip)}">
           <span class="pc-thumb">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
             ${p.media ? `<span class="pc-flag">${p.media} для загрузки</span>` : ""}${seenPosts.has(p.url) ? `<span class="pc-seen">просмотрено</span>` : ""}</span>
           <b class="pc-ptitle">${esc(p.title)}</b>
           <small>${esc(fmtDate(p.published))}${p.files ? ` · файлов: ${p.files}` : ""}</small>
-        </button>`).join("") || `<div class="pc-empty">Постов нет.</div>`}</div>
+        </button>`;
+      }).join("") || `<div class="pc-empty">Постов нет.</div>`}</div>
       ${pager(d.page, d.pages, "data-pc-ppage")}
     </div>`;
     putView(vkey, box.firstElementChild, d);
@@ -1367,7 +1390,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   if (last === "releases") showReleases(); else if (last === "posts") showFeed(); else showAuthors();
   setTimeout(() => {
     if (!box.isConnected) return;
-    prefetch("/parser/access/catalog", { q: st.q, service: st.service, sort: st.sort, page: 1, site });
+    prefetch("/parser/access/catalog", { q: st.q, service: st.service, sort: st.sort, order: st.order, imported: st.imported ? "1" : "", page: 1, site });
     prefetch("/parser/access/posts", { mode: fs.mode, q: fs.q, tag: fs.tag, period: fs.period, page: 1, site });
     prefetch("/parser/access/releases", { q: rs.q, category: rs.category, sort: rs.sort, page: 1 });
   }, 600);
