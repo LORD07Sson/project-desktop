@@ -1100,6 +1100,26 @@ fn token_clear() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn device_name() -> String {
+    let host = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_default();
+    let host = host.trim();
+    let os = if cfg!(target_os = "windows") {
+        "Windows"
+    } else if cfg!(target_os = "macos") {
+        "macOS"
+    } else {
+        "Linux"
+    };
+    if host.is_empty() {
+        format!("Desktop ({os})")
+    } else {
+        format!("{host} ({os})")
+    }
+}
+
+#[tauri::command]
 fn set_window_progress(app: tauri::AppHandle, progress: Option<u64>) -> Result<(), String> {
     let win = app
         .get_webview_window("main")
@@ -1737,6 +1757,7 @@ fn main() {
             token_save,
             token_load,
             token_clear,
+            device_name,
             set_autostart,
             is_autostart,
             check_for_update,

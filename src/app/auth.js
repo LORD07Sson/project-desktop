@@ -219,7 +219,8 @@ async function submitCode() {
   btn.disabled = true;
   try {
     const os = navigator.platform || "desktop";
-    const result = await api("POST", "/desktop/pair", { code, label: `Desktop (${os})` });
+    const label = (await invoke("device_name").catch(() => "")) || `Desktop (${os})`;
+    const result = await api("POST", "/desktop/pair", { code, label });
     armSessionExpiry();
     state.token = result.token;
     state.telegramId = result.telegram_id;

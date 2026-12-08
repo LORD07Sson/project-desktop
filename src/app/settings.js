@@ -142,6 +142,7 @@ async function openSettings() {
     server: '<rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>',
     device: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/>',
+    pencil: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     look: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M12 3.5a8.5 8.5 0 0 1 0 17" fill="currentColor" stroke="none" opacity=".35"/>',
@@ -807,7 +808,8 @@ async function openSettings() {
   };
   const loadSessions = async () => {
     try {
-      const data = await apiGet("/me/sessions");
+      const dn = await invoke("device_name").catch(() => "");
+      const data = await apiGet("/me/sessions", dn ? { device_name: dn } : undefined);
       const list = Array.isArray(data?.sessions) ? data.sessions : [];
       sessCnt.textContent = list.length ? String(list.length) : "";
       const othersCount = list.filter(s => !s.is_current).length;
@@ -824,17 +826,21 @@ async function openSettings() {
         const created = fmtSessDate(s.created_at);
         if (created) meta.push(`Вход ${created}`);
         const isMobile = /android|iphone|ios|mobile/i.test(s.label || "");
-        return `<div class="st-row st-sess${s.is_current ? " st-sess-cur" : ""}" data-st-find="устройства сессии ${esc(s.label || "")} ${esc(s.ip || "")} ${esc(s.country || "")}">
+        const name = s.label || "Desktop";
+        return `<div class="st-row st-sess${s.is_current ? " st-sess-cur" : ""}" data-sess-row="${s.id}" data-sess-label="${esc(name)}" data-st-find="устройства сессии ${esc(name)} ${esc(s.ip || "")} ${esc(s.country || "")}">
           ${ic(isMobile ? ICONS.phone : ICONS.device)}
           <div class="st-text">
             <div class="st-sess-top">
-              <b>${esc(s.label || "Desktop")}</b>
+              <b class="st-sess-name">${esc(name)}</b>
               ${s.is_current ? '<span class="st-sess-badge">Это устройство</span>' : ""}
               ${s.app_version ? `<span class="st-sess-ver">v${esc(s.app_version)}</span>` : ""}
             </div>
             <span>${esc(meta.join(" · "))}</span>
           </div>
-          ${s.is_current ? "" : `<button type="button" class="btn danger st-sess-kill" data-sess-id="${s.id}">Завершить</button>`}
+          <div class="st-sess-acts">
+            <button type="button" class="icon-btn st-sess-edit" data-sess-edit="${s.id}" title="Переименовать устройство" aria-label="Переименовать устройство"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.pencil}</svg></button>
+            ${s.is_current ? "" : `<button type="button" class="btn danger st-sess-kill" data-sess-id="${s.id}">Завершить</button>`}
+          </div>
         </div>`;
       }).join("");
     } catch (_) {
@@ -843,7 +849,42 @@ async function openSettings() {
       sessBox.innerHTML = `<div class="st-sess-empty">Не удалось загрузить список устройств.</div>`;
     }
   };
+  const startRename = rowEl => {
+    const id = Number(rowEl.dataset.sessRow);
+    const cur = rowEl.dataset.sessLabel || "";
+    const top = rowEl.querySelector(".st-sess-top");
+    if (!id || !top || top.querySelector(".st-sess-form")) return;
+    const prevHtml = top.innerHTML;
+    top.innerHTML = `<form class="st-sess-form"><input type="text" class="st-sess-inp" maxlength="60" value="${esc(cur)}" placeholder="Имя устройства"><button type="submit" class="btn st-sess-save">ОК</button><button type="button" class="btn st-sess-cancel">Отмена</button></form>`;
+    const inp = top.querySelector(".st-sess-inp");
+    const cancel = () => { top.innerHTML = prevHtml; };
+    inp.focus();
+    inp.select();
+    inp.addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.stopPropagation(); cancel(); } });
+    top.querySelector(".st-sess-cancel").addEventListener("click", cancel);
+    top.querySelector(".st-sess-form").addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const label = inp.value.trim();
+      if (!label) { cancel(); return; }
+      if (label === cur) { cancel(); return; }
+      inp.disabled = true;
+      try {
+        await apiPost(`/me/sessions/${id}/rename`, { label });
+        toast("Название устройства обновлено", "ok");
+        await loadSessions();
+      } catch (err) {
+        inp.disabled = false;
+        toast(err?.message || "Не удалось переименовать", "err");
+      }
+    });
+  };
   sessBox.addEventListener("click", async e => {
+    const editBtn = e.target.closest(".st-sess-edit");
+    if (editBtn) {
+      const rowEl = editBtn.closest("[data-sess-row]");
+      if (rowEl) startRename(rowEl);
+      return;
+    }
     const btn = e.target.closest(".st-sess-kill");
     if (!btn) return;
     const id = Number(btn.dataset.sessId);

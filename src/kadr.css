@@ -4680,6 +4680,13 @@ tr.ls-closed .ls-g b { font-size: 11px; font-weight: 750; letter-spacing: .16em;
 .st-sheet .st-sess-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(var(--fire-rgb), .2); color: var(--gold); box-shadow: 0 0 0 1px rgba(var(--fire-rgb), .32) inset; }
 .st-sheet .st-sess-ver { font-size: 11px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 .st-sheet .st-sess-cur { background: linear-gradient(110deg, rgba(var(--fire-rgb), .08), rgba(var(--gold-rgb), .02)); }
+.st-sheet .st-sess-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.st-sheet .st-sess-edit { width: 30px; height: 30px; border-radius: 8px; opacity: .72; }
+.st-sheet .st-sess-edit:hover { opacity: 1; }
+.st-sheet .st-sess-edit svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.st-sheet .st-sess-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.st-sheet .st-sess-inp { height: 28px; min-width: 180px; max-width: 260px; padding: 0 9px; border-radius: 8px; border: 1px solid rgba(var(--fire-rgb), .42); background: rgba(0, 0, 0, .28); color: var(--ink); font-size: 13px; font-weight: 600; outline: none; }
+.st-sheet .st-sess-save, .st-sheet .st-sess-cancel { padding: 4px 9px; font-size: 11.5px; }
 .st-sheet .st-sess-kill { padding: 6px 12px; font-size: 12px; flex-shrink: 0; }
 .st-sheet .st-group .st-version { position: relative; border-radius: 13px; margin: 8px 8px 6px; border: 1.5px solid transparent; background: linear-gradient(110deg, color-mix(in srgb, var(--surface) 95%, #0c0916) 0%, color-mix(in srgb, var(--surface-2) 92%, #120d22) 100%) padding-box, conic-gradient(from var(--angle, 0deg), rgba(255, 255, 255, .07) 0deg, rgba(255, 255, 255, .07) 230deg, #ff3b8d 270deg, #ffb444 300deg, #24e599 326deg, #38bdf8 344deg, #a855f7 356deg, rgba(255, 255, 255, .07) 360deg) border-box; box-shadow: none; animation: st-rgb-spin 4s linear infinite; }
 .st-sheet .st-row .st-ic { background: linear-gradient(145deg, rgba(var(--fire-rgb), .16), rgba(var(--gold-rgb), .05)); color: var(--gold); box-shadow: 0 0 0 1px rgba(var(--fire-rgb), .2) inset; }
