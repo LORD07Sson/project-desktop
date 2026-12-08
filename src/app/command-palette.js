@@ -6,6 +6,8 @@ import { switchTab } from "./tabs.js";
 import { openReportDetail } from "./report-detail.js";
 import { recentReports, pruneRecentReports } from "./recent-reports.js";
 import { parseProjectLink } from "./deeplink-core.js";
+import { openAwardCollection } from "./award-cards.js";
+import { toggleLofi } from "./lofi.js";
 
 const ACTIONS = [
   { label: "Моя очередь", icon: "☑", sub: "мои серии и сроки", run: () => switchTab("queue") },
@@ -19,9 +21,9 @@ const ACTIONS = [
   { label: "Аналитика", icon: "📈", run: () => switchTab("analytics") },
   { label: "Команда", icon: "👥", run: () => switchTab("team") },
   { label: "Я", icon: "👤", run: () => switchTab("profile") },
-  { label: "Коллекция наград", icon: "🏅", sub: "карточки достижений", run: () => import("./award-cards.js").then(m => m.openAwardCollection()) },
+  { label: "Коллекция наград", icon: "🏅", sub: "карточки достижений", run: () => openAwardCollection() },
   { label: "Смотреть", icon: "▶", run: () => $("#open-watch").click() },
-  { label: "Lofi-радио: играть / пауза", icon: "📻", run: () => import("./lofi.js").then(m => m.toggleLofi()) },
+  { label: "Lofi-радио: играть / пауза", icon: "📻", run: () => toggleLofi() },
   { label: "Горячие клавиши", icon: "⌨", sub: "?", run: () => $("#open-shortcuts").click() },
   { label: "Настройки", icon: "⚙️", run: () => $("#open-settings").click() },
   { label: "Обновить", icon: "↻", run: () => $("#refresh-btn").click() },

@@ -2365,7 +2365,7 @@ async function openDetail(appId) {
               ${gameInfo.installed ? `<button class="lt-btn" id="lt-launch-btn">▶ Запустить</button>
                 <input type="text" class="lt-input lt-gd-args" id="lt-launch-args" placeholder="Параметры запуска">` : ""}
               <button class="lt-btn lt-btn-ghost" id="lt-d-copy">App ID</button>
-              <a class="lt-btn lt-btn-ghost" target="_blank" href="https://steamdb.info/app/${appId}/">SteamDB</a>
+              <a class="lt-btn lt-btn-ghost" target="_blank" rel="noopener noreferrer" href="https://steamdb.info/app/${appId}/">SteamDB</a>
               ${luaInfo ? '<button class="lt-btn lt-btn-ghost" id="lt-d-reveal">Показать lua</button>' : ""}
               ${gameInfo.installed ? '<button class="lt-btn lt-btn-ghost" id="lt-d-drm" title="Steamless: снять SteamStub с exe игры">Снять DRM</button>' : ""}
             </div>

@@ -26,36 +26,36 @@
       <nav class="fan" id="tabstrip" aria-label="Разделы">
         <div class="fan-scrim" id="fan-scrim" hidden></div>
         <div class="fan-menu" id="fan-menu" role="menu" aria-label="Разделы" hidden>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ffd23f" data-tab="queue" title="Моя очередь"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span><span class="tab-lbl">Очередь</span><em class="tab-badge" id="queue-badge" hidden>0</em></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ffb23e" data-tab="overview" title="Обзор"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></span><span class="tab-lbl">Обзор</span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ff9142" data-tab="list" title="Список"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></span><span class="tab-lbl">Список</span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ff6f59" data-tab="board" title="Доска"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7l2-3h7l2 3h7v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg></span><span class="tab-lbl">Доска</span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ff5c8a" data-tab="calendar" title="Календарь"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 2.5v4M16 2.5v4"/></svg></span><span class="tab-lbl">Календарь</span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #3ce8c4" data-tab="titles" title="Тайтлы"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v6l3-2 3 2V3"/></svg></span><span class="tab-lbl">Тайтлы</span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #3fd0ff" data-tab="nyaa" title="Релизы"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 4v7a7 7 0 0 0 14 0V4h-4v7a3 3 0 0 1-6 0V4zM5 7h4M15 7h4"/></svg></span><span class="tm-txt"><span class="tab-lbl">Релизы</span><small>Nyaa (Beta): свежие раздачи и magnet</small></span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #5aa8ff" data-tab="a365" title="Заливка аниме и другие"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="m10 8.5 4.5 2.5-4.5 2.5zM8 20h8"/></svg></span><span class="tm-txt"><span class="tab-lbl">Заливка аниме и другие</span><small>Anime 365 и Kodik: заливка, каталог, API</small></span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #8a8cff" data-tab="parser" title="Загрузчик видео"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 5h18v10H3zM8 20h8M12 15v5"/><path d="M10 8.5 15 11l-5 2.5z" fill="currentColor" stroke="none"/></svg></span><span class="tm-txt"><span class="tab-lbl">Загрузчик</span><small>Любой сайт: ищем и качаем видео</small></span><em class="tab-badge" id="parser-badge" hidden>0</em></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #6dd5fa" data-tab="luatools" title="LuaProject"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></span><span class="tm-txt"><span class="tab-lbl">LuaProject</span><small>Steam: манифесты, lua, загрузчик</small></span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="2" style="--c: #b98bff" data-tab="messages" title="Сообщения"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg></span><span class="tab-lbl">Чат</span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="2" style="--c: #e07bff" data-tab="feed" title="Лента"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span><span class="tm-txt"><span class="tab-lbl">Лента</span><small>Всё, что происходит в команде</small></span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="2" style="--c: #4ef08f" data-tab="team" title="Команда"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="7" r="2.4"/></svg></span><span class="tm-txt"><span class="tab-lbl">Команда</span><small>Кто чем занят прямо сейчас</small></span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="3" style="--c: #b6ec4f" data-tab="analytics" title="Аналитика"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20V10M12 20V4M20 20v-6"/></svg></span><span class="tm-txt"><span class="tab-lbl">Аналитика</span><small>Скорость, сроки и лидеры</small></span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ffd23f" data-tab="queue" title="Моя очередь"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span><span class="tab-lbl">Очередь</span><em class="tab-badge" id="queue-badge" hidden>0</em></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ffb23e" data-tab="overview" title="Обзор"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></span><span class="tab-lbl">Обзор</span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ff9142" data-tab="list" title="Список"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></span><span class="tab-lbl">Список</span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ff6f59" data-tab="board" title="Доска"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7l2-3h7l2 3h7v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg></span><span class="tab-lbl">Доска</span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="0" style="--c: #ff5c8a" data-tab="calendar" title="Календарь"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 2.5v4M16 2.5v4"/></svg></span><span class="tab-lbl">Календарь</span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #3ce8c4" data-tab="titles" title="Тайтлы"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v6l3-2 3 2V3"/></svg></span><span class="tab-lbl">Тайтлы</span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #3fd0ff" data-tab="nyaa" title="Релизы"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 4v7a7 7 0 0 0 14 0V4h-4v7a3 3 0 0 1-6 0V4zM5 7h4M15 7h4"/></svg></span><span class="tm-txt"><span class="tab-lbl">Релизы</span><small>Nyaa (Beta): свежие раздачи и magnet</small></span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #5aa8ff" data-tab="a365" title="Заливка аниме и другие"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="m10 8.5 4.5 2.5-4.5 2.5zM8 20h8"/></svg></span><span class="tm-txt"><span class="tab-lbl">Заливка аниме и другие</span><small>Anime 365 и Kodik: заливка, каталог, API</small></span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #8a8cff" data-tab="parser" title="Загрузчик видео"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 5h18v10H3zM8 20h8M12 15v5"/><path d="M10 8.5 15 11l-5 2.5z" fill="currentColor" stroke="none"/></svg></span><span class="tm-txt"><span class="tab-lbl">Загрузчик</span><small>Любой сайт: ищем и качаем видео</small></span><em class="tab-badge" id="parser-badge" hidden>0</em></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="1" style="--c: #6dd5fa" data-tab="luatools" title="LuaProject"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></span><span class="tm-txt"><span class="tab-lbl">LuaProject</span><small>Steam: манифесты, lua, загрузчик</small></span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="2" style="--c: #b98bff" data-tab="messages" title="Сообщения"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg></span><span class="tab-lbl">Чат</span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="2" style="--c: #e07bff" data-tab="feed" title="Лента"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span><span class="tm-txt"><span class="tab-lbl">Лента</span><small>Всё, что происходит в команде</small></span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="2" style="--c: #4ef08f" data-tab="team" title="Команда"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="7" r="2.4"/></svg></span><span class="tm-txt"><span class="tab-lbl">Команда</span><small>Кто чем занят прямо сейчас</small></span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="3" style="--c: #b6ec4f" data-tab="analytics" title="Аналитика"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20V10M12 20V4M20 20v-6"/></svg></span><span class="tm-txt"><span class="tab-lbl">Аналитика</span><small>Скорость, сроки и лидеры</small></span></button>
           
-          <button class="tab-btn fan-it" role="menuitem" data-grp="3" style="--c: #f3e24a" data-tab="services" title="Сервисы"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span><span class="tm-txt"><span class="tab-lbl">Сервисы</span><small>Бот, мини-апп и туннели</small></span></button>
-          <button class="tab-btn fan-it" role="menuitem" data-grp="3" style="--c: #ff7ad9" data-tab="profile" title="Мой профиль"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span><span class="tm-txt"><span class="tab-lbl">Мой профиль</span><small>Цель месяца и достижения</small></span></button>
-          <button id="more-settings" class="fan-it" role="menuitem" data-grp="3" style="--c: #b8c0d0"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.6a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/></svg></span><span class="tm-txt"><span class="tab-lbl">Настройки</span><small>Тема, уведомления, обновления</small></span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="3" style="--c: #f3e24a" data-tab="services" title="Сервисы"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span><span class="tm-txt"><span class="tab-lbl">Сервисы</span><small>Бот, мини-апп и туннели</small></span></button>
+          <button type="button" class="tab-btn fan-it" role="menuitem" data-grp="3" style="--c: #ff7ad9" data-tab="profile" title="Мой профиль"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span><span class="tm-txt"><span class="tab-lbl">Мой профиль</span><small>Цель месяца и достижения</small></span></button>
+          <button type="button" id="more-settings" class="fan-it" role="menuitem" data-grp="3" style="--c: #b8c0d0"><span class="tab-ic"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.6a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/></svg></span><span class="tm-txt"><span class="tab-lbl">Настройки</span><small>Тема, уведомления, обновления</small></span></button>
         </div>
-        <button class="fan-btn" id="fan-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="fan-menu" title="Разделы (F10)"><span class="fan-btn-ic" id="fan-btn-ic"></span></button>
+        <button type="button" class="fan-btn" id="fan-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="fan-menu" title="Разделы (F10)"><span class="fan-btn-ic" id="fan-btn-ic"></span></button>
       </nav>
       <div class="tb-actions" data-tauri-drag-region>
         <div class="team-teaser titlebar-team" id="titlebar-team" title="Команда" hidden></div>
-        <button id="open-cmdk" class="tb-search" title="Поиск и команды (Ctrl+K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span class="tb-search-lbl">Поиск: серии, тайтлы, люди, команды</span><kbd>Ctrl K</kbd></button>
+        <button type="button" id="open-cmdk" class="tb-search" title="Поиск и команды (Ctrl+K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span class="tb-search-lbl">Поиск: серии, тайтлы, люди, команды</span><kbd>Ctrl K</kbd></button>
         <div class="lr-wrap">
-          <button id="lofi-btn" class="icon-btn lofi-btn" title="Lofi-радио" aria-label="Lofi-радио" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M7 8 17 3.5"/><circle cx="15.5" cy="14" r="2.6"/><path d="M6.5 12.5h3M6.5 15.5h3"/></svg><span class="lofi-eq" aria-hidden="true"><i></i><i></i><i></i></span></button>
+          <button type="button" id="lofi-btn" class="icon-btn lofi-btn" title="Lofi-радио" aria-label="Lofi-радио" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M7 8 17 3.5"/><circle cx="15.5" cy="14" r="2.6"/><path d="M6.5 12.5h3M6.5 15.5h3"/></svg><span class="lofi-eq" aria-hidden="true"><i></i><i></i><i></i></span></button>
           <div class="lr-panel" id="lofi-panel" role="dialog" aria-label="Lofi-радио" hidden></div>
         </div>
         <div class="ib-wrap">
-          <button id="ib-bell" class="icon-btn ib-bell" title="Уведомления" aria-label="Уведомления" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 21h4"/></svg><em id="ib-badge" hidden>0</em></button>
+          <button type="button" id="ib-bell" class="icon-btn ib-bell" title="Уведомления" aria-label="Уведомления" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 21h4"/></svg><em id="ib-badge" hidden>0</em></button>
           <div class="ib-panel" id="ib-panel" hidden>
             <div class="ib-h"><b>Уведомления</b><button type="button" id="ib-readall">Прочитать все</button></div>
             <div class="ib-f" id="ib-filters"></div>
@@ -63,38 +63,38 @@
           </div>
         </div>
         <div class="tb-menu-wrap" id="tools-wrap">
-          <button id="tools-btn" class="btn" aria-haspopup="menu" aria-expanded="false" title="Инструменты"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span class="btn-lbl">Инструменты</span><svg class="tb-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+          <button type="button" id="tools-btn" class="btn" aria-haspopup="menu" aria-expanded="false" title="Инструменты"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span class="btn-lbl">Инструменты</span><svg class="tb-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
           <div class="tb-menu" id="tools-menu" role="menu" hidden>
-            <button id="open-qc" class="tb-mi" role="menuitem" hidden style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg><span>QC звука</span></button>
-            <button id="open-media-tools" class="tb-mi" role="menuitem" hidden style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z"/></svg><span>Инструменты ffmpeg</span></button>
+            <button type="button" id="open-qc" class="tb-mi" role="menuitem" hidden style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg><span>QC звука</span></button>
+            <button type="button" id="open-media-tools" class="tb-mi" role="menuitem" hidden style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z"/></svg><span>Инструменты ffmpeg</span></button>
             <div class="tb-sep" role="separator" hidden style="display:none"></div>
-            <button id="refresh-btn" class="tb-mi" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg><span class="btn-lbl">Обновить</span></button>
-            <button id="open-shortcuts" class="tb-mi" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Горячие клавиши</span><kbd>?</kbd></button>
-            <button id="open-settings" class="tb-mi" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.6a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/></svg><span>Настройки</span></button>
+            <button type="button" id="refresh-btn" class="tb-mi" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg><span class="btn-lbl">Обновить</span></button>
+            <button type="button" id="open-shortcuts" class="tb-mi" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Горячие клавиши</span><kbd>?</kbd></button>
+            <button type="button" id="open-settings" class="tb-mi" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.6a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/></svg><span>Настройки</span></button>
           </div>
         </div>
-        <button id="open-watch" class="btn watch-cta" title="Режим «Смотреть»: онгоинги, анонсы и тайтлы команды"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></svg>Смотреть</button>
+        <button type="button" id="open-watch" class="btn watch-cta" title="Режим «Смотреть»: онгоинги, анонсы и тайтлы команды"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></svg>Смотреть</button>
         <div class="tb-menu-wrap" id="me-wrap">
-          <button id="me-btn" class="tb-me" aria-haspopup="menu" aria-expanded="false" title="Профиль"><span class="avatar sm" id="me-avatar">?</span></button>
+          <button type="button" id="me-btn" class="tb-me" aria-haspopup="menu" aria-expanded="false" title="Профиль"><span class="avatar sm" id="me-avatar">?</span></button>
           <div class="tb-menu" id="me-menu" role="menu" hidden>
             <div class="tb-me-head" id="me-head"></div>
-            <button id="me-profile" class="tb-mi" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg><span>Мой профиль</span></button>
-            <button id="me-version" class="tb-mi" role="menuitem" title="Скопировать номер версии — пригодится, когда сообщаете об ошибке" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span>Версия <b id="me-version-n"></b></span></button>
+            <button type="button" id="me-profile" class="tb-mi" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg><span>Мой профиль</span></button>
+            <button type="button" id="me-version" class="tb-mi" role="menuitem" title="Скопировать номер версии — пригодится, когда сообщаете об ошибке" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span>Версия <b id="me-version-n"></b></span></button>
             <div class="tb-sep" role="separator"></div>
-            <button id="logout-btn" class="tb-mi danger" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg><span>Выйти</span></button>
+            <button type="button" id="logout-btn" class="tb-mi danger" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg><span>Выйти</span></button>
           </div>
         </div>
       </div>
     </div>
     <div class="window-controls">
-      <button class="win-btn" id="win-minimize" title="Свернуть" aria-label="Свернуть">
+      <button type="button" class="win-btn" id="win-minimize" title="Свернуть" aria-label="Свернуть">
         <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" /></svg>
       </button>
-      <button class="win-btn" id="win-maximize" title="Развернуть" aria-label="Развернуть">
+      <button type="button" class="win-btn" id="win-maximize" title="Развернуть" aria-label="Развернуть">
         <svg class="ic-max" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="1.2" /></svg>
         <svg class="ic-restore" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="2.5" width="7" height="7" rx="1.2" /><path d="M2.5 2.5V1.6A1.1 1.1 0 0 1 3.6.5h4.8A1.1 1.1 0 0 1 9.5 1.6v4.8a1.1 1.1 0 0 1-1.1 1.1h-.9" /></svg>
       </button>
-      <button class="win-btn win-close" id="win-close" title="Закрыть в трей" aria-label="Закрыть">
+      <button type="button" class="win-btn win-close" id="win-close" title="Закрыть в трей" aria-label="Закрыть">
         <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" /></svg>
       </button>
     </div>
@@ -144,7 +144,7 @@
         <span class="code-gap"></span>
         <span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span>
       </label>
-      <button id="submit-code" class="btn primary auth-go">Войти</button>
+      <button type="button" id="submit-code" class="btn primary auth-go">Войти</button>
       <div id="auth-error" class="auth-error" role="alert"></div>
     </section>
     </section>
@@ -206,16 +206,16 @@
     </div>
 
     <div class="quick-filters" id="quick-filters">
-      <button class="qf-chip" data-qf="mine">Мои</button>
-      <button class="qf-chip" data-qf="overdue">Просрочено</button>
-      <button class="qf-chip" data-qf="unassigned">Без исполнителя</button>
-      <button class="qf-chip" data-qf="stuck" title="Статус не менялся 3 дня и больше">Застряло</button>
-      <button class="qf-chip" data-qf="favorites">★ Избранное</button>
+      <button type="button" class="qf-chip" data-qf="mine">Мои</button>
+      <button type="button" class="qf-chip" data-qf="overdue">Просрочено</button>
+      <button type="button" class="qf-chip" data-qf="unassigned">Без исполнителя</button>
+      <button type="button" class="qf-chip" data-qf="stuck" title="Статус не менялся 3 дня и больше">Застряло</button>
+      <button type="button" class="qf-chip" data-qf="favorites">★ Избранное</button>
       <span class="qf-sep" aria-hidden="true"></span>
       <span class="preset-chips" id="preset-chips"></span>
-      <button class="qf-chip qf-chip-add" id="preset-save" title="Сохранить фильтры, сортировку и выбранные столбцы">+ Сохранить фильтр</button>
-      <button class="qf-chip list-group-toggle" id="list-group-toggle" aria-pressed="false" title="Собрать серии каждого тайтла вместе">По тайтлам</button>
-      <button class="qf-chip list-view-settings" id="list-view-settings" title="Настроить столбцы и плотность строк">⚙ Вид списка</button>
+      <button type="button" class="qf-chip qf-chip-add" id="preset-save" title="Сохранить фильтры, сортировку и выбранные столбцы">+ Сохранить фильтр</button>
+      <button type="button" class="qf-chip list-group-toggle" id="list-group-toggle" aria-pressed="false" title="Собрать серии каждого тайтла вместе">По тайтлам</button>
+      <button type="button" class="qf-chip list-view-settings" id="list-view-settings" title="Настроить столбцы и плотность строк">⚙ Вид списка</button>
     </div>
 
     <div class="content">
@@ -234,7 +234,7 @@
         </thead>
         <tbody id="reports-body"></tbody>
       </table>
-      <button class="btn list-more" id="list-more" hidden>Показать ещё</button>
+      <button type="button" class="btn list-more" id="list-more" hidden>Показать ещё</button>
       <div id="skeleton" class="skeleton-wrap" hidden>
         <div class="skeleton-row"></div>
         <div class="skeleton-row"></div>
@@ -250,9 +250,9 @@
       <div id="bulk-bar" class="bulk-bar" hidden>
         <b id="bulk-count">0</b> выбрано
         <div class="spacer"></div>
-        <button id="bulk-status" class="btn">Сменить статус</button>
-        <button id="bulk-assign" class="btn">Назначить</button>
-        <button id="bulk-clear" class="btn ghost">Снять выделение</button>
+        <button type="button" id="bulk-status" class="btn">Сменить статус</button>
+        <button type="button" id="bulk-assign" class="btn">Назначить</button>
+        <button type="button" id="bulk-clear" class="btn ghost">Снять выделение</button>
       </div>
     </div>
 

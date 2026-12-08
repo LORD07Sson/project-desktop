@@ -2,6 +2,8 @@
 import { toast } from "./api.js";
 import { openReportDetail } from "./report-detail.js";
 import { parseProjectLink, parseLuaToolsLink, reportLink } from "./deeplink-core.js";
+import { switchTab, tabAllowed } from "./tabs.js";
+import { openDetailFromDeepLink } from "./luatools.js";
 
 export function openProjectLink(url) {
   const link = parseProjectLink(url);
@@ -14,11 +16,9 @@ export function openProjectLink(url) {
 }
 
 async function openLuaToolsLink(lt) {
-  const { switchTab, tabAllowed } = await import("./tabs.js");
   if (!tabAllowed("luatools")) { toast("LuaProject недоступен: нет права в вашей роли.", "error"); return; }
   switchTab("luatools");
   await new Promise(r => setTimeout(r, 100));
-  const { openDetailFromDeepLink } = await import("./luatools.js");
   if (typeof openDetailFromDeepLink === "function") openDetailFromDeepLink(lt.appId, lt.kind);
 }
 
