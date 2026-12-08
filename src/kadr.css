@@ -4654,7 +4654,6 @@ tr.ls-closed .ls-g b { font-size: 11px; font-weight: 750; letter-spacing: .16em;
 :root[data-look="glow"] .st-sheet .st-sec-head { border-top-color: rgba(var(--glow-rgb, var(--gold-rgb)), .42); box-shadow: 0 14px 34px -20px rgba(0, 0, 0, .78), 0 1px 0 rgba(var(--glow-rgb, var(--gold-rgb)), .32) inset; }
 .st-sheet .st-sec-head > *:not(.st-head-stage) { position: relative; z-index: 3; }
 .st-head-stage { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
-.st-head-stage::after { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, color-mix(in srgb, var(--surface) 92%, #06040a) 0%, color-mix(in srgb, var(--surface) 78%, #06040a) 36%, color-mix(in srgb, var(--surface) 28%, transparent) 58%, transparent 78%); }
 .st-head-layer { position: absolute; inset: 0; opacity: 0; transform: scale(1.035); transition: opacity 1.15s var(--ease), transform 5.5s cubic-bezier(.16, .84, .32, 1); will-change: opacity, transform; }
 .st-head-layer.on { opacity: 1; transform: scale(1); }
 .st-head-layer-hd { position: absolute; top: 0; right: 0; height: 100%; width: auto; min-width: 68%; object-fit: cover; object-position: center center; display: block; opacity: .72; filter: saturate(1.1) contrast(1.04); mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .55) 24%, rgba(0, 0, 0, .95) 52%, rgba(0, 0, 0, 1) 100%); -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .55) 24%, rgba(0, 0, 0, .95) 52%, rgba(0, 0, 0, 1) 100%); }
@@ -4662,8 +4661,8 @@ tr.ls-closed .ls-g b { font-size: 11px; font-weight: 750; letter-spacing: .16em;
 .st-sheet .st-sec-head::after { content: attr(data-jp); position: absolute; right: 22px; bottom: 10px; font-size: 24px; font-weight: 900; letter-spacing: .16em; color: rgba(255, 255, 255, .07); pointer-events: none; user-select: none; z-index: 2; }
 .st-sheet .st-sec-title small { color: var(--gold); opacity: .92; }
 .st-sheet .st-sec-title small::after { content: "  ·  " attr(data-jp-sub); opacity: .55; letter-spacing: .14em; }
-.st-sheet .st-sec-title h3, .st-sheet .st-sec-title .st-lead { text-shadow: 0 1px 6px rgba(0, 0, 0, .85); }
-.st-sheet .st-sec-title .st-lead { max-width: 58ch; text-wrap: pretty; color: rgba(246, 242, 252, .88); }
+.st-sheet .st-sec-title h3 { text-shadow: 0 2px 12px rgba(0, 0, 0, .8); }
+.st-sheet .st-sec-head .st-lead { display: none; }
 .st-sheet .st-close { top: 26px; right: 22px; z-index: 12; }
 .st-sheet .st-group { position: relative; overflow: hidden; border-radius: 16px; border: 1px solid rgba(255, 255, 255, .075); background: linear-gradient(160deg, rgba(255, 255, 255, .036) 0%, rgba(255, 255, 255, .014) 100%); box-shadow: 0 10px 26px -18px rgba(0, 0, 0, .65); transition: border-color .16s; }
 .st-sheet .st-group:hover { border-color: rgba(255, 255, 255, .14); }
