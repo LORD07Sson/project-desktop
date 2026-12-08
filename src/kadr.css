@@ -247,29 +247,6 @@ body {
 .page-header { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; min-width: 0; margin: 12px 0 22px; align-items: flex-end; }
 .page-header h1 { font-size: 32px; font-weight: 800; letter-spacing: -.025em; line-height: 1.1; margin: 0 0 6px; }
 .page-header .sub { font-size: var(--fs-md); color: var(--ink-dim); }
-.btn {
-  height: 36px; padding: 0 15px; border-radius: var(--radius-md); font-weight: 700; font-size: var(--fs-sm);
-  background: var(--glass-hi); border-color: rgba(255, 255, 255, .09);
-}
-.btn:hover { background: var(--glass-border); border-color: rgba(255, 255, 255, .14); transform: translateY(-1px); }
-.btn:active { transform: none; }
-.btn.primary {
-  font-weight: 700;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--fire) 88%, #fff), var(--fire));
-  color: var(--on-accent);
-  border-color: transparent;
-  box-shadow: 0 12px 26px -12px rgba(var(--fire-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .3);
-}
-.btn.primary:hover { border-color: transparent; background: linear-gradient(180deg, color-mix(in srgb, var(--fire) 80%, #fff), var(--fire)); filter: none; box-shadow: 0 16px 30px -12px rgba(var(--fire-rgb), .85), inset 0 1px 0 rgba(255, 255, 255, .3); }
-.btn.ghost { color: var(--ink-soft); background: transparent; border-color: transparent; }
-.btn.ghost:hover { color: var(--ink); background: var(--glass-hi); }
-.btn.danger:hover { background: var(--s-stop); color: var(--on-accent); border-color: var(--s-stop); transform: none; }
-.btn:disabled:hover { transform: none; }
-.icon-btn { border-radius: var(--radius-md); background: var(--line-soft); border-color: var(--line); }
-.icon-btn:hover { background: rgba(255, 255, 255, .09); border-color: rgba(255, 255, 255, .12); }
-
-.chip { border-radius: var(--radius-sm); border-color: transparent; background: var(--glass-hi); font-weight: 700; font-size: var(--fs-xs); }
-
 input, select, textarea { font-family: inherit; }
 .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 50; top: var(--titlebar-h); background: none; backdrop-filter: none; }
 .sheet { width: min(480px, 92vw); overflow: auto; padding: 22px; animation: sheet-in .2s var(--ease) both; max-height: calc(100vh - var(--titlebar-h) - 40px); }

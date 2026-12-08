@@ -1074,37 +1074,40 @@ label.lt-info-row > input { flex-shrink: 0; }
 
 .lt-btn {
   border-radius: var(--radius-sm);
-  border: 1px solid var(--lt-border);
-  background: var(--lt-sheen), rgba(255, 255, 255, .045);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--lt-rim);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
   color: var(--ink);
-  font-weight: 400;
-  transition: background .18s var(--kadr-ease), border-color .18s var(--kadr-ease), box-shadow .18s var(--kadr-ease);
+  font-weight: 600;
+  transition: background .15s var(--ease), border-color .15s var(--ease), box-shadow .15s var(--ease);
 }
 .lt-btn:hover:not(:disabled) {
-  background: var(--lt-sheen), rgba(255, 255, 255, .095);
-  border-color: rgba(255, 255, 255, .16);
+  background: var(--surface-3);
+  border-color: color-mix(in srgb, var(--ink) 18%, var(--line));
 }
 .lt-btn-ghost {
   border-radius: var(--radius-sm);
-  background: var(--lt-sheen), rgba(255, 255, 255, .04);
-  backdrop-filter: blur(14px);
-  border: 1px solid var(--lt-border);
-  box-shadow: var(--lt-rim);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink-soft);
   padding: 7px 13px;
 }
-.lt-btn-primary, .lt-btn-accent, .lt-hs-btn {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--lt-accent) 88%, #fff), var(--lt-accent));
-  color: var(--lt-on);
+.lt-btn-ghost:hover:not(:disabled) {
+  background: var(--glass-hi);
   border-color: transparent;
-  font-weight: 500;
-  box-shadow: 0 10px 22px -12px rgba(var(--lt-accent-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .26);
+  color: var(--ink);
+}
+.lt-btn-primary, .lt-btn-accent, .lt-hs-btn {
+  background: var(--lt-accent);
+  color: var(--lt-on);
+  border-color: color-mix(in srgb, var(--lt-accent) 78%, #fff);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .28);
 }
 .lt-btn-primary:hover:not(:disabled), .lt-btn-accent:hover:not(:disabled), .lt-hs-btn:hover:not(:disabled) {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--lt-accent) 80%, #fff), var(--lt-accent));
+  background: color-mix(in srgb, var(--lt-accent) 90%, #fff);
+  border-color: color-mix(in srgb, var(--lt-accent) 65%, #fff);
   filter: none;
-  box-shadow: 0 14px 26px -12px rgba(var(--lt-accent-rgb), .85), inset 0 1px 0 rgba(255, 255, 255, .3);
+  box-shadow: 0 6px 18px -6px rgba(var(--lt-accent-rgb), .55);
 }
 .lt-btn.is-active { background: rgba(var(--lt-accent-rgb), .18); border-color: rgba(var(--lt-accent-rgb), .45); color: var(--ink); }
 
@@ -1114,35 +1117,31 @@ label.lt-info-row > input { flex-shrink: 0; }
 
 .lt-search {
   height: 40px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   padding: 0 14px;
   margin-bottom: 14px;
-  background: var(--lt-sheen), var(--lt-surface);
-  backdrop-filter: blur(20px) saturate(1.25);
-  border: 1px solid var(--lt-border);
-  box-shadow: var(--lt-rim);
-  transition: border-color .18s var(--kadr-ease), box-shadow .18s var(--kadr-ease);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
 }
 .lt-search:focus-within {
   border-color: rgba(var(--lt-accent-rgb), .55);
-  box-shadow: 0 0 0 3px rgba(var(--lt-accent-rgb), .15), var(--lt-rim);
+  box-shadow: 0 0 0 3px rgba(var(--lt-accent-rgb), .15);
 }
 .lt-search svg { color: var(--ink-dim); opacity: 1; }
 .lt-search input::placeholder { color: var(--ink-dim); }
 .lt-input {
   height: 40px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--lt-border);
-  background: var(--lt-sheen), var(--lt-surface);
-  backdrop-filter: blur(18px);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
   color: var(--ink);
-  box-shadow: var(--lt-rim);
 }
 .lt-input:focus { border-color: rgba(var(--lt-accent-rgb), .55); box-shadow: 0 0 0 3px rgba(var(--lt-accent-rgb), .14); }
 .lt-select {
   border-radius: var(--radius-sm);
-  border: 1px solid var(--lt-border);
-  background: var(--lt-surface);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
   color: var(--ink);
 }
 .lt-select option { background: var(--surface); color: var(--ink); }
@@ -1155,9 +1154,8 @@ label.lt-info-row > input { flex-shrink: 0; }
   border-radius: var(--radius-pill);
   padding: 6px 13px;
   font-size: .78rem;
-  font-weight: 400;
-  background: var(--lt-surface);
-  backdrop-filter: blur(16px);
+  font-weight: 500;
+  background: var(--surface-2);
   border: 1px solid var(--lt-border);
   color: var(--ink-soft);
   transition: background .16s var(--kadr-ease), border-color .16s var(--kadr-ease), color .16s var(--kadr-ease);
