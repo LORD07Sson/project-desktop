@@ -98,7 +98,7 @@ export async function fillRemindersCard(root) {
   const next = d.reminders.find(r => !r.notified);
   const late = d.deadlines.filter(r => r.overdue).length;
   slot.innerHTML = `
-    <div class="dash-cell-head" style="margin-bottom:4px;">
+    <div class="dash-cell-head u-mb4">
       <span class="dash-cell-title">Напоминания и сроки</span>
       <span class="dash-link">открыть</span>
     </div>

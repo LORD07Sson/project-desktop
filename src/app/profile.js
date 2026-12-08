@@ -349,7 +349,7 @@ export async function loadProfile() {
       <div class="goal-ring-wrap">${goalRingHtml(goalPct, goalOver)}
         <div class="goal-ring-label"><b>${goalDone}</b><span>из ${me.monthly_goal}</span></div>
       </div>
-      <div><h3 style="margin-bottom:4px;">Цель месяца</h3><div class="cap">${goalOver ? "цель выполнена" : `выполнено <b>${goalPct}%</b>`}</div>
+      <div><h3 class="u-mb4">Цель месяца</h3><div class="cap">${goalOver ? "цель выполнена" : `выполнено <b>${goalPct}%</b>`}</div>
       <div class="edit-hint">изменить</div></div>
     </div>
   ` : `
@@ -385,7 +385,7 @@ export async function loadProfile() {
       <nav class="pff-pill" aria-label="Разделы профиля">
         <span class="pff-pill-ic" aria-hidden="true">${avatarHtml(me.telegram_id, me.display_name || me.name, "sm")}</span>
         ${[["pff-about", "Обо мне"], ["pff-work", "Работа"], ["pff-activity", "Активность"], ["pff-awards", "Награды"]].map(([id, t]) => `<button type="button" data-pff-go="${id}">${t}</button>`).join("")}
-        <span class="pff-pct" aria-hidden="true" title="Сколько страницы пролистано" style="visibility:hidden">0%</span>
+        <span class="pff-pct u-invis" aria-hidden="true" title="Сколько страницы пролистано">0%</span>
       </nav>
       <section class="pff-sec" id="pff-about">${folioHeroHtml(me)}</section>
       ${kpiRow}
@@ -1081,7 +1081,7 @@ export async function openUserProfile(telegramId) {
         <button class="pff-back" type="button" data-close title="Назад"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H6M11 6l-6 6 6 6"/></svg></button>
         <span class="pff-pill-ic" aria-hidden="true">${avatarHtml(telegramId, d.display_name || d.name, "sm")}</span>
         ${[["pff-about", "О человеке"], ["pff-work", "Работа"], ["pff-activity", "Активность"], ["pff-awards", "Награды"]].map(([id, t]) => `<button type="button" data-pff-go="${id}">${t}</button>`).join("")}
-        <span class="pff-pct" aria-hidden="true" title="Сколько страницы пролистано" style="visibility:hidden">0%</span>
+        <span class="pff-pct u-invis" aria-hidden="true" title="Сколько страницы пролистано">0%</span>
       </nav>
       <section class="pff-sec" id="pff-about">${folioHeroHtml(d, false)}</section>
       <div class="pf-kpis pff-stats pff-rv">

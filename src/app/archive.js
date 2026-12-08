@@ -45,7 +45,7 @@ function previewHtml(r) {
       <div><span class="ar-label">Файл в архиве</span><div class="ar-mono">${esc(r.filename)}</div></div>
       <div><span class="ar-label">Подпись под видео</span>
         <div class="ar-caption">${String(r.caption_html).split(NL).join("<br>")}</div></div>
-      <p class="ar-hint" style="margin:0;">Разобрано: <b>${esc(i.title)}</b>${facts ? ` · ${esc(facts)}` : ""}<br>${match}<br>${topic}${autoNote}${waits}</p>
+      <p class="ar-hint u-m0">Разобрано: <b>${esc(i.title)}</b>${facts ? ` · ${esc(facts)}` : ""}<br>${match}<br>${topic}${autoNote}${waits}</p>
     </div>`;
 }
 
@@ -192,15 +192,15 @@ export async function mountArchive(root) {
           <p class="ar-hint">Достаточно один раз выложить серию с хештегами — бот запомнит тайтл и дальше сам ставит 2, 3, 4… только для новых постов. Можно прописать вручную: тогда оно не сменится на другой тайтл и не забывается. Явные хештеги в подписи всегда главнее.</p>
           <div class="ar-fields">
             <input class="field-input" id="ar-ctx-tag" placeholder="Название_тайтла (как в хештеге)" value="${esc(d.context ? d.context.title_tag : "")}" style="flex:3; min-width:200px;">
-            <input class="field-input" id="ar-ctx-season" type="number" min="1" placeholder="Сезон" value="${d.context && d.context.season ? d.context.season : ""}" style="width:90px;">
-            <input class="field-input" id="ar-ctx-quality" placeholder="4K" value="${esc(d.context && d.context.quality ? d.context.quality : "")}" style="width:90px;">
-            <input class="field-input" id="ar-ctx-next" type="number" min="1" placeholder="Серия" value="${d.context ? d.context.next_episode : 1}" style="width:100px;" title="Номер следующей серии">
+            <input class="field-input u-w90" id="ar-ctx-season" type="number" min="1" placeholder="Сезон" value="${d.context && d.context.season ? d.context.season : ""}">
+            <input class="field-input u-w90" id="ar-ctx-quality" placeholder="4K" value="${esc(d.context && d.context.quality ? d.context.quality : "")}">
+            <input class="field-input u-w100" id="ar-ctx-next" type="number" min="1" placeholder="Серия" value="${d.context ? d.context.next_episode : 1}" title="Номер следующей серии">
           </div>
           <div class="ar-actions" style="justify-content:flex-start; margin-top:12px;">
             <button class="btn primary" type="submit">Сохранить</button>
             ${d.context ? `<button class="btn" type="button" id="ar-ctx-clear">Сбросить</button>` : ""}
           </div>
-          <p class="ar-hint" style="margin-top:12px;">${d.context ? `Сейчас: <b>${esc(d.context.title_tag.split("_").join(" "))}</b>${d.context.season ? ` · ${d.context.season} сезон` : ""}${d.context.quality ? ` · ${esc(d.context.quality)}` : ""} — следующая серия <b>${d.context.next_episode}</b>.${d.context.auto ? " Запомнено ботом по последней серии; забудется, если 3 дня не будет новых. Чтобы закрепить — нажмите «Сохранить»." : ""}` : "Не задано: бот берёт тайтл и номер только из хештегов поста."}</p>
+          <p class="ar-hint u-mt12">${d.context ? `Сейчас: <b>${esc(d.context.title_tag.split("_").join(" "))}</b>${d.context.season ? ` · ${d.context.season} сезон` : ""}${d.context.quality ? ` · ${esc(d.context.quality)}` : ""} — следующая серия <b>${d.context.next_episode}</b>.${d.context.auto ? " Запомнено ботом по последней серии; забудется, если 3 дня не будет новых. Чтобы закрепить — нажмите «Сохранить»." : ""}` : "Не задано: бот берёт тайтл и номер только из хештегов поста."}</p>
         </form>
       </section>
 
@@ -210,7 +210,7 @@ export async function mountArchive(root) {
           <p class="ar-hint">Вставьте подпись поста из канала — покажу, как бот её разберёт и что получится в архиве. Ничего не отправляется.</p>
           <textarea class="field-input" id="ar-sample" rows="2">${esc(sampleCaption)}</textarea>
           <div class="ar-actions" style="justify-content:flex-start; margin-top:10px;"><button class="btn primary" id="ar-preview">Показать, что получится</button></div>
-          <div id="ar-preview-out" style="margin-top:14px;"></div>
+          <div class="u-mt14" id="ar-preview-out"></div>
         </div>
       </section>
     </div>`;
@@ -297,7 +297,7 @@ export async function mountArchive(root) {
                 <button class="btn primary" type="submit">Запомнить для тайтла</button>
               </div>
               <div class="ar-chips">${["romaji", "english"].filter(k => r.name_options && r.name_options[k]).map(k => `<button class="ar-chipbtn" type="button" data-name-opt="${esc(r.name_options[k])}" title="Подставить в поле — потом нажмите «Запомнить для тайтла»">${k === "romaji" ? "Ромадзи" : "English"}: ${esc(r.name_options[k])}</button>`).join("")}</div>
-              <p class="ar-hint" style="margin:0;">Если бот подобрал не то — впишите нужное, оно запомнится для этого тайтла. Пусто — снова автоматически.</p>
+              <p class="ar-hint u-m0">Если бот подобрал не то — впишите нужное, оно запомнится для этого тайтла. Пусто — снова автоматически.</p>
             </form>`);
           out.querySelectorAll("[data-name-opt]").forEach(btn => btn.addEventListener("click", () => {
             out.querySelector("#ar-name-input").value = `${btn.dataset.nameOpt} ${(r.file_title || "").match(/(TV|Movie|OVA|ONA|Special)$/i)?.[1] || "TV"}`;

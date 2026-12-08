@@ -78,7 +78,7 @@ export function openNoticeEditor() {
     <div class="tn-count"><span id="tn-count">0</span> / ${maxLength}</div>
     <div class="sheet-actions">
       ${current ? `<button class="btn danger" id="tn-clear">Убрать объявление</button>` : ""}
-      <span style="flex:1"></span>
+      <span class="u-flex1"></span>
       <button class="btn" data-close>Отмена</button>
       <button class="btn primary" id="tn-save">${current ? "Заменить" : "Поставить"}</button>
     </div>`);

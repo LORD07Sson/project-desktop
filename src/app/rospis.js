@@ -13,9 +13,9 @@ export async function loadRospisTitles() {
 
 export function openNewEpisodeSheet(titles, onDone) {
   const overlay = openSheet(`
-    <div class="detail-head"><h2>Новая серия</h2><button class="icon-btn" data-close style="flex:none;">✕</button></div>
+    <div class="detail-head"><h2>Новая серия</h2><button class="icon-btn u-flex-none" data-close>✕</button></div>
     <div class="detail-section">
-      <div class="no-assignee" style="margin-bottom:8px;">Создастся отчёт на каждую роль состава, исполнители получат уведомление.</div>
+      <div class="no-assignee u-mb8">Создастся отчёт на каждую роль состава, исполнители получат уведомление.</div>
       <div class="add-row">
         <select id="ne-title" class="field-input">${titles.map(t => `<option value="${t.id}">${esc(t.season_name ? `${t.season_name} · ` : "")}${esc(t.name)}</option>`).join("")}</select>
       </div>

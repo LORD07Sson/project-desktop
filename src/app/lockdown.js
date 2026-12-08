@@ -60,7 +60,7 @@ export async function openLockdownSheet() {
     <p class="ld-hint">Включил: <b>${esc(current.by || "?")}</b>${current.at ? `, ${esc(current.at)}` : ""}.${current.reason ? `<br>Причина: ${esc(current.reason)}` : ""}</p>
     <p class="ld-hint">Удаление, смена доступов и публикации заблокированы для всех, кроме владельца.</p>
     <div class="sheet-actions">
-      ${current.can_disable ? `${state.isOwner ? `<button class="btn" id="ld-open-trash">Корзина и кто удалял</button>` : ""}<span style="flex:1"></span><button class="btn primary" id="ld-disable">Снять режим</button>` : `<span style="flex:1"></span>`}
+      ${current.can_disable ? `${state.isOwner ? `<button class="btn" id="ld-open-trash">Корзина и кто удалял</button>` : ""}<span class="u-flex1"></span><button class="btn primary" id="ld-disable">Снять режим</button>` : `<span class="u-flex1"></span>`}
       <button class="btn" data-close>Закрыть</button>
     </div>` : `
     <h2>🚨 Аварийный режим («Саботаж»)</h2>
@@ -71,7 +71,7 @@ export async function openLockdownSheet() {
     </label>
     <label class="ld-ack"><input type="checkbox" id="ld-ack"> Я понимаю последствия — ответственность за включение на мне, это попадёт в журнал действий</label>
     <div class="sheet-actions">
-      <span style="flex:1"></span>
+      <span class="u-flex1"></span>
       <button class="btn" data-close>Отмена</button>
       <button class="btn danger" id="ld-enable" disabled>Включить аварийный режим</button>
     </div>`);

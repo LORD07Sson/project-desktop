@@ -45,7 +45,7 @@ function openImage(rel, name) {
   const src = mediaUrl(`/${rel}`, { view: 1 });
   const overlay = openSheet(`
     <div class="att-view"><img src="${esc(src)}" alt="${esc(name || "")}"></div>
-    <div class="sheet-actions"><span class="att-view-name">${esc(name || "")}</span><span style="flex:1"></span>
+    <div class="sheet-actions"><span class="att-view-name">${esc(name || "")}</span><span class="u-flex1"></span>
       <button class="btn" id="att-save">${DL_ICON}Сохранить</button>
       <button class="btn" data-close>Закрыть</button></div>`, "wide");
   overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());

@@ -46,7 +46,7 @@ export function openPauseDialog(p, onChange) {
     </div>
     <div class="sheet-actions">
       ${p.paused_until ? `<button class="btn" id="pp-off">Снять паузу</button>` : ""}
-      <span style="flex:1"></span>
+      <span class="u-flex1"></span>
       <button class="btn" data-close>Отмена</button>
       <button class="btn primary" id="pp-save">Поставить паузу</button>
     </div>`);
@@ -93,7 +93,7 @@ export async function openTransferDialog(p, onChange) {
       </select>
     </label>
     <div class="sheet-actions">
-      <span style="flex:1"></span>
+      <span class="u-flex1"></span>
       <button class="btn" data-close>Отмена</button>
       <button class="btn primary" id="pp-go" disabled>${PASS_ICON}Передать ${n}</button>
     </div>`);
@@ -124,7 +124,7 @@ export async function fillPauseCard(root, telegramId) {
   const p = await fetchPerson(telegramId);
   if (!p || !slot.isConnected) { slot.remove(); return; }
   slot.innerHTML = `
-    <div class="dash-cell-head" style="margin-bottom:4px;">
+    <div class="dash-cell-head u-mb4">
       <span class="dash-cell-title">Пауза уведомлений</span>
       <span class="dash-link">${p.paused_until ? "изменить" : "поставить"}</span>
     </div>

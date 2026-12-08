@@ -272,15 +272,15 @@ function convertPanelHtml() {
         </select>
       </div>
       <div class="mt-form-row"><span>Ширина / высота (px)</span>
-        <input id="mt-c-width" type="number" min="1" max="16384" placeholder="авто" style="width:90px;" value="${esc(c.width)}">
-        <input id="mt-c-height" type="number" min="1" max="16384" placeholder="авто" style="width:90px;" value="${esc(c.height)}">
+        <input class="u-w90" id="mt-c-width" type="number" min="1" max="16384" placeholder="авто" value="${esc(c.width)}">
+        <input class="u-w90" id="mt-c-height" type="number" min="1" max="16384" placeholder="авто" value="${esc(c.height)}">
       </div>
       <div class="mt-form-row"><span>Битрейт видео / аудио</span>
-        <input id="mt-c-vbitrate" type="text" placeholder="напр. 2M" style="width:90px;" value="${esc(c.videoBitrate)}">
-        <input id="mt-c-abitrate" type="text" placeholder="напр. 128k" style="width:90px;" value="${esc(c.audioBitrate)}">
+        <input class="u-w90" id="mt-c-vbitrate" type="text" placeholder="напр. 2M" value="${esc(c.videoBitrate)}">
+        <input class="u-w90" id="mt-c-abitrate" type="text" placeholder="напр. 128k" value="${esc(c.audioBitrate)}">
       </div>
       <div class="mt-form-row"><span>CRF (качество, меньше — лучше)</span>
-        <input id="mt-c-crf" type="number" min="0" max="63" placeholder="напр. 23" style="width:90px;" value="${esc(c.crf)}">
+        <input class="u-w90" id="mt-c-crf" type="number" min="0" max="63" placeholder="напр. 23" value="${esc(c.crf)}">
       </div>
     </div>
     <div class="mt-form-row">
@@ -664,7 +664,7 @@ function dubPanelHtml() {
     </div>
     <div class="mt-form-row">
       <span>Сдвиг дубляжа, с</span>
-      <input id="mt-dub-offset" type="number" step="0.01" style="width:100px;" value="${esc(dubState.offset)}">
+      <input class="u-w100" id="mt-dub-offset" type="number" step="0.01" value="${esc(dubState.offset)}">
       <span class="mt-info-line">плюс — дубль звучит позже картинки, минус — раньше</span>
     </div>
     <div class="mt-form-row" ${dubState.mode === "mix" ? "" : "hidden"}>
@@ -678,7 +678,7 @@ function dubPanelHtml() {
         ${[["aac", "AAC"], ["libopus", "Opus"], ["flac", "FLAC"], ["pcm_s16le", "PCM 16 бит"]]
           .map(([v, l]) => `<option value="${v}" ${v === dubState.codec ? "selected" : ""}>${l}</option>`).join("")}
       </select>
-      <input id="mt-dub-bitrate" type="text" style="width:90px;" placeholder="192k" value="${esc(dubState.bitrate)}">
+      <input class="u-w90" id="mt-dub-bitrate" type="text" placeholder="192k" value="${esc(dubState.bitrate)}">
     </div>
     <div class="mt-info-line">Картинка копируется без перекодирования — качество видео не меняется.</div>
     <button class="btn primary" id="mt-dub-run" ${video && dub ? "" : "disabled"}>Свести</button>
@@ -764,24 +764,24 @@ function framesPanelHtml() {
     </div>
     ${framesState.kind === "single" ? `
       <div class="mt-form-row"><span>Секунда / ширина, px</span>
-        <input id="mt-frames-at" type="number" step="0.1" min="0" style="width:110px;" value="${esc(framesState.at)}">
-        <input id="mt-frames-width" type="number" min="1" style="width:110px;" value="${esc(framesState.width)}" title="Ширина, px">
+        <input class="u-w110" id="mt-frames-at" type="number" step="0.1" min="0" value="${esc(framesState.at)}">
+        <input class="u-w110" id="mt-frames-width" type="number" min="1" value="${esc(framesState.width)}" title="Ширина, px">
       </div>` : ""}
     ${framesState.kind === "sheet" ? `
       <div class="mt-form-row"><span>Кадров / колонок</span>
-        <input id="mt-frames-count" type="number" min="2" max="400" style="width:90px;" value="${esc(framesState.count)}">
-        <input id="mt-frames-columns" type="number" min="1" max="20" style="width:90px;" value="${esc(framesState.columns)}">
-        <input id="mt-frames-width" type="number" min="1" style="width:110px;" value="${esc(framesState.width)}" title="Ширина кадра, px">
+        <input class="u-w90" id="mt-frames-count" type="number" min="2" max="400" value="${esc(framesState.count)}">
+        <input class="u-w90" id="mt-frames-columns" type="number" min="1" max="20" value="${esc(framesState.columns)}">
+        <input class="u-w110" id="mt-frames-width" type="number" min="1" value="${esc(framesState.width)}" title="Ширина кадра, px">
       </div>
       <div class="mt-info-line">Кадры берутся равномерно по всей длине файла.</div>` : ""}
     ${framesState.kind === "gif" ? `
       <div class="mt-form-row"><span>С какой секунды / сколько</span>
-        <input id="mt-gif-start" type="number" step="0.1" min="0" style="width:100px;" value="${esc(framesState.gifStart)}">
-        <input id="mt-gif-duration" type="number" step="0.1" min="0.1" max="60" style="width:100px;" value="${esc(framesState.gifDuration)}">
+        <input class="u-w100" id="mt-gif-start" type="number" step="0.1" min="0" value="${esc(framesState.gifStart)}">
+        <input class="u-w100" id="mt-gif-duration" type="number" step="0.1" min="0.1" max="60" value="${esc(framesState.gifDuration)}">
       </div>
       <div class="mt-form-row"><span>Кадров в секунду / ширина</span>
-        <input id="mt-gif-fps" type="number" min="5" max="50" style="width:100px;" value="${esc(framesState.gifFps)}">
-        <input id="mt-gif-width" type="number" min="1" style="width:100px;" value="${esc(framesState.gifWidth)}">
+        <input class="u-w100" id="mt-gif-fps" type="number" min="5" max="50" value="${esc(framesState.gifFps)}">
+        <input class="u-w100" id="mt-gif-width" type="number" min="1" value="${esc(framesState.gifWidth)}">
       </div>
       <div class="mt-info-line">Палитра подбирается под этот фрагмент отдельным проходом — без этого GIF выходит грязным на любом градиенте.</div>` : ""}
     <button class="btn primary" id="mt-frames-run">${framesState.kind === "gif" ? "Собрать GIF" : "Снять"}</button>
@@ -875,7 +875,7 @@ function speedPanelHtml() {
     ${picker}
     <div class="mt-form-row">
       <span>Скорость</span>
-      <input id="mt-speed-value" type="number" step="0.01" min="0.1" max="10" style="width:100px;" value="${esc(speedState.speed)}">
+      <input class="u-w100" id="mt-speed-value" type="number" step="0.01" min="0.1" max="10" value="${esc(speedState.speed)}">
       <div class="mt-speed-presets">
         ${SPEED_PRESETS.map(v => `<button class="btn ghost mt-speed-preset${Math.abs(v - speed) < 1e-6 ? " active" : ""}" data-speed="${v}">${v}×</button>`).join("")}
       </div>
@@ -968,14 +968,14 @@ function subsPanelHtml() {
       </div>
       <div class="mt-form-row">
         <span>Размер шрифта</span>
-        <input id="mt-subs-font" type="number" min="8" max="96" style="width:90px;" value="${esc(subsState.fontSize)}">
+        <input class="u-w90" id="mt-subs-font" type="number" min="8" max="96" value="${esc(subsState.fontSize)}">
         <span class="mt-info-line">действует для .srt; у .ass стиль задан внутри самого файла</span>
       </div>
       <div class="mt-info-line">Вшивание перекодирует картинку — это самая долгая операция здесь.</div>
     ` : `
       <div class="mt-form-row">
         <span>Номер дорожки</span>
-        <input id="mt-subs-track" type="number" min="0" max="20" style="width:90px;" value="${esc(subsState.track)}">
+        <input class="u-w90" id="mt-subs-track" type="number" min="0" max="20" value="${esc(subsState.track)}">
         <span class="mt-info-line">0 — первая дорожка субтитров в файле</span>
       </div>
     `}

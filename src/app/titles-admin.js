@@ -77,7 +77,7 @@ export async function openSeasonsAdminSheet(onClose) {
       return;
     }
     const rows = (d.seasons || []).map(s => `
-      <div class="mini-row" data-open-season="${s.id}" style="cursor:pointer;">
+      <div class="mini-row u-ptr" data-open-season="${s.id}">
         <span class="name">${esc(s.name)}</span>
         <span class="val">${s.titles_count} тайтлов</span>
         <button class="icon-btn" data-rename-season="${s.id}" data-season-name="${esc(s.name)}" title="Переименовать">✏️</button>
@@ -156,7 +156,7 @@ async function openSeasonDetailAdmin(seasonId) {
       return;
     }
     const rows = (d.titles || []).map(t => `
-      <div class="mini-row" data-open-title="${t.id}" style="cursor:pointer;">
+      <div class="mini-row u-ptr" data-open-title="${t.id}">
         <span class="name">${esc(t.name)}</span>
         <span class="val" title="Вышло в эфире (Shikimori) · серии, заведённые студией · состав">${airedText(t)}${t.pct != null ? `${t.pct}%` : "—"} · ${seriesCount(t.episodes_count)} у студии · ${t.crew_count} в составе</span>
       </div>
@@ -170,7 +170,7 @@ async function openSeasonDetailAdmin(seasonId) {
           <input id="title-new" placeholder="Название тайтла…">
           <button class="btn" id="title-add">+</button>
         </div>
-        <div class="add-row" style="margin-top:6px;">
+        <div class="add-row u-mt6">
           <input id="title-shiki" placeholder="…или ссылка на Shikimori (shikimori.one, .io, .me — /animes/…)">
           <button class="btn" id="title-shiki-add">Добавить</button>
         </div>
@@ -291,13 +291,13 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
     sheet.innerHTML = `
       <div class="detail-head">
         <h2>${esc(d.name)}</h2>
-        <button class="icon-btn" data-close style="flex:none;">✕</button>
+        <button class="icon-btn u-flex-none" data-close>✕</button>
       </div>
       <div class="detail-id">${esc(d.season_name || "")} · создан ${esc(d.created_at || "")}</div>
 
       <div class="detail-section" style="display:flex; gap:14px;">
         ${posterHtml}
-        <div style="flex:1;">
+        <div class="u-flex1">
           <div class="add-row">
             <input id="meta-search-q" placeholder="Название для поиска на Shikimori/AniList…" value="${esc(d.name)}">
             <button class="btn" id="meta-search-btn">Найти</button>
@@ -338,8 +338,8 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
 
       <div class="detail-section">
         <h3>Интро</h3>
-        <div class="no-assignee" style="margin-bottom:8px;">Короткое видео, которое ставится в начало финала при сборке (до 500 МБ). Одно на тайтл — новое заменяет прежнее.</div>
-        <div class="add-row" style="align-items:center; gap:10px;">
+        <div class="no-assignee u-mb8">Короткое видео, которое ставится в начало финала при сборке (до 500 МБ). Одно на тайтл — новое заменяет прежнее.</div>
+        <div class="add-row u-align-10">
           ${intro.has ? `<span class="meta">🎬 ${esc(intro.name || "интро")}</span>` : `<span class="meta">Интро не загружено — соберём без него</span>`}
           <button class="btn" id="intro-pick">${intro.has ? "Заменить интро" : "Загрузить интро"}</button>
           ${intro.has ? `<button class="btn ghost" id="intro-clear">Убрать</button>` : ""}
@@ -534,7 +534,7 @@ async function importActorsFromAss(titleId, characters, users, onDone) {
     ${plan.pairs.length ? `<div class="detail-section"><h3>Назначить (${plan.pairs.length})</h3>${plan.pairs.map((p, i) => {
       const cur = p.character.voiced_by && p.character.voiced_by.telegram_id;
       const same = cur && String(cur) === String(p.user.telegram_id);
-      return `<label class="mini-row" style="cursor:pointer;"><input type="checkbox" data-pair="${i}" ${same ? "" : "checked"}>
+      return `<label class="mini-row u-ptr"><input type="checkbox" data-pair="${i}" ${same ? "" : "checked"}>
         <span class="name">${esc(p.character.name)}</span>
         <span class="val">→ ${esc(personName(p.user))}${same ? " · уже назначен" : cur ? ` · было: ${esc(p.character.voiced_by.name || "")}` : ""} · ${p.lines} реплик</span></label>`;
     }).join("")}</div>` : `<div class="no-assignee">Пар «персонаж — даббер» не найдено. Ожидается Actor вида «Персонаж (Даббер)», «Персонаж - Даббер» или «Персонаж | Даббер».</div>`}
@@ -579,8 +579,8 @@ export async function markAssWithDubbers(characters, users, file = null, attach 
     const r = applyDubbers(file.text, named, mode);
     sheet.querySelector("#ass-mark-body").innerHTML = `
       <div class="detail-section">
-        <label class="mini-row" style="cursor:pointer;"><input type="radio" name="ass-mode" value="both" ${mode === "both" ? "checked" : ""}> <span class="name">Персонаж (Даббер)</span></label>
-        <label class="mini-row" style="cursor:pointer;"><input type="radio" name="ass-mode" value="dubber" ${mode === "dubber" ? "checked" : ""}> <span class="name">Только даббер</span></label>
+        <label class="mini-row u-ptr"><input type="radio" name="ass-mode" value="both" ${mode === "both" ? "checked" : ""}> <span class="name">Персонаж (Даббер)</span></label>
+        <label class="mini-row u-ptr"><input type="radio" name="ass-mode" value="dubber" ${mode === "dubber" ? "checked" : ""}> <span class="name">Только даббер</span></label>
       </div>
       <div class="detail-section"><h3>Что получится</h3>
         <div class="mini-row"><span class="name">Реплик размечено</span><span class="val">${r.changed}</span></div>

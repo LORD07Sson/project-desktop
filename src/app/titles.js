@@ -438,7 +438,7 @@ export async function loadTitlesTab() {
   rospisTitles = await loadRospisTitles();
   if (!d.seasons.length) {
     root.innerHTML = `<div class="empty-state"><div style="font-size:34px; margin-bottom:8px;">📅</div>Эфир-сезонов пока нет.
-      ${can("titles.create") ? `<div style="margin-top:14px;"><button class="btn primary" id="titles-admin-btn">+ Создать сезон</button></div>` : ""}</div>`;
+      ${can("titles.create") ? `<div class="u-mt14"><button class="btn primary" id="titles-admin-btn">+ Создать сезон</button></div>` : ""}</div>`;
     root.querySelector("#titles-admin-btn")?.addEventListener("click", () => openSeasonsAdminSheet(() => loadTitlesTab()));
     return;
   }

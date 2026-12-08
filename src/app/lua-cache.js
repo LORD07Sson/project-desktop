@@ -27,7 +27,7 @@ export async function mountLuaCache(root) {
       <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px;">
         ${stat(d.stats.entries, "файлов в кэше")}${stat(mb(d.stats.bytes), "объём")}${stat(d.stats.hits, "загрузок из кэша")}
       </div>
-      <div class="ar-card" style="margin-top:12px;">
+      <div class="ar-card u-mt12">
         <div class="ar-card-head"><h4>Кэш LuaTools в Telegram</h4>
           <label class="ar-switch"><input type="checkbox" id="lc-enabled" ${d.enabled ? "checked" : ""}><i></i></label></div>
         <p class="ar-meta">Тема в группе: «${esc(d.topic_name)}». ${effective ? "" : '<b style="color:var(--danger,#ff6b6b);">Группа не выбрана — кэш не пополняется.</b>'}</p>
@@ -43,7 +43,7 @@ export async function mountLuaCache(root) {
           <button class="btn" id="lc-refresh" style="margin-left:auto;">Обновить</button>
         </div>
       </div>
-      <div class="ar-card" style="margin-top:12px;">
+      <div class="ar-card u-mt12">
         <div class="ar-card-head"><h4>Файлы</h4></div>
         ${d.items.length ? d.items.map(i => `
           <div class="ar-row" style="display:flex; gap:10px; align-items:center; justify-content:space-between; padding:6px 0; border-top:1px solid var(--line,rgba(127,127,127,.15));">

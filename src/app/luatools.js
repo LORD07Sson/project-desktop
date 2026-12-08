@@ -469,12 +469,12 @@ function renderOnboarding(el) {
       </div>
     </div>
     ${!pluginStatus?.installed ? '<p>Перейдите в раздел <strong>Режим</strong> чтобы установить плагин автоматически.</p>' : ''}
-    <div class="lt-section" style="margin-top:16px"><h3>Настройки</h3>
+    <div class="lt-section u-mt16"><h3>Настройки</h3>
       <div class="lt-settings-list">
         <label class="lt-info-row"><input type="checkbox" id="lt-ob-hw" ${ltConfig.filter_hardware !== false ? "checked" : ""}> Скрывать железо/софт в поиске</label>
         <label class="lt-info-row"><input type="checkbox" id="lt-ob-doh" ${ltConfig.use_doh ? "checked" : ""}> DNS-over-HTTPS (если lua.tools или GitHub не открываются)</label>
       </div>
-      <div class="lt-row-gap" style="margin-top:10px">${ltIsLoggedIn() ? '<span class="lt-ok">Вход в lua.tools выполнен</span>' : '<button class="lt-btn" id="lt-login-btn">Войти в lua.tools</button><button class="lt-btn" id="lt-code-btn">Код от бота</button>'}</div>
+      <div class="lt-row-gap u-mt10">${ltIsLoggedIn() ? '<span class="lt-ok">Вход в lua.tools выполнен</span>' : '<button class="lt-btn" id="lt-login-btn">Войти в lua.tools</button><button class="lt-btn" id="lt-code-btn">Код от бота</button>'}</div>
     </div>
     <div style="margin-top:20px;display:flex;gap:8px">
       ${!pluginStatus?.installed ? '<button class="lt-btn lt-btn-primary" data-page="mode">Установить плагин</button>' : ''}
@@ -1294,7 +1294,7 @@ async function renderTools(el) {
           <button class="lt-btn ${hasSmokeApi ? "lt-btn-dangertext" : "lt-btn-accent"}" id="lt-smoke-toggle">${hasSmokeApi ? "Удалить SmokeAPI" : "Установить SmokeAPI"}</button>
           <button class="lt-btn lt-btn-ghost" id="lt-cream-install">Запустить CreamInstaller</button>
         </div>
-        ${hasSmokeApi ? '<div class="lt-ok" style="margin-top:8px">SmokeAPI установлен (steam_api.dll.bak найден)</div>' : ""}
+        ${hasSmokeApi ? '<div class="lt-ok u-mt8">SmokeAPI установлен (steam_api.dll.bak найден)</div>' : ""}
       </div>`;
       body.querySelector("#lt-smoke-toggle").addEventListener("click", e => withBusy(e.currentTarget, async () => {
         try {
@@ -1793,7 +1793,7 @@ async function renderUtilities(el) {
       </div>
       <div class="lt-tool-card"><h3>⬇ DepotDownloaderMod</h3><p class="lt-muted">Прямая скачка депо без Steam</p>
         <div id="lt-ddm-info" class="lt-loading">Проверяю…</div>
-        <div class="lt-tool-form" style="margin-top:8px">
+        <div class="lt-tool-form u-mt8">
           <input type="text" class="lt-input" id="lt-ddm-appid" placeholder="AppID"><input type="text" class="lt-input" id="lt-ddm-depot" placeholder="DepotID">
         </div>
         <div class="lt-tool-form"><button class="lt-btn" id="lt-ddm-install">Установить/Обновить</button><button class="lt-btn lt-btn-primary" id="lt-ddm-run">Скачать</button></div>
@@ -1805,9 +1805,9 @@ async function renderUtilities(el) {
       </div>
       <div class="lt-tool-card"><h3>🎮 KerneLua</h3><p class="lt-muted">kernelos.org — источник через Discord</p>
         <div id="lt-kernelua-status">${ltConfig.kernelua_token ? '<span class="lt-ok">Подключено</span>' : '<span class="lt-muted">Не авторизован</span>'}</div>
-        <div class="lt-tool-form" style="margin-top:8px">
+        <div class="lt-tool-form u-mt8">
           <button class="lt-btn lt-btn-sm" id="lt-kernelua-open">Открыть сайт</button>
-          <input type="text" class="lt-input" id="lt-kernelua-token" placeholder="Токен (из localStorage)" style="flex:1">
+          <input type="text" class="lt-input u-flex1" id="lt-kernelua-token" placeholder="Токен (из localStorage)">
           <button class="lt-btn" id="lt-kernelua-save">Сохранить</button>
         </div>
         <p class="lt-muted" style="font-size:.7rem;margin-top:4px">Авторизуйтесь на сайте → DevTools (F12) → Console → <code>localStorage.getItem('kernelua_token')</code></p>
@@ -1818,8 +1818,8 @@ async function renderUtilities(el) {
       </div>
       <div class="lt-tool-card"><h3>🔓 Steamless</h3><p class="lt-muted">Снятие SteamStub DRM с exe</p>
         <div id="lt-steamless-status" class="lt-loading">Проверяю…</div>
-        <div class="lt-tool-form" style="margin-top:8px">
-          <input type="text" class="lt-input" id="lt-steamless-appid" placeholder="AppID" style="max-width:110px">
+        <div class="lt-tool-form u-mt8">
+          <input type="text" class="lt-input u-mw110" id="lt-steamless-appid" placeholder="AppID">
           <button class="lt-btn" id="lt-steamless-find">Найти exe</button>
         </div>
         <div class="lt-tool-form">
@@ -2006,16 +2006,16 @@ async function openFixDetail(appId) {
     const name = game?.name || game?.game || `App ${appId}`;
 
     el.innerHTML = `<button class="lt-btn lt-btn-sm" id="lt-back-fix">← Назад к фиксам</button>
-      <div class="lt-detail" style="margin-top:12px">
+      <div class="lt-detail u-mt12">
         <div class="lt-detail-header">
           <img data-lt-img="${appId}" src="${esc(steamHeader(appId))}" class="lt-detail-img" alt="">
           <div class="lt-detail-meta">
             <h3>${esc(name)}</h3><span class="lt-card-id">AppID: ${appId}</span>
-            <div style="margin-top:8px">${gameInfo.installed ? `<span class="lt-ok">Установлена: ${esc(gameInfo.path)}</span>` : '<span class="lt-warn">Игра не установлена на диск</span>'}</div>
-            ${hasBackup ? '<div style="margin-top:6px"><span class="lt-warn">⚠ Есть применённый фикс</span> <button class="lt-btn lt-btn-sm lt-btn-danger" id="lt-revert-fix">Откатить</button></div>' : ''}
+            <div class="u-mt8">${gameInfo.installed ? `<span class="lt-ok">Установлена: ${esc(gameInfo.path)}</span>` : '<span class="lt-warn">Игра не установлена на диск</span>'}</div>
+            ${hasBackup ? '<div class="u-mt6"><span class="lt-warn">⚠ Есть применённый фикс</span> <button class="lt-btn lt-btn-sm lt-btn-danger" id="lt-revert-fix">Откатить</button></div>' : ''}
           </div>
         </div>
-        <h4 style="margin-top:16px">Доступные фиксы (${fixes?.length || 0})</h4>
+        <h4 class="u-mt16">Доступные фиксы (${fixes?.length || 0})</h4>
         <div class="lt-fix-list" id="lt-fix-items">${!fixes?.length ? '<div class="lt-empty">Нет фиксов</div>' : fixes.map(f => `
           <div class="lt-fix-item">
             <div class="lt-fix-item-head"><strong>${esc(f.title || f.name || 'Fix')}</strong><span class="lt-muted">${esc(f.created_at ? new Date(f.created_at).toLocaleDateString() : '')}</span></div>
@@ -2065,7 +2065,7 @@ async function openFixDetail(appId) {
         openFixDetail(appId);
       } catch (e) { toast(errMsg(e), "error"); }
     })));
-  } catch (e) { el.innerHTML = `<button class="lt-btn lt-btn-sm" id="lt-back-fix">← Назад</button><div class="lt-error" style="margin-top:12px">${esc(errMsg(e))}</div>`; el.querySelector("#lt-back-fix")?.addEventListener("click", () => { goBackPlace("fixes"); }); }
+  } catch (e) { el.innerHTML = `<button class="lt-btn lt-btn-sm" id="lt-back-fix">← Назад</button><div class="lt-error u-mt12">${esc(errMsg(e))}</div>`; el.querySelector("#lt-back-fix")?.addEventListener("click", () => { goBackPlace("fixes"); }); }
 }
 
 
@@ -2738,8 +2738,8 @@ async function openDetail(appId) {
           </div>`).join("")}</div></div>` : ''}
 
         ${luaInfo ? `<div class="lt-section"><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-          <h4 style="margin:0">Сохранить как вариант</h4>
-          <input type="text" class="lt-input" id="lt-save-var-name" placeholder="Имя" style="max-width:200px">
+          <h4 class="u-m0">Сохранить как вариант</h4>
+          <input type="text" class="lt-input u-mw200" id="lt-save-var-name" placeholder="Имя">
           <button class="lt-btn lt-btn-sm" id="lt-save-var-btn">💾 Сохранить</button>
         </div></div>` : ''}
 
@@ -2837,7 +2837,7 @@ async function openDetail(appId) {
       try { await invoke("lt_launch_game", { appId, args }); toast("Запуск через Steam…", "ok"); }
       catch (e) { toast(`Ошибка: ${e}`, "error"); }
     });
-  } catch (e) { el.innerHTML = `<button class="lt-btn lt-btn-sm" id="lt-back-btn">← Назад</button><div class="lt-error" style="margin-top:12px">${esc(errMsg(e))}</div>`; }
+  } catch (e) { el.innerHTML = `<button class="lt-btn lt-btn-sm" id="lt-back-btn">← Назад</button><div class="lt-error u-mt12">${esc(errMsg(e))}</div>`; }
 }
 
 const EXTRA_LABELS = { token: "AccessToken", appTicket: "AppTicket", eTicket: "ETicket", stat: "SteamID (stats)", cdKey: "CD-Key" };
@@ -2862,7 +2862,7 @@ function renderLuaEntries(lua, appId) {
     }).join("")}</tbody></table>`;
 
   if (lua.extras?.length) {
-    html += `<h4 style="margin-top:16px">Расширенные записи OST (${lua.extras.length})</h4>
+    html += `<h4 class="u-mt16">Расширенные записи OST (${lua.extras.length})</h4>
       <table class="lt-table"><thead><tr><th>AppID</th><th>Тип</th><th>Значение</th><th></th></tr></thead><tbody>
       ${lua.extras.map(ex => `<tr class="${ex.disabled ? 'lt-row-disabled' : ''}">
         <td>${ex.appId}</td>
@@ -3377,13 +3377,13 @@ async function renderRenpyTlCard(box, appId, sec = null) {
         })() : ""}
         ${editOpen ? `<div class="lt-tl-cfg">
           <div class="lt-tl-cfg-row">
-            <input type="text" class="lt-input" id="lt-tl-search-q" placeholder="Поиск по EN или RU строке…" value="${esc(editQuery)}" style="flex:1">
+            <input type="text" class="lt-input u-flex1" id="lt-tl-search-q" placeholder="Поиск по EN или RU строке…" value="${esc(editQuery)}">
           </div>
           <div id="lt-tl-edit-list" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;margin-top:8px">
             ${editHits.length ? editHits.map((h, idx) => `<div style="display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03)">
               <div class="lt-muted" style="font-size:12px;word-break:break-word">${esc(h.orig)}</div>
               <div style="display:flex;gap:6px;align-items:center">
-                <input type="text" class="lt-input" data-tl-edit-in="${idx}" value="${esc(h.tr)}" style="flex:1">
+                <input type="text" class="lt-input u-flex1" data-tl-edit-in="${idx}" value="${esc(h.tr)}">
                 <button type="button" class="lt-btn lt-btn-sm lt-btn-accent" data-tl-edit-save="${idx}">OK</button>
               </div>
             </div>`).join("") : `<div class="lt-muted" style="font-size:12px">${editQuery ? "Ничего не найдено" : "Введите кусок английской или русской фразы для правки"}</div>`}

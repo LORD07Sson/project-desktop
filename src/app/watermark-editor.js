@@ -13,9 +13,9 @@ export function watermarkSectionHtml(titleId, wm) {
   return `
 <div class="detail-section" id="ta-watermark">
   <h3>${titleId ? "Водяной знак" : "Общий водяной знак студии"}</h3>
-  <div class="no-assignee" style="margin-bottom:8px;">${titleId ? "Логотип (png, лучше с прозрачным фоном) накладывается на серии тайтла при сборке финала." : "Общий логотип студии: накладывается при сборке на серии без тайтла и на тайтлы, у которых нет своего знака."}</div>
-  ${titleId && !wm.has ? `<div class="no-assignee wm-studio-note" style="margin-bottom:8px;">Своего знака у тайтла нет — при сборке берётся общий знак студии. <button type="button" class="btn sm ghost" id="wm-open-studio">Общий знак студии</button></div>` : ""}
-  <div class="add-row" style="align-items:center; gap:10px;">
+  <div class="no-assignee u-mb8">${titleId ? "Логотип (png, лучше с прозрачным фоном) накладывается на серии тайтла при сборке финала." : "Общий логотип студии: накладывается при сборке на серии без тайтла и на тайтлы, у которых нет своего знака."}</div>
+  ${titleId && !wm.has ? `<div class="no-assignee wm-studio-note u-mb8">Своего знака у тайтла нет — при сборке берётся общий знак студии. <button type="button" class="btn sm ghost" id="wm-open-studio">Общий знак студии</button></div>` : ""}
+  <div class="add-row u-align-10">
     ${wm.has ? `<span style="background:repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 50% / 14px 14px; border-radius:6px; padding:4px;"><img src="${mediaUrl(`/titles/${titleId}/watermark/image`, { v: Date.now() })}" alt="" style="max-height:48px; max-width:120px; display:block;"></span><span class="meta wm-fname" title="${esc(wm.name || "logo.png")}">${esc(wm.name || "logo.png")}</span>` : `<span class="meta">Логотип не загружен</span>`}
     <button class="btn" id="wm-pick">${wm.has ? "Заменить png" : "Загрузить png"}</button>
     ${wm.has ? `<button class="btn ghost" id="wm-trim" title="Если в png вокруг знака большой прозрачный кадр, двигать можно только весь кадр. Обрезка оставляет только рисунок — на видео он останется на том же месте и того же размера.">✂ Обрезать пустые поля</button><button class="btn ghost" id="wm-clear">Убрать</button>` : ""}
@@ -28,7 +28,7 @@ export function watermarkSectionHtml(titleId, wm) {
       <button type="button" class="btn ghost" id="wm-zoom-fit" title="Весь кадр">Весь кадр</button>
       <button type="button" class="btn ghost" id="wm-zoom-logo" title="Приблизить к знаку">🔍 К знаку</button>
       <button type="button" class="btn ghost" id="wm-bg" title="Сменить фон макета, чтобы знак было лучше видно">Фон: тёмный</button>
-      <label class="cp-check" style="margin:0;" title="Знак слегка притягивается к краям и центру кадра"><input type="checkbox" id="wm-snap"> Прилипать к краям</label>
+      <label class="cp-check u-m0" title="Знак слегка притягивается к краям и центру кадра"><input type="checkbox" id="wm-snap"> Прилипать к краям</label>
     </div>
     <div class="wm-view" id="wm-view">
     <div class="wm-stage" id="wm-stage" title="Перетащите знак мышью — где поставите, там он и будет в видео. Колесо мыши — приближение">
@@ -43,14 +43,14 @@ export function watermarkSectionHtml(titleId, wm) {
     </div>
     <div class="no-assignee">Перетащите знак мышью или кликните в нужную точку. Колесо мыши приближает (как лупа), приблизенный кадр двигается полосами прокрутки или средней кнопкой мыши. Стрелки на клавиатуре двигают знак на 1%, с Shift — на 5%.</div>
   </div>` : ""}
-  <div class="add-row" style="align-items:center; gap:10px;">
+  <div class="add-row u-align-10">
     <span class="meta" style="min-width:90px;">Прозрачность</span>
-    <input id="wm-opacity" type="range" min="5" max="100" step="5" value="${wm.opacity}" style="flex:1;">
+    <input class="u-flex1" id="wm-opacity" type="range" min="5" max="100" step="5" value="${wm.opacity}">
     <b id="wm-opacity-val" style="min-width:44px; text-align:right;">${wm.opacity}%</b>
   </div>
-  <div class="add-row" style="align-items:center; gap:10px;">
+  <div class="add-row u-align-10">
     <span class="meta" style="min-width:90px;">Размер</span>
-    <input id="wm-scale" type="range" min="1" max="100" step="1" value="${wm.scale}" style="flex:1;">
+    <input class="u-flex1" id="wm-scale" type="range" min="1" max="100" step="1" value="${wm.scale}">
     <b id="wm-scale-val" style="min-width:44px; text-align:right;">${wm.scale}%</b>
   </div>
   <div class="no-assignee">Размер — доля ширины видео. Настройки сохраняются кнопкой ниже.</div>

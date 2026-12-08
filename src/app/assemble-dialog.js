@@ -163,12 +163,12 @@ export async function openAssembleDialog(publicId, ctx = {}) {
           <div class="ar-fields" id="ad-cover-img">
             <button type="button" class="btn" id="ad-cover-pick">Выбрать картинку…</button>
             <button type="button" class="btn ghost" id="ad-cover-clear" hidden>Убрать</button>
-            <span class="ar-hint" id="ad-cover-name" style="margin:0;">не выбрана — без склейки</span>
+            <span class="ar-hint u-m0" id="ad-cover-name">не выбрана — без склейки</span>
             <img id="ad-cover-thumb" alt="" hidden style="max-height:72px; border-radius:8px;">
           </div>
           <div class="ar-fields" id="ad-splice-opts" hidden>
             <label class="ar-hint" style="margin:0; display:flex; gap:8px; align-items:center;">Показывать
-              <input class="field-input" id="ad-splice-sec" type="number" min="1" max="30" step="1" value="4" style="max-width:80px;"> сек.</label>
+              <input class="field-input u-mw80" id="ad-splice-sec" type="number" min="1" max="30" step="1" value="4"> сек.</label>
             ${opts.intro ? `<select class="field-input" id="ad-splice-pos" style="max-width:260px;"><option value="start">В самом начале, до интро</option><option value="after_intro">После интро</option></select>` : ""}
           </div>
           <p class="ar-hint ad-facts">${opts.intro ? `Интро тайтла: ${esc(opts.intro)}.` : "Интро: нет — соберём без него."} ${opts.watermark ? `Водяной знак: ${esc(opts.watermark)}.` : "Водяной знак: нет."}</p>
@@ -194,7 +194,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
             <summary><span class="ar-label" style="display:inline;">Кому ещё прислать</span> <span class="ad-to-sum" id="ad-to-sum">только мне</span></summary>
             <p class="ar-hint" style="margin:6px 0;">Готовое видео всегда ложится в отчёт и приходит вам; отметьте, кому ещё прислать в личку.</p>
             <div class="ar-list" id="ad-recipients">
-              ${people.map(p => `<label class="ar-row ad-pick"><input type="checkbox" data-ad-to="${p.telegram_id}" data-ad-name="${esc(p.name)}"${toPick.has(String(p.telegram_id)) ? " checked" : ""}><b>${esc(p.name)}</b></label>`).join("") || `<p class="ar-hint" style="margin:6px 0 0;">Других участников нет.</p>`}
+              ${people.map(p => `<label class="ar-row ad-pick"><input type="checkbox" data-ad-to="${p.telegram_id}" data-ad-name="${esc(p.name)}"${toPick.has(String(p.telegram_id)) ? " checked" : ""}><b>${esc(p.name)}</b></label>`).join("") || `<p class="ar-hint u-mt6">Других участников нет.</p>`}
             </div>
           </details>
         </aside>

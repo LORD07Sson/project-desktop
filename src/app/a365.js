@@ -136,7 +136,7 @@ function finalsHtml(d) {
       <span class="a3-scope" title="Вкладки считают только финалы, собранные в программе; общий счётчик сверху — вместе с архивом">Финалы</span>${filtersHtml([["todo", "Не залито", items.filter(todo).length], ["queue", "Очередь", count("queue")],
         ...(count("newer") ? [["newer", "Новая версия", count("newer")]] : []),
         ["done", "На 365", items.filter(isOn365).length], ["all", "Все", items.length]], finalsFilter, "a3-ff")}
-      <span style="flex:1"></span>
+      <span class="u-flex1"></span>
       <button type="button" class="btn ghost sm" data-a3-checkall>Проверить всё</button>
     </div>
     <div class="a3-list">${groups.map(g => `
@@ -255,7 +255,7 @@ function toolsHtml(a, items, missing) {
         ...(items.some(it => kindOf(it) === "newer") ? [["newer", "Новая версия", items.filter(it => kindOf(it) === "newer").length]] : []),
         ["unbound", "Не привязано", items.filter(it => kindOf(it) === "unbound").length],
         ["all", "Все", items.length]], archFilter, "a3-af")}
-      <span style="flex:1"></span>
+      <span class="u-flex1"></span>
       ${canUpload() ? `<button type="button" class="btn ghost sm" data-a3-scan ${a.scanning ? "disabled" : ""}>Обновить архив</button>` : ""}
       <button type="button" class="btn ghost sm" data-a3-checkarch ${a.checking ? "disabled" : ""}>${a.checking ? "Сверяю…" : "Проверить весь архив"}</button>
     </div>
@@ -305,7 +305,7 @@ function manualHtml() {
         <div><label class="field-label">Надписи / субтитры (если есть)</label><input class="field-input" id="a3-msub" type="file" accept=".ass,.ssa,.srt,.vtt"></div>
       </div>
       <div class="a3-note">Советуем H264 и mp4. Субтитры — лучше ass. Загружайте отдельно видео и субтитры, а не хардсаб (по возможности).</div>
-      <div class="a3-tools" style="margin-top:12px;">
+      <div class="a3-tools u-mt12">
         <button type="button" class="btn ghost" data-a3-mcheck ${manual.busy ? "disabled" : ""}>Проверить</button>
         <button type="button" class="btn primary" data-a3-msend ${manual.busy || !(c && c.ok) ? "disabled" : ""}>Загрузить и добавить перевод</button>
         ${c && c.ok && c.endpoints ? `<select class="field-input a3-chan" id="a3-mchan">${c.endpoints.map((p, i) => `<option value="${i}">${esc(p.label || p.id)}${p.recommended ? " (рекомендуется)" : ""}</option>`).join("")}</select>` : ""}
@@ -443,7 +443,7 @@ function searchSeries(input, results, onPick) {
 function openBind(root, tag, season, name) {
   const overlay = openSheet(`
     <h3 style="margin:0 0 4px;">Привязать «${esc(name)}», ${esc(season)}-й сезон</h3>
-    <div class="a3-note" style="margin-bottom:10px;">Выберите аниме на 365 именно этого сезона — по нему проверки сверят номер сезона, и туда лягут серии.</div>
+    <div class="a3-note u-mb10">Выберите аниме на 365 именно этого сезона — по нему проверки сверят номер сезона, и туда лягут серии.</div>
     <input class="field-input" id="a3-bsearch" placeholder="Название на 365" value="${esc(name)}" autocomplete="off">
     <div id="a3-bresults" class="a3-results" style="max-height:52vh;"></div>
     <div class="sheet-actions"><button type="button" class="btn ghost" data-close>Отмена</button></div>`, "wide");

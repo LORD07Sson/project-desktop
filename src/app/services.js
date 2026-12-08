@@ -154,7 +154,7 @@ function servicesHtml(d) {
       </div>
       <div style="display:flex; flex-direction:column; gap:14px; min-height:0;">
         <div class="bcell" style="animation-delay:200ms;">
-          <h3 style="margin-bottom:4px;">Аптайм за 30 дней</h3>
+          <h3 class="u-mb4">Аптайм за 30 дней</h3>
           <div class="an-caption">${knownDays ? `собрано ${knownDays} из 30 дней` : "мониторинг только что включён"}</div>
           ${historyStripHtml(d.history, d.incidents || incidents)}
         </div>

@@ -20,7 +20,7 @@ export async function mountAssembleSettings(root) {
     const p = data.custom || data.default;
     root.innerHTML = `
     <div class="ar">
-      <p class="ar-hint" style="margin:0;">Здесь задаётся «Свой профиль» для кнопки «Собрать финал». Готовые профили (ниже) работают всегда; свой появится в кнопке «⚙️ Качество» в боте последним.</p>
+      <p class="ar-hint u-m0">Здесь задаётся «Свой профиль» для кнопки «Собрать финал». Готовые профили (ниже) работают всегда; свой появится в кнопке «⚙️ Качество» в боте последним.</p>
 
       <div class="ar-card">
         <h4>Готовые профили</h4>
@@ -68,7 +68,7 @@ export async function mountAssembleSettings(root) {
           </div>
         </div>
         <details class="as-adv"${p.tune || p.vprofile || p.bitdepth === 10 || p.keyint || p.arate || p.achannels || p.loudnorm ? " open" : ""}>
-          <summary class="ar-label" style="cursor:pointer;">Продвинутые настройки</summary>
+          <summary class="ar-label u-ptr">Продвинутые настройки</summary>
           <div class="ar-grid">
             <div>
               <span class="ar-label">Видео</span>
@@ -102,7 +102,7 @@ export async function mountAssembleSettings(root) {
           <button class="btn primary" type="submit">Сохранить профиль</button>
           ${data.custom ? `<button class="btn" type="button" id="as-reset">Удалить свой профиль</button>` : ""}
         </div>
-        <p class="ar-hint" id="as-preview" style="margin-top:10px;"></p>
+        <p class="ar-hint u-mt10" id="as-preview"></p>
       </form>
     </div>`;
 

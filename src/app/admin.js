@@ -40,7 +40,7 @@ export async function openAdminPanel() {
       slot.innerHTML = `
         <h3>Доступ (${res.users.length})</h3>
         ${res.users.length ? res.users.map(accessRowHtml).join("") : `<div class="no-assignee">Список пуст</div>`}
-        <div class="add-row" style="margin-top:8px;">
+        <div class="add-row u-mt8">
           <input type="number" id="access-add-id" placeholder="telegram_id, например 123456789">
           <button class="btn" id="access-add-btn">Выдать</button>
         </div>
@@ -96,9 +96,9 @@ export async function openAdminPanel() {
         reqSlot.innerHTML = `
           <button class="btn" id="btn-open-tickets" style="width:100%; justify-content:center; margin-bottom:8px;">Тикеты поддержки</button>
           <button class="btn" id="btn-open-access-requests" style="width:100%; justify-content:center;">Заявки на доступ${s.pending_access_requests ? ` · ${s.pending_access_requests}` : ""}</button>
-          <button class="btn" id="btn-open-mentions" style="width:100%; justify-content:center; margin-top:8px;">Список на упоминание</button>
-          ${s.is_owner ? `<button class="btn" id="btn-open-owner-requests" style="width:100%; justify-content:center; margin-top:8px;">На подтверждении${s.pending_owner_requests ? ` · ${s.pending_owner_requests}` : ""}</button>` : ""}
-          ${s.is_owner ? `<button class="btn" id="btn-open-admin-log" style="width:100%; justify-content:center; margin-top:8px;">Журнал действий</button>` : ""}
+          <button class="btn u-full-center" id="btn-open-mentions">Список на упоминание</button>
+          ${s.is_owner ? `<button class="btn u-full-center" id="btn-open-owner-requests">На подтверждении${s.pending_owner_requests ? ` · ${s.pending_owner_requests}` : ""}</button>` : ""}
+          ${s.is_owner ? `<button class="btn u-full-center" id="btn-open-admin-log">Журнал действий</button>` : ""}
         `;
         reqSlot.querySelector("#btn-open-tickets").addEventListener("click", () => openTicketsSheet());
         reqSlot.querySelector("#btn-open-access-requests").addEventListener("click", openAccessRequestsSheet);
@@ -161,7 +161,7 @@ async function openAccessRequestsSheet() {
     const rows = (d.requests || []).map(r => `
       <div class="note-item" data-req="${r.id}">
         <div class="meta">${esc(r.name)}${r.username ? ` · @${esc(r.username)}` : ""} · ID ${r.telegram_id}</div>
-        <div class="sheet-actions" style="margin-top:6px;">
+        <div class="sheet-actions u-mt6">
           <button class="btn primary" data-approve="${r.id}">Впустить</button>
           <button class="btn ghost" data-deny="${r.id}">Отклонить</button>
         </div>
@@ -212,7 +212,7 @@ async function openOwnerRequestsSheet() {
       <div class="note-item" data-req="${r.id}">
         <div class="meta">${OWNER_REQ_ICONS[r.action_type] || "❔"} ${esc(r.label)} · от ${esc(r.requested_by_name)}</div>
         <div>${esc(r.description || r.target || "")}</div>
-        <div class="sheet-actions" style="margin-top:6px;">
+        <div class="sheet-actions u-mt6">
           <button class="btn primary" data-approve="${r.id}">Разрешить</button>
           <button class="btn ghost" data-deny="${r.id}">Отклонить</button>
         </div>

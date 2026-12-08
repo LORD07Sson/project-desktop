@@ -41,7 +41,7 @@ export async function mountReportsArchive(root) {
       <div class="ar-card">
         <div class="ar-card-head"><h4>Архив отчётов</h4>
           <label class="ar-switch"><input type="checkbox" id="ra-enabled" ${d.enabled ? "checked" : ""}><i></i></label></div>
-        <p class="ar-hint" style="margin:0;">Отчёты уезжают в архивную группу: карточка с названием, автором, датами, заметками и списком файлов — в теме своего тайтла (тема создаётся сама). Это только текст, нагрузки на канал нет. Отчёты и файлы в студии остаются как были.</p>
+        <p class="ar-hint u-m0">Отчёты уезжают в архивную группу: карточка с названием, автором, датами, заметками и списком файлов — в теме своего тайтла (тема создаётся сама). Это только текст, нагрузки на канал нет. Отчёты и файлы в студии остаются как были.</p>
         <label class="ar-label" for="ra-target">Общая группа <small class="ar-meta">— куда едут отчёты, не попавшие ни под один маршрут (вкладка «Маршруты»)</small></label>
         <select id="ra-target" class="field-input ar-select">
           <option value=""${d.target ? "" : " selected"}>— не выбрана —</option>
@@ -55,12 +55,12 @@ export async function mountReportsArchive(root) {
         ${Object.entries(d.status_choices).map(([k, label]) => `
         <label class="bcn-feature"><span>${esc(label)}</span><span class="ar-switch sm"><input type="checkbox" data-ra-status="${k}" ${d.statuses.includes(k) ? "checked" : ""}><i></i></span></label>`).join("")}
         <label class="ar-label" for="ra-days">Переносить через (дней после последнего изменения)</label>
-        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-          <input class="field-input" type="number" id="ra-days" min="0" max="365" value="${d.days}" style="max-width:110px;">
+        <div class="u-row-wrap">
+          <input class="field-input u-mw110" type="number" id="ra-days" min="0" max="365" value="${d.days}">
           <button class="btn" id="ra-days-save">Сохранить</button>
           <span class="ar-meta">0 — сразу</span>
         </div>
-        <label class="bcn-feature" style="margin-top:10px;"><span>Не переносить отчёты с заметками <small class="ar-meta">— сначала разберитесь с ними</small></span><span class="ar-switch sm"><input type="checkbox" id="ra-hold" ${d.hold_notes ? "checked" : ""}><i></i></span></label>
+        <label class="bcn-feature u-mt10"><span>Не переносить отчёты с заметками <small class="ar-meta">— сначала разберитесь с ними</small></span><span class="ar-switch sm"><input type="checkbox" id="ra-hold" ${d.hold_notes ? "checked" : ""}><i></i></span></label>
         <span class="ar-label">Тайтлы-исключения <small class="ar-meta">— их отчёты не переносятся</small></span>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           ${d.skip_titles.map(id => {
@@ -76,19 +76,19 @@ export async function mountReportsArchive(root) {
       <div class="ar-card">
         <h4>Когда и как быстро</h4>
         <span class="ar-label">Окно времени <small class="ar-meta">по Москве; вне окна бот не переносит, кроме кнопки «Сейчас»</small></span>
-        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-          с <select id="ra-win-from" class="field-input" style="max-width:110px;">${hourOptions(d.win_from)}</select>
-          до <select id="ra-win-to" class="field-input" style="max-width:110px;">${hourOptions(d.win_to)}</select>
+        <div class="u-row-wrap">
+          с <select id="ra-win-from" class="field-input u-mw110">${hourOptions(d.win_from)}</select>
+          до <select id="ra-win-to" class="field-input u-mw110">${hourOptions(d.win_to)}</select>
           <button class="btn" id="ra-win-save">Сохранить</button>
           ${windowOn ? `<button class="btn" id="ra-win-clear">В любое время</button>` : `<span class="ar-meta">сейчас — в любое время</span>`}
         </div>
         <label class="ar-label" for="ra-batch">Отчётов за один запуск (раз в 2 минуты)</label>
-        <div style="display:flex; gap:10px; align-items:center;">
-          <input class="field-input" type="number" id="ra-batch" min="1" max="10" value="${d.batch}" style="max-width:110px;">
+        <div class="u-row">
+          <input class="field-input u-mw110" type="number" id="ra-batch" min="1" max="10" value="${d.batch}">
           <button class="btn" id="ra-batch-save">Сохранить</button>
         </div>
-        <label class="bcn-feature" style="margin-top:10px;"><span>Не переносить, пока сервер занят <small class="ar-meta">— идёт сборка финала или высокая нагрузка</small></span><span class="ar-switch sm"><input type="checkbox" id="ra-guard" ${d.load_guard ? "checked" : ""}><i></i></span></label>
-        <p class="ar-hint" style="margin:6px 0 0;">Общая пауза архива («Архив серий») действует и здесь.</p>
+        <label class="bcn-feature u-mt10"><span>Не переносить, пока сервер занят <small class="ar-meta">— идёт сборка финала или высокая нагрузка</small></span><span class="ar-switch sm"><input type="checkbox" id="ra-guard" ${d.load_guard ? "checked" : ""}><i></i></span></label>
+        <p class="ar-hint u-mt6">Общая пауза архива («Архив серий») действует и здесь.</p>
       </div>`;
 
     const paneQueue = `
@@ -100,7 +100,7 @@ export async function mountReportsArchive(root) {
             <button class="btn" id="ra-refresh">Обновить</button>
           </div>
         </div>
-        <p class="ar-hint" style="margin:0 0 8px;">Порядок — самые давние первыми. В колонке справа — когда отчёт уедет по сроку и окну времени.</p>
+        <p class="ar-hint u-mb8">Порядок — самые давние первыми. В колонке справа — когда отчёт уедет по сроку и окну времени.</p>
         ${d.queue.length ? `<div class="ar-list">${d.queue.slice(0, 40).map((r, i) => `
           <div class="ar-row"><b>${esc(r.public_id)} · ${esc(r.title)}</b>
             <span class="ar-meta">${esc(r.title_name)} · файлов: ${r.files} · ${r.current ? "переношу…" : r.failed ? "не вышло (3 попытки)" : r.forced ? "сейчас" : `уедет ≈ ${esc(r.eta)}`}</span>
@@ -129,7 +129,7 @@ export async function mountReportsArchive(root) {
             <button class="btn" id="rt-add">+ Маршрут</button>
             <button class="btn primary" id="rt-save" ${dirty ? "" : "disabled"}>Сохранить маршруты</button>
           </div></div>
-        <p class="ar-hint" style="margin:0;">Маршрут — правило «если отчёт подходит под условия → отправить в такую группу и такую схему тем». Условия внутри маршрута складываются по «И» (пусто — любые). Отчёт попадает в <b>первый подошедший сверху</b> маршрут; не подошёл ни один — едет в общую группу (она задаётся во вкладке «Настройки», там тема на тайтл, как раньше).</p>
+        <p class="ar-hint u-m0">Маршрут — правило «если отчёт подходит под условия → отправить в такую группу и такую схему тем». Условия внутри маршрута складываются по «И» (пусто — любые). Отчёт попадает в <b>первый подошедший сверху</b> маршрут; не подошёл ни один — едет в общую группу (она задаётся во вкладке «Настройки», там тема на тайтл, как раньше).</p>
         ${dirty ? `<div class="bc-warn">Есть несохранённые изменения.</div>` : ""}
       </div>
       ${draft.map((r, i) => `
@@ -163,7 +163,7 @@ export async function mountReportsArchive(root) {
       </div>`).join("")}
       <div class="ar-card">
         <h4>Общая группа (по умолчанию) <em>перенесено: ${d.default_count}</em></h4>
-        <p class="ar-hint" style="margin:0;">${target ? `Сюда едут отчёты, не попавшие ни под один маршрут: <b>${esc(target.title)}</b>, тема на тайтл.` : "Общая группа не задана — отчёты без подходящего маршрута никуда не поедут."} Меняется во вкладке «Настройки».</p>
+        <p class="ar-hint u-m0">${target ? `Сюда едут отчёты, не попавшие ни под один маршрут: <b>${esc(target.title)}</b>, тема на тайтл.` : "Общая группа не задана — отчёты без подходящего маршрута никуда не поедут."} Меняется во вкладке «Настройки».</p>
         <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
           <input class="field-input" id="rt-check-default" placeholder="R-000022" style="max-width:150px;">
           <button class="btn" id="rt-check-any">Проверить на отчёте</button>
@@ -182,11 +182,11 @@ export async function mountReportsArchive(root) {
       </div>`;
 
     root.innerHTML = `
-    <div class="ar" style="display:grid; gap:14px;">
+    <div class="ar u-grid-14">
       <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px;">
         ${stat(d.today, "перенесено сегодня")}${stat(d.done, "всего перенесено")}${stat(d.queue.length, "в очереди")}${stat(d.failed + d.today_failed, "ошибок", d.failed + d.today_failed > 0)}
       </div>
-      <p class="ar-hint" style="margin:0;">Состояние: <b>${statePill}</b></p>
+      <p class="ar-hint u-m0">Состояние: <b>${statePill}</b></p>
       <div class="ar-tabs" role="tablist">
         <button data-ra-tab="settings">${icon("settings")}Настройки</button>
         <button data-ra-tab="queue">${icon("queue")}Очередь${d.queue.length ? `<em>${d.queue.length}</em>` : ""}</button>

@@ -132,7 +132,7 @@ export async function mountAntivirus(root) {
       <div class="av-card"><span class="av-k">Защитник Windows</span>
         <b style="color:${def ? (defOn ? "var(--s-done)" : "var(--s-stop)") : "var(--ink-dim)"}">${def ? (defOn ? "включён" : "выключен") : "нет данных"}</b>
         <span>${def ? `защита в реальном времени: ${def.RealTimeProtectionEnabled ? "да" : "нет"}` : "Защитник не ответил: служба выключена или её заменил другой антивирус"}</span>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn" id="av-def-update">Обновить</button><button class="btn" id="av-def-scan">Быстрая</button><button class="btn" id="av-def-full" title="Работает от имени системы и открывает даже закрытые папки; идёт долго">Полная</button></div></div>
+        <div class="u-row-wrap-6"><button class="btn" id="av-def-update">Обновить</button><button class="btn" id="av-def-scan">Быстрая</button><button class="btn" id="av-def-full" title="Работает от имени системы и открывает даже закрытые папки; идёт долго">Полная</button></div></div>
       <div class="av-card"><span class="av-k">Последняя проверка</span><b>${st && st.last_scan ? "готово" : "—"}</b><span>${esc(last)}</span>
         <span>Карантин: ${st ? st.quarantine : 0}</span></div>`;
     root.querySelector("#av-update").addEventListener("click", updateDb);
@@ -205,14 +205,14 @@ export async function mountAntivirus(root) {
     actions.push(`<button class="btn" data-act="exclude" data-i="${i}">Исключить</button>`);
     return `
       <div class="bc-chat av-row" data-row="${i}">
-        <div style="display:flex; gap:10px; align-items:baseline; flex-wrap:wrap;">
+        <div class="u-row-base">
           <span class="av-sev" style="--c:${sevColor}">${sevText}</span>
-          <b style="flex:1; min-width:200px;">${esc(d.title)}</b>
-          <span class="bc-hint" style="margin:0;">${esc(KIND_LABEL[d.kind] || d.kind)}${d.pid ? ` · PID ${d.pid}` : ""}</span>
+          <b class="u-flex1-200">${esc(d.title)}</b>
+          <span class="bc-hint u-m0">${esc(KIND_LABEL[d.kind] || d.kind)}${d.pid ? ` · PID ${d.pid}` : ""}</span>
         </div>
         <div class="bc-hint" style="margin:4px 0 0;">${esc(d.detail)}</div>
         ${d.path ? `<div class="av-path">${esc(d.path)}</div>` : ""}
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">${actions.join("")}</div>
+        <div class="u-row-wrap-8">${actions.join("")}</div>
       </div>`;
   }
 
@@ -253,10 +253,10 @@ export async function mountAntivirus(root) {
     if (tab === "results") {
       if (!report) { host.innerHTML = `<div class="no-assignee">${busy ? "Идёт проверка…" : (st0 => st0 && st0.finished ? `Подробности прошлой проверки${st0.found ? ` (найдено: ${st0.found})` : ""} не сохраняются после перезапуска. Запустите проверку ещё раз, чтобы увидеть результаты.` : "Запустите проверку — результаты появятся здесь.")(lastScanInfo)}</div>`; return; }
       host.innerHTML = `
-        <div class="bc-hint" style="margin:0 0 8px;">Проверено объектов: <b>${report.scanned.toLocaleString("ru-RU")}</b> за ${fmtDur(report.seconds)} · база v${report.db_version}${report.cancelled ? " · <b>остановлено</b>" : ""}</div>
-        ${report.coverage && report.coverage.denied_dirs > 0 && !report.coverage.elevated ? `<div class="bc-warn" style="margin:0 0 10px;">Закрытых системой папок: <b>${report.coverage.denied_dirs}</b> — обычному пользователю они недоступны, поэтому их содержимое не проверено.
-          <div style="margin-top:8px;"><button class="btn primary" id="av-rescan-admin">Проверить с правами администратора</button></div></div>` : ""}
-        ${report.coverage && report.coverage.elevated ? `<div class="bc-hint" style="margin:0 0 8px;">Проверка выполнена <b>с правами администратора</b>.${report.coverage.denied_dirs ? ` Всё равно закрыто: ${report.coverage.denied_dirs} папок (служебные каталоги, защищённые самой системой) — для них запустите проверку Защитником Windows (он работает от имени системы).` : ""}</div>` : ""}
+        <div class="bc-hint u-mb8">Проверено объектов: <b>${report.scanned.toLocaleString("ru-RU")}</b> за ${fmtDur(report.seconds)} · база v${report.db_version}${report.cancelled ? " · <b>остановлено</b>" : ""}</div>
+        ${report.coverage && report.coverage.denied_dirs > 0 && !report.coverage.elevated ? `<div class="bc-warn u-mb10">Закрытых системой папок: <b>${report.coverage.denied_dirs}</b> — обычному пользователю они недоступны, поэтому их содержимое не проверено.
+          <div class="u-mt8"><button class="btn primary" id="av-rescan-admin">Проверить с правами администратора</button></div></div>` : ""}
+        ${report.coverage && report.coverage.elevated ? `<div class="bc-hint u-mb8">Проверка выполнена <b>с правами администратора</b>.${report.coverage.denied_dirs ? ` Всё равно закрыто: ${report.coverage.denied_dirs} папок (служебные каталоги, защищённые самой системой) — для них запустите проверку Защитником Windows (он работает от имени системы).` : ""}</div>` : ""}
         ${report.coverage ? `<details class="av-cover"><summary>Что именно проверено</summary>
           <div class="bc-hint" style="margin:6px 0;">Просмотрено файлов: <b>${(report.coverage.total_files || report.coverage.files).toLocaleString("ru-RU")}</b>, из них проверено по базе: <b>${report.coverage.files.toLocaleString("ru-RU")}</b>.
             Процессов: <b>${report.coverage.processes}</b> · папок: <b>${report.coverage.folders.toLocaleString("ru-RU")}</b>.<br>
@@ -264,7 +264,7 @@ export async function mountAntivirus(root) {
             Типы файлов: ${report.coverage.types.map(t => `.${esc(t)}`).join(" ")}. Проверяются также запущенные процессы, сетевые соединения, автозапуск и исключения Защитника.</div>
           <div class="av-path">${report.coverage.roots.map(esc).join("<br>")}</div>
           ${report.coverage.denied_list && report.coverage.denied_list.length ? `<div class="bc-hint" style="margin:8px 0 2px;">Недоступные папки${report.coverage.denied_dirs > report.coverage.denied_list.length ? ` (первые ${report.coverage.denied_list.length} из ${report.coverage.denied_dirs})` : ""}:</div><div class="av-path">${report.coverage.denied_list.map(esc).join("<br>")}</div>` : ""}
-          ${report.mode === "quick" ? `<div class="bc-hint" style="margin:6px 0 0;">Быстрая проверка смотрит места, где оседают вирусы. Чтобы пройти все диски целиком, запустите «Полную проверку».</div>` : ""}
+          ${report.mode === "quick" ? `<div class="bc-hint u-mt6">Быстрая проверка смотрит места, где оседают вирусы. Чтобы пройти все диски целиком, запустите «Полную проверку».</div>` : ""}
         </details>` : ""}
         ${report.detections.length ? report.detections.map(detectionRow).join("") : `<div class="av-clean">Угроз не найдено</div>`}`;
       host.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => onAction(b)));
@@ -273,9 +273,9 @@ export async function mountAntivirus(root) {
       const items = await call("av_quarantine_list").catch(() => []);
       host.innerHTML = items.length ? `<p class="bc-hint">Файлы в карантине не запускаются. «Восстановить» вернёт файл на место, «Удалить» сотрёт навсегда.</p>` + items.map(q => `
         <div class="bc-chat av-row">
-          <div style="display:flex; gap:10px; align-items:baseline; flex-wrap:wrap;"><b style="flex:1; min-width:200px;">${esc(q.name)}</b><span class="bc-hint" style="margin:0;">${esc(q.label || "")} · ${fmtSize(q.size)} · ${fmtDate(q.at)}</span></div>
+          <div class="u-row-base"><b class="u-flex1-200">${esc(q.name)}</b><span class="bc-hint u-m0">${esc(q.label || "")} · ${fmtSize(q.size)} · ${fmtDate(q.at)}</span></div>
           <div class="av-path">${esc(q.original)}</div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+          <div class="u-row-wrap-8">
             <button class="btn" data-q="restore" data-id="${esc(q.id)}">Восстановить</button>
             <button class="btn" data-q="restore-ex" data-id="${esc(q.id)}">Восстановить и исключить</button>
             <button class="btn danger" data-q="delete" data-id="${esc(q.id)}">Удалить навсегда</button>
@@ -304,23 +304,23 @@ export async function mountAntivirus(root) {
       host.innerHTML = `
         <div class="bc-chat">
           <label class="bc-feature"><input type="checkbox" id="bh-on" ${st && st.enabled ? "checked" : ""}><span><b>Поведенческая защита</b> — следит за запущенными программами, пока работает приложение</span></label>
-          <p class="bc-hint" style="margin:6px 0 0;">Предупреждает о майнерах (долгая нагрузка у программы без подписи, соединения на порты пулов), запуске неподписанных программ из временных папок, приёмах вирусов (PowerShell с загрузкой из сети, certutil, mshta), вредоносных документах, новых записях автозапуска и признаках шифровальщика.
+          <p class="bc-hint u-mt6">Предупреждает о майнерах (долгая нагрузка у программы без подписи, соединения на порты пулов), запуске неподписанных программ из временных папок, приёмах вирусов (PowerShell с загрузкой из сети, certutil, mshta), вредоносных документах, новых записях автозапуска и признаках шифровальщика.
             Ничего не блокирует сама: решение — за вами. ${st && st.running ? "Сейчас работает." : "Сейчас выключена."}</p>
         </div>
         ${alerts.length ? `<div style="display:flex; justify-content:flex-end; margin:8px 0;"><button class="btn" id="bh-clear">Очистить список</button></div>` + alerts.map((a, i) => {
           const [sevText, sevColor] = a.severity === "critical" ? ["Критично", "var(--s-stop)"] : (SEV[a.severity] || SEV.low);
           return `<div class="bc-chat av-row">
-            <div style="display:flex; gap:10px; align-items:baseline; flex-wrap:wrap;"><span class="av-sev" style="--c:${sevColor}">${sevText}</span><b style="flex:1; min-width:200px;">${esc(a.title)}</b><span class="bc-hint" style="margin:0;">${fmtDate(a.at)}${a.pid ? ` · PID ${a.pid}` : ""}</span></div>
+            <div class="u-row-base"><span class="av-sev" style="--c:${sevColor}">${sevText}</span><b class="u-flex1-200">${esc(a.title)}</b><span class="bc-hint u-m0">${fmtDate(a.at)}${a.pid ? ` · PID ${a.pid}` : ""}</span></div>
             <div class="bc-hint" style="margin:4px 0 0;">${esc(a.detail)}</div>
             ${a.path ? `<div class="av-path">${esc(a.path)}</div>` : ""}
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <div class="u-row-wrap-8">
               ${a.pid ? `<button class="btn danger" data-bh="kill" data-i="${i}">Завершить процесс</button>` : ""}
               ${a.path && a.rule !== "ransomware" ? `<button class="btn" data-bh="quarantine" data-i="${i}">В карантин</button>` : ""}
               ${(a.path || a.name) && a.rule !== "ransomware" ? `<button class="btn" data-bh="trust" data-i="${i}">Доверять</button>` : ""}
               <button class="btn" data-bh="dismiss" data-i="${i}">Скрыть</button>
             </div></div>`;
-        }).join("") : `<div class="av-clean" style="margin-top:10px;">Подозрительного поведения не замечено</div>`}
-        ${st && st.trusted && st.trusted.length ? `<h4 style="margin:16px 0 6px;">Доверенные</h4>` + st.trusted.map(t => `<div class="bc-chat av-row" style="display:flex; gap:10px; align-items:center;"><span class="av-path" style="flex:1; margin:0;">${esc(t)}</span><button class="btn" data-bh-untrust="${esc(t)}">Убрать</button></div>`).join("") : ""}`;
+        }).join("") : `<div class="av-clean u-mt10">Подозрительного поведения не замечено</div>`}
+        ${st && st.trusted && st.trusted.length ? `<h4 style="margin:16px 0 6px;">Доверенные</h4>` + st.trusted.map(t => `<div class="bc-chat av-row u-row"><span class="av-path" style="flex:1; margin:0;">${esc(t)}</span><button class="btn" data-bh-untrust="${esc(t)}">Убрать</button></div>`).join("") : ""}`;
       host.querySelector("#bh-on").addEventListener("change", async e => { await call("bh_set_enabled", { enabled: e.target.checked }); setTimeout(paintBody, 400); });
       host.querySelector("#bh-clear")?.addEventListener("click", async () => { await call("bh_dismiss", { id: null }); paintBody(); });
       host.querySelectorAll("[data-bh-untrust]").forEach(b => b.addEventListener("click", async () => { await call("bh_untrust", { value: b.dataset.bhUntrust }); paintBody(); }));
@@ -340,7 +340,7 @@ ${a.path}`)) return; await call("av_quarantine", { path: a.path, pid: a.pid || n
       const ex = await call("av_exclusions").catch(() => ({ paths: [], hashes: [] }));
       const all = [...ex.paths.map(v => ["Путь", v]), ...ex.hashes.map(v => ["Хеш", v])];
       host.innerHTML = all.length ? `<p class="bc-hint">Из исключений проверка файлы не считает угрозой. Уберите запись, чтобы они снова проверялись.</p>` + all.map(([k, v]) => `
-        <div class="bc-chat av-row" style="display:flex; gap:10px; align-items:center;"><span class="bc-hint" style="margin:0; width:44px;">${k}</span><span class="av-path" style="flex:1; margin:0;">${esc(v)}</span><button class="btn" data-ex="${esc(v)}">Убрать</button></div>`).join("") : `<div class="no-assignee">Исключений нет.</div>`;
+        <div class="bc-chat av-row u-row"><span class="bc-hint" style="margin:0; width:44px;">${k}</span><span class="av-path" style="flex:1; margin:0;">${esc(v)}</span><button class="btn" data-ex="${esc(v)}">Убрать</button></div>`).join("") : `<div class="no-assignee">Исключений нет.</div>`;
       host.querySelectorAll("[data-ex]").forEach(b => b.addEventListener("click", async () => { await call("av_exclusion_remove", { value: b.dataset.ex }); paintBody(); }));
     }
   }
@@ -358,7 +358,7 @@ ${a.path}`)) return; await call("av_quarantine", { path: a.path, pid: a.pid || n
       <label class="bc-feature" style="margin:0 0 0 6px;" title="По умолчанию проверяются программы, скрипты, документы с макросами, архивы и ярлыки. Со всеми файлами проверка идёт заметно дольше."><input type="checkbox" id="av-allfiles"><span>Все файлы</span></label>
       <label class="bc-feature" style="margin:0 0 0 6px;" title="Откроет папки, закрытые обычному пользователю: чужие профили, служебные каталоги системы. Windows спросит подтверждение (UAC)."><input type="checkbox" id="av-admin"><span>С правами администратора</span></label>
     </div>
-    <div id="av-progress" class="av-progress" hidden><div class="av-bar"><i></i></div><div id="av-prog-text" class="bc-hint" style="margin:6px 0 0;"></div></div>
+    <div id="av-progress" class="av-progress" hidden><div class="av-bar"><i></i></div><div id="av-prog-text" class="bc-hint u-mt6"></div></div>
     <h4 class="av-h">Защита</h4>
     <div id="av-prot" class="av-prot"></div>
     <h4 class="av-h">Состояние</h4>

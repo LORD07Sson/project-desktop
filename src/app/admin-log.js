@@ -74,7 +74,7 @@ export async function openAdminLogSheet() {
       </div>
       <div class="sheet-actions al-pager">
         <span class="al-range">${from}–${to} из ${d.total}</span>
-        <span style="flex:1"></span>
+        <span class="u-flex1"></span>
         <button class="btn" data-al-page="-1"${page === 0 ? " disabled" : ""}>Новее</button>
         <button class="btn" data-al-page="1"${to >= d.total ? " disabled" : ""}>Старее</button>
         <button class="btn" data-close>Закрыть</button>

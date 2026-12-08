@@ -14,7 +14,6 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
   background: radial-gradient(120% 90% at 100% 100%, color-mix(in srgb, var(--fan-c) 22%, transparent), transparent 55%);
   mix-blend-mode: screen; opacity: .55;
 }
-:root[data-theme="light"] #tabstrip.fan::before { mix-blend-mode: multiply; opacity: .25; }
 #tabstrip .fan-scrim {
   position: fixed; inset: 0; z-index: -1;
   background:
@@ -23,11 +22,6 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
   opacity: 0; transition: opacity .15s ease;
 }
 #tabstrip.fan-open .fan-scrim { opacity: 1; }
-:root[data-theme="light"] #tabstrip .fan-scrim {
-  background:
-    radial-gradient(80% 110% at 100% 100%, color-mix(in srgb, var(--fan-c) 14%, transparent), transparent 70%),
-    radial-gradient(90% 100% at 100% 100%, rgba(255, 250, 245, .92), rgba(255, 250, 245, .5) 60%, rgba(255, 250, 245, .2));
-}
 #tabstrip .fan-btn {
   position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer;
   border: 1px solid color-mix(in srgb, var(--fan-c) 38%, transparent);
@@ -45,7 +39,7 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
 }
 #tabstrip .fan-btn.has-badge::after {
   content: ""; position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%;
-  background: var(--fire, #ff5c3a); box-shadow: 0 0 0 2px #0c0c10, 0 0 8px var(--fire, #ff5c3a);
+  background: var(--fire); box-shadow: 0 0 0 2px #0c0c10, 0 0 8px var(--fire);
 }
 #tabstrip:is(.fan-open, .fan-closing) .fan-btn { opacity: 0; pointer-events: none; transition: none; }
 #tabstrip.fan-picking .fan-btn { opacity: 1; transition: opacity .1s ease .3s; }
@@ -108,12 +102,6 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
   background: var(--c); box-shadow: 0 0 8px var(--c);
 }
 #tabstrip .fan-it.active .tab-lbl { font-weight: 750; }
-
-:root[data-theme="light"] #tabstrip .fan-it {
-  background: rgba(255, 255, 255, .8); color: color-mix(in srgb, var(--c) 62%, #1a1020); text-shadow: none;
-}
-:root[data-theme="light"] #tabstrip .fan-it .tab-ic { color: color-mix(in srgb, var(--c) 70%, #1a1020); }
-:root[data-theme="light"] #tabstrip .fan-kbd { color: rgba(0, 0, 0, .45); }
 :root[data-motion="off"] #tabstrip.fan { transition: none; }
 :root[data-motion="off"] #tabstrip :is(.fan-it, .fan-it .tab-lbl, .fan-btn, .fan-scrim) { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
@@ -134,7 +122,6 @@ body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch { margin-left: 
 body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch::before {
   content: ""; position: absolute; left: -9px; top: 8px; bottom: 8px; width: 1px; background: rgba(255, 255, 255, .1); pointer-events: none;
 }
-:root[data-theme="light"] body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch::before { background: rgba(0, 0, 0, .1); }
 body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #me-wrap { margin: 0 10px 0 2px; }
 @media (max-width: 1300px) {
   body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk { position: relative; left: auto; top: auto; transform: none; width: clamp(180px, 24vw, 300px); }

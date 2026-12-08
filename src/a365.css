@@ -323,7 +323,7 @@
 .kk-line .cross { stroke: var(--ink-dim); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .kk-line .dot { fill: var(--fire); stroke: var(--surface-2); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .kk-line .hit { fill: transparent; cursor: crosshair; }
-.kk-tip { position: absolute; pointer-events: none; transform: translateY(-100%); padding: 8px 10px; border-radius: 10px; background: var(--surface, #0d1520); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 2px; font-size: 12px; min-width: 150px; }
+.kk-tip { position: absolute; pointer-events: none; transform: translateY(-100%); padding: 8px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 2px; font-size: 12px; min-width: 150px; }
 .kk-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; }
 .kk-two .kk-chart { margin-bottom: 0; }
 .kk-wd { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 170px; align-items: end; }
