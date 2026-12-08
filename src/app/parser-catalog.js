@@ -260,15 +260,27 @@ const cssUrl = u => `url("${String(u || "").replace(/["\\\n\r]/g, encodeURICompo
 const SORTS = [["favorited", "Популярные"], ["updated", "Недавние"], ["name", "По имени"]];
 const fmtNum = n => Number(n || 0).toLocaleString("ru-RU");
 // Author "updated" comes as unix seconds or an ISO string depending on the source.
+const parseTsMs = v => {
+  if (v == null || v === "") return NaN;
+  return typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v);
+};
 const fmtAgo = v => {
-  if (v == null || v === "") return "";
-  const ms = typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v);
+  const ms = parseTsMs(v);
   if (!Number.isFinite(ms)) return "";
-  const days = Math.floor((Date.now() - ms) / 86400e3);
-  if (days < 1) return "сегодня";
-  if (days < 2) return "вчера";
-  if (days < 31) return `${days} дн. назад`;
-  return new Date(ms).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const d = new Date(ms);
+  const now = new Date();
+  const dayStart = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((dayStart(now) - dayStart(d)) / 86400e3);
+  const dm = d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+  if (days <= 0) return `сегодня, ${dm}`;
+  if (days === 1) return `вчера, ${dm}`;
+  if (days < 31) return `${dm} (${days} дн. назад)`;
+  return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
+};
+const fmtDateTime = v => {
+  const ms = parseTsMs(v);
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 const fmtDate = s => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" }); };
 
@@ -1241,7 +1253,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
           ${isFav(a.service, a.id) ? `<span class="pc-favmark" title="В избранном">★</span>` : ""}
           ${a.icon ? `<img class="pc-ava" src="${esc(pcImg(a.icon))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : `<span class="pc-ava" aria-hidden="true"></span>`}
           <span class="pc-meta"><span class="pc-badge" data-svc="${esc(a.service)}">${esc(a.service_name)}</span>
-            <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}${fmtAgo(a.updated) ? `<span class="pc-upd">· обновлено ${fmtAgo(a.updated)}</span>` : ""}</small></span>
+            <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}${fmtAgo(a.updated) ? `<span class="pc-upd" title="${esc(`Обновлено: ${fmtDateTime(a.updated)}`)}">· обновлено ${fmtAgo(a.updated)}</span>` : ""}</small></span>
         </button>`).join("") || `<div class="pc-empty">Никого не нашлось.</div>`}</div>
       ${pager(d.page, d.pages, "data-pc-page")}
     </div>`;
