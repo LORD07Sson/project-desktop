@@ -53,6 +53,18 @@ body {
   -webkit-font-smoothing: antialiased;
   background: var(--bg);
 }
+:root[data-look="fire"] body {
+  background:
+    radial-gradient(40% 35% at 100% 0%, color-mix(in srgb, var(--bg-glow-1) 22%, transparent), transparent 70%),
+    radial-gradient(90% 60% at 50% 115%, var(--bg-glow-1) 0%, var(--bg-glow-2) 42%, var(--bg) 100%);
+  background-attachment: fixed;
+}
+:root[data-look="glow"] body {
+  background:
+    radial-gradient(60% 40% at 50% -8%, rgba(var(--glow-rgb), .14), transparent 70%),
+    radial-gradient(90% 60% at 50% 118%, var(--bg-glow-1) 0%, var(--bg-glow-2) 40%, var(--bg) 100%);
+  background-attachment: fixed;
+}
 .app-backdrop {
   position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
   background:
@@ -74,7 +86,9 @@ body {
 }
 :root[data-theme="light"] .app-backdrop i { filter: blur(70px) saturate(1.1) brightness(1.25); }
 :root[data-theme="light"] .app-backdrop i.on { opacity: .45; }
-:root[data-backdrop="off"] .app-backdrop { display: none; }
+:root[data-backdrop="off"] .app-backdrop,
+:root[data-look="fire"] .app-backdrop,
+:root[data-look="glow"] .app-backdrop { display: none; }
 #app-screen { position: relative; z-index: 1; }
 .titlebar {
   height: var(--titlebar-h);
@@ -778,8 +792,10 @@ button.kd-sb-sm:hover { border-color: rgba(255, 255, 255, .14); }
   border-bottom: 1px solid var(--line);
 }
 .tab-panel[data-panel="list"] tbody td { padding: 11px 16px; border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent); font-size: 13px; }
-.tab-panel[data-panel="list"] table[data-density="compact"] tbody td { padding-top: 6px; padding-bottom: 6px; }
-.tab-panel[data-panel="list"] table[data-density="compact"] .ls-poster { width: 28px; height: 38px; border-radius: 6px; }
+.tab-panel[data-panel="list"] table[data-density="compact"] tbody td,
+:root[data-density="compact"] .tab-panel[data-panel="list"] tbody td { padding-top: 6px; padding-bottom: 6px; }
+.tab-panel[data-panel="list"] table[data-density="compact"] .ls-poster,
+:root[data-density="compact"] .tab-panel[data-panel="list"] .ls-poster { width: 28px; height: 38px; border-radius: 6px; }
 .tab-panel[data-panel="list"] [data-list-col][hidden] { display: none !important; }
 .tab-panel[data-panel="list"] tbody tr { transition: background .2s; }
 .tab-panel[data-panel="list"] tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 26%, transparent); }

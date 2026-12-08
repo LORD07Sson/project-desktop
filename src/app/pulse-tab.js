@@ -26,10 +26,10 @@ function currentTheme() {
 
 function deliver() {
   if (!frame || !pending) return;
-  const win = frame.contentWindow;
+  const target = frame;
   pending.then(
-    data => win.postMessage({ source: "app", type: "pulse-data", data, theme: currentTheme() }, window.location.origin),
-    err => win.postMessage({ source: "app", type: "pulse-error", text: `Не удалось загрузить данные: ${(err && err.message) || err}`, theme: currentTheme() }, window.location.origin),
+    data => { if (target.isConnected && target.contentWindow) target.contentWindow.postMessage({ source: "app", type: "pulse-data", data, theme: currentTheme() }, window.location.origin); },
+    err => { if (target.isConnected && target.contentWindow) target.contentWindow.postMessage({ source: "app", type: "pulse-error", text: `Не удалось загрузить данные: ${(err && err.message) || err}`, theme: currentTheme() }, window.location.origin); },
   );
 }
 

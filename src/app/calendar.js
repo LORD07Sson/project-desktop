@@ -2,7 +2,7 @@
 import { state, can } from "./state.js";
 import { fetchReminders, openRemindersSheet } from "./reminders.js";
 import { apiGet, dialogSkeletonHtml, mediaUrl } from "./api.js";
-import { fetchTitleDetails } from "./titles.js";
+import { fetchTitleDetails, openTitleDetail } from "./titles.js";
 import { $, esc, STATUS_COLOR_VAR } from "./utils.js";
 import { openReportDetail } from "./report-detail.js";
 import { seriesParts } from "./reports.js";
@@ -308,7 +308,11 @@ function wireBody(body) {
   body.querySelectorAll("[data-cal-report]").forEach(b => b.addEventListener("click", () => openReportDetail(b.dataset.calReport)));
   body.querySelectorAll("[data-cal-rem]").forEach(b => b.addEventListener("click", () => openRemindersSheet(() => { cache = null; renderWeek(); })));
   body.querySelectorAll("[data-cal-bday]").forEach(b => b.addEventListener("click", () => openBirthdaysSheet(() => { cache = null; renderWeek(); })));
-  body.querySelectorAll("[data-cal-title]").forEach(b => b.addEventListener("click", () => switchTab("titles")));
+  body.querySelectorAll("[data-cal-title]").forEach(b => b.addEventListener("click", () => {
+    switchTab("titles");
+    const tid = Number(b.dataset.calTitle);
+    if (tid) openTitleDetail(tid);
+  }));
   body.querySelectorAll("[data-day]").forEach(b => b.addEventListener("click", () => pickDay(parseDay(b.dataset.day))));
   body.querySelector("[data-cal-more]")?.addEventListener("click", () => { showAllRows = !showAllRows; renderWeek(); });
   body.querySelectorAll("[data-mm-nav]").forEach(b => b.addEventListener("click", () => {

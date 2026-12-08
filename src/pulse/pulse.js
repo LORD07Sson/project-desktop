@@ -1306,10 +1306,24 @@ export function startPulse(DATA) {
   }
 
   let auto = null;
-  function stopAuto() { if (auto) { auto.stop = true; rotTarget = 1; } }
+  let runSeq = 0;
+  function stopAuto(skipReveal = false) {
+    if (!auto) return;
+    auto.stop = true;
+    rotTarget = 1;
+    if (!skipReveal && !auto.revealed) {
+      auto.revealed = true;
+      stage.classList.remove("intro");
+      finishIntro();
+      updateKpis(700);
+      renderAttn();
+    }
+    auto = null;
+  }
   async function run(force) {
-    stopAuto();
-    const tok = auto = { stop: false };
+    stopAuto(true);
+    const seq = ++runSeq;
+    const tok = auto = { stop: false, revealed: false };
     if (F) { fTok++; F = null; ["#fCards", "#fList"].forEach(s => $(s).innerHTML = ""); $("#fTitle b").innerHTML = ""; $("#fTitle span").innerHTML = ""; $("#fChip").classList.remove("on"); $("#fPanel").classList.remove("on"); }
     stage.classList.remove("focusing");
     hideAlerts(); hideTip(true); q.value = "";
@@ -1332,7 +1346,8 @@ export function startPulse(DATA) {
       await sleep(2300);
       stage.classList.remove("intro");
     }
-    if (tok.stop) return;
+    if (seq !== runSeq || tok.stop) return;
+    tok.revealed = true;
     updateKpis(700);
     renderAttn();
     auto = null;

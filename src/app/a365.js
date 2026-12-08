@@ -17,7 +17,7 @@ const canUpload = () => can("a365.upload");
 
 
 const fmtSize = n => (n ? `${(n / 1048576).toFixed(0)} МБ` : "");
-const normTitle = t => String(t || "").trim().toLowerCase().replace(/s+/g, " ");
+const normTitle = t => String(t || "").trim().toLowerCase().replace(/\s+/g, " ");
 let posterByTitle = new Map();
 const posterOf = it => it.poster || posterByTitle.get(normTitle(it.title)) || posterByTitle.get(normTitle(it.series_title)) || "";
 const stamp = v => (typeof v === "number" ? v * (v < 1e12 ? 1000 : 1) : Date.parse(v) || 0);
@@ -265,7 +265,7 @@ function toolsHtml(a, items, missing) {
 function emptyText(items) {
   return {
     missing: items.length ? `Всё проверенное из архива уже на 365 🎉${items.some(it => kindOf(it) === "unbound") ? " Осталось привязать тайтлы — вкладка «Не привязано»." : ""}` : "Индекс архива пуст — нажмите «Обновить архив»",
-    on: "Ничего из архива на 365 не найдено", queue: "Очередь пуста", unbound: "Все тайтлы архива привязаны", all: "Индекс архива пуст",
+    on: "Ничего из архива на 365 не найдено", queue: "Очередь пуста", newer: "Новых версий нет", unbound: "Все тайтлы архива привязаны", all: "Индекс архива пуст",
   }[archFilter];
 }
 
@@ -661,7 +661,11 @@ function bind(root) {
     if (b.dataset.a3Ep) {
       const num = root.querySelector("#a3-mnum"); if (num) num.value = b.dataset.a3Ep;
       const t = root.querySelector("#a3-meptype"); if (t && b.dataset.a3Eptype) t.value = b.dataset.a3Eptype;
-      manual.check = null;
+      if (manual.check) {
+        manual.check = null;
+        const send = root.querySelector("[data-a3-msend]"); if (send) send.disabled = true;
+        const st = root.querySelector("#a3-mstatus"); if (st) st.innerHTML = `<div class="a3-note">Данные изменились — нажмите «Проверить» ещё раз.</div>`;
+      }
       return;
     }
     if (b.hasAttribute("data-a3-msend")) { manualSend(root); return; }

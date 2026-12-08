@@ -474,7 +474,7 @@ function updateSuggest(input, box, c) {
   const m = before.match(/(^|\s)@([\p{L}\d_]*)$/u);
   if (!m) { box.hidden = true; return; }
   const q = m[2].toLowerCase();
-  const pool = c.kind === "dm" ? c.participants.filter(p => String(p.telegram_id) !== String(state.telegramId)) : people;
+  const pool = c.kind === "dm" ? (c.participants || []).filter(p => String(p.telegram_id) !== String(state.telegramId)) : people;
   const hits = pool.filter(p => String(p.name).toLowerCase().includes(q)).slice(0, 6);
   if (!hits.length) { box.hidden = true; return; }
   box.innerHTML = hits.map(p => `<button type="button" class="ms-pick" data-pick="${esc(p.name)}"><span class="avatar-bubble" data-avatar-for="${p.telegram_id}">${initial(p.name)}</span>${esc(p.name)}</button>`).join("");
@@ -582,6 +582,7 @@ async function loadInfo(id) {
 
 async function openChat(id) {
   activeId = id;
+  messages = [];
   pendingFile = null;
   replyTo = null;
   info = null;

@@ -223,11 +223,20 @@ export async function mountReportsArchive(root) {
     q("#ra-retry")?.addEventListener("click", () => save({ retry: true }, "Вернул в очередь."));
     q("#ra-refresh")?.addEventListener("click", load);
     const repaint = () => load();
-    root.querySelectorAll("[data-rt-f]").forEach(el => el.addEventListener("change", () => {
-      const [i, key] = el.dataset.rtF.split(":");
-      draft[Number(i)][key] = el.value;
-      if (key === "scheme") repaint();
-    }));
+    const syncDirty = () => {
+      const saveBtn = q("#rt-save");
+      if (saveBtn) saveBtn.disabled = strip(draft) === strip(d.routes);
+    };
+    root.querySelectorAll("[data-rt-f]").forEach(el => {
+      const onField = () => {
+        const [i, key] = el.dataset.rtF.split(":");
+        draft[Number(i)][key] = el.value;
+        if (key === "scheme") repaint();
+        else syncDirty();
+      };
+      el.addEventListener("input", onField);
+      el.addEventListener("change", onField);
+    });
     root.querySelectorAll("[data-rt-add]").forEach(el => el.addEventListener("change", () => {
       if (!el.value) return;
       const [i, key] = el.dataset.rtAdd.split(":");

@@ -31,7 +31,7 @@ const belt = (active, load = 1) => `<div class="fc-belt${active ? " on" : ""}" s
 function line(title, sub, machines, belts) {
   const k = lineLed(machines);
   const ctl = machines.find(m => m.toggle);
-  const tab = (ctl || machines.find(m => m.tab) || {}).tab;
+  const tab = (machines.find(m => m.tab) || {}).tab;
   return `
   <section class="fc-line" data-led="${k}">
     <header>
@@ -111,6 +111,7 @@ export function mountFactory(root, go) {
 
   const refresh = async () => {
     if (busy || !root.isConnected) { if (!root.isConnected) clearInterval(timer); return; }
+    if (root.offsetParent === null) return;
     busy = true;
     try { draw(await apiGet("/automation/overview")); }
     catch (e) { if (!root.querySelector(".fc")) root.innerHTML = `<div class="bc-warn">Не удалось загрузить: ${esc(e.message)}</div>`; }
@@ -118,5 +119,10 @@ export function mountFactory(root, go) {
   };
   root.innerHTML = `<div class="no-assignee">Запускаю линии…</div>`;
   refresh();
+  const visObs = window.IntersectionObserver ? new window.IntersectionObserver(entries => {
+    if (!root.isConnected) { visObs.disconnect(); return; }
+    if (entries.some(e => e.isIntersecting) && !root.querySelector(".fc")) refresh();
+  }) : null;
+  if (visObs) visObs.observe(root);
   timer = setInterval(refresh, 6000);
 }

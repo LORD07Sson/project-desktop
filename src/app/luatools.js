@@ -3547,11 +3547,6 @@ async function renderRenpyTlCard(box, appId, sec = null) {
     const now = Date.now();
     if (!nextState.running || now - lastDraw > 200) {
       lastDraw = now;
-      if (!nextState.running && nextState.error) {
-        tl = nextState;
-        if (!box.contains(document.activeElement)) drawTl();
-        return;
-      }
       invoke("lt_renpy_tl_state", { appId }).then(fresh => {
         if (!box.isConnected) return;
         tl = fresh;

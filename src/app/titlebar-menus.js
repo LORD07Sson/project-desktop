@@ -31,7 +31,7 @@ MENUS.forEach(m => {
     closeFan(true);
     menu.hidden = !menu.hidden;
     btn.setAttribute("aria-expanded", String(!menu.hidden));
-    if (!menu.hidden) menu.querySelector(".tb-mi")?.focus({ preventScroll: true });
+    if (!menu.hidden) [...menu.querySelectorAll(".tb-mi:not([disabled])")].find(isShown)?.focus({ preventScroll: true });
   });
   menu.addEventListener("click", e => { if (e.target.closest(".tb-mi")) closeMenus(); });
   menu.addEventListener("keydown", e => {

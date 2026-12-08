@@ -107,7 +107,7 @@ export function openPalette() {
           sub: r.status_label,
           run: () => openReportDetail(r.public_id),
         }));
-        if (input.value.trim() === q) setItems([...reportItems, ...staticMatches.map(a => ({ label: a.label, icon: a.icon, run: a.run }))]);
+        if (input.value.trim() === q) setItems([...(plink ? [base[0]] : []), ...reportItems, ...staticMatches.map(a => ({ label: a.label, icon: a.icon, run: a.run }))]);
       } catch (_) { }
     }, 200); // DevSkim: ignore DS172411
   }

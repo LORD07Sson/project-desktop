@@ -7,6 +7,7 @@ import { $, $all, esc, initials, isOverdue, STATUS_DOT_CLASS, STATUS_COLOR_VAR, 
 import { openReportDetail } from "./report-detail.js";
 import { isFavorite, toggleFavorite, favoriteIds } from "./favorites.js";
 import { loadAvatars } from "./profile.js";
+import { applyDensity } from "./density.js";
 
 export const PAGE_SIZE = 100;
 let listPage = 0;
@@ -120,6 +121,12 @@ function applyListView(view = loadListView()) {
   });
 }
 
+window.addEventListener("project:density", e => {
+  const d = e.detail === "compact" ? "compact" : "comfortable";
+  const cur = loadListView();
+  if (cur.density !== d) applyListView(saveListView({ ...cur, density: d }));
+});
+
 function listViewDialog() {
   const current = loadListView();
   const visible = new Set(current.visibleColumns);
@@ -152,12 +159,14 @@ function listViewDialog() {
       groupByTitle: overlay.querySelector("#list-view-group").checked,
     };
     applyListView(saveListView(next));
+    if (next.density !== current.density) applyDensity(next.density);
     if (next.groupByTitle !== current.groupByTitle) renderReports();
     close();
     toast("Вид списка сохранён.", "success");
   });
   overlay.querySelector("#list-view-reset").addEventListener("click", () => {
     applyListView(saveListView(DEFAULT_LIST_VIEW));
+    applyDensity(DEFAULT_LIST_VIEW.density);
     renderReports();
     close();
     toast("Настройки вида сброшены.", "success");

@@ -25,7 +25,7 @@ let pinned = false;
 try { pinned = localStorage.getItem("project-nyaa-banner-pin") === "1"; } catch (_) { }
 let current = null;
 let sparkColor = "#7cc7ff";
-const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = () => document.documentElement.dataset.motion === "off" || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 const srcOf = b => (Math.max(window.screen.width, window.screen.height) * (window.devicePixelRatio || 1) > 2560 ? b.k4 : b.k2);
 const rootEl = () => document.querySelector("#nyaa-body .ny");
 

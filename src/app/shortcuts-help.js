@@ -90,7 +90,7 @@ document.addEventListener("keydown", e => {
 });
 
 document.addEventListener("keydown", e => {
-  const isReload = e.key === "F5" || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r");
+  const isReload = e.key === "F5" || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyR" || e.key.toLowerCase() === "r"));
   if (!isReload) return;
   e.preventDefault();
   refreshAll().catch(() => {});

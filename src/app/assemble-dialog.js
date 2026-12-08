@@ -430,6 +430,8 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       if (mustLocal) where = "local";
       else if (where === "local" && localBtn.disabled) where = "server";
       sheet.querySelectorAll("#ad-where button").forEach(b => b.classList.toggle("on", b.dataset.where === where));
+      const cantStart = where === "local" && !localInfo.ok;
+      sheet.querySelectorAll("#ad-start, #ad-start-post").forEach(b => { b.disabled = cantStart; });
       paintEstimate();
       whereHint.textContent = localInfo.pending ? "Проверяю, можно ли собрать у себя…"
         : mustLocal && !localInfo.ok ? "Видео лежит на вашем компьютере, поэтому собрать можно только у себя, а ffmpeg или кодировщик не нашёлся. Детали — строкой ниже."
@@ -487,6 +489,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
 
     const startBtns = () => sheet.querySelectorAll("#ad-start, #ad-start-post");
     const start = async (withPost) => {
+      if (where === "local" && !localInfo.ok) return;
       startBtns().forEach(b => { b.disabled = true; });
       rememberProfile(opts.profiles.find(p => String(p.index) === profileSel.value));
       rememberTitle();

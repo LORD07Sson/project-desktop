@@ -622,7 +622,7 @@ function readFilters() {
 
 function resetFilters() {
   prefs.filters = { ...DEFAULT_FILTERS };
-  prefs.onlySeadex = false; prefs.hideDone = false;
+  prefs.onlySeadex = false; prefs.hideDone = false; prefs.hideHave = false;
   savePrefs(); paintStatic(); paintFilters(); paintList();
 }
 
@@ -1283,7 +1283,7 @@ function closeDetail() { detail = null; paintDrawer(); }
 
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || !detail) return;
-  if (detail.lightbox != null) { detail.lightbox = null; paintDrawer(); } else closeDetail();
+  if (detail.lightbox != null || detail.lbSrc) { detail.lightbox = null; detail.lbSrc = null; paintDrawer(); } else closeDetail();
 });
 
 function wire(root) {
@@ -1505,6 +1505,7 @@ function wire(root) {
     }
     if (!t.closest(".ny-ck") && !t.closest("button, a") && !e.shiftKey && !e.ctrlKey && !e.metaKey) { touch(it.id); openDetail(it); return; }
     if (t.closest(".ny-ck") || !t.closest("button, a")) {
+      if (t.closest(".ny-ck")) e.preventDefault();
       if (e.shiftKey && anchorId != null && anchorId !== it.id) {
         rangeIds(view().map(i => i.id), anchorId, it.id).forEach(id => selected.add(id));
         anchorId = it.id;
@@ -1535,6 +1536,11 @@ function wire(root) {
     prefs.autoMirror = !!e.target.checked; savePrefs();
   });
   root.querySelector("#ny-monitors").addEventListener("change", e => {
+    if (e.target.dataset.monToggle) {
+      const m = prefs.monitors.find(x => x.id === e.target.dataset.monToggle);
+      if (m) { m.on = !!e.target.checked; savePrefs(); paintMonitors(); }
+      return;
+    }
     if (e.target.id !== "ny-mon-every") return;
     prefs.monEvery = Number(e.target.value) || 30; savePrefs();
     toast(`Слежение: проверка раз в ${MON_CHOICES.find(c => c[0] === prefs.monEvery)[1]}.`, "success");
