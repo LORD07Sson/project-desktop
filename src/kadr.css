@@ -3541,6 +3541,15 @@ body:has(#tabstrip.fan:not([hidden])):not(:has(#titlebar-apps[hidden])) #dl-root
 body:has(#tabstrip.fan:not([hidden])):not(:has(#titlebar-apps[hidden])) #toast-root { right: 84px; bottom: 24px; }
 body:has(#tabstrip.fan:not([hidden])):not(:has(#titlebar-apps[hidden])) .tr-hint { bottom: 84px; }
 body:has(#tabstrip.fan:not([hidden])):not(:has(#titlebar-apps[hidden])) .ny-drawer { padding-bottom: 84px; }
+.cmdk-group { padding: 8px 10px 4px; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-dim); }
+.cmdk-group:first-child { padding-top: 4px; }
+.cmdk-item .cmdk-label mark { background: color-mix(in srgb, var(--fire) 26%, transparent); color: var(--ink); border-radius: 3px; padding: 0 2px; }
+.cmdk-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink-dim) 28%, transparent); border-top-color: var(--fire); opacity: 0; transition: opacity .2s ease; flex: none; pointer-events: none; }
+.cmdk-spin.on { opacity: 1; animation: spin .75s linear infinite; }
+.cmdk-clear { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--surface-3); color: var(--ink-soft); font-size: 14px; line-height: 1; cursor: pointer; display: grid; place-items: center; flex: none; }
+.cmdk-clear:hover { color: var(--ink); background: var(--surface-4); }
+.cmdk-foot { display: flex; align-items: center; gap: 14px; padding: 8px 12px 4px; border-top: 1px solid var(--line-soft); font-size: var(--fs-xs); color: var(--ink-dim); }
+.cmdk-foot kbd { display: inline-block; padding: 1px 5px; margin-right: 3px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface-2); font: 600 10px var(--mono); color: var(--ink-soft); }
 .dl-card { min-width: 0; overflow: hidden; }
 .dl-head { min-width: 0; }
 .dl-head b { min-width: 0; flex: 1; }
