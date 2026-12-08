@@ -82,9 +82,9 @@ a contributor did not create or has no right to license.
 
 6. Third-party components
 
-The Program may use third-party libraries and tools (for example ffmpeg,
-mpv and others). They remain under their own licenses; this license does
-not apply to them and does not override their terms.
+The Program may use third-party libraries and tools (for example FFmpeg,
+Tauri, Velopack and others). They remain under their own licenses; this
+license does not apply to them and does not override their terms.
 
 7. No warranty
 
