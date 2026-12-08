@@ -52,10 +52,10 @@ export function bestPath(h, url, now = Date.now()) {
   return a <= b + 150 ? "pc" : "server";
 }
 
-export function pickMirror(h, mirrors, now = Date.now(), preferred = "") {
+export function pickMirror(h, mirrors, now = Date.now(), preferred = "", forcedPath = null) {
   let best = null;
   for (const url of mirrors) {
-    const p = bestPath(h, url, now);
+    const p = forcedPath || bestPath(h, url, now);
     if (!p) continue;
     const score = pathScore(h, url, p, now);
     if (!Number.isFinite(score)) continue;
@@ -64,10 +64,11 @@ export function pickMirror(h, mirrors, now = Date.now(), preferred = "") {
   return best;
 }
 
-export function shouldSwitch(h, current, mirrors, now = Date.now()) {
-  const best = pickMirror(h, mirrors.filter(u => u !== current), now);
+export function shouldSwitch(h, current, mirrors, now = Date.now(), forcedPath = null) {
+  const best = pickMirror(h, mirrors.filter(u => u !== current), now, "", forcedPath);
   if (!best) return null;
-  const known = PATHS.map(p => pathScore(h, current, p, now)).filter(x => x != null);
+  const paths = forcedPath ? [forcedPath] : PATHS;
+  const known = paths.map(p => pathScore(h, current, p, now)).filter(x => x != null);
   if (!known.length) return null;
   const cur = Math.min(...known);
   if (!Number.isFinite(cur)) return best.url;

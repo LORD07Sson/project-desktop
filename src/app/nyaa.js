@@ -650,9 +650,11 @@ const nyaaMirrors = () => allServices().find(s => s.id === "nyaa").mirrors;
 let lastSwitch = 0;
 
 function maybeAutoSwitch() {
-  if (routeOf("nyaa") !== "auto" || prefs.autoMirror === false) return;
+  if (prefs.autoMirror === false) return;
   if (Date.now() - lastSwitch < 2 * 60_000) return;
-  const target = shouldSwitch(health, prefs.base, nyaaMirrors());
+  const mode = routeOf("nyaa");
+  const forced = mode === "auto" ? null : mode;
+  const target = shouldSwitch(health, prefs.base, nyaaMirrors(), Date.now(), forced);
   if (!target) return;
   lastSwitch = Date.now();
   logSrc(`Nyaa: ${hostOf(prefs.base)} → ${hostOf(target)} (текущее на паузе или медленное)`);
@@ -661,9 +663,13 @@ function maybeAutoSwitch() {
   items = []; load(); paintSources(); paintSourceChip();
 }
 
-const levelOfUrl = url => {
+const levelOfUrl = (url, mode) => {
   const e = health.m[url];
   if (!e) return "idle";
+  const id = serviceOfUrl(url);
+  const m = mode || (id === "server" ? "pc" : routeOf(id));
+  if (m === "pc") return levelOf(e.pc, hCooling(health, url, "pc"));
+  if (m === "server") return levelOf(e.server, hCooling(health, url, "server"));
   const a = levelOf(e.pc, hCooling(health, url, "pc")), b = levelOf(e.server, hCooling(health, url, "server"));
   const rank = { ok: 0, slow: 1, bad: 2, idle: 3 };
   return rank[a] <= rank[b] ? a : b;
@@ -674,10 +680,22 @@ const untilText = (url, path) => {
   return left > 0 ? `пауза ${Math.max(1, Math.ceil(left / 60000))} мин` : "";
 };
 
-function mirrorNote(url) {
+function mirrorNote(url, mode = "auto") {
   const e = health.m[url];
   if (!e || (!e.pc.length && !e.server.length)) return "ещё не проверено";
   const pc = statsOf(e.pc), sv = statsOf(e.server);
+  if (mode === "pc") {
+    if (!e.pc.length) return "ещё не проверено";
+    if (pc.median == null) return "не отвечает напрямую";
+    const loss = Math.round(pc.loss * 100);
+    return loss > 0 ? `напрямую · потерь ${loss}%` : "напрямую";
+  }
+  if (mode === "server") {
+    if (!e.server.length) return "ещё не проверено";
+    if (sv.median == null) return "не отвечает через сервер";
+    const loss = Math.round(sv.loss * 100);
+    return loss > 0 ? `через сервер · потерь ${loss}%` : "через сервер";
+  }
   const pcDead = e.pc.length > 0 && pc.median == null, svDead = e.server.length > 0 && sv.median == null;
   const path = bestPath(health, url);
   let main;
@@ -686,7 +704,8 @@ function mirrorNote(url) {
   else if (path === "server") main = "через сервер";
   else if (path === "pc") main = "напрямую";
   else main = "нет данных";
-  const loss = Math.round(Math.max(pc.loss, sv.loss) * 100);
+  const pathLoss = path === "server" ? sv.loss : path === "pc" ? pc.loss : Math.max(pc.loss, sv.loss);
+  const loss = Math.round(pathLoss * 100);
   const bits = [main];
   if (!pcDead && !svDead && loss > 0) bits.push(`потерь ${loss}%`);
   return bits.join(" · ");
@@ -738,13 +757,15 @@ function pingCell(url, path, who) {
 function mirrorRow(sv, m) {
   const active = sv.apply && m === prefs.base;
   const custom = sv.id === "nyaa" && prefs.custom.includes(m);
-  const lvl = levelOfUrl(m);
-  const pause = ["pc", "server"].map(p => untilText(m, p)).find(Boolean);
   const own = sv.id === "server";
+  const mode = own ? "pc" : routeOf(sv.id);
+  const lvl = levelOfUrl(m, mode);
+  const paths = mode === "pc" ? ["pc"] : mode === "server" ? ["server"] : ["pc", "server"];
+  const pause = paths.map(p => untilText(m, p)).find(Boolean);
   const who = `С сервера студии (${exitName(sv.id)})`;
   return `<div class="ny-mir2${active ? " act" : ""}">
     <i class="${lvl === "idle" ? "" : lvl}"></i>
-    <div class="ny-mir2-t"><b title="${esc(hostOf(m))}">${esc(hostOf(m)).replace(/\./g, ".<wbr>").replace(/:/g, "<wbr>:")}</b><span>${esc(mirrorNote(m))}${pause ? ` <u class="ny-pause ${lvl === "bad" ? "r" : "o"}">${esc(pause)}</u>` : ""}</span></div>
+    <div class="ny-mir2-t"><b title="${esc(hostOf(m))}">${esc(hostOf(m)).replace(/\./g, ".<wbr>").replace(/:/g, "<wbr>:")}</b><span>${esc(mirrorNote(m, mode))}${pause ? ` <u class="ny-pause ${lvl === "bad" ? "r" : "o"}">${esc(pause)}</u>` : ""}</span></div>
     ${pingCell(m, "pc", "С этого компьютера")}${own ? `<span class="ny-c" title="Сервер студии проверяется только с компьютера"></span>` : pingCell(m, "server", who)}
     <span class="ny-mir2-a">
       <button type="button" class="ny-ib" data-check="${esc(m)}" title="Проверить" aria-label="Проверить">${ICONS.refresh}</button>
@@ -784,7 +805,7 @@ function sourcesHtml() {
       <div><button type="button" class="ny-ib wide" data-close-sources title="Закрыть" aria-label="Закрыть">${ICONS.close}</button></div></div>
     ${healthStrip()}
     <div class="ny-src-grid">${services.map(sv => {
-      const dead = sv.mirrors.filter(m => isDead(m) && m !== prefs.base);
+      const dead = sv.mirrors.length > 1 ? sv.mirrors.filter(m => isDead(m) && m !== prefs.base) : [];
       const shown = showHidden ? sv.mirrors : sv.mirrors.filter(m => !dead.includes(m));
       const autoOn = routeOf(sv.id) === "auto" && sv.id !== "server" && sv.mirrors.some(m => health.m[m]);
       const wide = sv.id === "nyaa" && prefs.custom.length;
@@ -794,7 +815,7 @@ function sourcesHtml() {
         ${sv.id === "server" ? "" : `<div class="ny-route" role="group" aria-label="Соединение">${ROUTES.map(([k, t]) => `<button type="button" class="${routeOf(sv.id) === k ? "on" : ""}" data-route="${sv.id}:${k}">${t}</button>`).join("")}</div>
         <label class="ny-exit" title="Из какой страны сервер студии ходит на эти сайты (когда запросы идут через сервер)"><span>Страна выхода сервера</span>
           <select data-exit="${sv.id}" ${routeOf(sv.id) === "pc" ? "disabled" : ""}><option value="">По умолчанию (${esc((exitList.exits.find(e => e.code === exitList.default) || { name: exitList.default }).name)})</option>${exitList.exits.map(e => `<option value="${esc(e.code)}"${exitOf(sv.id) === e.code ? " selected" : ""}>${esc(e.name)}</option>`).join("")}</select></label>`}
-        <div class="ny-cols"><span></span><span>Зеркало</span><span title="Запрос с этого компьютера">С ПК</span><span title="${esc(`Запрос с сервера студии через: ${exitName(sv.id)}`)}">${sv.id === "server" ? "" : `Сервер·${esc(exitShort(sv.id))}`}</span><span></span></div>
+        ${shown.length ? `<div class="ny-cols"><span></span><span>Зеркало</span><span title="Запрос с этого компьютера">С ПК</span><span title="${esc(`Запрос с сервера студии через: ${exitName(sv.id)}`)}">${sv.id === "server" ? "" : `Сервер·${esc(exitShort(sv.id))}`}</span><span></span></div>` : ""}
         ${shown.map(m => mirrorRow(sv, m)).join("")}
         ${dead.length && !showHidden ? `<p class="ny-hint">Ещё ${dead.length} ${dead.length === 1 ? "зеркало скрыто" : "зеркала скрыты"} (давно не отвечают) — <button type="button" class="ny-link" data-show-hidden>показать</button></p>` : ""}
         ${dead.length && showHidden ? `<p class="ny-hint"><button type="button" class="ny-link" data-show-hidden>скрыть неотвечающие</button></p>` : ""}
@@ -810,7 +831,22 @@ function sourcesHtml() {
 export function paintSources() {
   const box = $("#ny-sources");
   if (!box || box.hidden) return;
+  const prevIn = $("#ny-mir-in");
+  const draft = prevIn ? prevIn.value : "";
+  const inFocus = prevIn && document.activeElement === prevIn;
+  const selStart = inFocus ? prevIn.selectionStart : null;
+  const selEnd = inFocus ? prevIn.selectionEnd : null;
   box.innerHTML = sourcesHtml();
+  if (draft) {
+    const nextIn = $("#ny-mir-in");
+    if (nextIn) {
+      nextIn.value = draft;
+      if (inFocus) {
+        nextIn.focus();
+        if (selStart != null && selEnd != null) nextIn.setSelectionRange(selStart, selEnd);
+      }
+    }
+  }
   paintSourceChip();
 }
 
@@ -824,13 +860,17 @@ async function runChecks(urls) {
     for (let i = 0; i < list.length; i += 6) {
       const part = list.slice(i, i + 6);
       const groups = new Map();
-      part.forEach(u => { const v = exitOf(serviceOfUrl(u)); (groups.get(v) || groups.set(v, []).get(v)).push(u); });
+      part.forEach(u => {
+        if (serviceOfUrl(u) === "server") return;
+        const v = exitOf(serviceOfUrl(u));
+        (groups.get(v) || groups.set(v, []).get(v)).push(u);
+      });
       part.forEach(u => { pendingPing.add(`${u}|pc`); if (serviceOfUrl(u) !== "server") pendingPing.add(`${u}|server`); });
       paintSources(); paintStatus();
-      const serverCheck = Promise.all([...groups].map(([via, us]) => {
+      const serverCheck = groups.size ? Promise.all([...groups].map(([via, us]) => {
         const q = new URLSearchParams(); us.forEach(u => q.append("u", u)); if (via) q.set("via", via);
         return apiBlob(`/net/check?${q}`).then(b => b.text()).then(JSON.parse);
-      })).then(arrs => arrs.flat());
+      })).then(arrs => arrs.flat()) : Promise.resolve([]);
       const [srv, loc] = await Promise.allSettled([serverCheck, invoke("net_check", { urls: part })]);
       if (loc.status === "fulfilled") loc.value.forEach(r => {
         if (!r || typeof r.url !== "string") return;
@@ -897,7 +937,12 @@ setInterval(() => {
   if (document.hidden || !$("#ny-status")) return;
   tickN += 1;
   if (loadNow || tickN % 15 === 0) paintStatus();
-  if (tickN % 15 === 0) { const box = $("#ny-sources"); if (box && !box.hidden && !checking) paintSources(); }
+  if (tickN % 15 === 0) {
+    const box = $("#ny-sources");
+    const ae = document.activeElement;
+    const busyInput = box && ae && box.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "SELECT");
+    if (box && !box.hidden && !checking && !busyInput) paintSources();
+  }
 }, 1000);
 
 function openSources() {
