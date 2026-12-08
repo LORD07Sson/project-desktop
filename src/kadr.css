@@ -1264,6 +1264,7 @@ tr:hover .row-actions .icon-btn, tr:focus-within .row-actions .icon-btn { opacit
 .dev-save-btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
 .dev-inline-row { display: flex; align-items: center; gap: 10px; }
 .dev-inline-row .field-input { flex: 1; min-width: 0; margin: 0; }
+.dev-inline-row.dev-badge-row #dev-badge-icon { flex: 0 0 46px; width: 46px; padding-inline: 4px; text-align: center; }
 .dev-inline-row input[type="range"] { flex: 1; min-width: 0; margin: 0; accent-color: var(--fire); }
 .dev-inline-row .dev-save-btn { flex: none; padding: 8px 14px; white-space: nowrap; }
 .dev-range-val { flex: none; min-width: 36px; text-align: right; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; }

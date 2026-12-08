@@ -89,11 +89,11 @@ export function devPanelHtml(d) {
       </div>
       <div class="dev-bcell">
         <div class="h">Выдать награду</div>
-        <div class="dev-badge-row">
+        <div class="dev-inline-row dev-badge-row">
           <input type="text" id="dev-badge-icon" class="field-input" placeholder="🐉" maxlength="8">
           <input type="text" id="dev-badge-label" class="field-input" placeholder="Название" maxlength="60">
+          <button id="dev-badge-grant" class="dev-save-btn">Выдать</button>
         </div>
-        <button id="dev-badge-grant" class="dev-save-btn">Выдать</button>
       </div>
     </div>
   `;
