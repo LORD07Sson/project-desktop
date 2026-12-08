@@ -4,6 +4,7 @@ import { state } from "./state.js";
 import { apiGet, askConfirm, toast, forceMediaToken } from "./api.js";
 import { $, esc } from "./utils.js";
 import { imgProxy, hdPosterAttrs } from "./title-page.js";
+import { openTitleDetail } from "./titles.js";
 
 const KIND = { tv: "Сериал", movie: "Фильм", ova: "OVA", ona: "ONA", special: "Спешл", tv_special: "Спешл" };
 const HERO_MS = 9000;
@@ -670,7 +671,6 @@ async function fillDescription(t, el) {
 async function openItem(key) {
   hidePop();
   if (key.startsWith("t:")) {
-    const { openTitleDetail } = await import("./titles.js");
     openTitleDetail(Number(key.slice(2)));
     return;
   }
@@ -679,7 +679,6 @@ async function openItem(key) {
   if (!t) return;
   const dub = studioByShiki().get(id);
   if (dub) {
-    const { openTitleDetail } = await import("./titles.js");
     openTitleDetail(dub.title_id);
     return;
   }

@@ -24,6 +24,9 @@ import { createPlayer, isAudioFile } from "./player.js";
 import { titleArt } from "./title-page.js";
 import { iconHtml } from "./icons.js";
 import { openTitleDetail } from "./titles.js";
+import { openChannelPostSheet } from "./channel-post.js";
+import { openStudioWatermark } from "./watermark-editor.js";
+import { openNyaaForReport } from "./nyaa.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
 import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, rollArt, latestTally, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
@@ -162,7 +165,7 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
         if (postWanted.has(publicId) && st.post_id && !postOpened) {
           postWanted.delete(publicId);
           postOpened = true;
-          import("./channel-post.js").then(m => m.openChannelPostSheet(st.post_id));
+          openChannelPostSheet(st.post_id);
         }
         document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId } }));
         // С журналом проверки звука карточка остаётся до закрытия отчёта — чтобы его успели прочитать.
@@ -947,11 +950,11 @@ export async function openReportDetail(publicId) {
       else toast(`Добавлено файлов: ${uploaded}.`, "success");
     });
     sheet.querySelector("#report-post")?.addEventListener("click", () => {
-      import("./channel-post.js").then(m => m.openChannelPostSheet());
+      openChannelPostSheet();
     });
     sheet.querySelector("#report-watermark")?.addEventListener("click", () => (detail.title_id
       ? openTitleAdminDetail(detail.title_id, undefined, "watermark")
-      : import("./watermark-editor.js").then(m => m.openStudioWatermark())));
+      : openStudioWatermark()));
     if (sheet.querySelector("#report-assemble")) startAssemblyWatch(publicId, overlay, false);
     startLiveWatch(publicId, overlay);
     const startNyaa = async () => {
@@ -964,7 +967,6 @@ export async function openReportDetail(publicId) {
         }
       } catch (_) { }
       if (episode) query = `${query} ${String(episode).padStart(2, "0")}`.trim();
-      const { openNyaaForReport } = await import("./nyaa.js");
       overlay.remove();
       openNyaaForReport(publicId, query);
     };

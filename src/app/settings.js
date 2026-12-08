@@ -13,6 +13,16 @@ import { ACCENTS, SCALES, START_TABS, currentAccent, applyAccent, currentScale, 
 import { GROUPS as SHORTCUT_GROUPS } from "./shortcuts-help.js";
 import { SEASONS, seasonPref, applySeason, seasonFxOn, applySeasonFx } from "./season.js";
 import { ATMOS_MIX, atmosMix, setAtmosMix, refreshAppAtmos } from "./nyaa-atmos.js";
+import { openNoticeEditor } from "./team-notice.js";
+import { openTicketsSheet } from "./tickets.js";
+import { openRolesSheet } from "./roles.js";
+import { openBirthdaysSheet } from "./birthdays.js";
+import { openChannelPostSheet } from "./channel-post.js";
+import { openMentionsSheet } from "./mentions.js";
+import { openAdminLogSheet } from "./admin-log.js";
+import { openLockdownSheet, openTrashSheet } from "./lockdown.js";
+import { mountAntivirus } from "./antivirus-ui.js";
+import { switchTab } from "./tabs.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
 import { previewOptionsHtml, setPreviewRole } from "./role-preview.js";
 import { fetchPerson, openPauseDialog } from "./people.js";
@@ -680,15 +690,15 @@ async function openSettings() {
   };
   overlay.querySelectorAll("[data-st-density]").forEach(b => b.addEventListener("click", () => pick("data-st-density", "#s-density", b.dataset.stDensity)));
   const tile = (id, fn) => { const el = overlay.querySelector(`#${id}`); if (el) el.addEventListener("click", fn); };
-  tile("s-tile-notice", () => import("./team-notice.js").then(m => m.openNoticeEditor()));
-  tile("s-tile-tickets", () => import("./tickets.js").then(m => m.openTicketsSheet()));
-  tile("s-tile-roles", () => import("./roles.js").then(m => m.openRolesSheet()));
-  tile("s-tile-bdays", () => import("./birthdays.js").then(m => m.openBirthdaysSheet()));
-  tile("s-tile-post", () => { dismissSheet(overlay); import("./channel-post.js").then(m => m.openChannelPostSheet()); });
-  tile("s-tile-mentions", () => import("./mentions.js").then(m => m.openMentionsSheet()));
-  tile("s-tile-log", () => import("./admin-log.js").then(m => m.openAdminLogSheet()));
-  tile("s-tile-lockdown", () => { dismissSheet(overlay); import("./lockdown.js").then(m => m.openLockdownSheet()); });
-  tile("s-tile-trash", () => { dismissSheet(overlay); import("./lockdown.js").then(m => m.openTrashSheet()); });
+  tile("s-tile-notice", () => openNoticeEditor());
+  tile("s-tile-tickets", () => openTicketsSheet());
+  tile("s-tile-roles", () => openRolesSheet());
+  tile("s-tile-bdays", () => openBirthdaysSheet());
+  tile("s-tile-post", () => { dismissSheet(overlay); openChannelPostSheet(); });
+  tile("s-tile-mentions", () => openMentionsSheet());
+  tile("s-tile-log", () => openAdminLogSheet());
+  tile("s-tile-lockdown", () => { dismissSheet(overlay); openLockdownSheet(); });
+  tile("s-tile-trash", () => { dismissSheet(overlay); openTrashSheet(); });
 
   const renderLearn = () => {
     const tours = availableTours();
@@ -721,7 +731,7 @@ async function openSettings() {
   const assembleRoot = overlay.querySelector("#st-assemble-root");
   if (assembleRoot) import("./assemble-settings.js").then(m => m.mountAssembleSettings(assembleRoot));
   const avRoot = overlay.querySelector("#st-av-root");
-  if (avRoot) import("./antivirus-ui.js").then(m => m.mountAntivirus(avRoot));
+  if (avRoot) mountAntivirus(avRoot);
   overlay.querySelector("#s-open-av")?.addEventListener("click", () => showSection("st-av"));
   const permsRoot = overlay.querySelector("#st-perms-root");
   if (permsRoot) import("./permissions-ui.js").then(m => m.mountPermissions(permsRoot));
@@ -784,7 +794,7 @@ async function openSettings() {
 
   overlay.querySelector("#s-acc-profile").addEventListener("click", () => {
     dismissSheet(overlay);
-    import("./tabs.js").then(m => m.switchTab("profile"));
+    switchTab("profile");
   });
   overlay.querySelector("#s-acc-preview")?.addEventListener("change", e => setPreviewRole(e.target.value || null));
   overlay.querySelector("#s-acc-logout").addEventListener("click", () => {

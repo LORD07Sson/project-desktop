@@ -2,6 +2,7 @@
 import { esc } from "./utils.js";
 import { API_BASE } from "./api.js";
 import { invoke, openExternal } from "./tauri.js";
+import { installUpdate, reinstallApp } from "./settings.js";
 
 let shown = false;
 
@@ -51,8 +52,7 @@ async function showForceUpdate(message) {
     status.textContent = "Скачиваю обновление… Программа перезапустится сама.";
     lower();
     try {
-      const m = await import("./settings.js");
-      await m.installUpdate();
+      await installUpdate();
       status.textContent = "Не вышло? Выберите «Сервер» выше и нажмите ещё раз — или «Переустановить начисто».";
     } catch (e) {
       status.textContent = `Не получилось: ${e && e.message ? e.message : e}. Выберите «Сервер» выше или «Переустановить начисто».`;
@@ -62,8 +62,7 @@ async function showForceUpdate(message) {
   box.querySelector("[data-force-reinstall]").addEventListener("click", async () => {
     lower();
     try {
-      const m = await import("./settings.js");
-      await m.reinstallApp();
+      await reinstallApp();
     } catch (e) { status.textContent = `Не получилось: ${e && e.message ? e.message : e}`; }
   });
   box.querySelector("[data-force-setup]").addEventListener("click", async () => {

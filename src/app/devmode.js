@@ -4,6 +4,9 @@ import { apiGet, apiPost, askConfirm, openSheet, toast } from "./api.js";
 import { esc, relTime } from "./utils.js";
 import { actionLabel, cleanDetail, forgetPeopleNames } from "./people-names.js";
 import { openExternal } from "./tauri.js";
+import { openReportDetail } from "./report-detail.js";
+import { openDmWith } from "./messages.js";
+import { switchTab } from "./tabs.js";
 
 const DEV_MODE_KEY = "project-dev-mode";
 
@@ -132,8 +135,7 @@ async function fillDevExtra(root, telegramId) {
       <b>${esc(actionLabel(ev.action))}</b>${ev.detail ? ` <span>· ${esc(detailText(ev.detail))}</span>` : ""}
       <small>${esc(ev.public_id || "")} ${esc(ev.title || "")} · ${esc(relTime(ev.created_at))}</small>
     </button>`).join("") : `<div class="dev-hint">Действий пока нет.</div>`;
-  box.querySelectorAll("[data-dev-report]").forEach(b => b.addEventListener("click", async () => {
-    const { openReportDetail } = await import("./report-detail.js");
+  box.querySelectorAll("[data-dev-report]").forEach(b => b.addEventListener("click", () => {
     openReportDetail(b.dataset.devReport);
   }));
 }
@@ -155,8 +157,7 @@ function wireSave(root, sel, send, done, onSaved) {
 export function wireDevPanel(root, telegramId, onSaved, d) {
   fillDevExtra(root, telegramId);
   root.querySelector("#dev-overdue")?.addEventListener("dev-saved", () => { if (onSaved) onSaved(); });
-  root.querySelector("[data-dev-dm]")?.addEventListener("click", async () => {
-    const [{ openDmWith }, { switchTab }] = await Promise.all([import("./messages.js"), import("./tabs.js")]);
+  root.querySelector("[data-dev-dm]")?.addEventListener("click", () => {
     openDmWith(telegramId);
     switchTab("messages");
   });

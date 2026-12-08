@@ -6,7 +6,7 @@ import { devModeActive, appendTitleDevPanel } from "./devmode.js";
 import { openSeasonsAdminSheet } from "./titles-admin.js";
 import { clearTitleHoverCache } from "./title-hover.js";
 import { imgProxy, hdPosterAttrs, titleArt, titlePageHtml, wireTitlePage, sheetRoleVotesHtml } from "./title-page.js";
-import { loadAvatars } from "./profile.js";
+import { loadAvatars, openUserProfile } from "./profile.js";
 import { openTakeWork } from "./take-work.js";
 import { loadRospisTitles, openNewEpisodeSheet } from "./rospis.js";
 
@@ -417,7 +417,7 @@ export async function openTitleDetail(titleId) {
   sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
   wireVoteButtons(sheet);
   wireTitlePage(sheet, d, {
-    openProfile: id => import("./profile.js").then(m => m.openUserProfile(id)),
+    openProfile: id => openUserProfile(id),
   });
   if (devModeActive()) appendTitleDevPanel(sheet, titleId);
 }

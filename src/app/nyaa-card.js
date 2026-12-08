@@ -1,4 +1,5 @@
 import { esc } from "./utils.js";
+import { nyaaCardInfo, openNyaaById } from "./nyaa.js";
 
 const cache = new Map();
 
@@ -19,8 +20,7 @@ async function hydrate(card) {
   const id = Number(card.dataset.nyaa);
   try {
     if (!cache.has(id)) {
-      const m = await import("./nyaa.js");
-      cache.set(id, await m.nyaaCardInfo(id));
+      cache.set(id, await nyaaCardInfo(id));
     }
     card.innerHTML = cardInner(id);
     card.classList.add("ready");
@@ -40,6 +40,5 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-nyaa-open]");
   if (!b) return;
   e.preventDefault();
-  const m = await import("./nyaa.js");
-  m.openNyaaById(Number(b.dataset.nyaaOpen));
+  openNyaaById(Number(b.dataset.nyaaOpen));
 });

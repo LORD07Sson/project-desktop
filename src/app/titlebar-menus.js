@@ -4,6 +4,7 @@ import { $, $all, esc } from "./utils.js";
 import { loadAvatars } from "./profile.js";
 import { getVersion } from "./tauri.js";
 import { toast } from "./api.js";
+import { switchTab } from "./tabs.js";
 
 const reducedMotion = () => document.documentElement.dataset.motion === "off"
   || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -207,7 +208,7 @@ if (fan && fanBtn && fanMenu) {
 }
 
 $("#me-profile")?.addEventListener("click", () => {
-  import("./tabs.js").then(m => m.switchTab("profile"));
+  switchTab("profile");
 });
 
 $("#more-settings")?.addEventListener("click", () => $("#open-settings")?.click());

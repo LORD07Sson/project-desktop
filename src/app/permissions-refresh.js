@@ -3,6 +3,8 @@ import { api, toast } from "./api.js";
 import { state } from "./state.js";
 import { startPermVisibility } from "./perm-visibility.js";
 import { syncPreview } from "./role-preview.js";
+import { applyRole } from "./auth.js";
+import { tabAllowed, switchTab } from "./tabs.js";
 
 // A failed load (server restarting, network blip) must not leave tabs that need a permission hidden until the
 // minute-long poll: keep the last known list and retry soon, backing off, until the server answers.
@@ -55,7 +57,6 @@ async function pollPermissions() {
     const isAdmin = !!who.is_admin;
     const crewNyaa = !!who.nyaa_access;
     if (isAdmin !== !!state.isAdmin) {
-      const { applyRole } = await import("./auth.js");
       await applyRole(isAdmin, crewNyaa);
     } else {
       state.crewNyaaAccess = crewNyaa;
@@ -63,7 +64,6 @@ async function pollPermissions() {
     }
     const sig = signature();
     if (lastSig !== null && sig !== lastSig) {
-      const { tabAllowed, switchTab } = await import("./tabs.js");
       if (state.activeTab && !tabAllowed(state.activeTab)) switchTab("queue");
       toast("Права обновлены: владелец изменил вашу роль или доступы", "info");
     }
