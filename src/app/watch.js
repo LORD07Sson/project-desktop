@@ -1,7 +1,7 @@
 
 import brandLogoUrl from "../assets/brand-logo.png";
 import { state } from "./state.js";
-import { apiGet, toast, forceMediaToken } from "./api.js";
+import { apiGet, askConfirm, toast, forceMediaToken } from "./api.js";
 import { $, esc } from "./utils.js";
 import { imgProxy, hdPosterAttrs } from "./title-page.js";
 
@@ -24,6 +24,8 @@ const I = {
   right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M7 7l1 12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-12"/></svg>',
 };
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -88,6 +90,38 @@ function continueItems() {
   } catch (_) { }
   return out.sort((a, b) => b.at - a.at).slice(0, 12);
 }
+function clearContinueOne(shikiId) {
+  const k = `project_player_${state.telegramId || "anon"}_${shikiId}`;
+  try {
+    const m = JSON.parse(localStorage.getItem(k) || "{}");
+    if (!m.last) return;
+    delete m.last;
+    localStorage.setItem(k, JSON.stringify(m));
+  } catch (_) {}
+}
+function clearContinueAll() {
+  const prefix = `project_player_${state.telegramId || "anon"}_`;
+  const keys = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keys.push(k);
+    }
+    for (const k of keys) {
+      const m = JSON.parse(localStorage.getItem(k) || "{}");
+      if (!m.last) continue;
+      delete m.last;
+      localStorage.setItem(k, JSON.stringify(m));
+    }
+  } catch (_) {}
+}
+function fmtLeft(sec) {
+  const mins = Math.max(1, Math.round(sec / 60));
+  if (mins < 60) return `осталось ${mins} мин`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `осталось ${h} ч ${m} мин` : `осталось ${h} ч`;
+}
 const continueFor = id => continueItems().find(c => c.shikiId === id);
 function untilText(sec) {
   if (sec <= 0) return "уже вышла";
@@ -126,11 +160,11 @@ function studioTileHtml(s) {
       <span class="wm-meta">${esc(meta)}</span>
     </button>`;
 }
-function rowHtml(title, inner, { tag = "", note = "", id = "" } = {}) {
+function rowHtml(title, inner, { tag = "", note = "", id = "", action = "" } = {}) {
   if (!inner) return "";
   return `
     <section class="wm-row wm-reveal"${id ? ` data-wm-sec="${id}"` : ""}>
-      <div class="wm-row-h"><h2>${esc(title)}</h2>${tag ? `<span class="wm-tag">${esc(tag)}</span>` : ""}${note ? `<small>${esc(note)}</small>` : ""}</div>
+      <div class="wm-row-h"><h2>${esc(title)}</h2>${tag ? `<span class="wm-tag">${esc(tag)}</span>` : ""}${note ? `<small>${esc(note)}</small>` : ""}${action}</div>
       <div class="wm-strip-wrap">
         <button type="button" class="wm-arrow l" data-wm-scroll="-1" aria-label="Назад">${I.left}</button>
         <div class="wm-strip">${inner}</div>
@@ -148,21 +182,26 @@ function gridHtml(title, tiles, empty) {
 function continueHtml() {
   const items = continueItems();
   if (!items.length) return "";
+  const action = `<button type="button" class="wm-clear-btn" data-wm-clear-cont>${I.trash}<span>Очистить</span></button>`;
   return rowHtml("Продолжить просмотр", items.map(c => {
     const t = byId.get(c.shikiId);
     const pic = t ? (t.banner || (t.frames && t.frames[1]) || t.cover) : null;
-    const left = Math.max(1, Math.round((c.duration - c.time) / 60));
+    const pct = Math.min(99, Math.max(1, Math.round((c.time / c.duration) * 100)));
     const name = c.title || (t && t.name) || "Тайтл";
     return `
-      <button type="button" class="wm-cont" data-wm-play="${c.shikiId}" data-wm-name="${esc(name)}">
-        <span class="wm-shot"${pic ? ` style="background-image:url('${imgProxy(pic)}')${t.cover && t.cover !== pic ? `, url('${imgProxy(t.cover)}')` : ""}"` : ""}>
-          <span class="wm-pp">${I.play}</span>
-          <span class="wm-cinfo"><b>${esc(c.label || "Серия")}</b><span>осталось ${left} мин</span></span>
-          <span class="wm-bar"><i style="width:${Math.round((c.time / c.duration) * 100)}%"></i></span>
-        </span>
-        <span class="wm-cname">${esc(name)}</span>
-      </button>`;
-  }).join(""), { note: "с того места, где остановились" });
+      <div class="wm-cont-card">
+        <button type="button" class="wm-cont" data-wm-play="${c.shikiId}" data-wm-name="${esc(name)}">
+          <span class="wm-shot"${pic ? ` style="background-image:url('${imgProxy(pic)}')${t.cover && t.cover !== pic ? `, url('${imgProxy(t.cover)}')` : ""}"` : ""}>
+            <span class="wm-cep">${esc(c.label || "Серия")}</span>
+            <span class="wm-pp">${I.play}</span>
+            <span class="wm-cinfo"><span>${esc(fmtLeft(c.duration - c.time))}</span><em>${pct}%</em></span>
+            <span class="wm-bar"><i style="width:${pct}%"></i></span>
+          </span>
+          <span class="wm-cname">${esc(name)}</span>
+        </button>
+        <button type="button" class="wm-cont-rm" data-wm-rm-cont="${c.shikiId}" title="Убрать из списка" aria-label="Убрать из списка">${I.close}</button>
+      </div>`;
+  }).join(""), { note: "с того места, где остановились", id: "continue", action });
 }
 
 function weekDays() {
@@ -440,6 +479,22 @@ function wireActions(scope) {
   scope.querySelectorAll("[data-wm-play]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     play(Number(b.dataset.wmPlay), b.dataset.wmName);
+  }));
+  scope.querySelectorAll("[data-wm-rm-cont]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    clearContinueOne(Number(b.dataset.wmRmCont));
+    const r = root();
+    if (r && data) renderBody(r);
+    toast("Убрано из «Продолжить просмотр».");
+  }));
+  scope.querySelectorAll("[data-wm-clear-cont]").forEach(b => b.addEventListener("click", async e => {
+    e.stopPropagation();
+    const ok = await askConfirm("Очистить «Продолжить просмотр»?", "Все незавершённые серии будут убраны из этого списка.", { okText: "Очистить", danger: true });
+    if (!ok) return;
+    clearContinueAll();
+    const r = root();
+    if (r && data) renderBody(r);
+    toast("Список «Продолжить просмотр» очищен.");
   }));
   scope.querySelectorAll("[data-wm-list]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
