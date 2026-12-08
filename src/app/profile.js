@@ -436,7 +436,7 @@ export async function loadProfile() {
   fillPulse(root);
   let suggested = null;
   if (!goalSet) suggestGoal(root).then(v => { suggested = v; });
-  root.querySelector("#goal-card").addEventListener("click", () => monthlyGoalDialog(me.monthly_goal || suggested));
+  root.querySelector("#goal-card").addEventListener("click", () => monthlyGoalDialog(me.monthly_goal || suggested, goalSet));
   root.querySelectorAll("#btn-edit-profile, [data-edit-profile]").forEach(b => b.addEventListener("click", () => editProfileDialog(me)));
   root.querySelectorAll("[data-manage-roles]").forEach(button => button.addEventListener("click", () => openProfileRoles(Number(button.dataset.manageRoles))));
   root.querySelector("#activity-all").addEventListener("click", () => openMyActivitySheet());
@@ -970,28 +970,47 @@ async function openMyActivitySheet() {
   });
 }
 
-function monthlyGoalDialog(current) {
+function monthlyGoalDialog(current, hasGoal = false) {
   const overlay = openSheet(`
     <h2>Цель на месяц</h2>
     <p style="color:var(--ink-soft); font-size:12.5px; margin-top:-8px;">Сколько отчётов хотите закрыть в этом месяце. 0 — снять цель.</p>
     <div class="row"><input type="number" id="dlg-goal" min="0" max="500" value="${current || 0}"></div>
     <div class="sheet-actions">
-      <button class="btn ghost" data-close>Отмена</button>
-      <button class="btn primary" id="dlg-apply">Сохранить</button>
+      ${hasGoal ? `<button type="button" class="btn ghost" id="dlg-clear">Снять цель</button>` : ""}
+      <button type="button" class="btn ghost" data-close>Отмена</button>
+      <button type="button" class="btn primary" id="dlg-apply">Сохранить</button>
     </div>
   `);
-  overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
-  overlay.querySelector("#dlg-apply").addEventListener("click", async () => {
-    const goal = Number(overlay.querySelector("#dlg-goal").value) || 0;
+  const input = overlay.querySelector("#dlg-goal");
+  const apply = overlay.querySelector("#dlg-apply");
+  const saveGoal = async goal => {
+    apply.disabled = true;
     try {
       await apiPost("/me/goal", { goal });
       toast(goal ? "Цель сохранена." : "Цель снята.");
       overlay.remove();
       await loadProfile();
     } catch (e) {
+      apply.disabled = false;
       toast(`Не удалось сохранить цель: ${e.message}`, "error");
     }
+  };
+  overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
+  overlay.querySelector("#dlg-clear")?.addEventListener("click", () => saveGoal(0));
+  apply.addEventListener("click", () => {
+    const raw = input.value.trim();
+    const n = raw === "" ? 0 : Math.round(Number(raw));
+    if (!Number.isFinite(n) || n < 0 || n > 500) {
+      toast("Укажите число от 0 до 500.", "error");
+      return;
+    }
+    saveGoal(n);
   });
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); apply.click(); }
+  });
+  input.focus();
+  input.select();
 }
 
 
