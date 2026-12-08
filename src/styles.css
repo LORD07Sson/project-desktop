@@ -1984,6 +1984,25 @@ kbd {
 .wm-cont-rm svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .wm-cont-card:hover .wm-cont-rm, .wm-cont-card:focus-within .wm-cont-rm { opacity: 1; transform: scale(1); }
 .wm-cont-rm:hover { background: rgba(239, 68, 68, .85); border-color: rgba(255, 255, 255, .25); color: #fff; }
+.wm-lfilts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 44px 18px; }
+.wm-lfilt { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .04); color: var(--wm-soft); font: 700 13px/1 var(--font); cursor: pointer; transition: background .16s, border-color .16s, color .16s; }
+.wm-lfilt em { font-style: normal; font-size: 11.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .08); color: var(--wm-dim); font-variant-numeric: tabular-nums; }
+.wm-lfilt:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.wm-lfilt.on { background: var(--accent-grad); border-color: transparent; color: var(--on-accent); }
+.wm-lfilt.on em { background: rgba(0, 0, 0, .24); color: var(--on-accent); }
+.wm-lcard { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.wm-lcard > .wm-tile { width: 100%; }
+.wm-lbar { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .08); background: rgba(255, 255, 255, .03); }
+.wm-lst { flex: 1; min-width: 0; padding: 5px 4px; border: none; border-radius: 7px; background: transparent; color: var(--wm-dim); font: 700 10.5px/1 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background .15s, color .15s; }
+.wm-lst:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+.wm-lst.on { background: rgba(var(--fire-rgb), .24); color: var(--gold); box-shadow: 0 0 0 1px rgba(var(--fire-rgb), .38) inset; }
+.wm-lst-rm { flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; }
+.wm-lst-rm svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.wm-lst-rm:hover { background: rgba(239, 68, 68, .22); color: #fca5a5; }
+.wm-status-seg { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .05); }
+.wm-sbtn { padding: 8px 13px; border: none; border-radius: 8px; background: transparent; color: var(--wm-soft); font: 700 12.5px/1 var(--font); cursor: pointer; transition: background .16s, color .16s; }
+.wm-sbtn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.wm-sbtn.on { background: var(--accent-grad); color: var(--on-accent); }
 .wm-bar { display: block; margin-top: 8px; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .22); overflow: hidden; }
 .wm-bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent-grad); }
 .wm-weekwrap { padding: 0 44px; }

@@ -29,9 +29,17 @@ const I = {
 };
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const LIST_STATUSES = [
+  ["watching", "Смотрю"],
+  ["planned", "В планах"],
+  ["watched", "Посмотрел"],
+];
+const LIST_STATUS_MAP = Object.fromEntries(LIST_STATUSES);
+
 let data = null;
 let loading = null;
 let tab = "home";
+let listFilter = "all";
 let mood = "";
 let weekDay = 0;
 let heroIdx = 0;
@@ -42,16 +50,42 @@ let popTimer = null;
 let byId = new Map();
 
 function listKey() { return `project_watch_list_${state.telegramId || "anon"}`; }
-function myList() {
-  try { return JSON.parse(localStorage.getItem(listKey()) || "[]"); } catch (_) { return []; }
+function myListMap() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(listKey()) || "{}");
+    if (Array.isArray(raw)) {
+      const migrated = {};
+      for (const k of raw) if (typeof k === "string" && k) migrated[k] = "planned";
+      localStorage.setItem(listKey(), JSON.stringify(migrated));
+      return migrated;
+    }
+    if (raw && typeof raw === "object") {
+      const clean = {};
+      for (const [k, v] of Object.entries(raw)) {
+        if (k && LIST_STATUS_MAP[v]) clean[k] = v;
+      }
+      return clean;
+    }
+    return {};
+  } catch (_) { return {}; }
 }
-function inList(key) { return myList().includes(key); }
+function saveListMap(map) {
+  try { localStorage.setItem(listKey(), JSON.stringify(map)); } catch (_) {}
+}
+function listStatus(key) { return myListMap()[key] || null; }
+function inList(key) { return !!listStatus(key); }
+function setListStatus(key, status) {
+  const map = myListMap();
+  if (!status || !LIST_STATUS_MAP[status]) delete map[key];
+  else map[key] = status;
+  saveListMap(map);
+  return map[key] || null;
+}
 function toggleList(key) {
-  const list = myList();
-  const i = list.indexOf(key);
-  if (i >= 0) list.splice(i, 1); else list.unshift(key);
-  try { localStorage.setItem(listKey(), JSON.stringify(list)); } catch (_) { }
-  return i < 0;
+  const cur = listStatus(key);
+  if (cur) { setListStatus(key, null); return false; }
+  setListStatus(key, "planned");
+  return true;
 }
 
 const byScore = arr => arr.slice().sort((a, b) => (b.score || 0) - (a.score || 0));
@@ -405,15 +439,53 @@ function wireHero(r) {
   });
 }
 
+function listSectionHtml() {
+  const map = myListMap();
+  const entries = Object.entries(map).reverse();
+  const counts = { all: 0, watching: 0, planned: 0, watched: 0 };
+  const resolved = [];
+  for (const [k, st] of entries) {
+    let tile = null;
+    if (k.startsWith("t:")) {
+      const s = data.studio.find(x => `t:${x.title_id}` === k);
+      if (s) tile = studioTileHtml(s);
+    } else {
+      const t = byId.get(Number(k.slice(2)));
+      if (t) tile = tileHtml(t);
+    }
+    if (!tile) continue;
+    counts.all += 1;
+    counts[st] = (counts[st] || 0) + 1;
+    resolved.push({ key: k, status: st, tile });
+  }
+  const visible = listFilter === "all" ? resolved : resolved.filter(x => x.status === listFilter);
+  const filters = [["all", "Все"], ...LIST_STATUSES];
+  const pills = filters.map(([id, label]) => `
+    <button type="button" class="wm-lfilt${listFilter === id ? " on" : ""}" data-wm-lfilt="${id}">
+      <span>${label}</span><em>${counts[id] || 0}</em>
+    </button>`).join("");
+  const cards = visible.map(({ key, status, tile }) => `
+    <div class="wm-lcard" data-wm-lcard="${esc(key)}">
+      ${tile}
+      <div class="wm-lbar">
+        ${LIST_STATUSES.map(([id, label]) => `<button type="button" class="wm-lst${status === id ? " on" : ""}" data-wm-set-status="${id}" data-wm-key="${esc(key)}">${label}</button>`).join("")}
+        <button type="button" class="wm-lst wm-lst-rm" data-wm-set-status="" data-wm-key="${esc(key)}" title="Убрать из списка" aria-label="Убрать из списка">${I.close}</button>
+      </div>
+    </div>`).join("");
+  const emptyMsg = listFilter === "all"
+    ? "Пока пусто — жмите «+ В список» на баннере или в карточке тайтла."
+    : `В разделе «${LIST_STATUS_MAP[listFilter] || ""}» пока пусто.`;
+  return `
+    <section class="wm-row wm-gridsec" data-wm-sec="mylist">
+      <div class="wm-row-h"><h2>Мой список</h2><small>${counts.all || ""}</small></div>
+      <div class="wm-lfilts">${pills}</div>
+      ${visible.length ? `<div class="wm-grid wm-lgrid">${cards}</div>` : `<div class="wm-empty">${esc(emptyMsg)}</div>`}
+    </section>`;
+}
+
 function bodyHtml() {
   const studioTiles = data.studio.map(studioTileHtml);
-  if (tab === "list") {
-    const tiles = myList().map(k => {
-      if (k.startsWith("t:")) { const s = data.studio.find(x => `t:${x.title_id}` === k); return s && studioTileHtml(s); }
-      const t = byId.get(Number(k.slice(2))); return t && tileHtml(t);
-    }).filter(Boolean);
-    return `<div class="wm-pad"></div>${gridHtml("Мой список", tiles, "Пока пусто — жмите «+ В список» на баннере или в карточке.")}`;
-  }
+  if (tab === "list") return `<div class="wm-pad"></div>${listSectionHtml()}`;
   if (tab === "studio") return `<div class="wm-pad"></div>${gridHtml("Наша озвучка", studioTiles, "В сезонах команды пока нет тайтлов.")}`;
   if (tab === "week") return `<div class="wm-pad"></div>${weekSectionHtml("Расписание на неделю")}`;
   return homeHtml();
@@ -496,15 +568,39 @@ function wireActions(scope) {
     if (r && data) renderBody(r);
     toast("Список «Продолжить просмотр» очищен.");
   }));
+  scope.querySelectorAll("[data-wm-lfilt]").forEach(b => b.addEventListener("click", () => {
+    listFilter = b.dataset.wmLfilt || "all";
+    const r = root();
+    if (r && data) renderBody(r);
+  }));
+  scope.querySelectorAll("[data-wm-set-status]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    const key = b.dataset.wmKey;
+    const next = b.dataset.wmSetStatus || null;
+    const cur = listStatus(key);
+    const applied = next && cur === next && b.closest(".wm-status-seg") ? setListStatus(key, null) : setListStatus(key, next);
+    document.querySelectorAll(`[data-wm-list="${key}"]`).forEach(x => {
+      x.classList.toggle("on", !!applied);
+      x.innerHTML = x.classList.contains("wm-round") ? (applied ? I.check : I.plus) : (applied ? `${I.check}${LIST_STATUS_MAP[applied]}` : `${I.plus}В список`);
+    });
+    document.querySelectorAll(`.wm-status-seg [data-wm-key="${key}"]`).forEach(x => {
+      x.classList.toggle("on", !!applied && x.dataset.wmSetStatus === applied);
+    });
+    const r = root();
+    if (r && data && tab === "list") renderBody(r);
+    toast(applied ? `Статус: ${LIST_STATUS_MAP[applied]}` : "Убрано из «Моего списка».");
+  }));
   scope.querySelectorAll("[data-wm-list]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     const key = b.dataset.wmList;
     const added = toggleList(key);
     document.querySelectorAll(`[data-wm-list="${key}"]`).forEach(x => {
       x.classList.toggle("on", added);
-      x.innerHTML = x.classList.contains("wm-round") ? (added ? I.check : I.plus) : (added ? `${I.check}В списке` : `${I.plus}В список`);
+      x.innerHTML = x.classList.contains("wm-round") ? (added ? I.check : I.plus) : (added ? `${I.check}В планах` : `${I.plus}В список`);
     });
-    toast(added ? "Добавлено в «Мой список»." : "Убрано из «Моего списка».");
+    const r = root();
+    if (r && data && tab === "list") renderBody(r);
+    toast(added ? "Добавлено в «В планах»." : "Убрано из «Моего списка».");
   }));
   scope.querySelectorAll("[data-wm-open]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
@@ -604,7 +700,9 @@ async function openItem(key) {
           <p data-wm-desc>${t.description ? esc(t.description) : `<span class="tt-loading"></span>`}</p>
           <div class="wm-acts">
             <button type="button" class="wm-play" data-wm-play="${t.id}">${I.play}Смотреть</button>
-            <button type="button" class="wm-ghost${inList(key) ? " on" : ""}" data-wm-list="${key}">${inList(key) ? `${I.check}В списке` : `${I.plus}В список`}</button>
+            <div class="wm-status-seg" role="group" aria-label="Статус в списке">
+              ${LIST_STATUSES.map(([id, label]) => `<button type="button" class="wm-sbtn${listStatus(key) === id ? " on" : ""}" data-wm-set-status="${id}" data-wm-key="${esc(key)}">${label}</button>`).join("")}
+            </div>
           </div>
         </div>
       </div>
