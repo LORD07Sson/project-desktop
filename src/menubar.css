@@ -59,7 +59,7 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
 #tabstrip .fan-it.active { transition-duration: .48s, .09s, .12s, .12s; }
 #tabstrip .fan-it.active { transform: none; opacity: 1; }
 #tabstrip .fan-it::before { content: none; }
-#tabstrip.fan-open .fan-it { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 1; }
+#tabstrip.fan-open .fan-it { transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(var(--fan-s, 1)); opacity: 1; }
 #tabstrip.fan-closing .fan-it {
   transform: translate(0, 0) scale(.6); opacity: 0;
   transition: transform .12s var(--fan-in), opacity .07s ease-in .013s;

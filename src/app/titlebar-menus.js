@@ -66,12 +66,23 @@ function layoutFan() {
   const items = fanItems();
   if (!items.length) return;
   const groups = new Set(items.map(it => it.dataset.grp)).size - 1;
-  const room = window.innerHeight - 120;
-  const step = Math.min(STEP, (room - groups * GAP) / Math.max(1, items.length - 1));
+  const tbBottom = document.querySelector(".titlebar")?.getBoundingClientRect().bottom || 48;
+  const topItem = items[items.length - 1];
+  const itemH = topItem.offsetHeight || 36;
+  const topW = topItem.offsetWidth || 140;
+  const baseBottom = 24 + 6 + itemH / 2;
+  const topRise = (Math.max(0, topW - 24) * Math.sin(TH_TOP)) + (itemH / 2) * Math.cos(TH_TOP);
+  const room = Math.max(120, window.innerHeight - baseBottom - tbBottom - topRise - 12);
+  const naturalH = (items.length - 1) * STEP + groups * GAP;
+  const ratio = Math.min(1, room / Math.max(1, naturalH));
+  const step = STEP * ratio;
+  const gap = GAP * ratio;
+  const scale = Math.max(0.72, Math.min(1, step / 34));
+  fan.style.setProperty("--fan-s", scale.toFixed(3));
   const ys = [];
   let y = 0, prev = items[0].dataset.grp;
   items.forEach(it => {
-    if (it.dataset.grp !== prev) { y += GAP; prev = it.dataset.grp; }
+    if (it.dataset.grp !== prev) { y += gap; prev = it.dataset.grp; }
     ys.push(y);
     y += step;
   });
@@ -111,8 +122,8 @@ function openFan(focus) {
   closeMenus();
   clearTimeout(fanTimer);
   resetFan();
-  layoutFan();
   fanMenu.hidden = false;
+  layoutFan();
   scrim.hidden = false;
   fanBtn.setAttribute("aria-expanded", "true");
   void fanMenu.offsetWidth;
