@@ -4055,8 +4055,8 @@ select.fsel-native { display: none !important; }
 .st-nav .st-nav-btn:focus-visible { outline: 2px solid rgba(var(--gold-rgb), .6); outline-offset: -2px; }
 .st-nav .st-nav-grp:first-of-type { margin-top: 4px; }
 :root[data-theme="light"] .st-nav .st-nav-btn:hover .st-ic { background: rgba(80, 40, 20, .06); }
-.st-sheet .st-nav { scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.st-sheet .st-nav:hover { scrollbar-color: var(--line) transparent; }
+.st-sheet .st-nav, .st-sheet .st-body { scrollbar-width: none; }
+.st-sheet .st-nav::-webkit-scrollbar, .st-sheet .st-body::-webkit-scrollbar { display: none; }
 
 /* ---------- Developer profile hero ---------- */
 @property --pff-dev-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
