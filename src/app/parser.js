@@ -1055,13 +1055,23 @@ export async function loadParser() {
     lastHadActive = active.length > 0;
     setParserBadge(active.length);
     document.dispatchEvent(new CustomEvent("parser:jobs", { detail: jobs }));
-    if (!jobs.length) { box.innerHTML = ""; return; }
+    if (!jobs.length) { box.innerHTML = ""; delete box.dataset.restSig; return; }
     const done = jobs.filter(j => j.status === "done");
     const rest = jobs.filter(j => !JOB_OPEN.has(j.status));
     const clearable = rest.filter(j => j.status === "error" || j.status === "cancelled");
-    const prevDetails = box.querySelector("details");
-    const wasOpen = open || (prevDetails ? prevDetails.open : done.length > 0);
-    const activeHtml = active.length ? `<div class="pr-active">${active.map(j => {
+    let activeWrap = box.querySelector(":scope > .pr-active");
+    let restWrap = box.querySelector(":scope > .pr-rest-wrap");
+    if (!activeWrap || !restWrap) {
+      box.innerHTML = `<div class="pr-active"></div><div class="pr-rest-wrap"></div>`;
+      activeWrap = box.querySelector(":scope > .pr-active");
+      restWrap = box.querySelector(":scope > .pr-rest-wrap");
+      delete box.dataset.restSig;
+    }
+    activeWrap.hidden = !active.length;
+    const existing = new Map([...activeWrap.querySelectorAll(":scope > .pr-act[data-job-id]")].map(el => [el.dataset.jobId, el]));
+    const keepIds = new Set(active.map(j => String(j.id)));
+    for (const [id, el] of existing) if (!keepIds.has(id)) el.remove();
+    active.forEach((j, idx) => {
       const pct = Math.max(0, Math.min(100, Number(j.percent) || 0));
       const total = Number(j.total) || 0, got = Number(j.downloaded) || 0, speed = Number(j.speed) || 0;
       const eta = total > got && speed > 0 ? fmtLeft((total - got) / speed) : "";
@@ -1073,31 +1083,64 @@ export async function loadParser() {
           ? `${ENGINE_NAMES[j.active_engine] ? `${ENGINE_NAMES[j.active_engine]} · ` : ""}${j.active_engine === "torrent" ? torrentStats(j) : `${pct}%${amount}${speed ? ` · ${(speed / 1048576).toFixed(1)} МБ/с` : ""}${eta ? ` · ещё ${eta}` : ""}`}`
           : (j.waiting || JOB_STATUS[j.status] || j.status);
       const indet = merging || !(j.status === "running" && pct > 0);
-      return `<div class="pr-act${j.waiting ? " is-warn" : ""}">
-        <div class="pr-act-top"><b title="${esc(j.filename || j.name)}">${esc(j.filename || j.name)}</b><button type="button" class="btn sm" data-job-cancel="${esc(j.id)}">Отмена</button></div>
-        <div class="pr-act-bar${indet ? " indet" : ""}"><i style="width:${pct}%"></i></div>
-        <small${j.waiting ? ` class="pr-act-warn"` : ""}>${esc(line)}</small>
-      </div>`;
-    }).join("")}</div>` : "";
-    const histBar = (done.length > 1 || clearable.length > 0) ? `<div class="pr-hist-bar">
-      ${done.length > 1 ? `<button type="button" class="btn sm primary" id="pr-save-all"${savingAll ? " disabled" : ""}>${savingAll ? esc(savingAll) : `Сохранить все готовые (${done.length}) в папку`}</button>` : ""}
-      ${clearable.length > 0 ? `<button type="button" class="btn sm" id="pr-clear-failed">Очистить ошибки и отмены (${clearable.length})</button>` : ""}
-    </div>` : "";
-    box.innerHTML = activeHtml + (rest.length ? `<details class="pr-reqs"${wasOpen ? " open" : ""}><summary>Готовые и завершённые (${rest.length}) — файлы хранятся 30 минут</summary>
-      ${histBar}
-      <div class="pr-req-list">${rest.map(j => {
-        const isSaving = savingJobs.has(j.id);
-        const stCls = j.status === "done" ? "is-done" : j.status === "error" ? "is-err" : "is-muted";
-        return `
-      <div class="pr-req pr-job ${stCls}">
-        <div class="pr-req-ct"><span class="pr-jst ${stCls}">${esc(JOB_STATUS[j.status] || j.status)}</span>${j.size ? ` · ${fmtSize(j.size)}` : ""}${j.error ? ` · ${esc(j.error)}` : ""}${j.status === "done" && expiryText(j.finished_at) ? ` · <span class="pr-expire" data-expire="${Number(j.finished_at)}">${expiryText(j.finished_at)}</span>` : ""}</div>
-        <div class="pr-req-url" title="${esc(j.filename || j.name)}">${esc(j.filename || j.name)}</div>
-        <div class="pr-req-actions">
-          ${j.status === "done" ? `<button type="button" class="btn sm primary" data-job-save="${esc(j.id)}"${isSaving || savingAll ? " disabled" : ""}>${isSaving ? "Сохраняю…" : "Сохранить"}</button>` : ""}
-          <button type="button" class="btn sm" data-job-remove="${esc(j.id)}" title="${j.status === "done" ? "Убрать из списка и удалить файл с сервера" : "Убрать из списка"}"${isSaving ? " disabled" : ""}>✕</button>
-        </div>
-      </div>`;
-      }).join("")}</div></details>` : "");
+      const title = j.filename || j.name || "";
+      let card = existing.get(String(j.id));
+      if (!card) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = `<div class="pr-act${j.waiting ? " is-warn" : ""}" data-job-id="${esc(j.id)}">
+          <div class="pr-act-top"><b title="${esc(title)}">${esc(title)}</b><button type="button" class="btn sm" data-job-cancel="${esc(j.id)}">Отмена</button></div>
+          <div class="pr-act-bar${indet ? " indet" : ""}"><i style="width:${pct}%"></i></div>
+          <small${j.waiting ? ` class="pr-act-warn"` : ""}>${esc(line)}</small>
+        </div>`;
+        card = tmp.firstElementChild;
+        activeWrap.appendChild(card);
+      } else {
+        card.classList.toggle("is-warn", !!j.waiting);
+        const bEl = card.querySelector(".pr-act-top b");
+        if (bEl && bEl.textContent !== title) { bEl.textContent = title; bEl.title = title; }
+        const barEl = card.querySelector(".pr-act-bar");
+        if (barEl) {
+          barEl.classList.toggle("indet", indet);
+          const fillEl = barEl.querySelector("i");
+          if (fillEl) fillEl.style.width = `${pct}%`;
+        }
+        const smEl = card.querySelector("small");
+        if (smEl) {
+          smEl.textContent = line;
+          smEl.className = j.waiting ? "pr-act-warn" : "";
+        }
+      }
+      if (activeWrap.children[idx] !== card) activeWrap.insertBefore(card, activeWrap.children[idx] || null);
+    });
+    const prevDetails = restWrap.querySelector("details");
+    const wasOpen = open || (prevDetails ? prevDetails.open : done.length > 0);
+    const restSig = JSON.stringify([
+      savingAll || "",
+      rest.map(j => [j.id, j.status, j.size || 0, j.error || "", j.finished_at || 0, savingJobs.has(j.id)]),
+      open ? 1 : 0,
+    ]);
+    if (box.dataset.restSig !== restSig) {
+      box.dataset.restSig = restSig;
+      const histBar = (done.length > 1 || clearable.length > 0) ? `<div class="pr-hist-bar">
+        ${done.length > 1 ? `<button type="button" class="btn sm primary" id="pr-save-all"${savingAll ? " disabled" : ""}>${savingAll ? esc(savingAll) : `Сохранить все готовые (${done.length}) в папку`}</button>` : ""}
+        ${clearable.length > 0 ? `<button type="button" class="btn sm" id="pr-clear-failed">Очистить ошибки и отмены (${clearable.length})</button>` : ""}
+      </div>` : "";
+      restWrap.innerHTML = rest.length ? `<details class="pr-reqs"${wasOpen ? " open" : ""}><summary>Готовые и завершённые (${rest.length}) — файлы хранятся 30 минут</summary>
+        ${histBar}
+        <div class="pr-req-list">${rest.map(j => {
+          const isSaving = savingJobs.has(j.id);
+          const stCls = j.status === "done" ? "is-done" : j.status === "error" ? "is-err" : "is-muted";
+          return `
+        <div class="pr-req pr-job ${stCls}">
+          <div class="pr-req-ct"><span class="pr-jst ${stCls}">${esc(JOB_STATUS[j.status] || j.status)}</span>${j.size ? ` · ${fmtSize(j.size)}` : ""}${j.error ? ` · ${esc(j.error)}` : ""}${j.status === "done" && expiryText(j.finished_at) ? ` · <span class="pr-expire" data-expire="${Number(j.finished_at)}">${expiryText(j.finished_at)}</span>` : ""}</div>
+          <div class="pr-req-url" title="${esc(j.filename || j.name)}">${esc(j.filename || j.name)}</div>
+          <div class="pr-req-actions">
+            ${j.status === "done" ? `<button type="button" class="btn sm primary" data-job-save="${esc(j.id)}"${isSaving || savingAll ? " disabled" : ""}>${isSaving ? "Сохраняю…" : "Сохранить"}</button>` : ""}
+            <button type="button" class="btn sm" data-job-remove="${esc(j.id)}" title="${j.status === "done" ? "Убрать из списка и удалить файл с сервера" : "Убрать из списка"}"${isSaving ? " disabled" : ""}>✕</button>
+          </div>
+        </div>`;
+        }).join("")}</div></details>` : "";
+    }
     box.onclick = async ev => {
       const cancel = ev.target.closest("[data-job-cancel]");
       if (cancel) {

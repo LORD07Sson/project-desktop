@@ -5358,8 +5358,10 @@ button.pp-chip.tag:hover { color: #fff; border-color: rgba(183, 148, 246, .6); }
 .pr-act small { font-size: var(--fs-sm); color: var(--ink-soft); }
 .pr-act small.pr-act-warn { color: var(--amber); font-weight: 600; }
 .pr-act-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.pr-act-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--fire), color-mix(in srgb, #fff 45%, var(--fire))); transition: width .6s ease; }
+.pr-act-bar i { position: relative; display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--fire), color-mix(in srgb, #fff 45%, var(--fire))); transition: width .6s ease; overflow: hidden; box-shadow: 0 0 10px color-mix(in srgb, var(--fire) 45%, transparent); }
+.pr-act-bar:not(.indet) i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, .45) 50%, transparent 100%); transform: translateX(-100%); animation: pr-bar-flow 1.8s ease-in-out infinite; }
 .pr-act-bar.indet i { width: 35% !important; animation: pr-indet 1.3s ease-in-out infinite; }
+@keyframes pr-bar-flow { 0% { transform: translateX(-100%); } 100% { transform: translateX(220%); } }
 @keyframes pr-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .pr-wrap *, .pr-wrap { animation: none !important; transition: none !important; } }
 
