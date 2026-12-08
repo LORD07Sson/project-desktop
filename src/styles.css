@@ -2639,22 +2639,12 @@ body.watch-open #app-screen { pointer-events: none; }
 .avatar-bubble { overflow: hidden; }
 .avatar-bubble img { width: 100%; height: 100%; object-fit: cover; display: block; }
 :root[data-look="glow"][data-theme="dark"] {
-  --bg: #040302;
-  --bg-2: #080605;
-  --bg-glow-1: #6b3a0c;
-  --bg-glow-2: #140a04;
-  --surface: #0c0907;
-  --surface-2: #15100c;
-  --surface-3: #1d1611;
-  --line: #231a13;
-  --line-soft: #17110d;
-  --gold: #ffc35a;
-  --glow-edge: rgba(var(--glow-rgb), .38);
+  --glow-edge: rgba(var(--glow-rgb), .42);
 }
 :root[data-look="glow"][data-theme="dark"] body {
   background:
-    radial-gradient(60% 40% at 50% -8%, rgba(var(--glow-rgb), .10), transparent 70%),
-    radial-gradient(90% 60% at 50% 118%, var(--bg-glow-1) 0%, var(--bg-glow-2) 40%, var(--bg) 100%);
+    radial-gradient(52% 28% at 50% 0%, rgba(var(--glow-rgb), .26) 0%, transparent 72%),
+    radial-gradient(88% 48% at 50% -4%, rgba(var(--fire-rgb), .22) 0%, color-mix(in srgb, var(--bg-glow-2) 65%, transparent) 44%, var(--bg) 82%);
   background-attachment: fixed;
 }
 :root[data-look="glow"][data-theme="dark"] .bcell {

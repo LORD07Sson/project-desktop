@@ -21,8 +21,8 @@ body {
 }
 :root[data-look="glow"] body {
   background:
-    radial-gradient(60% 40% at 50% -8%, rgba(var(--glow-rgb), .14), transparent 70%),
-    radial-gradient(90% 60% at 50% 118%, var(--bg-glow-1) 0%, var(--bg-glow-2) 40%, var(--bg) 100%);
+    radial-gradient(52% 28% at 50% 0%, rgba(var(--glow-rgb), .26) 0%, transparent 72%),
+    radial-gradient(88% 48% at 50% -4%, rgba(var(--fire-rgb), .22) 0%, color-mix(in srgb, var(--bg-glow-2) 65%, transparent) 44%, var(--bg) 82%);
   background-attachment: fixed;
 }
 .app-backdrop {
@@ -3457,6 +3457,8 @@ td[data-list-col="team"] .avatar-stack { display: inline-flex; vertical-align: m
 .ny-in { animation: ny-rise .5s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--ny-i, 0) * 26ms); }
 @keyframes ny-rise { from { opacity: 0; transform: translateY(12px); } }
 :root[data-ny-atmos] body { background-color: var(--ny-bg) !important; background-image: radial-gradient(1400px 700px at 75% -10%, color-mix(in srgb, var(--ny-neon) 12%, transparent), transparent 60%), radial-gradient(900px 600px at 0% 110%, color-mix(in srgb, var(--ny-neon2) 8%, transparent), transparent 60%) !important; transition: background-color 1.4s ease; }
+:root[data-ny-atmos][data-look="glow"] body { background-color: var(--ny-bg) !important; background-image: radial-gradient(56% 30% at 50% 0%, color-mix(in srgb, var(--ny-neon) 30%, transparent) 0%, transparent 72%), radial-gradient(92% 52% at 50% -4%, color-mix(in srgb, var(--ny-neon) 18%, transparent) 0%, color-mix(in srgb, var(--ny-neon2) 10%, transparent) 42%, transparent 76%) !important; }
+:root[data-ny-atmos][data-look="fire"] body { background-color: var(--ny-bg) !important; background-image: radial-gradient(40% 35% at 100% 0%, color-mix(in srgb, var(--ny-neon2) 14%, transparent), transparent 70%), radial-gradient(90% 56% at 50% 112%, color-mix(in srgb, var(--ny-neon) 32%, transparent) 0%, color-mix(in srgb, var(--ny-neon) 14%, transparent) 42%, transparent 78%) !important; }
 :root[data-ny-atmos] .tab-btn.active { color: var(--ny-neon); text-shadow: 0 0 12px color-mix(in srgb, var(--ny-neon) 60%, transparent); }
 .ny.ny-compact .ny-day { top: 52px; transition: top .35s ease; }
 .ny.ny-compact .ny-head { top: 46px; }
@@ -4602,7 +4604,7 @@ tr.ls-closed .ls-g b { font-size: var(--fs-xs); font-weight: 750; letter-spacing
 @keyframes st-rgb-spin { to { --angle: 360deg; } }
 .st-sheet { border-color: color-mix(in srgb, var(--fire) 24%, var(--line)); box-shadow: 0 28px 70px -18px rgba(0, 0, 0, .78), 0 0 0 1px var(--line-soft) inset; }
 :root[data-look="fire"] .st-sheet { background: radial-gradient(85% 45% at 50% 108%, rgba(var(--fire-rgb), .22), transparent 72%), color-mix(in srgb, var(--bg-2) 96%, transparent); }
-:root[data-look="glow"] .st-sheet { background: radial-gradient(70% 34% at 50% -6%, rgba(var(--glow-rgb, var(--gold-rgb)), .18), transparent 68%), color-mix(in srgb, var(--bg-2) 96%, transparent); border-top-color: rgba(var(--glow-rgb, var(--gold-rgb)), .34); }
+:root[data-look="glow"] .st-sheet { background: radial-gradient(64% 32% at 50% 0%, rgba(var(--glow-rgb, var(--gold-rgb)), .24), transparent 68%), radial-gradient(90% 46% at 50% -4%, rgba(var(--fire-rgb), .16), transparent 72%), color-mix(in srgb, var(--bg-2) 96%, transparent); border-top-color: rgba(var(--glow-rgb, var(--gold-rgb)), .45); }
 :root[data-look="kadr"] .st-sheet { background: var(--glass-bg-strong, color-mix(in srgb, var(--bg) 82%, transparent)); backdrop-filter: blur(var(--glass-blur, 20px)); }
 .st-sheet .st-nav { padding: 20px 14px; gap: 1px; overflow-y: auto; background: linear-gradient(180deg, rgba(var(--fire-rgb), .07) 0%, color-mix(in srgb, var(--surface) 72%, transparent) 28%, color-mix(in srgb, var(--bg) 80%, transparent) 100%); border-right: 1px solid var(--line); }
 :root[data-look="fire"] .st-sheet .st-nav { background: radial-gradient(110% 40% at 50% 105%, rgba(var(--fire-rgb), .18), transparent 72%), color-mix(in srgb, var(--surface) 84%, transparent); }
