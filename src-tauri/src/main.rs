@@ -82,6 +82,36 @@ fn update_source_pref() -> String {
     }
 }
 
+fn close_action_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("com.project.desktop").join("close_action.txt"))
+}
+
+fn close_action_pref() -> String {
+    let saved = close_action_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    match saved.trim() {
+        "exit" => "exit".to_string(),
+        _ => "tray".to_string(),
+    }
+}
+
+#[tauri::command]
+fn get_close_action() -> String {
+    close_action_pref()
+}
+
+#[tauri::command]
+fn set_close_action(action: String) -> Result<(), String> {
+    if !matches!(action.as_str(), "tray" | "exit") {
+        return Err("Действие при закрытии: tray или exit.".into());
+    }
+    let path = close_action_path().ok_or("Не найдена папка данных программы")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, &action).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn last_good_source() -> &'static Mutex<Option<UpdateSource>> {
     static LAST: OnceLock<Mutex<Option<UpdateSource>>> = OnceLock::new();
     LAST.get_or_init(|| Mutex::new(None))
@@ -1773,6 +1803,8 @@ fn main() {
             set_update_channel,
             get_update_source,
             set_update_source,
+            get_close_action,
+            set_close_action,
             reinstall_app,
             installs::find_installs,
             installs::remove_install,
@@ -2005,8 +2037,12 @@ fn main() {
             let handle = app.handle().clone();
             win.on_window_event(move |event| match event {
                 tauri::WindowEvent::CloseRequested { api, .. } => {
-                    api.prevent_close();
-                    let _ = win_clone.hide();
+                    if close_action_pref() == "exit" {
+                        handle.exit(0);
+                    } else {
+                        api.prevent_close();
+                        let _ = win_clone.hide();
+                    }
                 }
                 tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
                     handle.state::<DroppedFiles>().remember(paths);

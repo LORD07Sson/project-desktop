@@ -122,6 +122,11 @@ async function openSettings() {
   try { updateChannel = await invoke("get_update_channel"); } catch (_) {}
   let updateSource = "auto";
   try { updateSource = await invoke("get_update_source"); } catch (_) {}
+  let closeAction = "tray";
+  try {
+    const v = await invoke("get_close_action");
+    if (v === "tray" || v === "exit") closeAction = v;
+  } catch (_) {}
 
   if (state.isDeveloper == null) {
     try { state.isDeveloper = !!(await apiGet("/me")).is_developer; } catch (_) { state.isDeveloper = false; }
@@ -311,6 +316,7 @@ async function openSettings() {
           <h3>Поведение</h3><p class="st-lead">Запуск, ожидание и сбор статистики.</p>
           <div class="st-group">
             ${row(ICONS.power, "Запускать при старте системы", "Программа запускается в трее и следит за новыми назначениями", sw("s-autostart", autostartOn), "автозапуск windows")}
+            ${row(ICONS.power, "При закрытии окна", "Крестик в углу либо сворачивает программу в трей, либо полностью завершает процесс", seg("data-st-close", [["tray", "Сворачивать в трей"], ["exit", "Выходить из приложения"]], closeAction), "закрыть крестик трей выход процесс сворачивать")}
             ${row(ICONS.home, "Стартовый раздел", "Какой раздел открывается при запуске", seg("data-st-start", Object.entries(START_TABS), start), "запуск вкладка")}
             ${row(ICONS.motion, "Экран ожидания", "Анимация луга после бездействия. Не появляется во время видео и когда окно свёрнуто", `${seg("data-st-idle", IDLE_CHOICES, idleSceneMinutes())}<button type="button" class="btn" id="s-idle-preview">Показать</button>`, "заставка ожидание трава простой")}
             ${row(ICONS.focus, "Телеметрия", "Какие разделы открываете и сколько в них работаете. Без текстов и файлов, видит только владелец", sw("s-telemetry", trackingOn()), "статистика телеметрия карта работы")}
@@ -976,6 +982,15 @@ async function openSettings() {
   overlay.querySelectorAll("[data-st-start]").forEach(b => b.addEventListener("click", () => {
     pick("data-st-start", null, b.dataset.stStart);
     setStartTab(b.dataset.stStart);
+  }));
+  overlay.querySelectorAll("[data-st-close]").forEach(b => b.addEventListener("click", async () => {
+    const action = b.dataset.stClose;
+    try {
+      await invoke("set_close_action", { action });
+      pick("data-st-close", null, action);
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    }
   }));
 
   let lastPing = null;
