@@ -1,4 +1,6 @@
 
+import { renderNetSections } from "./telemetry-view.js";
+
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const fmtDur = s => (s >= 3600 ? `${(s / 3600).toFixed(1).replace(".", ",")} ч` : s >= 60 ? `${Math.round(s / 60)} мин` : `${s} с`);
 const toDate = at => new Date(String(at).replace(" ", "T") + "Z");
@@ -339,11 +341,20 @@ export function showTeam(wrap, data, { onMap = null } = {}) {
     current = name;
     const nav = navList(), pos = nav.indexOf(name);
     const pi = persons[name] || null, net = pi && pi.net;
-    const piEmpty = !pi || (!(pi.days14 || []).some(Boolean) && !(pi.tools || []).length && !(pi.watch || []).length && !net);
+    const personErrs = errs && errs.groups ? errs.groups.map(g => ({ ...g, cases: (g.cases || []).filter(c => c.who === name) })).filter(g => g.cases.length) : [];
+    const piEmpty = !pi || (!(pi.days14 || []).some(Boolean) && !(pi.tools || []).length && !(pi.watch || []).length && !net && !personErrs.length);
     const mine = sessions(feed.filter(r => r.who === name)).slice(0, 8);
     const axes = topTools((pi && pi.tools) || []);
     const sec = (title, body) => body ? `<h4>${title}</h4>${body}` : "";
     const rows = list => list.map(([a, b, cls = ""]) => `<div class="pd-tool"><span>${esc(a)}</span><i class="${cls}">${esc(b)}</i></div>`).join("");
+    const errSec = personErrs.length
+      ? `<h4>Ошибки · 24 ч<span class="pd-h4-meta">${personErrs.reduce((s, g) => s + g.cases.length, 0)}</span></h4>${personErrs.slice(0, 8).map(g => {
+        const last = g.cases[0] || {};
+        const cls = g.kind === "api" ? "warn" : "bad";
+        const meta = `${g.cases.length > 1 ? `×${g.cases.length} · ` : ""}${ago(last.at)}${last.screen ? ` · ${last.screen}` : ""}`;
+        return `<div class="pd-tool is-err"><span>${esc(g.message)}</span><i class="${cls}">${esc(meta)}</i></div>${last.detail ? `<div class="pd-note ${cls}">${esc(last.detail)}</div>` : ""}`;
+      }).join("")}`
+      : "";
     drawer.innerHTML = `<div class="tm-d-h">${av(name, "lg", p.online ? "is-on" : "")}<div><h3>${esc(name)}</h3><small>${esc(p.roles.join(" · ") || "без роли")}</small></div>
         ${pos >= 0 && nav.length > 1 ? `<span class="tm-d-nav"><button type="button" data-nav="-1" aria-label="Предыдущий" title="Предыдущий (←)">‹</button><small>${pos + 1} / ${nav.length}</small><button type="button" data-nav="1" aria-label="Следующий" title="Следующий (→)">›</button></span>` : ""}
         <button type="button" class="pd-x" aria-label="Закрыть">×</button></div>
@@ -353,7 +364,8 @@ export function showTeam(wrap, data, { onMap = null } = {}) {
         ${axes.length >= 3 ? `<h4>Куда ходит <span class="tm-rad-v" data-def="">&nbsp;</span></h4><div class="tm-d-rad">${radarSvg(axes, 260)}</div>` : ""}
         ${sec("Что открывал", pi && pi.tools && pi.tools.length ? rows(pi.tools.map(t => [t.label, `${t.count} раз${t.seconds ? ` · ${fmtDur(t.seconds)}` : ""}`])) : "")}
         ${sec("Что смотрел", pi && pi.watch && pi.watch.length ? rows(pi.watch.map(w => [w.title, fmtDur(w.seconds)])) : "")}
-        ${sec("Связь", net ? rows([["Откуда", `${net.ip || "—"}${net.country ? ` · ${net.country}` : ""}`], ["Сервер", net.server_ok ? `доступен${net.server_ms ? ` · ${net.server_ms} мс` : ""}` : "нет связи", net.server_ok ? "ok" : "bad"], ["DNS", `${net.dns_ok === false ? "не отвечает" : "работает"}${net.dns_provider ? ` · ${net.dns_provider}` : ""}`, net.dns_ok === false ? "bad" : "ok"], ...(net.dl ? [["Скачивание", `${net.dl.median_mbit != null ? `${net.dl.median_mbit} Мбит/с` : "—"}${net.dl.last_mbit != null ? ` · последнее ${net.dl.last_mbit}` : ""} · замеров ${net.dl.samples}${net.dl.fails ? ` · обрывов ${net.dl.fails}` : ""}`, net.dl.level === "ok" ? "ok" : "bad"], ["Диагноз", net.dl.diagnosis, net.dl.level === "ok" ? "ok" : "bad"]] : [["Скачивание", "замеров пока нет — появятся после скачивания файла от 1 МБ"]]), ...(net.up ? [["Загрузка", `${net.up.median_mbit != null ? `${net.up.median_mbit} Мбит/с` : "—"} · замеров ${net.up.samples}${net.up.fails ? ` · обрывов ${net.up.fails}` : ""}`, net.up.level === "ok" ? "ok" : "bad"], ["", net.up.diagnosis, net.up.level === "ok" ? "ok" : "bad"]] : []), ...(net.render ? [["Рендер", `${net.render.median_x != null ? `×${net.render.median_x}` : "—"}${net.render.encoder ? ` · ${net.render.encoder}` : ""} · сборок ${net.render.samples}${net.render.fails ? ` · сбоев ${net.render.fails}` : ""}`, net.render.level === "ok" ? "ok" : "bad"], ["", net.render.diagnosis, net.render.level === "ok" ? "ok" : "bad"]] : [])]) : "")}
+        ${renderNetSections(net, ago)}
+        ${errSec}
         ${sec("Последние сессии", mine.length ? `<div class="tm-feed compact">${mine.map(s => sessHtml(s)).join("")}</div>` : "")}
         ${piEmpty && !mine.length ? `<p class="tm-muted">${owner ? (p.last_at ? "Учёт использования приложения у человека выключен." : "Человек ещё ни разу не заходил в приложение.") : "Подробности об использовании видит только владелец."}</p>` : ""}
       </div>`;
