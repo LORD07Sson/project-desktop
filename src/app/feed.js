@@ -29,7 +29,7 @@ const ICONS = {
 
 function parseAction(ev) {
   const raw = String(ev.action || "").replace(/^(?:[\p{Extended_Pictographic}️‍]\s*)+/u, "").trim();
-  const m = raw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  const m = raw.match(/^(.*?)\s+\((десктоп|мини-апп|бот|desktop|mini-app|miniapp|bot|телеграм|telegram)\)\s*$/i);
   const text = m ? m[1] : raw;
   const source = m ? m[2] : "";
   if (ev.kind === "admin") return { type: "admin", label: text.charAt(0).toLowerCase() + text.slice(1), source, color: "var(--s-stop)" };

@@ -107,10 +107,12 @@ async function ensureTitlesLoaded(seasonId) {
   return titles;
 }
 
-function todayLocal() {
-  const d = new Date();
-  const pad = n => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function todayMoscow() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const p = k => parts.find(x => x.type === k)?.value || "00";
+  return `${p("year")}-${p("month")}-${p("day")}`;
 }
 
 function layoutRequest(columns) {
@@ -119,7 +121,7 @@ function layoutRequest(columns) {
     view: {
       sort: boardView.sort,
       query: boardView.query,
-      today: todayLocal(),
+      today: todayMoscow(),
       wipLimits: WIP_LIMITS,
       staleAfterDays: STALE_AFTER_DAYS,
     },
