@@ -274,7 +274,7 @@ function headerHtml(isOwner) {
     <div class="page-header">
       <div>
         <span class="kd-label">Команда · журнал изменений</span>
-        <div class="fd-title-row"><h1>Лента</h1><span class="fd-live-spin" id="fd-live-spin" role="status" aria-label="Обновляю ленту" title="Обновляю ленту…"></span></div>
+        <h1>Лента</h1>
       </div>
       <div class="page-header-actions">
         <select id="fd-person" class="fd-person-sel" aria-label="Человек"></select>
@@ -327,6 +327,7 @@ export async function loadFeed() {
   root.innerHTML = headerHtml(d.is_owner) + `
     <div class="fd-wrap">
       <div class="fd-main-col">
+        <span class="fd-live-spin" id="fd-live-spin" role="status" aria-label="Обновляю ленту" title="Обновляю ленту…"></span>
         <div class="fd-list" id="fd-list" data-count="${events.length}">${first.html}</div>
         <div class="empty-state" id="fd-empty" hidden>Под фильтр ничего не попало</div>
         ${d.has_more ? `<button class="btn feed-load-more" id="feed-loadmore">Показать ещё (${d.total - events.length})</button>` : ""}
