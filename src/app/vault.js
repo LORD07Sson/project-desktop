@@ -6,7 +6,15 @@ let session = "";
 let filterKind = "all";
 let query = "";
 const KINDS = { account: "Аккаунт", api: "API", token: "Токен", other: "Другое" };
-const KIND_ICON = { account: "👤", api: "🔌", token: "🔑", other: "📄", server: "⚙️" };
+const KIND_SVG = {
+  account: '<circle cx="12" cy="8" r="4"/><path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/>',
+  api: '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8ZM12 16v5"/>',
+  token: '<circle cx="8" cy="14" r="4"/><path d="M11 11l9-9M17 5l2 2M15 7l2 2"/>',
+  other: '<path d="M7 3h7l5 5v13H7Z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>',
+  server: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
+};
+const LOCK_SVG = '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>';
+const vsvg = d => `<svg class="vault-ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const CHIPS = { ...KINDS, server: "Сервер" };
 let sessionUntil = 0;
 const CLIPBOARD_CLEAR_MS = 30_000;
@@ -31,8 +39,8 @@ async function call(path, body = {}) {
 
 export function vaultEntryHtml() {
   return `<section class="pf-card vault-entry">
-    <div><b>🔐 Хранилище</b><div class="pf-quiet">логины, пароли и ключи сервисов — по кодовой фразе</div></div>
-    <button class="btn ghost" data-open-vault>Открыть</button>
+    <div><b class="vault-entry-t">${vsvg(LOCK_SVG)}Хранилище</b><div class="pf-quiet">логины, пароли и ключи сервисов — по кодовой фразе</div></div>
+    <button class="btn" data-open-vault>Открыть</button>
   </section>`;
 }
 
@@ -58,7 +66,7 @@ export async function openVault() {
 function renderGate(box, st) {
   const setup = !st.has_phrase;
   box.innerHTML = `
-    <h3>🔐 Хранилище разработчика</h3>
+    <h3 class="vault-title">${vsvg(LOCK_SVG)}Хранилище разработчика</h3>
     <p class="pf-quiet">${setup
       ? "Задай личную кодовую фразу — минимум 12 символов. Её не хранит ни приложение, ни сервер: только хэш. Забудешь — сменить можно, только зная старую."
       : "Введи кодовую фразу. После 5 ошибок вход закроется на 15 минут, а тебе в Telegram придёт предупреждение."}</p>
@@ -105,15 +113,15 @@ async function renderList(box) {
   await loadPeopleNames().catch(() => {});
   box.innerHTML = `
     <div class="vault-head">
-      <h3>🔐 Хранилище</h3>
-      <span class="pf-quiet" data-vault-timer></span>
-      <button class="btn ghost" data-vault-log>Журнал</button>
-      <button class="btn ghost" data-vault-phrase>Сменить фразу</button>
-      <button class="btn ghost" data-vault-lock>Закрыть</button>
+      <h3 class="vault-title">${vsvg(LOCK_SVG)}Хранилище</h3>
+      <span class="vault-timer" data-vault-timer></span>
+      <button class="btn vault-hbtn" data-vault-log>Журнал</button>
+      <button class="btn vault-hbtn" data-vault-phrase>Сменить фразу</button>
+      <button class="btn vault-hbtn" data-vault-lock>Закрыть</button>
     </div>
     <div class="vault-tools">
       <input class="field-input" data-vault-q placeholder="Поиск по названию, прежнему названию, логину, переменной" value="${esc(query)}">
-      <div class="vault-chips">${["all", ...Object.keys(CHIPS)].map(k => `<button class="vault-chip${filterKind === k ? " on" : ""}" data-kind="${k}">${k === "all" ? "Все" : KIND_ICON[k] + " " + CHIPS[k]} <span>${k === "all" ? all.length : all.filter(i => i.kind === k).length}</span></button>`).join("")}</div>
+      <div class="vault-chips">${["all", ...Object.keys(CHIPS)].map(k => `<button class="vault-chip${filterKind === k ? " on" : ""}" data-kind="${k}">${k === "all" ? "Все" : `${vsvg(KIND_SVG[k])}${CHIPS[k]}`} <span>${k === "all" ? all.length : all.filter(i => i.kind === k).length}</span></button>`).join("")}</div>
     </div>
     <div class="vault-list">${all.length ? all.map(i => i.kind === "server" ? envHtml(i) : itemHtml(i)).join("") : `<div class="pf-quiet">Пока пусто.</div>`}</div>
     <div class="pf-quiet" data-vault-none hidden>Ничего не нашлось.</div>
@@ -182,7 +190,7 @@ async function renderList(box) {
 function itemHtml(i) {
   return `<div class="vault-item" data-vault-id="${i.id}">
     <div class="vault-main">
-      <b>${KIND_ICON[i.kind] || "📄"} ${esc(i.name)} <span class="vault-kind">${KINDS[i.kind] || KINDS.other}</span></b>
+      <b class="vault-name">${vsvg(KIND_SVG[i.kind] || KIND_SVG.other)}<span>${esc(i.name)}</span><span class="vault-kind">${KINDS[i.kind] || KINDS.other}</span></b>
       ${i.aliases.length ? `<span class="pf-quiet">раньше: ${i.aliases.map(esc).join(", ")}</span>` : ""}
       ${i.login ? `<button class="vault-login" data-copy-login title="Копировать логин">${esc(i.login)}</button>` : ""}
       <code class="vault-val">••••••••</code>
@@ -190,11 +198,11 @@ function itemHtml(i) {
       <span class="pf-quiet">изменил ${esc(personName(i.updated_by) || String(i.updated_by || ""))} · ${relTime(new Date(i.updated_at * 1000).toISOString())}</span>
     </div>
     <div class="vault-actions">
-      <button class="btn ghost" data-show>Показать</button>
-      <button class="btn ghost" data-copy-secret>Копировать</button>
-      <button class="btn ghost" data-rename>Переименовать</button>
-      <button class="btn ghost" data-edit>Изменить</button>
-      <button class="btn ghost danger" data-del>✕</button>
+      <button class="btn" data-show>Показать</button>
+      <button class="btn" data-copy-secret>Копировать</button>
+      <button class="btn" data-rename>Переименовать</button>
+      <button class="btn" data-edit>Изменить</button>
+      <button class="btn danger" data-del title="Удалить">✕</button>
     </div>
   </div>`;
 }
@@ -202,12 +210,12 @@ function itemHtml(i) {
 function envHtml(i) {
   return `<div class="vault-item" data-vault-id="${esc(i.id)}">
     <div class="vault-main">
-      <b>⚙️ ${esc(i.name)} <span class="vault-kind">${esc(i.path)} · только чтение</span></b>
+      <b class="vault-name">${vsvg(KIND_SVG.server)}<span>${esc(i.name)}</span><span class="vault-kind">${esc(i.path)} · только чтение</span></b>
       <code class="vault-val">••••••••</code>
     </div>
     <div class="vault-actions">
-      <button class="btn ghost" data-show>Показать</button>
-      <button class="btn ghost" data-copy-secret>Копировать</button>
+      <button class="btn" data-show>Показать</button>
+      <button class="btn" data-copy-secret>Копировать</button>
     </div>
   </div>`;
 }
@@ -229,7 +237,7 @@ function renderEdit(box, item) {
     <h3>${item ? "Изменить запись" : "Новая запись"}</h3>
     <form class="vault-form">
       <input class="field-input" name="name" placeholder="Название (например, Kitsu API)" maxlength="80" required value="${esc(item?.name || "")}">
-      <select class="field-input" name="kind">${Object.entries(KINDS).map(([k, t]) => `<option value="${k}"${(item?.kind || (filterKind !== "all" ? filterKind : "account")) === k ? " selected" : ""}>${KIND_ICON[k]} ${t}</option>`).join("")}</select>
+      <select class="field-input" name="kind">${Object.entries(KINDS).map(([k, t]) => `<option value="${k}"${(item?.kind || (filterKind !== "all" ? filterKind : "account")) === k ? " selected" : ""}>${t}</option>`).join("")}</select>
       ${item?.aliases?.length ? `<div class="pf-quiet">Прежние названия: ${item.aliases.map(esc).join(", ")}</div>` : ""}
       <input class="field-input" name="login" placeholder="Логин или почта (необязательно)" maxlength="200" autocomplete="off" value="${esc(item?.login || "")}">
       <textarea class="field-input" name="value" rows="3" autocomplete="off" placeholder="${item ? "Новое значение — оставь пустым, чтобы не менять" : "Пароль, токен или ключ"}" ${item ? "" : "required"}></textarea>
