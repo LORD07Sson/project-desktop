@@ -84,6 +84,7 @@ function removeFromPool(index) {
   MUX_SECTIONS.forEach(section => {
     muxState[section.key] = muxState[section.key].filter(t => t.path !== removedPath);
   });
+  reaperState.selected = new Set([...reaperState.selected].map(reindex).filter(i => i != null));
 }
 
 function poolBarHtml() {

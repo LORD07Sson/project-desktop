@@ -38,7 +38,7 @@ function stopTracking(publicId) {
   timers.delete(publicId);
 }
 
-const baseName = p => String(p || "").split(/[\/]/).pop();
+const baseName = p => String(p || "").split(/[\\/]/).pop();
 
 export function trackLocalDownload(publicId, magnet, title) {
   stopTracking(publicId);

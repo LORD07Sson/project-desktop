@@ -18,13 +18,19 @@ fn normalize(path: &Path) -> PathBuf {
     if let Ok(c) = path.canonicalize() {
         return c;
     }
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => match parent.canonicalize() {
-            Ok(c) => c.join(name),
-            Err(_) => path.to_path_buf(),
-        },
-        _ => path.to_path_buf(),
+    let mut tail = Vec::new();
+    let mut cur = path;
+    while let (Some(parent), Some(name)) = (cur.parent(), cur.file_name()) {
+        tail.push(name.to_os_string());
+        if let Ok(mut c) = parent.canonicalize() {
+            for part in tail.into_iter().rev() {
+                c.push(part);
+            }
+            return c;
+        }
+        cur = parent;
     }
+    path.to_path_buf()
 }
 
 impl FileScope {

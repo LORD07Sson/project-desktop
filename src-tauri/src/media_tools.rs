@@ -586,14 +586,14 @@ fn atempo_chain(speed: f64) -> String {
     parts.join(",")
 }
 
-fn speed_args(path: &str, speed: f64, keep_pitch: bool) -> Result<Vec<String>, String> {
+fn speed_args(path: &str, speed: f64, keep_pitch: bool, sample_rate: u32) -> Result<Vec<String>, String> {
     if !speed.is_finite() || !(0.1..=10.0).contains(&speed) {
         return Err("Скорость должна быть от 0.1 до 10.".into());
     }
     let audio_filter = if keep_pitch {
         atempo_chain(speed)
     } else {
-        format!("asetrate=44100*{speed:.6},aresample=44100")
+        format!("asetrate={sample_rate}*{speed:.6},aresample={sample_rate}")
     };
     Ok(vec![
         "-v".into(), "error".into(), "-y".into(),
@@ -612,8 +612,14 @@ pub fn change_speed(
     speed: f64,
     keep_pitch: bool,
 ) -> Result<(), String> {
-    let args = speed_args(path, speed, keep_pitch)?;
-    let duration = probe_media(path).map(|m| m.duration / speed).unwrap_or(0.0);
+    let info = probe_media(path).ok();
+    let sample_rate = info
+        .as_ref()
+        .and_then(|m| m.audio.as_ref())
+        .and_then(|a| a.sample_rate)
+        .unwrap_or(44100);
+    let args = speed_args(path, speed, keep_pitch, sample_rate)?;
+    let duration = info.map(|m| m.duration / speed).unwrap_or(0.0);
     run_ffmpeg(
         progress,
         &args,
@@ -735,10 +741,10 @@ fn escape_filter_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len() + 16);
     for ch in path.chars() {
         match ch {
-            '\\' => out.push_str(r"\\\\"),
-            ':' => out.push_str(r"\\:"),
-            '\'' => out.push_str(r"\\\'"),
-            ' ' | ',' | ';' | '[' | ']' | '=' => {
+            '\\' => out.push('/'),
+            ':' => out.push_str(r"\:"),
+            '\'' => out.push_str(r"'\''"),
+            '[' | ']' => {
                 out.push('\\');
                 out.push(ch);
             }

@@ -512,8 +512,7 @@ export async function openChannelPostSheet(openId = null) {
         await apiPost(`/posts/${post.id}/delete`, {});
         meta = await apiGet("/posts");
         post = null;
-        if (openId) await openPost(openId);
-  else if (meta.posts.length) await openPost(meta.posts[0].id);
+        if (meta.posts.length) await openPost(meta.posts[0].id);
         else { shell(); renderEmpty(); }
       } catch (err) { toast(err.message, "error"); }
     });
@@ -540,6 +539,7 @@ export async function openChannelPostSheet(openId = null) {
     } catch (e) { toast(`Не удалось открыть: ${e.message}`, "error"); }
   }
 
-  if (meta.posts.length) await openPost(meta.posts[0].id);
+  if (openId) await openPost(openId);
+  else if (meta.posts.length) await openPost(meta.posts[0].id);
   else { shell(); renderEmpty(); }
 }

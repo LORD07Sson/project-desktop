@@ -575,8 +575,12 @@ fn monitor(app: AppHandle) {
                         continue;
                     }
                     let target = parts[2];
-                    let sus = in_suspicious_dir(target) && (lower(target).contains("\\temp\\") || lower(target).contains("\\public\\"));
-                    let lol = ["powershell", "mshta", "wscript", "cscript", "certutil", "bitsadmin", "regsvr32", "rundll32"].iter().find_map(|n| lolbin_abuse(n, target).map(|w| (*n, w)));
+                    let tl = lower(target);
+                    let sus = in_suspicious_dir(target) && (tl.contains("\\temp\\") || tl.contains("\\public\\"));
+                    let lol = ["powershell", "mshta", "wscript", "cscript", "certutil", "bitsadmin", "regsvr32", "rundll32"]
+                        .iter()
+                        .filter(|n| tl.contains(**n))
+                        .find_map(|n| lolbin_abuse(n, target).map(|w| (*n, w)));
                     if sus || lol.is_some() {
                         let a = Alert {
                             id: format!("persist:{entry}"),

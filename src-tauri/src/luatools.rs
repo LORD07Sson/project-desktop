@@ -2238,7 +2238,9 @@ pub fn lt_steamless_run(exe_path: String) -> Result<String, String> {
         .arg(&exe_path)
         .output().map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    let unpacked = target.with_file_name(format!("{}.unpacked.exe", target.file_stem().unwrap_or_default().to_string_lossy()));
+    let unpacked_full = target.with_file_name(format!("{}.unpacked.exe", target.file_name().unwrap_or_default().to_string_lossy()));
+    let unpacked_stem = target.with_file_name(format!("{}.unpacked.exe", target.file_stem().unwrap_or_default().to_string_lossy()));
+    let unpacked = if unpacked_full.exists() { unpacked_full } else { unpacked_stem };
     if unpacked.exists() {
         std::fs::copy(&unpacked, &target).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_file(&unpacked);
@@ -3486,28 +3488,47 @@ pub async fn lt_smokeapi_install(app_id: u64) -> Result<String, String> {
     let tag = json["tag_name"].as_str().unwrap_or("unknown");
 
     let mut installed = Vec::new();
-    for (original, arch) in [("steam_api.dll", "32"), ("steam_api64.dll", "64")] {
+    for (original, orig_o, proxy_dll, arch) in [
+        ("steam_api.dll", "steam_api_o.dll", "smoke_api32.dll", "32"),
+        ("steam_api64.dll", "steam_api64_o.dll", "smoke_api64.dll", "64"),
+    ] {
         let orig_path = game_dir.join(original);
         if !orig_path.exists() { continue; }
-        let backup = game_dir.join(format!("{original}.bak"));
+        let backup = game_dir.join(orig_o);
         if !backup.exists() {
             std::fs::copy(&orig_path, &backup).map_err(|e| format!("Бэкап {original}: {e}"))?;
         }
         let zip_name = format!("SmokeAPI_{arch}.zip");
         let zip_asset = assets.iter()
             .find(|a| a["name"].as_str().map(|n| n.eq_ignore_ascii_case(&zip_name)).unwrap_or(false))
+            .or_else(|| assets.iter().find(|a| a["name"].as_str().map(|n| {
+                let low = n.to_ascii_lowercase();
+                low.starts_with("smokeapi") && low.ends_with(".zip")
+            }).unwrap_or(false)))
             .ok_or_else(|| format!("{zip_name} не найден в релизе"))?;
         let dl_url = zip_asset["browser_download_url"].as_str().ok_or("Нет URL")?;
         let bytes = gh_download(&client, dl_url).await?;
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        let mut wrote_dll = false;
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
             if entry.is_dir() { continue; }
             let fname = Path::new(entry.name()).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            let dest = game_dir.join(&fname);
+            let dest_name = if fname.eq_ignore_ascii_case(proxy_dll) || fname.eq_ignore_ascii_case(original) {
+                wrote_dll = true;
+                original.to_string()
+            } else if fname.to_ascii_lowercase().starts_with("smoke_api") && fname.to_ascii_lowercase().ends_with(".dll") {
+                continue;
+            } else {
+                fname.clone()
+            };
+            let dest = game_dir.join(&dest_name);
             let mut buf = vec![];
             std::io::Read::read_to_end(&mut entry, &mut buf).map_err(|e| e.to_string())?;
-            std::fs::write(&dest, &buf).map_err(|e| format!("{fname}: {e}"))?;
+            std::fs::write(&dest, &buf).map_err(|e| format!("{dest_name}: {e}"))?;
+        }
+        if !wrote_dll {
+            return Err(format!("В архиве SmokeAPI не найден {proxy_dll}"));
         }
         installed.push(original.to_string());
     }
@@ -3519,11 +3540,13 @@ pub async fn lt_smokeapi_install(app_id: u64) -> Result<String, String> {
 pub fn lt_smokeapi_uninstall(app_id: u64) -> Result<(), String> {
     let info = lt_game_install_path(app_id);
     let game_dir = PathBuf::from(info.path.ok_or("Игра не установлена")?);
-    for original in ["steam_api.dll", "steam_api64.dll"] {
-        let backup = game_dir.join(format!("{original}.bak"));
-        if backup.exists() {
-            let _ = std::fs::copy(&backup, game_dir.join(original));
-            let _ = std::fs::remove_file(&backup);
+    for (original, orig_o) in [("steam_api.dll", "steam_api_o.dll"), ("steam_api64.dll", "steam_api64_o.dll")] {
+        for cand in [orig_o.to_string(), format!("{original}.bak")] {
+            let backup = game_dir.join(&cand);
+            if backup.exists() {
+                let _ = std::fs::copy(&backup, game_dir.join(original));
+                let _ = std::fs::remove_file(&backup);
+            }
         }
     }
     for name in ["SmokeAPI.config.json", "SmokeAPI32.config.json", "SmokeAPI64.config.json"] {
@@ -3537,7 +3560,9 @@ pub fn lt_smokeapi_uninstall(app_id: u64) -> Result<(), String> {
 pub fn lt_smokeapi_status(app_id: u64) -> bool {
     let info = lt_game_install_path(app_id);
     let game_dir = match info.path { Some(p) => PathBuf::from(p), None => return false };
-    game_dir.join("steam_api.dll.bak").exists() || game_dir.join("steam_api64.dll.bak").exists()
+    ["steam_api_o.dll", "steam_api64_o.dll", "steam_api.dll.bak", "steam_api64.dll.bak"]
+        .iter()
+        .any(|n| game_dir.join(n).exists())
 }
 
 #[tauri::command]
@@ -3651,6 +3676,14 @@ pub fn lt_save_backup_restore(app_id: u64, timestamp: u64) -> Result<(), String>
             if !save_src.is_dir() { continue; }
             let target = PathBuf::from(&steam).join("userdata").join(user_entry.file_name()).join(app_id.to_string());
             copy_dir_recursive(&save_src, &target)?;
+        }
+    }
+    let game_saves_src = backup_root.join("game_saves");
+    if game_saves_src.is_dir() {
+        let info = lt_game_install_path(app_id);
+        if let Some(game_path) = info.path {
+            let compat = PathBuf::from(game_path).join("save").join("remote");
+            copy_dir_recursive(&game_saves_src, &compat)?;
         }
     }
     Ok(())
@@ -3846,10 +3879,13 @@ pub fn lt_check_stale_manifests() -> Result<Vec<StaleManifest>, String> {
     let steam = steam_path_from_registry().ok_or("Steam не найден")?;
     let installed = lt_list_installed()?;
     let mut stale = vec![];
-    let apps_dir = PathBuf::from(&steam).join("steamapps");
+    let libs = steam_library_folders(&steam);
     for item in &installed {
-        let acf = apps_dir.join(format!("appmanifest_{}.acf", item.app_id));
-        let Ok(text) = std::fs::read_to_string(&acf) else { continue };
+        let acf_name = format!("appmanifest_{}.acf", item.app_id);
+        let text = libs.iter().find_map(|lib| {
+            std::fs::read_to_string(PathBuf::from(lib).join("steamapps").join(&acf_name)).ok()
+        });
+        let Some(text) = text else { continue };
         let local_bid = parse_acf_field(&text, "buildid").unwrap_or_default();
         let name = parse_acf_field(&text, "name").unwrap_or_else(|| item.app_id.to_string());
         let lua_path = stplugin_dir(&steam).join(format!("{}.lua", item.app_id));

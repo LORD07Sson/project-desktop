@@ -114,7 +114,9 @@ document.addEventListener("mouseover", e => {
 });
 
 document.addEventListener("mouseout", e => {
-  if (!e.target.closest("[data-open-title-detail]")) return;
+  const from = e.target.closest("[data-open-title-detail]");
+  if (!from) return;
+  if (e.relatedTarget && from.contains(e.relatedTarget)) return;
   clearTimeout(showTimer);
   scheduleHide();
 });

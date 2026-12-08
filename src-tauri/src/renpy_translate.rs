@@ -2447,10 +2447,14 @@ fn read_json_map(path: &Path) -> HashMap<String, String> {
 }
 
 fn write_json_atomic<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
+    static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let tmp = path.with_extension("json.tmp");
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
     let body = serde_json::to_string(val).map_err(|e| e.to_string())?;
     std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(path);
@@ -2667,16 +2671,17 @@ fn fallback_extract_from_rpy(game: &Path) -> Vec<String> {
                     while i < bytes.len() {
                         if bytes[i] == b'\\' && i + 1 < bytes.len() {
                             match bytes[i + 1] {
-                                b'n' => s.push('\n'),
-                                b't' => s.push('\t'),
-                                b'"' => s.push('"'),
-                                b'\\' => s.push('\\'),
-                                other => {
+                                b'n' => { s.push('\n'); i += 2; }
+                                b't' => { s.push('\t'); i += 2; }
+                                b'"' => { s.push('"'); i += 2; }
+                                b'\\' => { s.push('\\'); i += 2; }
+                                _ => {
+                                    let ch = line[i + 1..].chars().next().unwrap();
                                     s.push('\\');
-                                    s.push(other as char);
+                                    s.push(ch);
+                                    i += 1 + ch.len_utf8();
                                 }
                             }
-                            i += 2;
                         } else if bytes[i] == b'"' {
                             i += 1;
                             break;

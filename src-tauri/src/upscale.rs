@@ -203,7 +203,9 @@ pub async fn upscale(app: &tauri::AppHandle, client: &reqwest::Client, bytes: Ve
     let work = std::env::temp_dir().join("project-desktop-upscale");
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let input = work.join("in.img");
-    let output = work.join(format!("out-{}.png", std::process::id()));
+    static OUT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = OUT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let output = work.join(format!("out-{}-{seq}.png", std::process::id()));
     std::fs::write(&input, &bytes).map_err(|e| format!("Не удалось сохранить картинку для обработки: {e}"))?;
     progress(app, 0.45, "Нейросеть увеличивает картинку…");
 
@@ -255,8 +257,10 @@ pub async fn upscale(app: &tauri::AppHandle, client: &reqwest::Client, bytes: Ve
 
     let png = std::fs::read(&output).map_err(|e| format!("Не удалось прочитать результат: {e}"))?;
     if let Ok(mut last) = LAST.lock() {
-        if let Some(prev) = last.replace(output) {
-            let _ = std::fs::remove_file(prev);
+        if let Some(prev) = last.replace(output.clone()) {
+            if prev != output {
+                let _ = std::fs::remove_file(prev);
+            }
         }
     }
     progress(app, 1.0, "Готово");

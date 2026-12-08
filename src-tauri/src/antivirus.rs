@@ -336,7 +336,7 @@ fn extract_exe(data: &str) -> Option<String> {
     if let Some(rest) = t.strip_prefix('"') {
         return rest.split('"').next().map(|s| s.to_string());
     }
-    let lower = t.to_lowercase();
+    let lower = t.to_ascii_lowercase();
     for ext in [".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr", ".com", ".jar"] {
         if let Some(i) = lower.find(ext) {
             return Some(t[..i + ext.len()].to_string());

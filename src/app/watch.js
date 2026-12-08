@@ -704,7 +704,18 @@ function wireShell(r) {
   const menuBtn = r.querySelector("#wm-menu-btn");
   const setMenu = open => { menu.hidden = !open; menuBtn.setAttribute("aria-expanded", String(open)); menuBtn.classList.toggle("on", open); };
   menuBtn.addEventListener("click", e => { e.stopPropagation(); setMenu(menu.hidden); });
-  r.addEventListener("click", e => { if (!menu.hidden && !e.target.closest(".wm-menu-wrap")) setMenu(false); });
+  if (!r.dataset.wmWired) {
+    r.dataset.wmWired = "1";
+    r.addEventListener("click", e => {
+      const m = r.querySelector("#wm-menu");
+      const b = r.querySelector("#wm-menu-btn");
+      if (m && !m.hidden && !e.target.closest(".wm-menu-wrap")) {
+        m.hidden = true;
+        b?.setAttribute("aria-expanded", "false");
+        b?.classList.remove("on");
+      }
+    });
+  }
   const item = fn => () => { setMenu(false); fn(); };
   r.querySelector("#wm-back").addEventListener("click", item(closeWatchMode));
   r.querySelector("[data-wm-spot]").addEventListener("click", item(openSpot));

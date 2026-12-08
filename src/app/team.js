@@ -166,8 +166,8 @@ export async function loadTeam() {
   if (roleFilter) {
     const users = teamData.users || [];
     const hasRole = roleFilter === "—"
-      ? users.some(u => !u.roles || !u.roles.length)
-      : users.some(u => (u.roles || []).includes(roleFilter));
+      ? users.some(u => !rolesOf(u).length)
+      : users.some(u => rolesOf(u).includes(roleFilter));
     if (!hasRole) roleFilter = "";
   }
   root.innerHTML = teamHtml(teamData);

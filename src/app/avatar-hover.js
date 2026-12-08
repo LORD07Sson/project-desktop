@@ -107,7 +107,9 @@ document.addEventListener("mouseover", e => {
 });
 
 document.addEventListener("mouseout", e => {
-  if (!e.target.closest("[data-avatar-for], [data-avatar-tip]")) return;
+  const from = e.target.closest("[data-avatar-for], [data-avatar-tip]");
+  if (!from) return;
+  if (e.relatedTarget && from.contains(e.relatedTarget)) return;
   clearTimeout(showTimer);
   scheduleHide();
 });
