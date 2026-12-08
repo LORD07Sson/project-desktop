@@ -230,7 +230,7 @@ function messagesHtml(c) {
     const reps = state.isAdmin && m.text ? [...new Set(m.text.match(REPORT_RE) || [])].slice(0, 3) : [];
     html += `
       <div class="ms-msg ${m.mine ? "out" : "in"}${grouped ? " grouped" : ""}${m.pinned ? " pinned" : ""}" data-mid="${m.id}">
-        ${m.mine ? "" : `<span class="avatar-bubble ms-av u-invis" data-avatar-for="${m.author_telegram_id || ""}"${grouped ? ' ' : ""}>${initial(m.author)}</span>`}
+        ${m.mine ? "" : `<span class="avatar-bubble ms-av${grouped ? " u-invis" : ""}" data-avatar-for="${m.author_telegram_id || ""}">${initial(m.author)}</span>`}
         <div class="ms-msg-col">
           ${grouped && !m.pinned ? "" : `<div class="ms-meta">${m.mine ? "" : authorHtml(m.author)}<time>${hhmm(d)}</time>${m.pinned ? `<span class="ms-pinned-mark" title="Закреплено">${PIN_ICON}</span>` : ""}</div>`}
           <div class="ms-bubble-row">

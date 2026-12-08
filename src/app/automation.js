@@ -440,7 +440,7 @@ async function mountDocs(root) {
         <h4>Журнал</h4>
         ${d.recent.length ? `<div class="ar-list">${d.recent.map(r => `
           <div class="ar-row"><b>${esc(r.public_id || "")} · ${esc(r.name || r.type || "файл")}</b>
-            <span class="ar-meta u-err"${r.state === "failed" ? ' ' : ""}>${esc(STATE[r.state] || r.state)}${r.error && r.state !== "dup" ? ` — ${esc(r.error)}` : ""}</span>
+            <span class="ar-meta${r.state === "failed" ? " u-err" : ""}">${esc(STATE[r.state] || r.state)}${r.error && r.state !== "dup" ? ` — ${esc(r.error)}` : ""}</span>
             ${r.state === "skipped" ? `<button class="btn" data-dc-restore="${r.file}">Вернуть</button>` : ""}</div>`).join("")}</div>` : `<p class="ar-hint">Пока ничего не отправлено.</p>`}
       </div>
     </div>`;
