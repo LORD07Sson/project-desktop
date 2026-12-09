@@ -486,7 +486,6 @@ async function refreshAll(body) {
     }
   }).catch(() => {});
   if (ltIsLoggedIn()) ltSupporterStatus().then(s => { supporterInfo = s; updateAuthUI(); }).catch(() => {});
-  if (ltConfig.donate_keys) invoke("lt_donate_keys").catch(() => {});
   loadGameNames();
   syncNavBadges();
   scanOutdated();
@@ -2356,8 +2355,6 @@ async function renderSettings(el) {
     <div class="lt-section"><h3>Общие</h3>
     <div class="lt-settings-list">
       <label class="lt-info-row"><input type="checkbox" id="lt-cfg-hardfilter" ${cfg.filter_hardware !== false ? 'checked' : ''}> Скрывать железо и софт Steam (Deck, Controller, Frame…) в поиске и подборках</label>
-      <div class="lt-row-gap"><label class="lt-info-row lt-grow"><input type="checkbox" id="lt-cfg-donate" ${cfg.donate_keys ? 'checked' : ''}> Делиться ключами депо из config.vdf с бэкендом манифестов (DonateKeys)</label>
-        <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-donate-now">Отправить сейчас</button></div>
     </div></div>
 
     <div class="lt-section"><h3>Источники</h3>
@@ -2424,7 +2421,6 @@ async function renderSettings(el) {
     try { await invoke("lt_config_set", { key, value: v }); ltConfig[key] = v; toast("Сохранено", "ok"); } catch (err) { toast(errMsg(err), "error"); }
   });
   saveOn("#lt-cfg-hardfilter", "filter_hardware");
-  saveOn("#lt-cfg-donate", "donate_keys");
   saveOn("#lt-src-hubcap", "src_hubcap");
   saveOn("#lt-src-kernelua", "src_kernelua");
   saveOn("#lt-cfg-doh", "use_doh");
@@ -2446,12 +2442,6 @@ async function renderSettings(el) {
       renderSettings(el);
     } catch (e) { toast(errMsg(e), "error"); }
   });
-  el.querySelector("#lt-donate-now")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
-    try {
-      const n = await invoke("lt_donate_keys");
-      toast(n ? `Отправлено новых ключей: ${n}` : "Новых ключей для отправки нет", "ok");
-    } catch (err) { toast(errMsg(err), "error"); }
-  }));
   invoke("lt_steam_update_blocked").then(blocked => {
     const cb = el.querySelector("#lt-cfg-block-updates");
     if (cb) cb.checked = blocked;

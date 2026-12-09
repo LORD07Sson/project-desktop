@@ -1982,7 +1982,6 @@ fn main() {
             luatools::lt_disk_free_space,
             luatools::lt_depot_downloader_start,
             luatools::lt_depot_downloader_cancel,
-            luatools::lt_donate_keys,
             luatools::lt_launch_overrides_check,
         ])
         .setup(|app| {
