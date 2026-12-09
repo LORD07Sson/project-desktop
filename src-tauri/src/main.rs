@@ -534,7 +534,7 @@ fn spawn_update_splash(version: &str, old_pid: u32) {
             .collect();
         let ver = if ver.is_empty() { "new".to_string() } else { ver };
         let script = format!(
-r#"try {{
+r##"try {{
   Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
   $oldPid = {old_pid}
   $ver = "{ver}"
@@ -675,7 +675,7 @@ r#"try {{
 }} finally {{
   if ($PSCommandPath) {{ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue }}
 }}
-"#
+"##
         );
         let temp = std::env::temp_dir();
         let path = temp.join("project-desktop-updater-splash.ps1");
