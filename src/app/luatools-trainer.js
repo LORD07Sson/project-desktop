@@ -142,9 +142,15 @@ export async function renderTrainerTab(body, appId) {
     return true;
   };
 
-  const drawSmartBody = () => {
+  const drawSmartBody = (force = false) => {
     const box = body.querySelector("#lt-tr-smart-body");
     if (!box) return;
+    const sig = st.smartTracking
+      ? `${st.smartPhase}|${st.smartWarmup}|${st.smartTotal}|${st.smartPruned}|${st.smartInit}|${st.smartLabel}|${st.watched.length}|${st.smartHits.map(h => `${h.addr}:${h.prev_value}:${h.value}:${h.mirrors}:${h.confidence}:${h.changes}`).join(",")}`
+      : "idle";
+    if (!force && box.dataset.sig === sig) return;
+    const prevScroll = box.querySelector(".lt-tr-hits")?.scrollTop || 0;
+    box.dataset.sig = sig;
     if (!st.smartTracking) {
       box.innerHTML = `<div class="lt-tr-steps">
         <span class="lt-tr-step"><span class="lt-tr-step-n">1</span>Выберите параметр и введите число с экрана</span>
@@ -185,6 +191,8 @@ export async function renderTrainerTab(body, appId) {
       </tbody></table></div>`;
     }
     box.innerHTML = content + (st.smartPhase !== "warmup" ? refineBar : "");
+    const hitsEl = box.querySelector(".lt-tr-hits");
+    if (hitsEl && prevScroll) hitsEl.scrollTop = prevScroll;
 
     const refInp = box.querySelector("#lt-smart-refine-val");
     refInp?.addEventListener("input", e => { st.smartRefineVal = e.target.value; });
@@ -255,7 +263,7 @@ export async function renderTrainerTab(body, appId) {
     }));
   };
 
-  const drawObserverBody = () => {
+  const drawObserverBody = (force = false) => {
     const box = body.querySelector("#lt-tr-obs-body");
     if (!box) return;
     const snap = st.watchSnap;
@@ -266,6 +274,10 @@ export async function renderTrainerTab(body, appId) {
         : '<span class="lt-muted">Выключен</span>';
     }
     const list = snap?.candidates || [];
+    const sig = `${!!snap?.running}|${st.watched.length}|${list.map(c => `${c.addr}:${c.prev_value}:${c.value}:${c.score}:${c.mirrors}`).join(",")}`;
+    if (!force && box.dataset.sig === sig) return;
+    const prevScroll = box.querySelector(".lt-tr-hits")?.scrollTop || 0;
+    box.dataset.sig = sig;
     if (!list.length) {
       box.innerHTML = `<div class="lt-empty lt-empty-sm">${snap?.running ? "Жду дискретных изменений в памяти (нули и UI-анимации отсеиваются)…" : "Нажмите «Наблюдать», если нужно искать неизвестные значения без ввода числа."}</div>`;
       return;
@@ -285,6 +297,8 @@ export async function renderTrainerTab(body, appId) {
         </tr>`;
       }).join("")}
     </tbody></table></div>`;
+    const hitsEl = box.querySelector(".lt-tr-hits");
+    if (hitsEl && prevScroll) hitsEl.scrollTop = prevScroll;
     box.querySelectorAll("[data-obs-add]").forEach(b => b.addEventListener("click", () => {
       const added = addWatched({
         addr: Number(b.dataset.obsAdd),
@@ -299,6 +313,8 @@ export async function renderTrainerTab(body, appId) {
   };
 
   const draw = () => {
+    const scroller = body.closest(".lt-detail-body, .lt-main, main") || body.parentElement;
+    const savedPageScroll = scroller ? scroller.scrollTop : 0;
     const activeProc = info.processes.find(p => p.pid === st.pid) || null;
     const ready = !!activeProc && !info.anticheat;
     const watching = !!st.watchSnap?.running && st.watchSnap.pid === st.pid;
@@ -426,8 +442,9 @@ export async function renderTrainerTab(body, appId) {
         </div>
       </details>`;
 
-    drawSmartBody();
-    drawObserverBody();
+    drawSmartBody(true);
+    drawObserverBody(true);
+    if (scroller && savedPageScroll) scroller.scrollTop = savedPageScroll;
 
     body.querySelector("#lt-tr-reanalyze")?.addEventListener("click", () => renderTrainerTab(body, appId));
     body.querySelector("#lt-tr-launch")?.addEventListener("click", async () => {
