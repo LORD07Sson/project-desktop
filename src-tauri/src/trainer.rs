@@ -1502,6 +1502,7 @@ struct SmartCand {
     cur_val: f64,
     stable_ticks: u8,
     changes: u8,
+    consecutive_churn: u8,
 }
 
 struct SmartTrackState {
@@ -1706,6 +1707,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                         cur_val: parsed_f64,
                                         stable_ticks: 0,
                                         changes: 0,
+                                        consecutive_churn: 0,
                                     });
                                     if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                 }
@@ -1724,6 +1726,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                             cur_val: parsed_f64,
                                             stable_ticks: 0,
                                             changes: 0,
+                                            consecutive_churn: 0,
                                         });
                                         if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                     }
@@ -1737,6 +1740,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                             cur_val: parsed_f64,
                                             stable_ticks: 0,
                                             changes: 0,
+                                            consecutive_churn: 0,
                                         });
                                         if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                     }
@@ -1749,6 +1753,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                         cur_val: parsed_f64,
                                         stable_ticks: 0,
                                         changes: 0,
+                                        consecutive_churn: 0,
                                     });
                                     if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                 }
@@ -1760,6 +1765,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                         cur_val: parsed_f64,
                                         stable_ticks: 0,
                                         changes: 0,
+                                        consecutive_churn: 0,
                                     });
                                     if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                 }
@@ -1886,19 +1892,27 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
                         continue;
                     }
                     if (nv - c.cur_val).abs() < 0.05 {
+                        c.consecutive_churn = 0;
                         if c.changes > 0 {
                             c.stable_ticks = c.stable_ticks.saturating_add(1);
                         }
                         next_cands.push(c);
                     } else {
-                        let reverted = c.changes > 0 && c.stable_ticks < 2 && (nv - init_val).abs() < 0.05;
-                        let unstable_churn = c.changes > 0 && c.stable_ticks == 0;
+                        if c.stable_ticks == 0 {
+                            c.consecutive_churn = c.consecutive_churn.saturating_add(1);
+                        } else {
+                            c.consecutive_churn = 1;
+                        }
                         let diff = nv - c.cur_val;
-                        if reverted || unstable_churn || !is_plausible_smart(c.vt, nv) || diff.abs() > 500_000.0 || c.changes >= 8 {
+                        if c.consecutive_churn >= 6 || !is_plausible_smart(c.vt, nv) || diff.abs() > 500_000.0 {
                             pruned_noise += 1;
                             continue;
                         }
-                        c.prev_val = c.cur_val;
+                        if c.changes == 0 {
+                            c.prev_val = c.cur_val;
+                        } else if c.stable_ticks >= 2 {
+                            c.prev_val = c.cur_val;
+                        }
                         c.cur_val = nv;
                         c.changes = c.changes.saturating_add(1);
                         c.stable_ticks = 0;
