@@ -1073,12 +1073,25 @@ label.lt-info-row > input { flex-shrink: 0; }
 .lt-strip-title { margin: 20px 0 10px; }
 
 .lt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--ink);
   font-weight: 600;
   transition: background .15s var(--ease), border-color .15s var(--ease), box-shadow .15s var(--ease);
+}
+.lt-btn > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .lt-btn:hover:not(:disabled) {
   background: var(--surface-3);
