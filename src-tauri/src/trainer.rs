@@ -123,7 +123,7 @@ mod winmem {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
     use windows::Win32::System::Memory::{
-        VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_PRIVATE,
+        VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_IMAGE, MEM_PRIVATE,
         PAGE_EXECUTE_READWRITE, PAGE_GUARD, PAGE_NOACCESS, PAGE_READWRITE,
     };
     use windows::Win32::System::Threading::{
@@ -195,7 +195,7 @@ mod winmem {
                 let writable = (prot == PAGE_READWRITE || prot == PAGE_EXECUTE_READWRITE)
                     && (prot.0 & PAGE_GUARD.0) == 0
                     && (prot.0 & PAGE_NOACCESS.0) == 0;
-                if mbi.State == MEM_COMMIT && mbi.Type == MEM_PRIVATE && writable && mbi.RegionSize <= 64 * 1024 * 1024 {
+                if mbi.State == MEM_COMMIT && (mbi.Type == MEM_PRIVATE || mbi.Type == MEM_IMAGE) && writable {
                     out.push((mbi.BaseAddress as u64, mbi.RegionSize));
                 }
                 cur = next;
@@ -296,11 +296,14 @@ fn freeze_worker() {
             if let Some(slot) = toggled_slot {
                 let mut toggled_info: Option<(u32, u64, bool, String)> = None;
                 if let Ok(mut g) = freeze_map().lock() {
+                    let mut next_active: Option<bool> = None;
                     for e in g.values_mut() {
                         if e.hotkey_slot == slot {
-                            e.active = !e.active;
-                            toggled_info = Some((e.pid, e.addr, e.active, e.mode.as_str().to_string()));
-                            break;
+                            let target = *next_active.get_or_insert(!e.active);
+                            e.active = target;
+                            if toggled_info.is_none() {
+                                toggled_info = Some((e.pid, e.addr, e.active, e.mode.as_str().to_string()));
+                            }
                         }
                     }
                 }
@@ -635,19 +638,26 @@ pub async fn lt_trainer_scan_first(pid: u32, val_type: String, value: String) ->
             let mut hits: Vec<(u64, [u8; 8])> = Vec::new();
             let mut buf = Vec::new();
             const MAX_HITS: usize = 400_000;
+            const CHUNK: usize = 8 * 1024 * 1024;
             for (base, len) in regions {
                 if hits.len() >= MAX_HITS { break; }
-                buf.resize(len, 0);
-                if !proc.read(base, &mut buf) { continue; }
-                let mut off = 0usize;
-                while off + sz <= buf.len() {
-                    if vt.matches_exact(&buf[off..off + sz], &target) {
-                        let mut snap = [0u8; 8];
-                        snap[..sz].copy_from_slice(&buf[off..off + sz]);
-                        hits.push((base + off as u64, snap));
-                        if hits.len() >= MAX_HITS { break; }
+                let mut chunk_off = 0usize;
+                while chunk_off < len && hits.len() < MAX_HITS {
+                    let to_read = CHUNK.min(len - chunk_off);
+                    buf.resize(to_read, 0);
+                    if proc.read(base + chunk_off as u64, &mut buf) {
+                        let mut off = 0usize;
+                        while off + sz <= buf.len() {
+                            if vt.matches_exact(&buf[off..off + sz], &target) {
+                                let mut snap = [0u8; 8];
+                                snap[..sz].copy_from_slice(&buf[off..off + sz]);
+                                hits.push((base + chunk_off as u64 + off as u64, snap));
+                                if hits.len() >= MAX_HITS { break; }
+                            }
+                            off += step;
+                        }
                     }
-                    off += step;
+                    chunk_off += to_read;
                 }
             }
             let summary = summarize_hits(&hits, vt);
@@ -1304,12 +1314,23 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
     }
 }
 
+#[derive(Clone)]
+struct SmartCand {
+    addr: u64,
+    vt: ValType,
+    prev_val: f64,
+    cur_val: f64,
+    stable_ticks: u8,
+    changes: u8,
+}
+
 struct SmartTrackState {
     pid: u32,
-    val_type: ValType,
     initial_str: String,
-    initial_bytes: Vec<u8>,
-    addrs: Vec<u64>,
+    initial_val: f64,
+    warmup_ticks: u8,
+    pruned_noise: usize,
+    cands: Vec<SmartCand>,
 }
 
 fn smart_track() -> &'static Mutex<Option<SmartTrackState>> {
@@ -1326,59 +1347,235 @@ pub struct SmartHit {
     pub value: String,
     pub delta: String,
     pub mirrors: u32,
+    pub mirror_addrs: Vec<u64>,
+    pub changes: u8,
+    pub confidence: u8,
 }
 
 #[derive(Serialize)]
 pub struct SmartTrackPoll {
     pub active: bool,
+    pub phase: String,
+    pub warmup_done: u8,
+    pub warmup_total: u8,
     pub total_candidates: usize,
+    pub pruned_noise: usize,
     pub initial_value: String,
     pub changed: Vec<SmartHit>,
 }
 
+fn vt_str(vt: ValType) -> &'static str {
+    match vt {
+        ValType::I32 => "i32",
+        ValType::I64 => "i64",
+        ValType::F32 => "f32",
+        ValType::F64 => "f64",
+    }
+}
+
+fn fmt_val(vt: ValType, v: f64) -> String {
+    match vt {
+        ValType::I32 | ValType::I64 => (v.round() as i64).to_string(),
+        ValType::F32 | ValType::F64 => {
+            if v.is_finite() {
+                format!("{v:.3}").trim_end_matches('0').trim_end_matches('.').to_string()
+            } else {
+                "NaN".into()
+            }
+        }
+    }
+}
+
+fn fmt_delta(vt: ValType, diff: f64) -> String {
+    match vt {
+        ValType::I32 | ValType::I64 => {
+            let di = diff.round() as i64;
+            if di > 0 { format!("+{di}") } else { di.to_string() }
+        }
+        ValType::F32 | ValType::F64 => {
+            if diff > 0.0 { format!("+{diff:.1}") } else { format!("{diff:.1}") }
+        }
+    }
+}
+
+fn is_plausible_smart(vt: ValType, v: f64) -> bool {
+    match vt {
+        ValType::I32 => v >= 1.0 && v <= 5_000_000.0 && (v.fract().abs() < 0.001),
+        ValType::I64 => v >= 1.0 && v <= 1e12,
+        ValType::F32 => plausible_f32(v as f32) && v >= 0.01,
+        ValType::F64 => plausible_f64(v) && v >= 0.01,
+    }
+}
+
+fn build_smart_hits(cands: &[SmartCand], total_candidates: usize, min_stable: u8) -> Vec<SmartHit> {
+    let mut by_key: HashMap<(String, String, String, u8), SmartHit> = HashMap::new();
+    for c in cands {
+        if c.changes == 0 || c.stable_ticks < min_stable { continue; }
+        let vt_s = vt_str(c.vt).to_string();
+        let prev_s = fmt_val(c.vt, c.prev_val);
+        let cur_s = fmt_val(c.vt, c.cur_val);
+        let diff = c.cur_val - c.prev_val;
+        let key = (vt_s.clone(), prev_s.clone(), cur_s.clone(), c.changes);
+        if let Some(hit) = by_key.get_mut(&key) {
+            hit.mirrors += 1;
+            if hit.mirror_addrs.len() < 8 {
+                hit.mirror_addrs.push(c.addr);
+            }
+        } else {
+            by_key.insert(key, SmartHit {
+                addr: c.addr,
+                hex: format!("0x{:X}", c.addr),
+                val_type: vt_s,
+                prev_value: prev_s,
+                value: cur_s,
+                delta: fmt_delta(c.vt, diff),
+                mirrors: 1,
+                mirror_addrs: vec![c.addr],
+                changes: c.changes,
+                confidence: 65,
+            });
+        }
+    }
+    let group_count = by_key.len();
+    let mut changed: Vec<SmartHit> = by_key.into_values().collect();
+    for h in &mut changed {
+        h.confidence = if h.changes >= 2 {
+            99
+        } else if group_count == 1 && total_candidates <= 1500 {
+            95
+        } else if group_count == 1 {
+            85
+        } else {
+            65
+        };
+    }
+    changed.sort_by(|a, b| {
+        b.confidence.cmp(&a.confidence)
+            .then(b.changes.cmp(&a.changes))
+            .then(b.mirrors.cmp(&a.mirrors))
+            .then(a.addr.cmp(&b.addr))
+    });
+    changed.truncate(20);
+    changed
+}
+
 #[tauri::command]
 pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: String) -> Result<usize, String> {
-    let vt = ValType::parse(&val_type)?;
-    let target = vt.encode(&value)?;
-    let init_str = value.trim().to_string();
+    let init_str = value.trim().replace(',', ".");
+    let parsed_f64: f64 = init_str.parse().map_err(|_| "Введите корректное число".to_string())?;
+    if !parsed_f64.is_finite() {
+        return Err("Недопустимое число".into());
+    }
+    let is_auto = val_type.eq_ignore_ascii_case("auto");
+    let single_vt = if is_auto { None } else { Some(ValType::parse(&val_type)?) };
+    let is_int = parsed_f64.fract().abs() < 1e-6 && parsed_f64 >= i32::MIN as f64 && parsed_f64 <= i32::MAX as f64;
+    let target_i32 = if is_int { Some((parsed_f64.round() as i32).to_le_bytes()) } else { None };
+    let target_f32 = (parsed_f64 as f32).to_le_bytes();
+    let target_f64 = parsed_f64.to_le_bytes();
+    let single_bytes = match single_vt {
+        Some(vt) => Some(vt.encode(&init_str)?),
+        None => None,
+    };
+
     tauri::async_runtime::spawn_blocking(move || -> Result<usize, String> {
         #[cfg(windows)]
         {
             let proc = winmem::ProcHandle::open(pid)?;
             if !proc.is_alive() { return Err("Процесс уже завершён".into()); }
             let regions = proc.rw_regions();
-            let sz = vt.size();
-            let mut addrs = Vec::new();
+            let mut cands: Vec<SmartCand> = Vec::new();
             let mut buf = Vec::new();
-            const MAX_ADDRS: usize = 300_000;
+            const MAX_ADDRS: usize = 250_000;
+            const CHUNK: usize = 8 * 1024 * 1024;
+
             for (base, len) in regions {
-                if addrs.len() >= MAX_ADDRS { break; }
-                buf.resize(len, 0);
-                if !proc.read(base, &mut buf) { continue; }
-                let mut off = 0usize;
-                while off + sz <= buf.len() {
-                    if vt.matches_exact(&buf[off..off + sz], &target) {
-                        addrs.push(base + off as u64);
-                        if addrs.len() >= MAX_ADDRS { break; }
+                if cands.len() >= MAX_ADDRS { break; }
+                let mut chunk_off = 0usize;
+                while chunk_off < len && cands.len() < MAX_ADDRS {
+                    let to_read = CHUNK.min(len - chunk_off);
+                    buf.resize(to_read, 0);
+                    if proc.read(base + chunk_off as u64, &mut buf) {
+                        let chunk_base = base + chunk_off as u64;
+                        if let (Some(vt), Some(ref target)) = (single_vt, &single_bytes) {
+                            let sz = vt.size();
+                            let mut off = 0usize;
+                            while off + sz <= buf.len() {
+                                if vt.matches_exact(&buf[off..off + sz], target) {
+                                    cands.push(SmartCand {
+                                        addr: chunk_base + off as u64,
+                                        vt,
+                                        prev_val: parsed_f64,
+                                        cur_val: parsed_f64,
+                                        stable_ticks: 0,
+                                        changes: 0,
+                                    });
+                                    if cands.len() >= MAX_ADDRS { break; }
+                                }
+                                off += 4;
+                            }
+                        } else {
+                            let mut off = 0usize;
+                            while off + 4 <= buf.len() {
+                                let slice4 = &buf[off..off + 4];
+                                if let Some(ref ti) = target_i32 {
+                                    if slice4 == ti.as_slice() {
+                                        cands.push(SmartCand {
+                                            addr: chunk_base + off as u64,
+                                            vt: ValType::I32,
+                                            prev_val: parsed_f64,
+                                            cur_val: parsed_f64,
+                                            stable_ticks: 0,
+                                            changes: 0,
+                                        });
+                                        if cands.len() >= MAX_ADDRS { break; }
+                                    }
+                                }
+                                if ValType::F32.matches_exact(slice4, &target_f32) {
+                                    cands.push(SmartCand {
+                                        addr: chunk_base + off as u64,
+                                        vt: ValType::F32,
+                                        prev_val: parsed_f64,
+                                        cur_val: parsed_f64,
+                                        stable_ticks: 0,
+                                        changes: 0,
+                                    });
+                                    if cands.len() >= MAX_ADDRS { break; }
+                                }
+                                if (off % 8 == 0) && off + 8 <= buf.len() && ValType::F64.matches_exact(&buf[off..off + 8], &target_f64) {
+                                    cands.push(SmartCand {
+                                        addr: chunk_base + off as u64,
+                                        vt: ValType::F64,
+                                        prev_val: parsed_f64,
+                                        cur_val: parsed_f64,
+                                        stable_ticks: 0,
+                                        changes: 0,
+                                    });
+                                    if cands.len() >= MAX_ADDRS { break; }
+                                }
+                                off += 4;
+                            }
+                        }
                     }
-                    off += 4;
+                    chunk_off += to_read;
                 }
             }
-            let count = addrs.len();
+
+            let count = cands.len();
             if let Ok(mut g) = smart_track().lock() {
                 *g = Some(SmartTrackState {
                     pid,
-                    val_type: vt,
                     initial_str: init_str,
-                    initial_bytes: target,
-                    addrs,
+                    initial_val: parsed_f64,
+                    warmup_ticks: 0,
+                    pruned_noise: 0,
+                    cands,
                 });
             }
             Ok(count)
         }
         #[cfg(not(windows))]
         {
-            let _ = (pid, vt, target, init_str);
+            let _ = (pid, single_vt, single_bytes, target_i32, target_f32, target_f64, init_str, parsed_f64);
             Err("Поддерживается только Windows".into())
         }
     }).await.map_err(|e| e.to_string())?
@@ -1391,80 +1588,193 @@ pub fn lt_trainer_smart_track_stop() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, String> {
-    let snapshot = {
-        let g = smart_track().lock().map_err(|_| "Ошибка трекера".to_string())?;
-        let Some(st) = g.as_ref() else {
-            return Ok(SmartTrackPoll { active: false, total_candidates: 0, initial_value: String::new(), changed: vec![] });
-        };
-        if st.pid != pid {
-            return Ok(SmartTrackPoll { active: false, total_candidates: 0, initial_value: String::new(), changed: vec![] });
-        }
-        (st.val_type, st.initial_str.clone(), st.initial_bytes.clone(), st.addrs.clone())
-    };
-    let (vt, init_str, init_bytes, addrs) = snapshot;
-    #[cfg(windows)]
-    {
-        let proc = winmem::ProcHandle::open(pid)?;
-        if !proc.is_alive() {
-            let _ = lt_trainer_smart_track_stop();
-            return Err("Процесс игры завершён".into());
-        }
-        let sz = vt.size();
-        let mut init8 = [0u8; 8];
-        init8[..sz].copy_from_slice(&init_bytes[..sz]);
-        let init_v = decode_f64(vt, &init8);
-        let vt_str = match vt { ValType::I32 => "i32", ValType::F32 => "f32", ValType::F64 => "f64", ValType::I64 => "i64" };
-        let mut raw = [0u8; 8];
-        let mut by_val: HashMap<String, SmartHit> = HashMap::new();
-        for addr in addrs.iter().copied() {
-            if !proc.read(addr, &mut raw[..sz]) { continue; }
-            if vt.matches_exact(&raw[..sz], &init_bytes) { continue; }
-            let cur_v = decode_f64(vt, &raw);
-            let plausible = match vt {
-                ValType::I32 => plausible_i32(cur_v as i32),
-                ValType::I64 => cur_v >= 0.0 && cur_v <= 1e12,
-                ValType::F32 => plausible_f32(cur_v as f32),
-                ValType::F64 => plausible_f64(cur_v),
+pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<SmartTrackPoll, String> {
+        let taken = {
+            let g = smart_track().lock().map_err(|_| "Ошибка трекера".to_string())?;
+            let Some(st) = g.as_ref() else {
+                return Ok(SmartTrackPoll {
+                    active: false, phase: "idle".into(), warmup_done: 0, warmup_total: 2,
+                    total_candidates: 0, pruned_noise: 0, initial_value: String::new(), changed: vec![],
+                });
             };
-            if !plausible { continue; }
-            let diff = cur_v - init_v;
-            if diff.abs() < 0.01 || diff.abs() > 500_000.0 { continue; }
-            let val_s = vt.decode_str(&raw[..sz]);
-            let delta = match vt {
-                ValType::I32 | ValType::I64 => {
-                    let di = diff.round() as i64;
-                    if di > 0 { format!("+{di}") } else { di.to_string() }
-                }
-                _ => if diff > 0.0 { format!("+{diff:.1}") } else { format!("{diff:.1}") },
-            };
-            if let Some(hit) = by_val.get_mut(&val_s) {
-                hit.mirrors += 1;
-            } else {
-                by_val.insert(val_s.clone(), SmartHit {
-                    addr,
-                    hex: format!("0x{addr:X}"),
-                    val_type: vt_str.into(),
-                    prev_value: init_str.clone(),
-                    value: val_s,
-                    delta,
-                    mirrors: 1,
+            if st.pid != pid {
+                return Ok(SmartTrackPoll {
+                    active: false, phase: "idle".into(), warmup_done: 0, warmup_total: 2,
+                    total_candidates: 0, pruned_noise: 0, initial_value: String::new(), changed: vec![],
                 });
             }
+            (st.initial_str.clone(), st.initial_val, st.warmup_ticks, st.pruned_noise, st.cands.clone())
+        };
+        let (init_str, init_val, mut warmup_ticks, mut pruned_noise, mut cands) = taken;
+        #[cfg(windows)]
+        {
+            let proc = winmem::ProcHandle::open(pid)?;
+            if !proc.is_alive() {
+                let _ = lt_trainer_smart_track_stop();
+                return Err("Процесс игры завершён".into());
+            }
+            const WARMUP_TOTAL: u8 = 2;
+            let mut raw = [0u8; 8];
+            let mut next_cands = Vec::with_capacity(cands.len());
+
+            if warmup_ticks < WARMUP_TOTAL {
+                warmup_ticks += 1;
+                for c in cands.drain(..) {
+                    let sz = c.vt.size();
+                    if !proc.read(c.addr, &mut raw[..sz]) {
+                        pruned_noise += 1;
+                        continue;
+                    }
+                    let nv = decode_f64(c.vt, &raw);
+                    if !nv.is_finite() || (nv - init_val).abs() >= 0.05 {
+                        pruned_noise += 1;
+                        continue;
+                    }
+                    next_cands.push(c);
+                }
+            } else {
+                for mut c in cands.drain(..) {
+                    let sz = c.vt.size();
+                    if !proc.read(c.addr, &mut raw[..sz]) {
+                        pruned_noise += 1;
+                        continue;
+                    }
+                    let nv = decode_f64(c.vt, &raw);
+                    if !nv.is_finite() {
+                        pruned_noise += 1;
+                        continue;
+                    }
+                    if (nv - c.cur_val).abs() < 0.05 {
+                        if c.changes > 0 {
+                            c.stable_ticks = c.stable_ticks.saturating_add(1);
+                        }
+                        next_cands.push(c);
+                    } else {
+                        let reverted = c.changes > 0 && (nv - init_val).abs() < 0.05;
+                        let unstable_churn = c.changes > 0 && c.stable_ticks == 0;
+                        let diff = nv - c.cur_val;
+                        if reverted || unstable_churn || !is_plausible_smart(c.vt, nv) || diff.abs() > 500_000.0 || c.changes >= 8 {
+                            pruned_noise += 1;
+                            continue;
+                        }
+                        c.prev_val = c.cur_val;
+                        c.cur_val = nv;
+                        c.changes = c.changes.saturating_add(1);
+                        c.stable_ticks = 0;
+                        next_cands.push(c);
+                    }
+                }
+            }
+
+            let total_candidates = next_cands.len();
+            let changed = if warmup_ticks >= WARMUP_TOTAL {
+                build_smart_hits(&next_cands, total_candidates, 2)
+            } else {
+                vec![]
+            };
+            let phase = if warmup_ticks < WARMUP_TOTAL { "warmup" } else { "ready" };
+
+            if let Ok(mut g) = smart_track().lock() {
+                if let Some(st) = g.as_mut() {
+                    if st.pid == pid {
+                        st.warmup_ticks = warmup_ticks;
+                        st.pruned_noise = pruned_noise;
+                        st.cands = next_cands;
+                    }
+                }
+            }
+
+            Ok(SmartTrackPoll {
+                active: true,
+                phase: phase.into(),
+                warmup_done: warmup_ticks,
+                warmup_total: WARMUP_TOTAL,
+                total_candidates,
+                pruned_noise,
+                initial_value: init_str,
+                changed,
+            })
         }
-        let mut changed: Vec<SmartHit> = by_val.into_values().collect();
-        changed.sort_by(|a, b| b.mirrors.cmp(&a.mirrors).then(a.addr.cmp(&b.addr)));
-        changed.truncate(20);
-        Ok(SmartTrackPoll {
-            active: true,
-            total_candidates: addrs.len(),
-            initial_value: init_str,
-            changed,
-        })
+        #[cfg(not(windows))]
+        {
+            let _ = (init_str, init_val, warmup_ticks, pruned_noise, cands);
+            Err("Поддерживается только Windows".into())
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn lt_trainer_smart_track_refine(pid: u32, value: String) -> Result<SmartTrackPoll, String> {
+    let val_str = value.trim().replace(',', ".");
+    let target_v: f64 = val_str.parse().map_err(|_| "Введите корректное новое число".to_string())?;
+    if !target_v.is_finite() {
+        return Err("Недопустимое число".into());
     }
-    #[cfg(not(windows))]
-    {
-        let _ = (vt, init_str, init_bytes, addrs);
-        Err("Поддерживается только Windows".into())
-    }
+    tauri::async_runtime::spawn_blocking(move || -> Result<SmartTrackPoll, String> {
+        let taken = {
+            let g = smart_track().lock().map_err(|_| "Ошибка трекера".to_string())?;
+            let Some(st) = g.as_ref() else {
+                return Err("Сначала запустите умный поиск".into());
+            };
+            if st.pid != pid {
+                return Err("Процесс изменился".into());
+            }
+            (st.initial_str.clone(), st.initial_val, st.pruned_noise, st.cands.clone())
+        };
+        let (init_str, init_val, mut pruned_noise, cands) = taken;
+        #[cfg(windows)]
+        {
+            let proc = winmem::ProcHandle::open(pid)?;
+            if !proc.is_alive() {
+                let _ = lt_trainer_smart_track_stop();
+                return Err("Процесс игры завершён".into());
+            }
+            let mut raw = [0u8; 8];
+            let mut matched = Vec::new();
+            for mut c in cands {
+                let sz = c.vt.size();
+                if !proc.read(c.addr, &mut raw[..sz]) {
+                    pruned_noise += 1;
+                    continue;
+                }
+                let nv = decode_f64(c.vt, &raw);
+                if nv.is_finite() && (nv - target_v).abs() < 0.05 {
+                    c.prev_val = if (c.cur_val - target_v).abs() >= 0.05 { c.cur_val } else { init_val };
+                    c.cur_val = nv;
+                    c.changes = c.changes.max(1).saturating_add(1);
+                    c.stable_ticks = 2;
+                    matched.push(c);
+                } else {
+                    pruned_noise += 1;
+                }
+            }
+            let total_candidates = matched.len();
+            let changed = build_smart_hits(&matched, total_candidates, 1);
+            if let Ok(mut g) = smart_track().lock() {
+                if let Some(st) = g.as_mut() {
+                    if st.pid == pid && !matched.is_empty() {
+                        st.warmup_ticks = 2;
+                        st.pruned_noise = pruned_noise;
+                        st.cands = matched;
+                    }
+                }
+            }
+            Ok(SmartTrackPoll {
+                active: true,
+                phase: "ready".into(),
+                warmup_done: 2,
+                warmup_total: 2,
+                total_candidates,
+                pruned_noise,
+                initial_value: init_str,
+                changed,
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (init_str, init_val, pruned_noise, cands, target_v);
+            Err("Поддерживается только Windows".into())
+        }
+    }).await.map_err(|e| e.to_string())?
 }

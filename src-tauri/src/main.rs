@@ -2170,6 +2170,7 @@ fn main() {
             trainer::lt_trainer_watch_status,
             trainer::lt_trainer_smart_track_start,
             trainer::lt_trainer_smart_track_poll,
+            trainer::lt_trainer_smart_track_refine,
             trainer::lt_trainer_smart_track_stop,
         ])
         .setup(|app| {

@@ -11,11 +11,16 @@ function getState(appId) {
     stateByApp.set(appId, {
       pid: 0,
       valType: "i32",
+      smartType: "auto",
       smartLabel: "Монеты",
       smartMode: "no_decrease",
       smartVal: "",
+      smartRefineVal: "",
       smartTracking: false,
+      smartPhase: "idle",
+      smartWarmup: 0,
       smartTotal: 0,
+      smartPruned: 0,
       smartInit: "",
       smartHits: [],
       query: "",
@@ -97,22 +102,29 @@ export async function renderTrainerTab(body, appId) {
 
   const syncSlot = async w => {
     if (!st.pid) return;
-    await invoke("lt_trainer_freeze_set", {
-      pid: st.pid,
-      addr: w.addr,
-      valType: w.valType || "i32",
-      value: String(w.value ?? "0"),
-      enabled: !!w.frozen,
-      mode: w.mode || "no_decrease",
-      hotkeySlot: w.slot || 0,
-    }).catch(() => {});
+    const addrs = w.mirrors?.length ? w.mirrors : [w.addr];
+    for (const a of addrs) {
+      await invoke("lt_trainer_freeze_set", {
+        pid: st.pid,
+        addr: a,
+        valType: w.valType || "i32",
+        value: String(w.value ?? "0"),
+        enabled: !!w.frozen,
+        mode: w.mode || "no_decrease",
+        hotkeySlot: w.slot || 0,
+      }).catch(() => {});
+    }
   };
 
   const addWatched = item => {
     if (st.watched.some(w => w.addr === item.addr)) return false;
     const slot = nextHotkeySlot(st.watched);
+    const mirrors = Array.isArray(item.mirrors) && item.mirrors.length
+      ? item.mirrors.slice(0, 4)
+      : [item.addr];
     const entry = {
       addr: item.addr,
+      mirrors,
       hex: item.hex,
       valType: item.valType || "i32",
       value: item.value,
@@ -130,38 +142,94 @@ export async function renderTrainerTab(body, appId) {
     const box = body.querySelector("#lt-tr-smart-body");
     if (!box) return;
     if (!st.smartTracking) {
-      box.innerHTML = '<p class="lt-muted u-mt8" style="font-size:.78rem">Выберите название (например, «Монеты»), введите текущее число с экрана (например, <code>802</code>) и нажмите <strong>«Найти и отследить»</strong>. Затем просто потратьте или получите его в игре — точный адрес поймается сам без ручного отсева.</p>';
+      box.innerHTML = '<p class="lt-muted u-mt8" style="font-size:.78rem">Выберите название (например, «Монеты»), введите текущее число с экрана (например, <code>802</code>) и нажмите <strong>«Найти и отследить»</strong>. Трейнер за ~1 сек отсеет фоновый шум движка, а затем поймает точный адрес (авто-поиск сразу по i32/f32/f64).</p>';
       return;
     }
-    if (!st.smartHits.length) {
-      box.innerHTML = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Отслеживаю ${st.smartTotal.toLocaleString()} адресов</span> со значением <strong>${esc(st.smartInit)}</strong>. Теперь измените «${esc(st.smartLabel)}» в игре (потратьте/получите) — точный адрес появится здесь сам.</div>`;
-      return;
+    const refineBar = `<div class="lt-row-gap u-mt8">
+      <input type="text" class="lt-input lt-grow" id="lt-smart-refine-val" placeholder="Новое число после изменения (необязательно — для мгновенной 100% точности)" value="${esc(st.smartRefineVal)}">
+      <button class="lt-btn lt-btn-sm lt-btn-accent" id="lt-smart-refine-go">Уточнить (=)</button>
+    </div>`;
+    let content = "";
+    if (st.smartPhase === "warmup") {
+      content = `<div class="lt-empty lt-empty-sm"><span class="lt-warn">● Калибровка фонового шума (${st.smartWarmup}/2)…</span> Подождите 1 секунду перед действием в игре (адресов: ${st.smartTotal.toLocaleString()}, отсеяно шума: ${st.smartPruned.toLocaleString()}).</div>`;
+    } else if (!st.smartHits.length) {
+      content = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Готов — отслеживаю ${st.smartTotal.toLocaleString()} чистых адресов</span>${st.smartPruned ? ` (отсеяно шума: ${st.smartPruned.toLocaleString()})` : ""} со значением <strong>${esc(st.smartInit)}</strong>. Измените «${esc(st.smartLabel)}» в игре (1–2 раза) или введите новое число ниже.</div>`;
+    } else {
+      content = `<div class="lt-tr-hits u-mt8"><table class="lt-table"><thead><tr><th>Было → Стало</th><th>Точность</th><th>Тип</th><th>Адрес</th><th></th></tr></thead><tbody>
+        ${st.smartHits.map((h, idx) => {
+          const added = st.watched.some(w => w.addr === h.addr);
+          const conf = h.confidence ?? 65;
+          return `<tr>
+            <td><span class="lt-muted">${esc(h.prev_value)}</span> → <strong>${esc(h.value)}</strong> <span class="${String(h.delta).startsWith("-") ? "lt-warn" : "lt-ok"}">(${esc(h.delta)})</span></td>
+            <td><strong class="${conf >= 95 ? "lt-ok" : "lt-muted"}">${conf}%</strong>${h.changes >= 2 ? ' <span class="lt-ok" style="font-size:.7rem">×' + h.changes + '</span>' : ""}</td>
+            <td><span class="lt-chip lt-chip-depot">${esc((h.val_type || "i32").toUpperCase())}</span>${h.mirrors > 1 ? ` <span class="lt-muted" style="font-size:.7rem">×${h.mirrors}</span>` : ""}</td>
+            <td><code>${esc(h.hex)}</code></td>
+            <td class="lt-td-actions">
+              ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm lt-btn-primary" data-smart-add-idx="${idx}">+ Добавить «${esc(st.smartLabel)}»</button>`}
+            </td>
+          </tr>`;
+        }).join("")}
+      </tbody></table></div>`;
     }
-    box.innerHTML = `<div class="lt-tr-hits u-mt8"><table class="lt-table"><thead><tr><th>Было → Стало</th><th>Адрес</th><th>Копий</th><th></th></tr></thead><tbody>
-      ${st.smartHits.map(h => {
-        const added = st.watched.some(w => w.addr === h.addr);
-        return `<tr>
-          <td><span class="lt-muted">${esc(h.prev_value)}</span> → <strong>${esc(h.value)}</strong> <span class="${String(h.delta).startsWith("-") ? "lt-warn" : "lt-ok"}">(${esc(h.delta)})</span></td>
-          <td><code>${esc(h.hex)}</code></td>
-          <td><span class="lt-muted">×${h.mirrors}</span></td>
-          <td class="lt-td-actions">
-            ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm lt-btn-primary" data-smart-add="${h.addr}" data-smart-hex="${esc(h.hex)}" data-smart-type="${esc(h.val_type)}" data-smart-val="${esc(h.value)}">+ Добавить «${esc(st.smartLabel)}»</button>`}
-          </td>
-        </tr>`;
-      }).join("")}
-    </tbody></table></div>`;
-    box.querySelectorAll("[data-smart-add]").forEach(b => b.addEventListener("click", async () => {
+    box.innerHTML = content + (st.smartPhase !== "warmup" ? refineBar : "");
+
+    const refInp = box.querySelector("#lt-smart-refine-val");
+    refInp?.addEventListener("input", e => { st.smartRefineVal = e.target.value; });
+    refInp?.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); box.querySelector("#lt-smart-refine-go")?.click(); }
+    });
+    box.querySelector("#lt-smart-refine-go")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      const rv = (refInp?.value || "").trim();
+      if (!rv) { toast("Введите новое число из игры", "warn"); return; }
+      st.smartRefineVal = rv;
+      try {
+        const res = await invoke("lt_trainer_smart_track_refine", { pid: st.pid, value: rv });
+        st.smartTotal = res.total_candidates ?? st.smartTotal;
+        st.smartPruned = res.pruned_noise ?? st.smartPruned;
+        st.smartHits = res.changed || [];
+        if (!st.smartHits.length) {
+          toast(`Среди отслеживаемых адресов нет значения ${rv}`, "warn");
+          drawSmartBody();
+          return;
+        }
+        if (st.smartHits.length === 1) {
+          const h = st.smartHits[0];
+          addWatched({
+            addr: h.addr,
+            mirrors: h.mirror_addrs,
+            hex: h.hex,
+            valType: h.val_type || "i32",
+            value: h.value,
+            label: st.smartLabel || "Значение",
+            mode: st.smartMode || "no_decrease",
+          });
+          st.smartTracking = false;
+          st.smartHits = [];
+          st.smartRefineVal = "";
+          await invoke("lt_trainer_smart_track_stop").catch(() => {});
+          toast(`Найдено 100%: ${st.smartLabel} (${h.prev_value} → ${h.value})`, "ok");
+          draw();
+          return;
+        }
+        drawSmartBody();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    box.querySelectorAll("[data-smart-add-idx]").forEach(b => b.addEventListener("click", async () => {
+      const h = st.smartHits[Number(b.dataset.smartAddIdx)];
+      if (!h) return;
       const added = addWatched({
-        addr: Number(b.dataset.smartAdd),
-        hex: b.dataset.smartHex,
-        valType: b.dataset.smartType || st.valType,
-        value: b.dataset.smartVal,
+        addr: h.addr,
+        mirrors: h.mirror_addrs,
+        hex: h.hex,
+        valType: h.val_type || "i32",
+        value: h.value,
         label: st.smartLabel || "Значение",
         mode: st.smartMode || "no_decrease",
       });
       if (added) {
         st.smartTracking = false;
         st.smartHits = [];
+        st.smartRefineVal = "";
         await invoke("lt_trainer_smart_track_stop").catch(() => {});
         toast(`Добавлено: ${st.smartLabel}`, "ok");
         draw();
@@ -248,8 +316,8 @@ export async function renderTrainerTab(body, appId) {
         </div>
         <div class="lt-row-gap">
           <input type="text" class="lt-input" id="lt-smart-label" style="width:140px" placeholder="Название" value="${esc(st.smartLabel)}" ${ready ? "" : "disabled"}>
-          <select class="lt-select" id="lt-tr-type">
-            ${["i32", "f32", "f64", "i64"].map(t => `<option value="${t}" ${st.valType === t ? "selected" : ""}>${t}</option>`).join("")}
+          <select class="lt-select" id="lt-smart-type">
+            ${[["auto", "Авто (все)"], ["i32", "i32"], ["f32", "f32"], ["f64", "f64"], ["i64", "i64"]].map(([t, lbl]) => `<option value="${t}" ${st.smartType === t ? "selected" : ""}>${lbl}</option>`).join("")}
           </select>
           <input type="text" class="lt-input lt-grow" id="lt-smart-val" placeholder="Текущее число в игре (например: 802)" value="${esc(st.smartVal)}" ${ready ? "" : "disabled"}>
           ${st.smartTracking
@@ -293,6 +361,9 @@ export async function renderTrainerTab(body, appId) {
       <details class="lt-panel u-mt12 lt-tr-manual" ${st.hasScan ? "open" : ""}>
         <summary class="lt-panel-title" style="cursor:pointer">Ручной сканнер памяти</summary>
         <div class="lt-row-gap u-mt10">
+          <select class="lt-select" id="lt-tr-type">
+            ${["i32", "f32", "f64", "i64"].map(t => `<option value="${t}" ${st.valType === t ? "selected" : ""}>${t}</option>`).join("")}
+          </select>
           <input type="text" class="lt-input lt-grow" id="lt-tr-val" placeholder="Значение" value="${esc(st.query)}" ${ready ? "" : "disabled"}>
           <button class="lt-btn lt-btn-primary" id="lt-tr-first" ${ready ? "" : "disabled"}>Первый скан</button>
           ${st.hasScan ? '<button class="lt-btn lt-btn-ghost" id="lt-tr-reset">Сброс</button>' : ""}
@@ -345,18 +416,25 @@ export async function renderTrainerTab(body, appId) {
     smartValInput?.addEventListener("keydown", e => {
       if (e.key === "Enter" && !st.smartTracking) { e.preventDefault(); body.querySelector("#lt-smart-go")?.click(); }
     });
+    body.querySelector("#lt-smart-type")?.addEventListener("change", e => {
+      st.smartType = e.target.value;
+    });
     body.querySelector("#lt-smart-go")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       const v = smartValInput.value.trim();
       if (!v) { toast("Введите текущее число из игры", "warn"); return; }
       st.smartVal = v;
+      st.smartRefineVal = "";
       try {
-        const count = await invoke("lt_trainer_smart_track_start", { pid: st.pid, valType: st.valType, value: v });
-        if (!count) { toast(`Значение ${v} (${st.valType}) не найдено — попробуйте другой тип (f32 / f64)`, "warn"); return; }
+        const count = await invoke("lt_trainer_smart_track_start", { pid: st.pid, valType: st.smartType, value: v });
+        if (!count) { toast(`Значение ${v} не найдено в памяти`, "warn"); return; }
         st.smartTracking = true;
+        st.smartPhase = "warmup";
+        st.smartWarmup = 0;
         st.smartTotal = count;
+        st.smartPruned = 0;
         st.smartInit = v;
         st.smartHits = [];
-        toast(`Найдено ${count.toLocaleString()} адресов — теперь измените «${st.smartLabel}» в игре`, "ok");
+        toast(`Найдено ${count.toLocaleString()} адресов — калибрую шум (1 сек)…`, "ok");
         draw();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
@@ -438,7 +516,10 @@ export async function renderTrainerTab(body, appId) {
       const w = st.watched[idx];
       if (!w || !st.pid) return;
       try {
-        await invoke("lt_trainer_write", { pid: st.pid, addr: w.addr, valType: w.valType, value: String(nextVal) });
+        const addrs = w.mirrors?.length ? w.mirrors : [w.addr];
+        for (const a of addrs) {
+          await invoke("lt_trainer_write", { pid: st.pid, addr: a, valType: w.valType, value: String(nextVal) });
+        }
         w.value = String(nextVal);
         const inp = body.querySelector(`[data-w-val="${idx}"]`);
         if (inp) inp.value = w.value;
@@ -475,10 +556,13 @@ export async function renderTrainerTab(body, appId) {
       const idx = Number(b.dataset.wDel);
       const w = st.watched[idx];
       if (w && st.pid) {
-        invoke("lt_trainer_freeze_set", {
-          pid: st.pid, addr: w.addr, valType: w.valType || "i32", value: w.value,
-          enabled: false, mode: w.mode || "freeze", hotkeySlot: 0,
-        }).catch(() => {});
+        const addrs = w.mirrors?.length ? w.mirrors : [w.addr];
+        for (const a of addrs) {
+          invoke("lt_trainer_freeze_set", {
+            pid: st.pid, addr: a, valType: w.valType || "i32", value: w.value,
+            enabled: false, mode: w.mode || "freeze", hotkeySlot: 0,
+          }).catch(() => {});
+        }
       }
       st.watched.splice(idx, 1);
       draw();
@@ -520,25 +604,32 @@ export async function renderTrainerTab(body, appId) {
           st.smartTracking = false;
           drawSmartBody();
         } else {
+          st.smartPhase = res.phase || "ready";
+          st.smartWarmup = res.warmup_done || 0;
+          st.smartTotal = res.total_candidates ?? st.smartTotal;
+          st.smartPruned = res.pruned_noise ?? st.smartPruned;
           st.smartHits = res.changed || [];
-          if (st.smartHits.length === 1) {
-            const h = st.smartHits[0];
+          const top = st.smartHits[0];
+          if (st.smartPhase === "ready" && st.smartHits.length === 1 && top && (top.confidence || 0) >= 95) {
             addWatched({
-              addr: h.addr,
-              hex: h.hex,
-              valType: h.val_type || st.valType,
-              value: h.value,
+              addr: top.addr,
+              mirrors: top.mirror_addrs,
+              hex: top.hex,
+              valType: top.val_type || "i32",
+              value: top.value,
               label: st.smartLabel || "Значение",
               mode: st.smartMode || "no_decrease",
             });
             st.smartTracking = false;
             st.smartHits = [];
+            st.smartRefineVal = "";
             await invoke("lt_trainer_smart_track_stop").catch(() => {});
-            toast(`Найдено точно: ${st.smartLabel} (${h.prev_value} → ${h.value})`, "ok");
+            toast(`Найдено точно (${top.confidence}%): ${st.smartLabel} (${top.prev_value} → ${top.value})`, "ok");
             draw();
             return;
           }
-          drawSmartBody();
+          const refEl = body.querySelector("#lt-smart-refine-val");
+          if (!refEl || document.activeElement !== refEl) drawSmartBody();
         }
       } catch { }
     }
