@@ -12,9 +12,8 @@ function getState(appId) {
       pid: 0,
       valType: "i32",
       smartType: "auto",
-      smartLabel: "Монеты",
+      smartLabel: "",
       smartMode: "no_decrease",
-      smartDesc: "Монеты не уменьшаются при тратах и покупках",
       smartVal: "",
       smartRefineVal: "",
       smartTracking: false,
@@ -24,8 +23,6 @@ function getState(appId) {
       smartPruned: 0,
       smartInit: "",
       smartHits: [],
-      termsPid: 0,
-      gameTerms: [],
       query: "",
       hasScan: false,
       total: 0,
@@ -49,15 +46,6 @@ function nextHotkeySlot(watched) {
   }
   return 0;
 }
-
-const DEFAULT_PRESETS = [
-  { label: "Монеты", mode: "no_decrease", desc: "Монеты не уменьшаются при тратах и покупках" },
-  { label: "Очки", mode: "x2", desc: "Умножает получаемые очки (×2 / ×5 / ×10)" },
-  { label: "Здоровье (HP)", mode: "no_decrease", desc: "Здоровье не падает ниже текущего значения" },
-  { label: "Цена / Трата", mode: "freeze", desc: "Фиксирует цену (можно поставить 0)" },
-  { label: "Очки навыков", mode: "no_decrease", desc: "Очки навыков не тратятся при прокачке" },
-  { label: "Патроны", mode: "no_decrease", desc: "Патроны не уменьшаются при стрельбе" },
-];
 
 const MODES = [
   ["no_decrease", "Не тратится (не падает)"],
@@ -169,12 +157,12 @@ export async function renderTrainerTab(body, appId) {
     if (st.smartPhase === "warmup") {
       content = `<div class="lt-empty lt-empty-sm"><span class="lt-warn">● Калибровка фонового шума (${st.smartWarmup}/2)…</span> Подождите 1 секунду перед действием в игре (адресов: ${st.smartTotal.toLocaleString()}, отсеяно шума: ${st.smartPruned.toLocaleString()}).</div>`;
     } else if (st.smartPhase === "refine_needed") {
-      content = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Найдено ${st.smartTotal.toLocaleString()} адресов</span> со значением <strong>${esc(st.smartInit)}</strong> (маленькое число). Измените «${esc(st.smartLabel)}» в игре, введите новое число ниже и нажмите <strong>«Уточнить (=)»</strong>.</div>`;
+      content = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Найдено ${st.smartTotal.toLocaleString()} адресов</span> со значением <strong>${esc(st.smartInit)}</strong> (маленькое число). Измените ${st.smartLabel ? `«${esc(st.smartLabel)}»` : "число"} в игре, введите новое число ниже и нажмите <strong>«Уточнить (=)»</strong>.</div>`;
     } else if (!st.smartHits.length) {
-      content = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Готов — отслеживаю ${st.smartTotal.toLocaleString()} чистых адресов</span>${st.smartPruned ? ` (отсеяно шума: ${st.smartPruned.toLocaleString()})` : ""} со значением <strong>${esc(st.smartInit)}</strong>. Измените «${esc(st.smartLabel)}» в игре или введите новое число ниже.</div>`;
+      content = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Готов — отслеживаю ${st.smartTotal.toLocaleString()} чистых адресов</span>${st.smartPruned ? ` (отсеяно шума: ${st.smartPruned.toLocaleString()})` : ""} со значением <strong>${esc(st.smartInit)}</strong>. Измените ${st.smartLabel ? `«${esc(st.smartLabel)}»` : "число"} в игре или введите новое число ниже.</div>`;
     } else {
       const needMore = st.smartHits.length === 1 && (st.smartHits[0].mirrors || 1) > 4;
-      content = `${needMore ? `<div class="lt-empty lt-empty-sm u-mt8"><span class="lt-warn">● Осталось ${st.smartTotal.toLocaleString()} адресов</span> — ещё слишком много для точного попадания. Измените «${esc(st.smartLabel)}» в игре ещё раз и нажмите <strong>«Уточнить (=)»</strong>.</div>` : ""}<div class="lt-tr-hits u-mt8"><table class="lt-table"><thead><tr><th>Было → Стало</th><th>Точность</th><th>Тип</th><th>Адрес</th><th></th></tr></thead><tbody>
+      content = `${needMore ? `<div class="lt-empty lt-empty-sm u-mt8"><span class="lt-warn">● Осталось ${st.smartTotal.toLocaleString()} адресов</span> — ещё слишком много для точного попадания. Измените ${st.smartLabel ? `«${esc(st.smartLabel)}»` : "число"} в игре ещё раз и нажмите <strong>«Уточнить (=)»</strong>.</div>` : ""}<div class="lt-tr-hits u-mt8"><table class="lt-table"><thead><tr><th>Было → Стало</th><th>Точность</th><th>Тип</th><th>Адрес</th><th></th></tr></thead><tbody>
         ${st.smartHits.map((h, idx) => {
           const added = st.watched.some(w => w.addr === h.addr);
           const conf = h.confidence ?? 65;
@@ -184,7 +172,7 @@ export async function renderTrainerTab(body, appId) {
             <td><span class="lt-chip lt-chip-depot">${esc((h.val_type || "i32").toUpperCase())}</span>${h.mirrors > 1 ? ` <span class="lt-muted" style="font-size:.7rem">×${h.mirrors}</span>` : ""}</td>
             <td><code>${esc(h.hex)}</code></td>
             <td class="lt-td-actions">
-              ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm lt-btn-primary" data-smart-add-idx="${idx}">+ Добавить «${esc(st.smartLabel)}»</button>`}
+              ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm lt-btn-primary" data-smart-add-idx="${idx}">+ Добавить${st.smartLabel ? ` «${esc(st.smartLabel)}»` : ""}</button>`}
             </td>
           </tr>`;
         }).join("")}
@@ -221,8 +209,7 @@ export async function renderTrainerTab(body, appId) {
             hex: h.hex,
             valType: h.val_type || "i32",
             value: h.value,
-            label: st.smartLabel || "Значение",
-            desc: st.smartDesc || "",
+            label: st.smartLabel || `Значение ${st.watched.length + 1}`,
             mode: st.smartMode || "no_decrease",
           });
           st.smartTracking = false;
@@ -248,8 +235,7 @@ export async function renderTrainerTab(body, appId) {
         hex: h.hex,
         valType: h.val_type || "i32",
         value: h.value,
-        label: st.smartLabel || "Значение",
-        desc: st.smartDesc || "",
+        label: st.smartLabel || `Значение ${st.watched.length + 1}`,
         mode: st.smartMode || "no_decrease",
       });
       if (added) {
@@ -362,14 +348,9 @@ export async function renderTrainerTab(body, appId) {
       <div class="lt-panel lt-tr-finder u-mt12">
         <div class="lt-tr-head">
           <div class="lt-panel-title lt-grow" style="margin-bottom:0">Умный поиск</div>
-          ${st.gameTerms.length ? '<span class="lt-pill is-ok" style="font-size:.72rem">Словарь из игры</span>' : ""}
         </div>
-        <div class="lt-tr-presets">
-          ${(st.gameTerms.length ? st.gameTerms : DEFAULT_PRESETS).map(p => `<button class="lt-chip2 ${st.smartLabel === p.label ? "is-active" : ""}" data-smart-preset="${esc(p.label)}" data-smart-pmode="${esc(p.mode)}" data-smart-pdesc="${esc(p.desc)}" title="${esc(p.desc)}">${esc(p.label)}</button>`).join("")}
-        </div>
-        ${st.smartDesc ? `<div class="lt-tr-callout"><strong>${esc(st.smartLabel)}</strong><span>— ${esc(st.smartDesc)}</span></div>` : ""}
         <div class="lt-tr-searchbar">
-          <input type="text" class="lt-input lt-tr-s-name" id="lt-smart-label" placeholder="Название" value="${esc(st.smartLabel)}" ${ready ? "" : "disabled"}>
+          <input type="text" class="lt-input lt-tr-s-name" id="lt-smart-label" placeholder="Название (например: Монеты)" value="${esc(st.smartLabel)}" ${ready ? "" : "disabled"}>
           <select class="lt-select lt-tr-s-type" id="lt-smart-type">
             ${[["auto", "Авто (все)"], ["i32", "i32"], ["f32", "f32"], ["f64", "f64"], ["i64", "i64"]].map(([t, lbl]) => `<option value="${t}" ${st.smartType === t ? "selected" : ""}>${lbl}</option>`).join("")}
           </select>
@@ -470,13 +451,6 @@ export async function renderTrainerTab(body, appId) {
       await invoke("lt_trainer_smart_track_stop").catch(() => {});
       draw();
     });
-    body.querySelectorAll("[data-smart-preset]").forEach(b => b.addEventListener("click", () => {
-      st.smartLabel = b.dataset.smartPreset;
-      st.smartMode = b.dataset.smartPmode || "no_decrease";
-      st.smartDesc = b.dataset.smartPdesc || "";
-      draw();
-      body.querySelector("#lt-smart-val")?.focus();
-    }));
     body.querySelector("#lt-smart-label")?.addEventListener("input", e => { st.smartLabel = e.target.value; });
     const smartValInput = body.querySelector("#lt-smart-val");
     smartValInput?.addEventListener("input", e => { st.smartVal = e.target.value; });
@@ -502,8 +476,8 @@ export async function renderTrainerTab(body, appId) {
         st.smartInit = v;
         st.smartHits = [];
         toast(count > 60000
-          ? `Найдено ${count.toLocaleString()} адресов — измените «${st.smartLabel}» и нажмите «Уточнить (=)»`
-          : `Готов (${count.toLocaleString()} чистых адресов) — измените «${st.smartLabel}» в игре`, "ok");
+          ? `Найдено ${count.toLocaleString()} адресов — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} и нажмите «Уточнить (=)»`
+          : `Готов (${count.toLocaleString()} чистых адресов) — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} в игре`, "ok");
         draw();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
@@ -687,20 +661,6 @@ export async function renderTrainerTab(body, appId) {
   };
 
   draw();
-  if (st.pid && st.termsPid !== st.pid && !info.anticheat) {
-    const targetPid = st.pid;
-    st.termsPid = targetPid;
-    invoke("lt_trainer_game_terms", { pid: targetPid }).then(terms => {
-      if (!body.isConnected || st.pid !== targetPid || !Array.isArray(terms) || !terms.length) return;
-      st.gameTerms = terms;
-      if (!st.smartTracking && !st.smartVal) {
-        st.smartLabel = terms[0].label;
-        st.smartMode = terms[0].mode || "no_decrease";
-        st.smartDesc = terms[0].desc || "";
-      }
-      draw();
-    }).catch(() => {});
-  }
   listen("lt-trainer-hotkey", ev => {
     const p = ev.payload || {};
     if (p.pid !== st.pid) return;
