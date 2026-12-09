@@ -1134,7 +1134,7 @@ async function renderTools(el) {
         <span><span class="lt-tl-name">${esc(gameName(i.app_id))}</span><span class="lt-tl-sub">${i.app_id}</span></span>
       </button>`).join("") || '<div class="lt-empty">Ничего не нашлось</div>';
     el.querySelectorAll("[data-tl-app]").forEach(b => b.addEventListener("click", () => {
-      toolsState.appId = parseInt(b.dataset.tlApp, 10); toolsState.preset = ""; toolsState.depotQ = "";
+      toolsState.appId = parseInt(b.dataset.tlApp, 10); toolsState.preset = ""; toolsState.depotQ = ""; ddmSelected.clear();
       drawList(); drawRight();
     }));
     const pg = el.querySelector("#lt-tl-pager");
@@ -1581,7 +1581,7 @@ async function renderTools(el) {
       body.querySelector("#lt-depots").innerHTML = `<div class="lt-dp-group">В lua <span class="lt-muted">(${all.length})</span></div>` + list.map(e => {
         const mf = e.manifestId || e.commentedManifestId;
         return `<div class="lt-dp ${e.disabled ? "is-off" : ""}">
-          ${e.hasKey && !e.disabled ? `<input type="checkbox" class="lt-dp-pick" data-dp-pick="${e.id}" ${ddmSelected.has(e.id) ? "checked" : ""} title="Выбрать для скачивания через DDM">` : ""}
+          ${e.hasKey && !e.disabled ? `<input type="checkbox" class="lt-dp-pick" data-dp-pick="${e.id}" ${ddmSelected.has(e.id) ? "checked" : ""} title="Выбрать для скачивания через DDM">` : '<span class="lt-dp-pick-spacer" aria-hidden="true"></span>'}
           <button class="lt-switch ${e.disabled ? "" : "is-on"}" data-dp-toggle="${e.id}" ${e.id === lua.baseAppId ? "disabled title=\"Основное приложение\"" : ""} aria-label="Включить/выключить"></button>
           <div class="lt-dp-main">
             <div class="lt-dp-title">${esc(e.comment || `Depot ${e.id}`)} <span class="lt-chip lt-chip-${typeOf(e) === "DLC" ? "dlc" : typeOf(e) === "ИГРА" ? "game" : "depot"}">${typeOf(e)}</span></div>
