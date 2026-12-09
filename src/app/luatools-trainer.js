@@ -399,7 +399,7 @@ export async function renderTrainerTab(body, appId) {
             <select class="lt-select lt-tr-wmode" data-w-mode="${idx}">
               ${MODES.map(([id, lbl]) => `<option value="${id}" ${(w.mode || "no_decrease") === id ? "selected" : ""}>${lbl}</option>`).join("")}
             </select>
-            <input type="text" class="lt-input lt-tr-wval" value="${esc(w.value)}" data-w-val="${idx}">
+            <input type="text" class="lt-input lt-tr-wval" value="${esc(w.dirty ? w.draft : w.value)}" data-w-val="${idx}">
             <button class="lt-btn lt-btn-sm lt-btn-primary" data-w-apply="${idx}">Записать</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:1000" title="+1000">+1k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:99999" title="Поставить 99999">99k</button>
@@ -585,27 +585,57 @@ export async function renderTrainerTab(body, appId) {
     const applyWrite = async (idx, nextVal) => {
       const w = st.watched[idx];
       if (!w || !st.pid) return;
+      const trimmed = String(nextVal ?? "").trim();
+      if (!trimmed) { toast("Введите число", "warn"); return; }
       try {
         const addrs = w.mirrors?.length ? w.mirrors : [w.addr];
         for (const a of addrs) {
-          await invoke("lt_trainer_write", { pid: st.pid, addr: a, valType: w.valType, value: String(nextVal) });
+          await invoke("lt_trainer_write", { pid: st.pid, addr: a, valType: w.valType, value: trimmed });
         }
-        w.value = String(nextVal);
+        w.value = trimmed;
+        w.dirty = false;
+        w.draft = "";
         const inp = body.querySelector(`[data-w-val="${idx}"]`);
         if (inp) inp.value = w.value;
         toast(`${w.label}: записано ${w.value}`, "ok");
       } catch (err) { toast(errMsg(err), "error"); }
     };
+    body.querySelectorAll("[data-w-val]").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const w = st.watched[Number(inp.dataset.wVal)];
+        if (!w) return;
+        w.dirty = true;
+        w.draft = inp.value;
+      });
+      inp.addEventListener("keydown", e => {
+        const idx = Number(inp.dataset.wVal);
+        const w = st.watched[idx];
+        if (!w) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          applyWrite(idx, inp.value);
+          inp.blur();
+        } else if (e.key === "Escape") {
+          w.dirty = false;
+          w.draft = "";
+          inp.value = w.value;
+          inp.blur();
+        }
+      });
+    });
     body.querySelectorAll("[data-w-apply]").forEach(b => b.addEventListener("click", () => {
       const idx = Number(b.dataset.wApply);
+      const w = st.watched[idx];
       const inp = body.querySelector(`[data-w-val="${idx}"]`);
-      if (inp) applyWrite(idx, inp.value.trim());
+      const next = w?.dirty ? w.draft : (inp ? inp.value : w?.value);
+      applyWrite(idx, next);
     }));
     body.querySelectorAll("[data-w-add]").forEach(b => b.addEventListener("click", () => {
       const [idx, delta] = b.dataset.wAdd.split(":").map(Number);
       const w = st.watched[idx];
       if (!w) return;
-      const cur = Number(String(w.value).replace(",", ".")) || 0;
+      const base = w.dirty ? w.draft : w.value;
+      const cur = Number(String(base).replace(",", ".")) || 0;
       applyWrite(idx, cur + delta);
     }));
     body.querySelectorAll("[data-w-set]").forEach(b => b.addEventListener("click", () => {
@@ -617,7 +647,10 @@ export async function renderTrainerTab(body, appId) {
       const w = st.watched[idx];
       if (!w || !st.pid) return;
       const inp = body.querySelector(`[data-w-val="${idx}"]`);
-      w.value = inp ? inp.value.trim() : w.value;
+      const next = w.dirty ? w.draft.trim() : (inp ? inp.value.trim() : w.value);
+      if (next) w.value = next;
+      w.dirty = false;
+      w.draft = "";
       w.frozen = !w.frozen;
       await syncSlot(w);
       draw();
@@ -776,6 +809,7 @@ export async function renderTrainerTab(body, appId) {
         st.watched.forEach((w, idx) => {
           if ((w.valType || "i32") !== vt || !byAddr.has(w.addr)) return;
           w.value = byAddr.get(w.addr);
+          if (w.dirty) return;
           const inp = body.querySelector(`[data-w-val="${idx}"]`);
           if (inp && document.activeElement !== inp) inp.value = w.value;
         });
