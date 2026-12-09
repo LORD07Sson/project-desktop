@@ -510,7 +510,8 @@ fn download_and_apply_update(app: tauri::AppHandle) -> Result<(), String> {
             return Err(errors.join("\n"));
         };
         release_program_files(&app);
-        um.wait_exit_then_apply_updates(&info.TargetFullRelease, false, true, Vec::<String>::new())
+        spawn_update_splash(&info.TargetFullRelease.Version.to_string(), std::process::id());
+        um.wait_exit_then_apply_updates(&info.TargetFullRelease, true, true, Vec::<String>::new())
             .map_err(|e| e.to_string())?;
         if let Ok(dir) = app.path().app_data_dir() {
             let _ = std::fs::create_dir_all(&dir);
@@ -520,6 +521,179 @@ fn download_and_apply_update(app: tauri::AppHandle) -> Result<(), String> {
         app.exit(0);
         Ok(())
     })())
+}
+
+fn spawn_update_splash(version: &str, old_pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let ver: String = version
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '_'))
+            .take(40)
+            .collect();
+        let ver = if ver.is_empty() { "new".to_string() } else { ver };
+        let script = format!(
+r#"try {{
+  Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+  $oldPid = {old_pid}
+  $ver = "{ver}"
+  $xml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Обновление Project Desktop"
+        Width="448" Height="186"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="True"
+        ResizeMode="NoResize"
+        Opacity="0">
+  <Border Margin="14" CornerRadius="16" Background="#F50E0D17" BorderBrush="#33A855F7" BorderThickness="1">
+    <Border.Effect>
+      <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.72" Color="#000000"/>
+    </Border.Effect>
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="3"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+      <Border Grid.Row="0" CornerRadius="16,16,0,0">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#FF6A2B" Offset="0"/>
+            <GradientStop Color="#FFB444" Offset="0.45"/>
+            <GradientStop Color="#A855F7" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <Grid Grid.Row="1" Margin="22,18,22,18">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="46"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <Border Grid.Column="0" Width="40" Height="40" CornerRadius="11" HorizontalAlignment="Left" VerticalAlignment="Center">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#33FF6A2B" Offset="0"/>
+                <GradientStop Color="#33A855F7" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#88FF6A2B" Offset="0"/>
+                <GradientStop Color="#88A855F7" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.BorderBrush>
+            <Border.BorderThickness>1</Border.BorderThickness>
+            <Path Data="M 12 4 L 12 15 M 7 11 L 12 16 L 17 11 M 5 19 L 19 19"
+                  Stroke="#FFB444" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                  Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,8,0">
+            <TextBlock Text="Обновление Project Desktop" Foreground="#F4F3FA" FontFamily="Segoe UI Semibold" FontSize="15"/>
+            <TextBlock x:Name="StatusText" Text="Подготовка к установке…" Foreground="#9E9AB8" FontFamily="Segoe UI" FontSize="12" Margin="0,3,0,0"/>
+          </StackPanel>
+          <Border Grid.Column="2" CornerRadius="9" Background="#22A855F7" BorderBrush="#44A855F7" BorderThickness="1" Padding="8,3" VerticalAlignment="Top">
+            <TextBlock Text="v$ver" Foreground="#D8B4FE" FontFamily="Consolas" FontSize="11"/>
+          </Border>
+        </Grid>
+        <Border Grid.Row="2" Height="6" CornerRadius="3" Background="#1FFFFFFF" ClipToBounds="True" Margin="0,16,0,0">
+          <Border Width="136" Height="6" CornerRadius="3" HorizontalAlignment="Left">
+            <Border.RenderTransform>
+              <TranslateTransform x:Name="BarShift" X="-136"/>
+            </Border.RenderTransform>
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Color="#00FF6A2B" Offset="0"/>
+                <GradientStop Color="#FF6A2B" Offset="0.25"/>
+                <GradientStop Color="#FFB444" Offset="0.55"/>
+                <GradientStop Color="#A855F7" Offset="0.85"/>
+                <GradientStop Color="#00A855F7" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
+        </Border>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>
+"@
+  $w = [Windows.Markup.XamlReader]::Parse($xml)
+  $status = $w.FindName("StatusText")
+  $barShift = $w.FindName("BarShift")
+  $w.Add_Loaded({{
+    $fadeIn = New-Object Windows.Media.Animation.DoubleAnimation(0, 1, [Windows.Duration]::new([TimeSpan]::FromMilliseconds(180)))
+    $w.BeginAnimation([Windows.UIElement]::OpacityProperty, $fadeIn)
+    $anim = New-Object Windows.Media.Animation.DoubleAnimation(-136, 396, [Windows.Duration]::new([TimeSpan]::FromMilliseconds(1150)))
+    $anim.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+    $barShift.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $anim)
+  }})
+  $started = [DateTime]::UtcNow
+  $closing = $false
+  $timer = New-Object Windows.Threading.DispatcherTimer
+  $timer.Interval = [TimeSpan]::FromMilliseconds(200)
+  $timer.Add_Tick({{
+    if ($closing) {{ return }}
+    $elapsed = ([DateTime]::UtcNow - $started).TotalSeconds
+    $procs = @(Get-Process -Name "project-desktop" -ErrorAction SilentlyContinue)
+    $oldAlive = $procs | Where-Object {{ $_.Id -eq $oldPid }}
+    $newProcs = @($procs | Where-Object {{ $_.Id -ne $oldPid }})
+    if ($newProcs.Count -gt 0) {{
+      $status.Text = "Запускаем Project Desktop…"
+      $ready = $newProcs | Where-Object {{ $_.MainWindowHandle -ne [IntPtr]::Zero }}
+      if ($ready -or $elapsed -gt 22) {{
+        $closing = $true
+        $timer.Stop()
+        $fadeOut = New-Object Windows.Media.Animation.DoubleAnimation(1, 0, [Windows.Duration]::new([TimeSpan]::FromMilliseconds(160)))
+        $fadeOut.Add_Completed({{ $w.Close() }})
+        $w.BeginAnimation([Windows.UIElement]::OpacityProperty, $fadeOut)
+        return
+      }}
+    }} elseif ($oldAlive) {{
+      $status.Text = "Завершаем текущий процесс…"
+    }} else {{
+      $status.Text = "Устанавливаем обновление…"
+    }}
+    if ($elapsed -gt 22) {{
+      $closing = $true
+      $timer.Stop()
+      $w.Close()
+    }}
+  }})
+  $timer.Start()
+  [void]$w.ShowDialog()
+}} finally {{
+  if ($PSCommandPath) {{ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue }}
+}}
+"#
+        );
+        let temp = std::env::temp_dir();
+        let path = temp.join("project-desktop-updater-splash.ps1");
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(script.as_bytes());
+        if std::fs::write(&path, bytes).is_ok() {
+            let _ = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(&path)
+                .current_dir(&temp)
+                .creation_flags(0x0800_0000)
+                .spawn();
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (version, old_pid);
+    }
 }
 
 #[tauri::command]
