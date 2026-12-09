@@ -1141,14 +1141,14 @@ fn classify_candidate(c: &CandMeta, struct_neighbors: u32, current_tick: u32, mi
     if (2..=4).contains(&mirrors) { score += 16; } else if mirrors > 6 { score -= 15; }
     let da = d.abs().round() as i64;
     let pow2_mult = da >= 256 && (da % 256 == 0);
-    let clean_step = !pow2_mult && (da % 5 == 0 || (d.abs() >= 1.0 && d.abs() <= 50.0));
+    let mono_plus_one = c.dec_count == 0 && c.inc_count >= 2 && (d - 1.0).abs() < 0.01;
+    let huge_unrounded = cur > 50_000.0 && (da % 100 != 0);
+    let clean_step = !pow2_mult && !mono_plus_one && !huge_unrounded && (da % 5 == 0 || (d.abs() >= 1.0 && d.abs() <= 50.0));
     if clean_step { score += 8; }
     if (1.0..=20_000.0).contains(&cur) { score += 8; }
     if (1..=4).contains(&struct_neighbors) { score += 6; }
-    let mono_plus_one = c.dec_count == 0 && c.inc_count >= 2 && (d - 1.0).abs() < 0.01;
-    if mono_plus_one { score -= 28; }
-    let huge_unrounded = cur > 50_000.0 && (da % 5 != 0);
-    if huge_unrounded { score -= 26; }
+    if mono_plus_one { score -= 42; }
+    if huge_unrounded { score -= 42; }
     let score = score.clamp(15, 96) as u8;
     let conf = if score >= 80 { 3 } else if score >= 55 { 2 } else { 1 };
     (cat.into(), delta, conf, score)
