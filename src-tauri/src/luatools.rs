@@ -124,9 +124,11 @@ pub fn lt_steam_info() -> SteamInfo {
 fn is_steam_running() -> bool {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         use std::process::Command;
         Command::new("tasklist")
             .args(["/FI", "IMAGENAME eq steam.exe", "/NH"])
+            .creation_flags(0x0800_0000)
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).contains("steam.exe"))
             .unwrap_or(false)
@@ -1360,6 +1362,12 @@ async fn stop_steam() -> bool {
     let running = tauri::async_runtime::spawn_blocking(is_steam_running).await.unwrap_or(false);
     if !running { return false; }
     let _ = tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("taskkill").args(["/F", "/IM", "steam.exe"]).creation_flags(0x0800_0000).output()
+        }
+        #[cfg(not(windows))]
         std::process::Command::new("taskkill").args(["/F", "/IM", "steam.exe"]).output()
     }).await;
     for _ in 0..20 {
@@ -2144,7 +2152,16 @@ pub async fn lt_depot_downloader_run(app_id: u64, depot_id: u64) -> Result<Strin
             }
         }
     }
-    let out = tauri::async_runtime::spawn_blocking(move || std::process::Command::new(&exe).args(&args).output())
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.args(&args);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        cmd.output()
+    })
         .await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -2276,7 +2293,9 @@ pub fn lt_launch_game(app_id: u64, args: String) -> Result<(), String> {
     };
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         std::process::Command::new("cmd").args(["/C", "start", "", &url])
+            .creation_flags(0x0800_0000)
             .spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -2286,7 +2305,9 @@ pub fn lt_launch_game(app_id: u64, args: String) -> Result<(), String> {
 pub fn lt_open_in_steam(app_id: u64) -> Result<(), String> {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         std::process::Command::new("cmd").args(["/C", "start", "", &format!("steam://store/{app_id}")])
+            .creation_flags(0x0800_0000)
             .spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -2362,9 +2383,14 @@ pub fn lt_steamless_run(exe_path: String) -> Result<String, String> {
     if !bak.exists() {
         std::fs::copy(&target, &bak).map_err(|e| e.to_string())?;
     }
-    let out = std::process::Command::new(&cli)
-        .arg(&exe_path)
-        .output().map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new(&cli);
+    cmd.arg(&exe_path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let unpacked_full = target.with_file_name(format!("{}.unpacked.exe", target.file_name().unwrap_or_default().to_string_lossy()));
     let unpacked_stem = target.with_file_name(format!("{}.unpacked.exe", target.file_stem().unwrap_or_default().to_string_lossy()));
@@ -3917,7 +3943,9 @@ pub fn lt_open_onlinefix(game_name: String) -> Result<(), String> {
     let url = format!("https://www.google.com/search?q={}", percent_encode_simple(&query));
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         std::process::Command::new("cmd").args(["/C", "start", "", &url])
+            .creation_flags(0x0800_0000)
             .spawn().map_err(|e| e.to_string())?;
     }
     Ok(())

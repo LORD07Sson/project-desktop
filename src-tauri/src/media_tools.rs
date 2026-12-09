@@ -13,7 +13,14 @@ pub(crate) fn resolve_ffprobe() -> &'static str {
 }
 
 fn tool_version(bin: &str) -> Option<String> {
-    let out = std::process::Command::new(bin).arg("-version").output().ok()?;
+    let mut cmd = std::process::Command::new(bin);
+    cmd.arg("-version");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().ok()?;
     if !out.status.success() {
         return None;
     }
