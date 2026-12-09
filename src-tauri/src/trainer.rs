@@ -683,6 +683,14 @@ fn detect_engine(root: &Path) -> (String, String, Vec<String>) {
     if root.join("renpy").is_dir() && root.join("game").is_dir() {
         return ("Ren'Py".into(), "Python / .rpy".into(), vec!["i64".into(), "i32".into(), "f64".into()]);
     }
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() && p.join("renpy").is_dir() && p.join("game").is_dir() {
+                return ("Ren'Py".into(), "Python / .rpy".into(), vec!["i64".into(), "i32".into(), "f64".into()]);
+            }
+        }
+    }
     let has_pck = std::fs::read_dir(root)
         .ok()
         .map(|r| r.flatten().any(|f| f.file_name().to_string_lossy().to_lowercase().ends_with(".pck")))
@@ -707,6 +715,7 @@ fn detect_anticheat_in_dir(dir: &Path, depth: u8) -> Option<String> {
         ("denuvo_anticheat", "Denuvo Anti-Cheat"),
         ("xigncode", "XIGNCODE3"),
         ("x3.xem", "XIGNCODE3"),
+        (".xem", "XIGNCODE3"),
         ("xhunter", "XIGNCODE3"),
         ("wellbia", "XIGNCODE3"),
         ("anti-cheat-expert", "Anti-Cheat Expert (ACE)"),
@@ -725,7 +734,7 @@ fn detect_anticheat_in_dir(dir: &Path, depth: u8) -> Option<String> {
             }
         }
         if depth > 0 && e.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
-            if !matches!(low.as_str(), "content" | "paks" | "movies" | "assets" | "audio" | "textures") {
+            if !matches!(low.as_str(), "content" | "paks" | "movies" | "assets" | "audio" | "textures" | "locales" | "aa" | "remoteresource" | "il2cpp_data" | "resources") {
                 subdirs.push(e.path());
             }
         }
@@ -741,7 +750,7 @@ fn detect_anticheat_in_dir(dir: &Path, depth: u8) -> Option<String> {
 }
 
 fn detect_anticheat(root: &Path) -> Option<String> {
-    detect_anticheat_in_dir(root, 2)
+    detect_anticheat_in_dir(root, 4)
 }
 
 fn detect_save_dirs(root: &Path) -> Vec<String> {
@@ -812,6 +821,17 @@ pub fn lt_trainer_analyze(app_id: u64) -> TrainerAnalysis {
     let mut matched = Vec::new();
     let mut others = Vec::new();
     let norm_root = install_path.as_deref().map(|s| s.to_lowercase().replace('/', "\\"));
+    let mut root_exes: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if let Some(p) = install_path.as_deref() {
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                let low = e.file_name().to_string_lossy().to_lowercase();
+                if low.ends_with(".exe") && !low.contains("crash") && !low.contains("unins") {
+                    root_exes.insert(low);
+                }
+            }
+        }
+    }
     if let Ok(mut sys) = sysinfo::System::new() {
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         let me = std::process::id();
@@ -819,19 +839,27 @@ pub fn lt_trainer_analyze(app_id: u64) -> TrainerAnalysis {
             let pid_u = pid.as_u32();
             if pid_u == me { continue; }
             let name = p.name().to_string_lossy().to_string();
+            let name_low = name.to_lowercase();
             let exe = p.exe().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
             let exe_low = exe.to_lowercase().replace('/', "\\");
-            let is_game = norm_root.as_deref().map(|r| !exe_low.is_empty() && exe_low.starts_with(r)).unwrap_or(false);
+            let is_helper = name_low.contains("crash")
+                || name_low.contains("webview")
+                || name_low.contains("vuplex")
+                || name_low.contains("cef")
+                || !name_low.ends_with(".exe");
+            let in_root = norm_root.as_deref().map(|r| !exe_low.is_empty() && exe_low.starts_with(r)).unwrap_or(false);
+            let by_name = exe.is_empty() && root_exes.contains(&name_low);
+            let is_game = !is_helper && (in_root || by_name);
             if is_game {
                 matched.push(ProcEntry { pid: pid_u, name, exe, matched_game: true });
-            } else if !exe.is_empty() && !exe_low.starts_with("c:\\windows\\") && name.to_lowercase().ends_with(".exe") {
+            } else if !exe.is_empty() && !exe_low.starts_with("c:\\windows\\") && name_low.ends_with(".exe") {
                 others.push(ProcEntry { pid: pid_u, name, exe, matched_game: false });
             }
         }
     }
     matched.sort_by_key(|p| {
         let low = p.name.to_lowercase();
-        let shipping = low.contains("shipping") || low.contains("win64");
+        let shipping = low.contains("shipping") || low.contains("win64") || root_exes.contains(&low);
         let sz = std::fs::metadata(&p.exe).map(|m| m.len()).unwrap_or(0);
         (!shipping, std::cmp::Reverse(sz))
     });
@@ -843,16 +871,12 @@ pub fn lt_trainer_analyze(app_id: u64) -> TrainerAnalysis {
     });
     #[cfg(windows)]
     let anticheat = if anticheat.is_none() {
-        if let Some(ref gp) = game_process {
-            let blocked = match winmem::ProcHandle::open(gp.pid) {
-                Ok(proc) => proc.is_alive() && !proc.can_read_memory(),
-                Err(_) => true,
-            };
-            if blocked {
-                Some("Защита памяти (античит / права процесса)".into())
-            } else {
-                None
-            }
+        let blocked = matched.iter().any(|gp| match winmem::ProcHandle::open(gp.pid) {
+            Ok(proc) => proc.is_alive() && !proc.can_read_memory(),
+            Err(_) => true,
+        });
+        if blocked {
+            Some("Защита памяти (античит / права процесса)".into())
         } else {
             None
         }
