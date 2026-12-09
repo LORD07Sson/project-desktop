@@ -1688,18 +1688,6 @@ label.lt-info-row > input { flex-shrink: 0; }
 .lt-tr-stat-sub { font-size: .72rem; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lt-tr-stat-sel { height: 28px; font-size: .78rem; padding: 0 26px 0 8px; margin-top: 2px; background: rgba(0, 0, 0, .25); }
 .lt-tr-finder { border-color: rgba(var(--lt-accent-rgb), .2); }
-.lt-tr-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.lt-tr-presets .lt-chip2 { transition: transform .12s ease, box-shadow .16s ease, background .16s ease; }
-.lt-tr-presets .lt-chip2.is-active { box-shadow: 0 0 14px rgba(var(--lt-accent-rgb), .38); }
-.lt-tr-callout {
-  display: flex; align-items: center; gap: 8px;
-  margin-top: 10px; padding: 7px 12px;
-  border-radius: var(--radius-xs);
-  background: rgba(var(--lt-accent-rgb), .07);
-  border-left: 2px solid var(--lt-accent, var(--fire));
-  font-size: .78rem; color: var(--ink-soft, var(--ink));
-}
-.lt-tr-callout strong { color: var(--ink); font-weight: 600; }
 .lt-tr-searchbar { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .lt-tr-s-name { flex: 0 0 155px; }
 .lt-tr-s-type { flex: 0 0 122px; }
@@ -1716,15 +1704,15 @@ label.lt-info-row > input { flex-shrink: 0; }
 .lt-tr-empty-s { font-size: .76rem; color: var(--ink-dim); max-width: 460px; }
 .lt-tr-hits { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .lt-tr-watch { display: flex; flex-direction: column; gap: 8px; }
-.lt-tr-wrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(255, 255, 255, .028); border: 1px solid var(--line); transition: border-color .16s ease, background .16s ease, box-shadow .16s ease; }
+.lt-tr-wrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 9px 11px; border-radius: var(--radius-sm); background: rgba(255, 255, 255, .028); border: 1px solid var(--line); transition: border-color .16s ease, background .16s ease, box-shadow .16s ease; }
 .lt-tr-wrow:hover { border-color: rgba(var(--lt-accent-rgb), .32); }
 .lt-tr-wrow.is-active { border-color: rgba(var(--lt-accent-rgb), .6); background: rgba(var(--lt-accent-rgb), .09); box-shadow: 0 0 18px rgba(var(--lt-accent-rgb), .12); }
-.lt-tr-hk { min-width: 50px; text-align: center; padding: 4px 7px; border-radius: var(--radius-xs); font-size: .72rem; font-weight: 700; font-family: ui-monospace, Consolas, monospace; background: var(--surface-3); border: 1px solid var(--line); color: var(--ink-dim); transition: color .15s, border-color .15s, box-shadow .15s; }
+.lt-tr-hk { min-width: 48px; text-align: center; padding: 4px 6px; border-radius: var(--radius-xs); font-size: .72rem; font-weight: 700; font-family: ui-monospace, Consolas, monospace; background: var(--surface-3); border: 1px solid var(--line); color: var(--ink-dim); transition: color .15s, border-color .15s, box-shadow .15s; }
 .lt-tr-wrow.is-active .lt-tr-hk { color: #fff; background: rgba(var(--lt-accent-rgb), .32); border-color: rgba(var(--lt-accent-rgb), .7); box-shadow: 0 0 10px rgba(var(--lt-accent-rgb), .4); }
 .lt-tr-hk.is-none { opacity: .4; }
-.lt-tr-wmode { height: 32px; font-size: .78rem; padding: 0 26px 0 8px; }
-.lt-tr-wname { width: 155px; height: 32px; font-size: .82rem; font-weight: 600; }
-.lt-tr-wval { width: 96px; height: 32px; font-size: .84rem; font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.lt-tr-wmode { height: 32px; max-width: 195px; font-size: .77rem; padding: 0 24px 0 8px; }
+.lt-tr-wname { width: 130px; height: 32px; font-size: .8rem; font-weight: 600; }
+.lt-tr-wval { width: 84px; height: 32px; font-size: .82rem; font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
 .lt-tr-details { padding: 0; overflow: hidden; }
 .lt-tr-details > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; cursor: pointer; font-size: .8rem; font-weight: 600; color: var(--ink-dim); transition: color .15s, background .15s; }
 .lt-tr-details > summary::-webkit-details-marker { display: none; }

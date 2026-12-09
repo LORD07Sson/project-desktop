@@ -264,6 +264,7 @@ struct FreezeEntry {
     bytes: Vec<u8>,
     hotkey_slot: u8,
     active: bool,
+    fail_count: u8,
 }
 
 fn app_handle_store() -> &'static Mutex<Option<tauri::AppHandle>> {
@@ -298,19 +299,30 @@ fn freeze_worker() {
                 prev_keys[i] = down;
             }
             if let Some(slot) = toggled_slot {
+                use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+                let mut fg_pid: u32 = 0;
+                unsafe {
+                    let hwnd = GetForegroundWindow();
+                    if !hwnd.0.is_null() {
+                        GetWindowThreadProcessId(hwnd, Some(&mut fg_pid));
+                    }
+                }
                 let mut toggled_info: Option<(u32, u64, bool, String)> = None;
                 let mut refresh_targets: Vec<(u32, u64, ValType)> = Vec::new();
-                if let Ok(mut g) = freeze_map().lock() {
-                    let mut next_active: Option<bool> = None;
-                    for e in g.values_mut() {
-                        if e.hotkey_slot == slot {
-                            let target = *next_active.get_or_insert(!e.active);
-                            e.active = target;
-                            if target && !matches!(e.mode, LockMode::Freeze) {
-                                refresh_targets.push((e.pid, e.addr, e.val_type));
-                            }
-                            if toggled_info.is_none() {
-                                toggled_info = Some((e.pid, e.addr, e.active, e.mode.as_str().to_string()));
+                if fg_pid != 0 {
+                    if let Ok(mut g) = freeze_map().lock() {
+                        let mut next_active: Option<bool> = None;
+                        for e in g.values_mut() {
+                            if e.hotkey_slot == slot && e.pid == fg_pid {
+                                let target = *next_active.get_or_insert(!e.active);
+                                e.active = target;
+                                e.fail_count = 0;
+                                if target && !matches!(e.mode, LockMode::Freeze) {
+                                    refresh_targets.push((e.pid, e.addr, e.val_type));
+                                }
+                                if toggled_info.is_none() {
+                                    toggled_info = Some((e.pid, e.addr, e.active, e.mode.as_str().to_string()));
+                                }
                             }
                         }
                     }
@@ -361,6 +373,8 @@ fn freeze_worker() {
             }
             let mut dead_pids = Vec::new();
             let mut updated_bytes: Vec<((u32, u64), Vec<u8>)> = Vec::new();
+            let mut write_failed: Vec<(u32, u64)> = Vec::new();
+            let mut write_ok: Vec<(u32, u64)> = Vec::new();
             for (pid, list) in by_pid {
                 let Ok(proc) = winmem::ProcHandle::open(pid) else {
                     dead_pids.push(pid);
@@ -375,20 +389,31 @@ fn freeze_worker() {
                     if item.bytes.len() < sz { continue; }
                     match item.mode {
                         LockMode::Freeze => {
-                            let _ = proc.write(item.addr, &item.bytes[..sz]);
+                            if proc.write(item.addr, &item.bytes[..sz]).is_ok() {
+                                write_ok.push((pid, item.addr));
+                            } else {
+                                write_failed.push((pid, item.addr));
+                            }
                         }
                         LockMode::NoDecrease => {
                             let mut cur = vec![0u8; sz];
                             if proc.read(item.addr, &mut cur) {
                                 match item.val_type.compare(&cur, &item.bytes[..sz]) {
                                     Some(std::cmp::Ordering::Less) => {
-                                        let _ = proc.write(item.addr, &item.bytes[..sz]);
+                                        if proc.write(item.addr, &item.bytes[..sz]).is_ok() {
+                                            write_ok.push((pid, item.addr));
+                                        } else {
+                                            write_failed.push((pid, item.addr));
+                                        }
                                     }
                                     Some(std::cmp::Ordering::Greater) => {
                                         updated_bytes.push(((pid, item.addr), cur));
+                                        write_ok.push((pid, item.addr));
                                     }
-                                    _ => {}
+                                    _ => { write_ok.push((pid, item.addr)); }
                                 }
+                            } else {
+                                write_failed.push((pid, item.addr));
                             }
                         }
                         LockMode::NoIncrease => {
@@ -396,18 +421,26 @@ fn freeze_worker() {
                             if proc.read(item.addr, &mut cur) {
                                 match item.val_type.compare(&cur, &item.bytes[..sz]) {
                                     Some(std::cmp::Ordering::Greater) => {
-                                        let _ = proc.write(item.addr, &item.bytes[..sz]);
+                                        if proc.write(item.addr, &item.bytes[..sz]).is_ok() {
+                                            write_ok.push((pid, item.addr));
+                                        } else {
+                                            write_failed.push((pid, item.addr));
+                                        }
                                     }
                                     Some(std::cmp::Ordering::Less) => {
                                         updated_bytes.push(((pid, item.addr), cur));
+                                        write_ok.push((pid, item.addr));
                                     }
-                                    _ => {}
+                                    _ => { write_ok.push((pid, item.addr)); }
                                 }
+                            } else {
+                                write_failed.push((pid, item.addr));
                             }
                         }
                         LockMode::Multiply(mult) => {
                             let mut cur = vec![0u8; sz];
                             if proc.read(item.addr, &mut cur) {
+                                write_ok.push((pid, item.addr));
                                 if cur != item.bytes[..sz] {
                                     let boosted = match item.val_type {
                                         ValType::I32 => {
@@ -446,18 +479,24 @@ fn freeze_worker() {
                                         }
                                     };
                                     if let Some(b) = boosted {
-                                        let _ = proc.write(item.addr, &b);
-                                        updated_bytes.push(((pid, item.addr), b));
+                                        if proc.write(item.addr, &b).is_ok() {
+                                            updated_bytes.push(((pid, item.addr), b));
+                                        } else {
+                                            write_failed.push((pid, item.addr));
+                                        }
                                     } else {
                                         updated_bytes.push(((pid, item.addr), cur));
                                     }
                                 }
+                            } else {
+                                write_failed.push((pid, item.addr));
                             }
                         }
                     }
                 }
             }
-            if !dead_pids.is_empty() || !updated_bytes.is_empty() {
+            let mut stale_events: Vec<(u8, u32, u64, String)> = Vec::new();
+            if !dead_pids.is_empty() || !updated_bytes.is_empty() || !write_failed.is_empty() || !write_ok.is_empty() {
                 if let Ok(mut g) = freeze_map().lock() {
                     if !dead_pids.is_empty() {
                         g.retain(|(pid, _), _| !dead_pids.contains(pid));
@@ -465,6 +504,31 @@ fn freeze_worker() {
                     for (k, b) in updated_bytes {
                         if let Some(e) = g.get_mut(&k) {
                             e.bytes = b;
+                        }
+                    }
+                    for k in write_ok {
+                        if let Some(e) = g.get_mut(&k) {
+                            e.fail_count = 0;
+                        }
+                    }
+                    for k in write_failed {
+                        if let Some(e) = g.get_mut(&k) {
+                            e.fail_count = e.fail_count.saturating_add(1);
+                            if e.fail_count >= 5 && e.active {
+                                e.active = false;
+                                stale_events.push((e.hotkey_slot, e.pid, e.addr, e.mode.as_str().to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            if !stale_events.is_empty() {
+                if let Ok(h) = app_handle_store().lock() {
+                    if let Some(app) = h.as_ref() {
+                        for (slot, pid, addr, mode) in stale_events {
+                            let _ = app.emit("lt-trainer-hotkey", serde_json::json!({
+                                "slot": slot, "pid": pid, "addr": addr, "active": false, "mode": mode, "stale": true
+                            }));
                         }
                     }
                 }
@@ -852,8 +916,31 @@ pub fn lt_trainer_freeze_set(
         bytes,
         hotkey_slot: slot,
         active: enabled,
+        fail_count: 0,
     });
     Ok(())
+}
+
+#[derive(Serialize)]
+pub struct FreezeStatus {
+    pub addr: u64,
+    pub active: bool,
+    pub mode: String,
+    pub hotkey_slot: u8,
+}
+
+#[tauri::command]
+pub fn lt_trainer_freeze_list(pid: u32) -> Vec<FreezeStatus> {
+    let Ok(g) = freeze_map().lock() else { return vec![]; };
+    g.values()
+        .filter(|e| e.pid == pid)
+        .map(|e| FreezeStatus {
+            addr: e.addr,
+            active: e.active,
+            mode: e.mode.as_str().to_string(),
+            hotkey_slot: e.hotkey_slot,
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -970,11 +1057,11 @@ fn is_bitflag_or_packed_i32(prev: i32, cur: i32) -> bool {
 }
 
 fn plausible_f32(v: f32) -> bool {
-    v.is_finite() && (0.0..=100_000.0).contains(&v) && (v == 0.0 || v >= 0.01) && (v * 100.0).fract().abs() < 0.02
+    v.is_finite() && (0.0..=100_000.0).contains(&v) && (v == 0.0 || v >= 0.01)
 }
 
 fn plausible_f64(v: f64) -> bool {
-    v.is_finite() && (0.0..=1_000_000.0).contains(&v) && (v == 0.0 || v >= 0.01) && (v * 100.0).fract().abs() < 0.02
+    v.is_finite() && (0.0..=1_000_000.0).contains(&v) && (v == 0.0 || v >= 0.01)
 }
 
 fn decode_f64(vt: ValType, b: &[u8; 8]) -> f64 {
@@ -1100,32 +1187,39 @@ fn watch_worker() {
                 (rt.page_hashes.clone(), rt.noisy_pages.clone(), !rt.page_hashes.is_empty())
             };
 
+            const CHUNK: usize = 8 * 1024 * 1024;
             for (base, len) in regions {
-                if len > 64 * 1024 * 1024 || total_bytes + len > MAX_TOTAL { continue; }
-                scratch.resize(len, 0);
-                if !proc.read(base, &mut scratch) { continue; }
-                total_bytes += len;
-                let mut page_off = 0usize;
-                while page_off < len {
-                    let page_end = (page_off + 4096).min(len);
-                    let page_addr = base + page_off as u64;
-                    if !noisy_pages.contains(&page_addr) {
-                        let slice = &scratch[page_off..page_end];
-                        let h = hash_page(slice);
-                        if !has_baseline {
-                            new_hashes.push((page_addr, h));
-                        } else if let Some(&old_h) = prev_hashes.get(&page_addr) {
-                            if old_h != h {
-                                new_hashes.push((page_addr, h));
-                                if changed_pages.len() < 1200 {
-                                    changed_pages.push((page_addr, slice.to_vec(), h));
+                if total_bytes >= MAX_TOTAL { break; }
+                let mut chunk_off = 0usize;
+                while chunk_off < len && total_bytes < MAX_TOTAL {
+                    let to_read = CHUNK.min(len - chunk_off).min(MAX_TOTAL - total_bytes);
+                    scratch.resize(to_read, 0);
+                    if proc.read(base + chunk_off as u64, &mut scratch) {
+                        total_bytes += to_read;
+                        let mut page_off = 0usize;
+                        while page_off < to_read {
+                            let page_end = (page_off + 4096).min(to_read);
+                            let page_addr = base + chunk_off as u64 + page_off as u64;
+                            if !noisy_pages.contains(&page_addr) {
+                                let slice = &scratch[page_off..page_end];
+                                let h = hash_page(slice);
+                                if !has_baseline {
+                                    new_hashes.push((page_addr, h));
+                                } else if let Some(&old_h) = prev_hashes.get(&page_addr) {
+                                    if old_h != h {
+                                        new_hashes.push((page_addr, h));
+                                        if changed_pages.len() < 1200 {
+                                            changed_pages.push((page_addr, slice.to_vec(), h));
+                                        }
+                                    }
+                                } else {
+                                    new_hashes.push((page_addr, h));
                                 }
                             }
-                        } else {
-                            new_hashes.push((page_addr, h));
+                            page_off = page_end;
                         }
                     }
-                    page_off = page_end;
+                    chunk_off += to_read;
                 }
             }
 
@@ -1405,6 +1499,8 @@ struct SmartCand {
 
 struct SmartTrackState {
     pid: u32,
+    epoch: u64,
+    truncated: bool,
     initial_str: String,
     initial_val: f64,
     warmup_ticks: u8,
@@ -1432,6 +1528,12 @@ pub struct SmartHit {
 }
 
 #[derive(Serialize)]
+pub struct SmartStartResult {
+    pub count: usize,
+    pub truncated: bool,
+}
+
+#[derive(Serialize)]
 pub struct SmartTrackPoll {
     pub active: bool,
     pub phase: String,
@@ -1439,6 +1541,7 @@ pub struct SmartTrackPoll {
     pub warmup_total: u8,
     pub total_candidates: usize,
     pub pruned_noise: usize,
+    pub truncated: bool,
     pub initial_value: String,
     pub changed: Vec<SmartHit>,
 }
@@ -1541,7 +1644,7 @@ fn build_smart_hits(cands: &[SmartCand], total_candidates: usize, min_stable: u8
 }
 
 #[tauri::command]
-pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: String) -> Result<usize, String> {
+pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: String) -> Result<SmartStartResult, String> {
     let init_str = value.trim().replace(',', ".");
     let parsed_f64: f64 = init_str.parse().map_err(|_| "Введите корректное число".to_string())?;
     if !parsed_f64.is_finite() {
@@ -1550,7 +1653,9 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
     let is_auto = val_type.eq_ignore_ascii_case("auto");
     let single_vt = if is_auto { None } else { Some(ValType::parse(&val_type)?) };
     let is_int = parsed_f64.fract().abs() < 1e-6 && parsed_f64 >= i32::MIN as f64 && parsed_f64 <= i32::MAX as f64;
+    let is_big_i64 = !is_int && parsed_f64.fract().abs() < 1e-6 && parsed_f64 >= i64::MIN as f64 && parsed_f64 <= i64::MAX as f64;
     let target_i32 = if is_int { Some((parsed_f64.round() as i32).to_le_bytes()) } else { None };
+    let target_i64 = if is_big_i64 { Some((parsed_f64.round() as i64).to_le_bytes()) } else { None };
     let target_f32 = (parsed_f64 as f32).to_le_bytes();
     let target_f64 = parsed_f64.to_le_bytes();
     let single_bytes = match single_vt {
@@ -1558,7 +1663,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
         None => None,
     };
 
-    tauri::async_runtime::spawn_blocking(move || -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<SmartStartResult, String> {
         #[cfg(windows)]
         {
             let proc = winmem::ProcHandle::open(pid)?;
@@ -1566,11 +1671,12 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
             let regions = proc.rw_regions();
             let mut cands: Vec<SmartCand> = Vec::new();
             let mut buf = Vec::new();
+            let mut truncated = false;
             const MAX_ADDRS: usize = 1_200_000;
             const CHUNK: usize = 8 * 1024 * 1024;
 
             for (base, len) in regions {
-                if cands.len() >= MAX_ADDRS { break; }
+                if cands.len() >= MAX_ADDRS { truncated = true; break; }
                 let mut chunk_off = 0usize;
                 while chunk_off < len && cands.len() < MAX_ADDRS {
                     let to_read = CHUNK.min(len - chunk_off);
@@ -1590,7 +1696,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                         stable_ticks: 0,
                                         changes: 0,
                                     });
-                                    if cands.len() >= MAX_ADDRS { break; }
+                                    if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                 }
                                 off += 4;
                             }
@@ -1608,7 +1714,20 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                             stable_ticks: 0,
                                             changes: 0,
                                         });
-                                        if cands.len() >= MAX_ADDRS { break; }
+                                        if cands.len() >= MAX_ADDRS { truncated = true; break; }
+                                    }
+                                }
+                                if let Some(ref ti64) = target_i64 {
+                                    if (off % 8 == 0) && off + 8 <= buf.len() && &buf[off..off + 8] == ti64.as_slice() {
+                                        cands.push(SmartCand {
+                                            addr: chunk_base + off as u64,
+                                            vt: ValType::I64,
+                                            prev_val: parsed_f64,
+                                            cur_val: parsed_f64,
+                                            stable_ticks: 0,
+                                            changes: 0,
+                                        });
+                                        if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                     }
                                 }
                                 if ValType::F32.matches_exact(slice4, &target_f32) {
@@ -1620,7 +1739,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                         stable_ticks: 0,
                                         changes: 0,
                                     });
-                                    if cands.len() >= MAX_ADDRS { break; }
+                                    if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                 }
                                 if (off % 8 == 0) && off + 8 <= buf.len() && ValType::F64.matches_exact(&buf[off..off + 8], &target_f64) {
                                     cands.push(SmartCand {
@@ -1631,7 +1750,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                                         stable_ticks: 0,
                                         changes: 0,
                                     });
-                                    if cands.len() >= MAX_ADDRS { break; }
+                                    if cands.len() >= MAX_ADDRS { truncated = true; break; }
                                 }
                                 off += 4;
                             }
@@ -1659,6 +1778,8 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
             if let Ok(mut g) = smart_track().lock() {
                 *g = Some(SmartTrackState {
                     pid,
+                    epoch: 1,
+                    truncated,
                     initial_str: init_str,
                     initial_val: parsed_f64,
                     warmup_ticks: 2,
@@ -1666,11 +1787,11 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                     cands,
                 });
             }
-            Ok(count)
+            Ok(SmartStartResult { count, truncated })
         }
         #[cfg(not(windows))]
         {
-            let _ = (pid, single_vt, single_bytes, target_i32, target_f32, target_f64, init_str, parsed_f64);
+            let _ = (pid, single_vt, single_bytes, target_i32, target_i64, target_f32, target_f64, init_str, parsed_f64);
             Err("Поддерживается только Windows".into())
         }
     }).await.map_err(|e| e.to_string())?
@@ -1690,18 +1811,18 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
             let Some(st) = g.as_ref() else {
                 return Ok(SmartTrackPoll {
                     active: false, phase: "idle".into(), warmup_done: 0, warmup_total: 2,
-                    total_candidates: 0, pruned_noise: 0, initial_value: String::new(), changed: vec![],
+                    total_candidates: 0, pruned_noise: 0, truncated: false, initial_value: String::new(), changed: vec![],
                 });
             };
             if st.pid != pid {
                 return Ok(SmartTrackPoll {
                     active: false, phase: "idle".into(), warmup_done: 0, warmup_total: 2,
-                    total_candidates: 0, pruned_noise: 0, initial_value: String::new(), changed: vec![],
+                    total_candidates: 0, pruned_noise: 0, truncated: false, initial_value: String::new(), changed: vec![],
                 });
             }
-            (st.initial_str.clone(), st.initial_val, st.warmup_ticks, st.pruned_noise, st.cands.clone())
+            (st.epoch, st.truncated, st.initial_str.clone(), st.initial_val, st.warmup_ticks, st.pruned_noise, st.cands.clone())
         };
-        let (init_str, init_val, mut warmup_ticks, mut pruned_noise, mut cands) = taken;
+        let (epoch, truncated, init_str, init_val, mut warmup_ticks, mut pruned_noise, mut cands) = taken;
         #[cfg(windows)]
         {
             if cands.len() > 60_000 {
@@ -1712,6 +1833,7 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
                     warmup_total: 2,
                     total_candidates: cands.len(),
                     pruned_noise,
+                    truncated,
                     initial_value: init_str,
                     changed: vec![],
                 });
@@ -1784,7 +1906,7 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
 
             if let Ok(mut g) = smart_track().lock() {
                 if let Some(st) = g.as_mut() {
-                    if st.pid == pid {
+                    if st.pid == pid && st.epoch == epoch {
                         st.warmup_ticks = warmup_ticks;
                         st.pruned_noise = pruned_noise;
                         st.cands = next_cands;
@@ -1799,13 +1921,14 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
                 warmup_total: WARMUP_TOTAL,
                 total_candidates,
                 pruned_noise,
+                truncated,
                 initial_value: init_str,
                 changed,
             })
         }
         #[cfg(not(windows))]
         {
-            let _ = (init_str, init_val, warmup_ticks, pruned_noise, cands);
+            let _ = (epoch, truncated, init_str, init_val, warmup_ticks, pruned_noise, cands);
             Err("Поддерживается только Windows".into())
         }
     }).await.map_err(|e| e.to_string())?
@@ -1827,9 +1950,9 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: String) -> Result<Sm
             if st.pid != pid {
                 return Err("Процесс изменился".into());
             }
-            (st.initial_str.clone(), st.initial_val, st.pruned_noise, st.cands.clone())
+            (st.truncated, st.initial_str.clone(), st.initial_val, st.pruned_noise, st.cands.clone())
         };
-        let (init_str, init_val, mut pruned_noise, cands) = taken;
+        let (truncated, init_str, init_val, mut pruned_noise, cands) = taken;
         #[cfg(windows)]
         {
             let proc = winmem::ProcHandle::open(pid)?;
@@ -1861,6 +1984,7 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: String) -> Result<Sm
             if let Ok(mut g) = smart_track().lock() {
                 if let Some(st) = g.as_mut() {
                     if st.pid == pid && !matched.is_empty() {
+                        st.epoch = st.epoch.wrapping_add(1);
                         st.warmup_ticks = 2;
                         st.pruned_noise = pruned_noise;
                         st.cands = matched;
@@ -1874,13 +1998,14 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: String) -> Result<Sm
                 warmup_total: 2,
                 total_candidates,
                 pruned_noise,
+                truncated,
                 initial_value: init_str,
                 changed,
             })
         }
         #[cfg(not(windows))]
         {
-            let _ = (init_str, init_val, pruned_noise, cands, target_v);
+            let _ = (truncated, init_str, init_val, pruned_noise, cands, target_v);
             Err("Поддерживается только Windows".into())
         }
     }).await.map_err(|e| e.to_string())?

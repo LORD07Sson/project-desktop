@@ -2164,6 +2164,7 @@ fn main() {
             trainer::lt_trainer_read,
             trainer::lt_trainer_write,
             trainer::lt_trainer_freeze_set,
+            trainer::lt_trainer_freeze_list,
             trainer::lt_trainer_freeze_clear,
             trainer::lt_trainer_watch_start,
             trainer::lt_trainer_watch_stop,

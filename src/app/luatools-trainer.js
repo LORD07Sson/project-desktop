@@ -21,6 +21,7 @@ function getState(appId) {
       smartWarmup: 0,
       smartTotal: 0,
       smartPruned: 0,
+      smartTruncated: false,
       smartInit: "",
       smartHits: [],
       query: "",
@@ -72,6 +73,7 @@ export async function renderTrainerTab(body, appId) {
   if (info.recommended_types?.length && !st.hasScan && !st.smartTracking) {
     st.valType = info.recommended_types[0];
   }
+  const prevPid = st.pid;
   if (info.game_process && (!st.pid || !info.processes.some(p => p.pid === st.pid))) {
     st.pid = info.game_process.pid;
     st.hasScan = false;
@@ -79,13 +81,33 @@ export async function renderTrainerTab(body, appId) {
     st.total = 0;
     st.smartTracking = false;
     st.smartHits = [];
+    st.smartTruncated = false;
+    if (prevPid && prevPid !== st.pid) {
+      await invoke("lt_trainer_freeze_clear", { pid: prevPid }).catch(() => {});
+      st.watched = [];
+    }
   } else if (st.pid && !info.processes.some(p => p.pid === st.pid)) {
+    await invoke("lt_trainer_freeze_clear", { pid: st.pid }).catch(() => {});
     st.pid = 0;
     st.hasScan = false;
     st.hits = [];
     st.total = 0;
     st.smartTracking = false;
     st.smartHits = [];
+    st.smartTruncated = false;
+    st.watched = [];
+  }
+
+  if (st.pid && st.watched.length) {
+    try {
+      const fz = await invoke("lt_trainer_freeze_list", { pid: st.pid });
+      const byAddr = new Map((fz || []).map(x => [x.addr, x]));
+      for (const w of st.watched) {
+        const addrs = w.mirrors?.length ? w.mirrors : [w.addr];
+        const hit = addrs.map(a => byAddr.get(a)).find(Boolean);
+        if (hit) w.frozen = !!hit.active;
+      }
+    } catch { }
   }
 
   try {
@@ -109,11 +131,15 @@ export async function renderTrainerTab(body, appId) {
   };
 
   const addWatched = item => {
-    if (st.watched.some(w => w.addr === item.addr)) return false;
-    const slot = nextHotkeySlot(st.watched);
     const mirrors = Array.isArray(item.mirrors) && item.mirrors.length
       ? item.mirrors.slice(0, 4)
       : [item.addr];
+    const hasDup = st.watched.some(w => {
+      const wm = w.mirrors?.length ? w.mirrors : [w.addr];
+      return mirrors.some(a => wm.includes(a));
+    });
+    if (hasDup) return false;
+    const slot = nextHotkeySlot(st.watched);
     const entry = {
       addr: item.addr,
       mirrors,
@@ -135,7 +161,7 @@ export async function renderTrainerTab(body, appId) {
     const box = body.querySelector("#lt-tr-smart-body");
     if (!box) return;
     const sig = st.smartTracking
-      ? `${st.smartPhase}|${st.smartWarmup}|${st.smartTotal}|${st.smartPruned}|${st.smartInit}|${st.smartLabel}|${st.watched.length}|${st.smartHits.map(h => `${h.addr}:${h.prev_value}:${h.value}:${h.mirrors}:${h.confidence}:${h.changes}`).join(",")}`
+      ? `${st.smartPhase}|${st.smartWarmup}|${st.smartTotal}|${st.smartPruned}|${st.smartTruncated}|${st.smartInit}|${st.smartLabel}|${st.watched.length}|${st.smartHits.map(h => `${h.addr}:${h.prev_value}:${h.value}:${h.mirrors}:${h.confidence}:${h.changes}`).join(",")}`
       : "idle";
     if (!force && box.dataset.sig === sig) return;
     const prevScroll = box.querySelector(".lt-tr-hits")?.scrollTop || 0;
@@ -179,7 +205,10 @@ export async function renderTrainerTab(body, appId) {
         }).join("")}
       </tbody></table></div>`;
     }
-    box.innerHTML = content + (st.smartPhase !== "warmup" ? refineBar : "");
+    const truncWarn = st.smartTruncated
+      ? '<div class="lt-empty lt-empty-sm u-mt8"><span class="lt-warn">⚠ Достигнут лимит 1.2M адресов (слишком частая цифра)</span> — просканирована не вся память. Если адрес не найдётся, начните с ненулевого числа.</div>'
+      : "";
+    box.innerHTML = truncWarn + content + (st.smartPhase !== "warmup" ? refineBar : "");
     const hitsEl = box.querySelector(".lt-tr-hits");
     if (hitsEl && prevScroll) hitsEl.scrollTop = prevScroll;
 
@@ -192,10 +221,12 @@ export async function renderTrainerTab(body, appId) {
       const rv = (refInp?.value || "").trim();
       if (!rv) { toast("Введите новое число из игры", "warn"); return; }
       st.smartRefineVal = rv;
+      refineInFlight = true;
       try {
         const res = await invoke("lt_trainer_smart_track_refine", { pid: st.pid, value: rv });
         st.smartTotal = res.total_candidates ?? st.smartTotal;
         st.smartPruned = res.pruned_noise ?? st.smartPruned;
+        st.smartTruncated = !!res.truncated;
         st.smartHits = res.changed || [];
         if (!st.smartHits.length) {
           toast(`Среди отслеживаемых адресов нет значения ${rv}`, "warn");
@@ -216,8 +247,9 @@ export async function renderTrainerTab(body, appId) {
           st.smartTracking = false;
           st.smartHits = [];
           st.smartRefineVal = "";
+          st.smartTruncated = false;
           await invoke("lt_trainer_smart_track_stop").catch(() => {});
-          toast(`Найдено 100%: ${st.smartLabel} (${h.prev_value} → ${h.value})`, "ok");
+          toast(`Найдено 100%: ${st.smartLabel || "Значение"} (${h.prev_value} → ${h.value})`, "ok");
           draw();
           return;
         }
@@ -226,6 +258,7 @@ export async function renderTrainerTab(body, appId) {
         toast(`Осталось адресов: ${st.smartTotal.toLocaleString()} — измените число ещё раз и уточните`, "info");
         drawSmartBody();
       } catch (err) { toast(errMsg(err), "error"); }
+      finally { refineInFlight = false; }
     }));
     box.querySelectorAll("[data-smart-add-idx]").forEach(b => b.addEventListener("click", async () => {
       const h = st.smartHits[Number(b.dataset.smartAddIdx)];
@@ -448,9 +481,14 @@ export async function renderTrainerTab(body, appId) {
       if (dir) revealInFolder(dir).catch(e => toast(errMsg(e), "error"));
     }));
     body.querySelector("#lt-tr-proc")?.addEventListener("change", async e => {
+      const oldPid = st.pid;
       st.pid = Number(e.target.value) || 0;
       st.hasScan = false; st.hits = []; st.total = 0;
-      st.smartTracking = false; st.smartHits = [];
+      st.smartTracking = false; st.smartHits = []; st.smartTruncated = false;
+      if (oldPid && oldPid !== st.pid) {
+        await invoke("lt_trainer_freeze_clear", { pid: oldPid }).catch(() => {});
+        st.watched = [];
+      }
       await invoke("lt_trainer_smart_track_stop").catch(() => {});
       draw();
     });
@@ -469,18 +507,23 @@ export async function renderTrainerTab(body, appId) {
       st.smartVal = v;
       st.smartRefineVal = "";
       try {
-        const count = await invoke("lt_trainer_smart_track_start", { pid: st.pid, valType: st.smartType, value: v });
+        const res = await invoke("lt_trainer_smart_track_start", { pid: st.pid, valType: st.smartType, value: v });
+        const count = typeof res === "number" ? res : (res?.count || 0);
+        const truncated = typeof res === "object" && !!res?.truncated;
         if (!count) { toast(`Значение ${v} не найдено в памяти`, "warn"); return; }
         st.smartTracking = true;
         st.smartPhase = count > 60000 ? "refine_needed" : "ready";
         st.smartWarmup = 2;
         st.smartTotal = count;
         st.smartPruned = 0;
+        st.smartTruncated = truncated;
         st.smartInit = v;
         st.smartHits = [];
-        toast(count > 60000
-          ? `Найдено ${count.toLocaleString()} адресов — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} и нажмите «Уточнить (=)»`
-          : `Готов (${count.toLocaleString()} чистых адресов) — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} в игре`, "ok");
+        toast(truncated
+          ? `Лимит 1.2M адресов (частая цифра) — лучше начните с ненулевого числа или уточните`
+          : (count > 60000
+            ? `Найдено ${count.toLocaleString()} адресов — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} и нажмите «Уточнить (=)»`
+            : `Готов (${count.toLocaleString()} чистых адресов) — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} в игре`), truncated ? "warn" : "ok");
         draw();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
@@ -664,6 +707,8 @@ export async function renderTrainerTab(body, appId) {
     });
   };
 
+  let pollInFlight = false;
+  let refineInFlight = false;
   draw();
   listen("lt-trainer-hotkey", ev => {
     const p = ev.payload || {};
@@ -671,6 +716,7 @@ export async function renderTrainerTab(body, appId) {
     const hit = st.watched.find(w => (p.slot && w.slot === p.slot) || w.addr === p.addr || (w.mirrors && w.mirrors.includes(p.addr)));
     if (hit) {
       hit.frozen = !!p.active;
+      if (p.stale) toast(`${hit.label}: адрес стал недоступен — заморозка отключена`, "warn");
       if (body.isConnected) draw();
     }
   }).then(fn => { hotkeyUnlisten = fn; }).catch(() => {});
@@ -683,19 +729,23 @@ export async function renderTrainerTab(body, appId) {
     st.total = 0;
     st.smartTracking = false;
     st.smartHits = [];
-    for (const w of st.watched) w.frozen = false;
+    st.smartTruncated = false;
+    st.watched = [];
     info.processes = (info.processes || []).filter(p => p.pid !== deadPid);
     if (info.game_process?.pid === deadPid) info.game_process = null;
     if (st.watchSnap?.pid === deadPid) st.watchSnap = { ...st.watchSnap, running: false, candidates: [] };
     await invoke("lt_trainer_freeze_clear", { pid: deadPid }).catch(() => {});
     await invoke("lt_trainer_smart_track_stop").catch(() => {});
-    toast("Процесс игры завершён — заморозка и наблюдатель остановлены", "warn");
+    toast("Процесс игры завершён — список адресов и заморозка сброшены", "warn");
     if (body.isConnected) draw();
   };
 
   pollTimer = setInterval(async () => {
     if (!body.isConnected || !st.pid) { if (!body.isConnected) stopPoll(); return; }
+    if (pollInFlight || refineInFlight) return;
+    pollInFlight = true;
     const curPid = st.pid;
+    try {
 
     if (st.smartTracking) {
       try {
@@ -708,6 +758,7 @@ export async function renderTrainerTab(body, appId) {
           st.smartWarmup = res.warmup_done || 0;
           st.smartTotal = res.total_candidates ?? st.smartTotal;
           st.smartPruned = res.pruned_noise ?? st.smartPruned;
+          st.smartTruncated = !!res.truncated;
           st.smartHits = res.changed || [];
           const top = st.smartHits[0];
           if (st.smartPhase === "ready" && st.smartHits.length === 1 && top && (top.confidence || 0) >= 95 && (top.mirrors || 1) <= 4) {
@@ -717,14 +768,15 @@ export async function renderTrainerTab(body, appId) {
               hex: top.hex,
               valType: top.val_type || "i32",
               value: top.value,
-              label: st.smartLabel || "Значение",
+              label: st.smartLabel || `Значение ${st.watched.length + 1}`,
               mode: st.smartMode || "no_decrease",
             });
             st.smartTracking = false;
             st.smartHits = [];
             st.smartRefineVal = "";
+            st.smartTruncated = false;
             await invoke("lt_trainer_smart_track_stop").catch(() => {});
-            toast(`Найдено точно (${top.confidence}%): ${st.smartLabel} (${top.prev_value} → ${top.value})`, "ok");
+            toast(`Найдено точно (${top.confidence}%): ${st.smartLabel || "Значение"} (${top.prev_value} → ${top.value})`, "ok");
             draw();
             return;
           }
@@ -783,6 +835,9 @@ export async function renderTrainerTab(body, appId) {
           return;
         }
       }
+    }
+    } finally {
+      pollInFlight = false;
     }
   }, 650);
 }
