@@ -107,7 +107,7 @@ function syncFanButton() {
   if (ic && holder.dataset.tab !== cur.dataset.tab) {
     holder.innerHTML = ic.outerHTML;
     holder.dataset.tab = cur.dataset.tab;
-    fanBtn.setAttribute("aria-label", `Разделы — сейчас «${cur.querySelector(".tab-lbl")?.textContent || ""}»`);
+    fanBtn.setAttribute("aria-label", `Разделы: сейчас «${cur.querySelector(".tab-lbl")?.textContent || ""}»`);
   }
   fanBtn.classList.toggle("has-badge", !!fanMenu.querySelector(".fan-it .tab-badge:not([hidden])"));
 }
@@ -229,7 +229,7 @@ getVersion().then(v => {
   if (!btn || !v) return;
   const short = v.replace(/\+.*$/, "");
   $("#me-version-n").textContent = short;
-  btn.title = `${v}\nСкопировать — пригодится, когда сообщаете об ошибке`;
+  btn.title = `${v}\nСкопировать (пригодится, когда сообщаете об ошибке)`;
   btn.hidden = false;
   btn.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(`Project ${v}`); toast(`Версия ${short} скопирована.`, "success"); }

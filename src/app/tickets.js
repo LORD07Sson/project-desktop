@@ -97,7 +97,7 @@ export async function openTicketsSheet(initialId) {
     sheet.classList.toggle("tk-none", !list.length);
     renderList();
     if (!activeId && list.length) openThread(list[0].id);
-    if (!list.length) threadEl.innerHTML = `<div class="tk-empty">${status === "open" ? "Открытых обращений нет — всё разобрано" : "Закрытых обращений нет"}</div>`;
+    if (!list.length) threadEl.innerHTML = `<div class="tk-empty">${status === "open" ? "Открытых обращений нет, всё разобрано" : "Закрытых обращений нет"}</div>`;
   }
 
   function renderList() {

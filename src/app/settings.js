@@ -241,7 +241,7 @@ async function openSettings() {
           ${NAV.map(([group, items]) => `<div class="st-home-grp">${group}</div><div class="st-tiles">${items.map(([id, label, i, desc]) => `<button type="button" class="st-tile" data-st-go="${id}">${ic(i)}<b>${label}</b><span>${desc}</span></button>`).join("")}</div>`).join("")}
         </div>
         <button type="button" class="st-back" id="st-back">← Все настройки</button>
-        <div class="st-empty" id="st-find-empty" hidden>Ничего не нашлось — попробуйте другое слово.</div>
+        <div class="st-empty" id="st-find-empty" hidden>Ничего не нашлось. Попробуйте другое слово.</div>
 
         <section class="st-sec on" id="st-acc">
           <h3>Аккаунт</h3><p class="st-lead">Кто вы в команде и выход с этого компьютера.</p>
@@ -253,7 +253,7 @@ async function openSettings() {
             </div>
           </div>
           ${state.previewChoices ? `<div class="st-group">
-            ${row(ICONS.perms, "Смотреть как роль", "Примерить права даббера, звукаря, админа или участника — те же вкладки, кнопки и запреты, что у них. До закрытия программы", `<select id="s-acc-preview" aria-label="Смотреть как">${previewOptionsHtml()}</select>`, "предпросмотр роль даббер звукарь тест права смотреть как")}
+            ${row(ICONS.perms, "Смотреть как роль", "Примерить права даббера, звукаря, админа или участника: те же вкладки, кнопки и запреты, что у них. Действует до закрытия программы", `<select id="s-acc-preview" aria-label="Смотреть как">${previewOptionsHtml()}</select>`, "предпросмотр роль даббер звукарь тест права смотреть как")}
           </div>` : ""}
           <div class="st-group" id="st-acc-devices-group" data-st-find="устройства сессии вход компьютеры токены завершить">
             <div class="st-group-h st-sess-h">
@@ -265,7 +265,7 @@ async function openSettings() {
             </div>
           </div>
           <div class="st-group">
-            ${row(ICONS.power, "Выйти из аккаунта", "На этом компьютере — для входа понадобится новый код из бота", `<button type="button" class="btn danger" id="s-acc-logout">Выйти</button>`, "logout выход")}
+            ${row(ICONS.power, "Выйти из аккаунта", "На этом компьютере. Для входа понадобится новый код из бота", `<button type="button" class="btn danger" id="s-acc-logout">Выйти</button>`, "logout выход")}
           </div>
         </section>
 
@@ -278,7 +278,7 @@ async function openSettings() {
                 <span class="st-pal-prev" style="--p0:${a.sw[0]};--p1:${a.sw[1]};--p2:${a.sw[2]};--p3:${a.sw[3]}"><i></i><i></i><i></i><i></i></span>
                 <b>${a.label}</b></button>`).join("")}
             </div>
-            ${row(ICONS.look, "Цвета баннера", "Баннер сверху красит приложение своими цветами — полностью, пополам с цветовой темой или не красит", seg("data-st-mix", Object.entries(ATMOS_MIX), atmosMix()), "баннер атмосфера цвет смешать 50")}
+            ${row(ICONS.look, "Цвета баннера", "Баннер сверху красит приложение своими цветами: полностью, пополам с цветовой темой или не красит", seg("data-st-mix", Object.entries(ATMOS_MIX), atmosMix()), "баннер атмосфера цвет смешать 50")}
           </div>
           <div class="st-group" data-st-find="тема тёмная светлая огонь золото свечение фон">
             <div class="st-group-h">Фон</div>
@@ -307,10 +307,10 @@ async function openSettings() {
         </section>
 
         <section class="st-sec" id="st-notif">
-          <h3>Уведомления</h3><p class="st-lead">Всплывашки Windows — когда окно свёрнуто, в трее или за другими окнами. Колокольчик в шапке собирает всё в любом случае.</p>
+          <h3>Уведомления</h3><p class="st-lead">Всплывашки Windows приходят, когда окно свёрнуто, в трее или за другими окнами. Колокольчик в шапке собирает всё в любом случае.</p>
           <div class="st-group">
             ${row(ICONS.bell, "Уведомления на рабочий стол", "Общий выключатель", sw("s-desktop-notify", desktopNotifyEnabled()), "windows всплывашки")}
-            ${row(ICONS.bell, "Пробное уведомление", "Отправить всплывашку прямо сейчас — проверить, что Windows их показывает", `<button type="button" class="btn" id="s-notify-test">Отправить</button>`, "проверить тест уведомление всплывашка windows фокусировка")}
+            ${row(ICONS.bell, "Пробное уведомление", "Отправить всплывашку прямо сейчас, чтобы проверить, показывает ли их Windows", `<button type="button" class="btn" id="s-notify-test">Отправить</button>`, "проверить тест уведомление всплывашка windows фокусировка")}
           </div>
           <div class="st-group" id="st-kinds">
             <div class="st-group-h">Что показывать</div>
@@ -318,7 +318,7 @@ async function openSettings() {
           </div>
           <div class="st-group">
             ${row(ICONS.moon, "Тихие часы", "В это время всплывашки не показываются", `<div class="st-quiet"><input type="time" id="s-quiet-from" value="${esc(quiet.from)}"><span>—</span><input type="time" id="s-quiet-to" value="${esc(quiet.to)}">${sw("s-quiet-on", quiet.on)}</div>`, "ночь не беспокоить")}
-            ${row(ICONS.pause, "Пауза — отпуск или болезнь", "Бот не напоминает о сроках и не пишет о просрочке", `<button type="button" class="btn" id="s-pause">Настроить</button>`, "отпуск пауза бот")}
+            ${row(ICONS.pause, "Пауза (отпуск или болезнь)", "Бот не напоминает о сроках и не пишет о просрочке", `<button type="button" class="btn" id="s-pause">Настроить</button>`, "отпуск пауза бот")}
           </div>
         </section>
 
@@ -352,10 +352,10 @@ async function openSettings() {
             ${row(ICONS.update, "Источник обновлений", `<span id="s-upd-source-hint">${esc(UPDATE_SOURCE_HINT[updateSource] || UPDATE_SOURCE_HINT.auto)}</span>`,
               `<select id="s-upd-source" aria-label="Источник обновлений">${Object.entries(UPDATE_SOURCES).map(([k, v]) => `<option value="${k}"${k === updateSource ? " selected" : ""}>${v}</option>`).join("")}</select>`,
               "github сервер источник россия vpn зеркало")}
-            ${row(ICONS.update, "Копии программы", "Старые копии рядом (портативная папка, распакованный архив, прежняя установка) мешают обновлениям — найдите и уберите их", `<button class="btn" id="s-installs">Найти копии</button>`, "копии старые папка портативная удалить переустановить")}
-            ${row(ICONS.update, "Переустановить начисто", "Программа не обновляется или папку переносили вручную — скачать установщик и поставить в обычное место. Настройки и вход сохранятся", `<button class="btn" id="s-reinstall">Переустановить</button>`, "переустановить починить зависло установка")}
+            ${row(ICONS.update, "Копии программы", "Старые копии рядом (портативная папка, распакованный архив, прежняя установка) мешают обновлениям. Найдите и уберите их", `<button class="btn" id="s-installs">Найти копии</button>`, "копии старые папка портативная удалить переустановить")}
+            ${row(ICONS.update, "Переустановить начисто", "Если программа не обновляется или папку переносили вручную, скачайте установщик и поставьте в обычное место. Настройки и вход сохранятся", `<button class="btn" id="s-reinstall">Переустановить</button>`, "переустановить починить зависло установка")}
             <div id="s-alpha-block" hidden>
-              <div class="alpha-warn">Альфа-сборки собираются на каждый коммит в main и не являются стабильными релизами — автоматического отката нет.</div>
+              <div class="alpha-warn">Альфа-сборки выходят на каждый коммит в main и не считаются стабильными релизами. Автоматического отката нет.</div>
               <div class="st-commits">
                 <div><span>Текущий коммит</span><code id="s-commit-current">—</code></div>
                 <div><span>Последний коммит</span><code id="s-commit-latest">—</code></div>
@@ -365,14 +365,14 @@ async function openSettings() {
         </section>
 
         <section class="st-sec" id="st-learn">
-          <h3>Обучение</h3><p class="st-lead">Уроки по каждому разделу — любой можно пройти снова.</p>
+          <h3>Обучение</h3><p class="st-lead">Уроки по каждому разделу, любой можно пройти снова.</p>
           <div class="st-learn-top">
             <div class="st-learn-prog"><b id="st-learn-count"></b><span>уроков пройдено</span><i><em id="st-learn-bar"></em></i></div>
             <button class="btn primary" id="s-learn-intro">Пройти знакомство</button>
           </div>
           <div class="st-learn-grid" id="st-learn-grid"></div>
           <div class="st-group">
-            ${row(ICONS.hint, "Подсказки «Впервые в разделе?»", "При первом входе в раздел предложить его разбор — показать или пропустить", sw("s-learn-hints", tourHintsEnabled()), "обучение подсказки")}
+            ${row(ICONS.hint, "Подсказки «Впервые в разделе?»", "При первом входе в раздел предложить его разбор: показать или пропустить", sw("s-learn-hints", tourHintsEnabled()), "обучение подсказки")}
             ${row(ICONS.update, "Начать обучение с нуля", "Снова покажет приветствие и все подсказки", `<button type="button" class="btn" id="s-learn-reset">Сбросить</button>`, "обучение сброс приветствие")}
           </div>
         </section>
@@ -382,7 +382,7 @@ async function openSettings() {
           <div id="st-av-root"></div>
         </section>
         <section class="st-sec" id="st-diag">
-          <h3>Диагностика</h3><p class="st-lead">Если что-то сломалось — отсюда проще всего рассказать, что именно.</p>
+          <h3>Диагностика</h3><p class="st-lead">Если что-то сломалось, отсюда проще всего рассказать, что именно.</p>
           <div class="st-group">
             ${row(ICONS.server, "Сервер команды", "Связь с сервером и время ответа", `<span class="st-ping" id="s-ping">проверяю…</span><button type="button" class="btn" id="s-ping-again">Проверить</button>`, "сеть сервер соединение")}
             ${row(ICONS.logs, "Файловые логи приложения", "Обновления, сборка у себя, скачивание файлов", `<button class="btn" id="s-open-logs">Открыть логи</button>`, "логи")}
@@ -390,15 +390,15 @@ async function openSettings() {
             ${row(ICONS.server, "Проверить компьютер", "ffmpeg, связь с сервером, уведомления, место", `<button type="button" class="btn" id="s-selfcheck">Проверить</button>`, "диагностика проверка ffmpeg микрофон")}
             <div class="st-selfcheck" id="s-selfcheck-out" hidden></div>
             ${row(ICONS.logs, "Кеш дорожек", "Прослушанные дорожки хранятся здесь: открываются сразу и без связи с сервером", `<span class="st-ping" id="s-cache-info"></span><button type="button" class="btn" id="s-cache-clear">Очистить</button>`, "кеш звук оффлайн")}
-            ${row(ICONS.backdrop, "Апскейл картинок", "Нейросеть и её модели (кнопка «✨ Апскейл» в тайтле). Удалить можно — при следующем апскейле скачаются снова; свои модели останутся", `<span class="st-ping" id="s-up-info"></span><button type="button" class="btn" id="s-up-clear">Удалить</button>`, "апскейл нейросеть модели место кеш")}
-            ${row(ICONS.copy, "Отчёт для разработчика", "Версия, система, канал, связь с сервером — одним текстом в буфер обмена", `<button class="btn" id="s-copy-report">Скопировать</button>`, "баг ошибка")}
+            ${row(ICONS.backdrop, "Апскейл картинок", "Нейросеть и её модели (кнопка «✨ Апскейл» в тайтле). Можно удалить: при следующем апскейле они скачаются снова, а свои модели останутся", `<span class="st-ping" id="s-up-info"></span><button type="button" class="btn" id="s-up-clear">Удалить</button>`, "апскейл нейросеть модели место кеш")}
+            ${row(ICONS.copy, "Отчёт для разработчика", "Версия, система, канал и связь с сервером одним текстом в буфер обмена", `<button class="btn" id="s-copy-report">Скопировать</button>`, "баг ошибка")}
           </div>
         </section>
 
         ${state.isDeveloper ? `
         <section class="st-sec" id="st-mcp">
           <h3>Доступ для ИИ (MCP)</h3>
-          <p class="st-lead">Позволяет ИИ-агенту (Claude Code) смотреть на это окно: делать скриншоты, видеть кнопки и поля, кликать и вводить текст — вместо догадок по коду.</p>
+          <p class="st-lead">Позволяет ИИ-агенту (Claude Code) смотреть на это окно: делать скриншоты, видеть кнопки и поля, кликать и вводить текст вместо догадок по коду.</p>
           <div class="st-group">
             ${row(ICONS.dev, "Отладочный порт", "Открывается только на этом компьютере (127.0.0.1) и только пока включено. Вступает в силу после перезапуска.", `<span class="st-ping" id="s-mcp-state">…</span>${sw("s-mcp-enable", false)}`, "mcp ии агент claude отладка порт cdp")}
             <div class="st-row" id="s-mcp-restart-row" hidden>${ic(ICONS.update)}<div class="st-text"><b>Нужен перезапуск</b><span>Изменение применится после перезапуска программы.</span></div><button type="button" class="btn primary" id="s-mcp-restart">Перезапустить</button></div>
@@ -526,18 +526,18 @@ async function openSettings() {
   overlay.querySelector("#s-telemetry").addEventListener("change", async e => {
     const box = e.currentTarget, want = box.checked;
     box.disabled = true;
-    try { await setTracking(want); toast(want ? "Статистика для карты работы включена." : "Статистика выключена — ничего не собирается.", "info"); }
+    try { await setTracking(want); toast(want ? "Статистика для карты работы включена." : "Статистика выключена, ничего не собирается.", "info"); }
     catch (err) { box.checked = !want; toast(`Не удалось сохранить выбор: ${err.message}`, "error"); }
     finally { box.disabled = false; }
   });
   overlay.querySelector("#s-telemetry-forget").addEventListener("click", async e => {
     const btn = e.currentTarget;
-    if (!await askConfirm("Удалить всю собранную о вас статистику? Экраны, нажатия, ошибки и замеры связи сотрутся с сервера насовсем — вернуть их будет нельзя. Сбор при этом останется как есть.")) return;
+    if (!await askConfirm("Удалить всю собранную о вас статистику? Экраны, нажатия, ошибки и замеры связи сотрутся с сервера насовсем, вернуть их будет нельзя. Сбор при этом останется как есть.")) return;
     btn.disabled = true;
     try {
       const r = await setTracking(trackingOn(), true);
       const n = r && Number(r.removed);
-      toast(n ? `Статистика удалена: ${n} ${plural(n, "запись", "записи", "записей")}.` : "Статистика удалена — о вас ничего не хранится.", "success");
+      toast(n ? `Статистика удалена: ${n} ${plural(n, "запись", "записи", "записей")}.` : "Статистика удалена, о вас ничего не хранится.", "success");
     }
     catch (err) { toast(`Не удалось удалить: ${err.message}`, "error"); }
     finally { btn.disabled = false; }
@@ -646,7 +646,7 @@ async function openSettings() {
         if (btn) btn.textContent = "Установить обновление";
       } else {
         latestEl.textContent = "нет новее";
-        latestEl.title = "check_for_update вернул null — Velopack считает текущую версию актуальной для этого канала.";
+        latestEl.title = "check_for_update вернул null: Velopack считает текущую версию актуальной для этого канала.";
       }
     } catch (e) {
       latestEl.textContent = "?";
@@ -975,7 +975,7 @@ async function openSettings() {
   overlay.querySelector("#s-desktop-notify").addEventListener("change", syncKinds);
   overlay.querySelector("#s-notify-test").addEventListener("click", () => {
     sendNotification({ title: "Project", body: "Так выглядят уведомления программы" });
-    toast("Отправлено. Если всплывашки нет — проверьте уведомления Windows и режим «Не беспокоить».", "info");
+    toast("Отправлено. Если всплывашки нет, проверьте уведомления Windows и режим «Не беспокоить».", "info");
   });
   syncKinds();
   const saveQuiet = () => setQuietHours({
@@ -1037,7 +1037,7 @@ async function openSettings() {
     ];
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
-      toast("Отчёт скопирован — вставьте его в сообщение разработчику.");
+      toast("Отчёт скопирован. Вставьте его в сообщение разработчику.");
     } catch (e) {
       toast(`Не удалось скопировать: ${e.message}`, "error");
     }
@@ -1048,15 +1048,15 @@ $("#open-settings").addEventListener("click", openSettings);
 
 const UPDATE_SOURCES = { auto: "Авто", github: "GitHub", server: "Сервер" };
 const UPDATE_SOURCE_HINT = {
-  auto: "Сначала GitHub, а если он не открывается — сервер",
+  auto: "Сначала GitHub, а если он не открывается, то сервер",
   github: "Только GitHub",
-  server: "Только сервер — если GitHub у вас не открывается",
+  server: "Только сервер, если GitHub у вас не открывается",
 };
 const SOURCE_LABEL = { github: "GitHub", server: "сервер" };
 
 export async function openInstallsSheet() {
   const overlay = openSheet(`<h2>Копии программы</h2>
-    <p class="inst-lead">Ищу Project Desktop на этом компьютере — в обычном месте, в папках пользователя и на дисках…</p>
+    <p class="inst-lead">Ищу Project Desktop на этом компьютере: в обычном месте, в папках пользователя и на дисках…</p>
     <div class="inst-list"><div class="skeleton-row"></div></div>
     <div class="sheet-actions"><button class="btn ghost" data-inst-reinstall>Переустановить начисто</button><button class="btn" data-close>Закрыть</button></div>`, "wide");
   overlay.querySelector("[data-close]").addEventListener("click", () => dismissSheet(overlay));
@@ -1070,10 +1070,10 @@ export async function openInstallsSheet() {
     const others = list.filter(it => !it.current);
     const current = list.find(it => it.current);
     overlay.querySelector(".inst-lead").textContent = others.length
-      ? `Найдено копий: ${list.length}. Запущена отмеченная; остальные — лишние: из-за них открывают не ту программу, а ярлык ведёт на старую.`
+      ? `Найдено копий: ${list.length}. Запущена отмеченная, остальные лишние: из-за них открывают не ту программу, а ярлык ведёт на старую.`
       : current && !current.standard
-        ? "Других копий нет, но эта лежит не в обычном месте (папку переносили или это портативная копия) — такая хуже обновляется. «Переустановить начисто» поставит программу как положено."
-        : "Других копий нет — всё в порядке.";
+        ? "Других копий нет, но эта лежит не в обычном месте (папку переносили или это портативная копия), такая хуже обновляется. «Переустановить начисто» поставит программу как положено."
+        : "Других копий нет, всё в порядке.";
     overlay.querySelector(".inst-list").innerHTML = list.map(it => `
       <div class="inst-row${it.current ? " cur" : ""}">
         <div class="inst-main">
@@ -1082,10 +1082,10 @@ export async function openInstallsSheet() {
           <em>${it.current ? "запущена сейчас" : ""}${it.standard ? `${it.current ? " · " : ""}обычная установка` : it.portable ? `${it.current ? " · " : ""}портативная папка` : `${it.current ? " · " : ""}папка перенесена вручную`}</em>
         </div>
         ${it.current ? `<span class="inst-tag">эта</span>` : `<button class="btn ghost danger" data-inst-remove="${esc(it.path)}">Удалить</button>`}
-      </div>`).join("") || `<div class="inst-note">Не нашлось ни одной копии — похоже, программа запущена из папки разработки.</div>`;
+      </div>`).join("") || `<div class="inst-note">Не нашлось ни одной копии. Похоже, программа запущена из папки разработки.</div>`;
     overlay.querySelectorAll("[data-inst-remove]").forEach(btn => btn.addEventListener("click", async () => {
       const path = btn.dataset.instRemove;
-      if (!await askConfirm(`Удалить копию программы?\n\n${path}\n\nПапка удалится вместе с ярлыками, которые на неё ведут. Ваши настройки и вход общие для всех копий — они останутся.`, { yes: "Удалить" })) return;
+      if (!await askConfirm(`Удалить копию программы?\n\n${path}\n\nПапка удалится вместе с ярлыками, которые на неё ведут. Ваши настройки и вход общие для всех копий, они останутся.`, { yes: "Удалить" })) return;
       btn.disabled = true; btn.textContent = "Удаляю…";
       try {
         const shortcuts = await invoke("remove_install", { path });
@@ -1098,7 +1098,7 @@ export async function openInstallsSheet() {
 }
 
 export async function reinstallApp() {
-  if (!await askConfirm("Переустановить программу начисто?\n\nСкачаю установщик (GitHub или сервер — как выбрано в «Источник обновлений»), программа закроется, установится в обычное место и откроется сама. Настройки и вход сохранятся.", { yes: "Переустановить" })) return;
+  if (!await askConfirm("Переустановить программу начисто?\n\nСкачаю установщик (GitHub или сервер, как выбрано в «Источник обновлений»), программа закроется, установится в обычное место и откроется сама. Настройки и вход сохранятся.", { yes: "Переустановить" })) return;
   const overlay = openSheet(`<h2>Переустановка…</h2>
     <div class="update-progress-track"><div class="update-progress-fill" id="rei-fill"></div></div>
     <div id="rei-status" style="color:var(--ink-soft); font-size:12.5px;">Скачиваю установщик…</div>`);
@@ -1109,7 +1109,7 @@ export async function reinstallApp() {
   const unProgress = await listen("update-progress", e => {
     const pct = Math.max(0, Math.min(100, e.payload));
     fill.style.width = pct + "%";
-    status.textContent = pct < 100 ? `Скачано ${pct}%${from ? ` · ${from}` : ""}` : "Запускаю установщик — программа закроется и откроется снова…";
+    status.textContent = pct < 100 ? `Скачано ${pct}%${from ? ` · ${from}` : ""}` : "Запускаю установщик. Программа закроется и откроется снова…";
   });
   try {
     await invoke("reinstall_app");
@@ -1214,7 +1214,7 @@ function confirmUpdateSheet(update) {
 let updateInstalling = false;
 
 export async function installUpdate() {
-  if (updateInstalling) { toast("Обновление уже скачивается — подождите.", "error"); return; }
+  if (updateInstalling) { toast("Обновление уже скачивается, подождите.", "error"); return; }
   updateInstalling = true;
   const overlay = openSheet(`
     <h2>Устанавливаю обновление…</h2>

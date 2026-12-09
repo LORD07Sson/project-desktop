@@ -87,7 +87,7 @@ function wireBannerAdjust(el, img) {
   };
   btn.addEventListener("click", e => {
     e.stopPropagation();
-    if (spare() < 2) { toast("Картинка целиком помещается в шапку — двигать нечего."); return; }
+    if (spare() < 2) { toast("Картинка целиком помещается в шапку, двигать нечего."); return; }
     const was = bannerPos(el);
     let pos = was;
     const set = v => { pos = Math.min(100, Math.max(0, v)); el.style.backgroundPosition = `50% ${pos}%`; };
@@ -174,7 +174,7 @@ function tenureProgressHtml(days) {
     <div class="tenure">
       <div class="tenure-lbl">
         <span class="tl-main"><b style="color:${color};">${esc(title)}</b> · ${days} ${pluralDays(days)} в команде</span>
-        ${next ? `<span>${left} ${pluralDays(left)} до «${esc(next.label)}»</span>` : `<span>высший ранг</span>`}
+        ${next ? `<span>${left} ${pluralDays(left)} до ранга «${esc(next.label)}»</span>` : `<span>высший ранг</span>`}
       </div>
       <div class="tenure-track">
         <i style="width:${pct}%; background:${color};"></i>
@@ -763,7 +763,7 @@ function myWorkHtml(me, other = false) {
         <span class="id">${esc(r.public_id)}</span>
         <span class="st" style="--c:var(${c});">${esc(r.status_label || label(r.status))}</span>
         <span class="dl${late ? " late" : ""}">${r.deadline ? `${late ? "просрочено · " : "до "}${esc(r.deadline.slice(8, 10))}.${esc(r.deadline.slice(5, 7))}` : "без срока"}</span>
-        ${other && me.telegram_id && can("reports.manage") && r.deadline && late ? `<span class="pf-pd" role="button" tabindex="0" data-pd-report="${esc(r.public_id)}" title="Только у этого человека — общий срок отчёта не меняется">снять просрочку</span>` : ""}
+        ${other && me.telegram_id && can("reports.manage") && r.deadline && late ? `<span class="pf-pd" role="button" tabindex="0" data-pd-report="${esc(r.public_id)}" title="Только у этого человека, общий срок отчёта не меняется">снять просрочку</span>` : ""}
       </button>`;
   }).join("");
   const roles = (me.role_breakdown || []).map(rb => `<span class="pf-role">${esc(rb.role)} <b>${rb.pct}%</b></span>`).join("");
@@ -773,7 +773,7 @@ function myWorkHtml(me, other = false) {
       <div class="pf-bar">${bar}</div>
       <div class="pf-legend">${legend}</div>
       <div class="pf-reps${other && can("reports.manage") ? " pd" : ""}">${rows}</div>
-      ${!other && reports.length > 6 ? `<div class="pf-quiet">и ещё ${reports.length - 6} — во вкладке «Список»</div>` : ""}
+      ${!other && reports.length > 6 ? `<div class="pf-quiet">и ещё ${reports.length - 6}, смотрите во вкладке «Список»</div>` : ""}
       ${roles ? `<div class="pf-roles"><span class="l">Роли в пайплайне</span>${roles}</div>` : ""}
     </section>`;
 }
@@ -786,7 +786,7 @@ function prepHtml(me) {
     return `
       <section class="pf-card pf-prep">
         <div class="pf-card-head"><h3 class="pf-h-ic">${iconHtml("edit")}Вклад росписи</h3></div>
-        <div class="pf-quiet">Пока пусто. Выложите субтитры или равки к серии или настройте пайплайн — это засчитается сюда, а дабберы увидят в уведомлении, кто подготовил серию.</div>
+        <div class="pf-quiet">Пока пусто. Выложите субтитры или равки к серии или настройте пайплайн: это засчитается сюда, а дабберы увидят в уведомлении, кто подготовил серию.</div>
       </section>`;
   }
   const tile = (v, l) => `<div class="pf-prep-t"><b>${v}</b><span>${l}</span></div>`;
@@ -876,7 +876,7 @@ async function fillRecentActivity(root, base = "/me") {
   try { d = await apiGet(`${base}/activity`); } catch (_) { d = null; }
   if (!box.isConnected) return;
   const evs = ((d && d.events) || []).slice(0, 6);
-  if (!evs.length) { box.innerHTML = `<div class="pf-quiet">пока тихо — действия по отчётам появятся здесь</div>`; return; }
+  if (!evs.length) { box.innerHTML = `<div class="pf-quiet">Пока тихо. Действия по отчётам появятся здесь</div>`; return; }
   box.classList.add("pff-tl");
   box.innerHTML = evs.map((ev, i) => {
     const kind = actKind(ev.action);
@@ -903,7 +903,7 @@ async function suggestGoal(root) {
     const avg = Math.max(1, Math.round(done.reduce((a, b) => a + b, 0) / done.length));
     if (!el.isConnected) return avg;
     el.hidden = false;
-    el.textContent = `Темп команды за месяц — ${avg} ${avg % 10 === 1 && avg % 100 !== 11 ? "серия" : avg % 10 >= 2 && avg % 10 <= 4 && (avg % 100 < 12 || avg % 100 > 14) ? "серии" : "серий"} на человека.`;
+    el.textContent = `Темп команды за месяц: ${avg} ${avg % 10 === 1 && avg % 100 !== 11 ? "серия" : avg % 10 >= 2 && avg % 10 <= 4 && (avg % 100 < 12 || avg % 100 > 14) ? "серии" : "серий"} на человека.`;
     return avg;
   } catch (_) {
     return null;
@@ -920,7 +920,7 @@ function notifyGoalReachedIfNeeded(me, goalSet, goalOver, goalDone) {
   } catch (_) { return; }
   sendNotification({
     title: "Project",
-    body: `Цель месяца выполнена — ${goalDone} из ${me.monthly_goal} отчётов закрыто. 🎯`,
+    body: `Цель месяца выполнена: закрыто ${goalDone} из ${me.monthly_goal} отчётов. 🎯`,
   });
 }
 

@@ -19,7 +19,7 @@ export function openUpscale(d) {
       <div class="up-row"><b>Что увеличить</b>${seg("data-up-src", sources, pick.src)}</div>
       <div class="up-row"><b>Нейросеть</b><div class="up-models" data-up-models></div></div>
       <div class="up-row"><b>Размер <em class="up-dims" data-up-dims></em></b>${seg("data-up-size", SIZES, pick.size)}</div>
-      <div class="up-stage" data-up-stage><div class="up-hint">Нейросеть дорисует детали и уберёт мыло и квадратики сжатия. Работает на видеокарте. При первом запуске скачается движок и выбранная модель — один раз: аниме ≈11 МБ, резкая ≈35 МБ.</div></div>
+      <div class="up-stage" data-up-stage><div class="up-hint">Нейросеть дорисует детали и уберёт мыло и квадратики сжатия. Работает на видеокарте. При первом запуске скачается движок и выбранная модель, один раз: аниме ≈11 МБ, резкая ≈35 МБ.</div></div>
       <div class="up-prog" data-up-prog hidden><i></i><span></span></div>
       <div class="up-acts">
         <span class="up-tip">Свою картинку можно вставить: Ctrl+V</span>

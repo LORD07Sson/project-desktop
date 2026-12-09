@@ -222,7 +222,7 @@ pub fn unity_state(root: &Path) -> (bool, usize, usize) {
     if let Ok(text) = fs::read_to_string(unity_tl_file(root)) {
         for line in text.lines() {
             let t = line.trim();
-            if t.is_empty() || t.starts_with("//") {
+            if t.is_empty() || t.starts_with("//") || t.starts_with("r:\"") || t.starts_with("sr:\"") {
                 continue;
             }
             if let Some((k, v)) = t.split_once('=') {
@@ -238,7 +238,7 @@ pub fn unity_state(root: &Path) -> (bool, usize, usize) {
 pub fn unity_set(root: &Path, enable: bool) -> Result<(), String> {
     let cfg_path = root.join("doorstop_config.ini");
     if !cfg_path.is_file() {
-        return Err("Переводчик Unity ещё не установлен — нажмите «Перевести»".into());
+        return Err("Переводчик Unity ещё не установлен, нажмите «Перевести»".into());
     }
     let text = fs::read_to_string(&cfg_path).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -454,7 +454,7 @@ pub fn unity_read_translations(root: &Path) -> Vec<(String, String)> {
     };
     for line in text.lines() {
         let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with("//") {
+        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("r:\"") || trimmed.starts_with("sr:\"") {
             continue;
         }
         if let Some((k, v)) = line.split_once('=') {
@@ -553,13 +553,13 @@ pub async fn unity_install_and_sync(
     if let Ok(text) = fs::read_to_string(&tl_path) {
         for line in text.lines() {
             let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with("//") {
+            if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("r:\"") || trimmed.starts_with("sr:\"") {
                 out.push(line.to_string());
                 continue;
             }
             if let Some((k, v)) = line.split_once('=') {
                 seen_keys.insert(k.to_string());
-                let polished = polish(k, v);
+                let polished = polish(k, v).replace('\r', "").replace('\n', "\\n");
                 if !polished.trim().is_empty() && polished.trim() != k.trim() {
                     count += 1;
                     if !k.contains("\\n") && k.len() <= 300 {
@@ -575,7 +575,8 @@ pub async fn unity_install_and_sync(
     for (k, v) in seed_pairs {
         if !k.is_empty() && !v.is_empty() && !k.contains('\n') && !k.contains('=') && !seen_keys.contains(k) {
             seen_keys.insert(k.clone());
-            out.push(format!("{k}={v}"));
+            let clean_v = v.replace('\r', "").replace('\n', "\\n");
+            out.push(format!("{k}={clean_v}"));
             count += 1;
         }
     }
@@ -611,7 +612,7 @@ pub fn unreal_set(paks_dir: &Path, enable: bool) -> Result<(), String> {
         if off.is_file() {
             return fs::rename(&off, &active).map_err(|e| e.to_string());
         }
-        return Err("Патч перевода Unreal ещё не создан — нажмите «Перевести»".into());
+        return Err("Патч перевода Unreal ещё не создан, нажмите «Перевести»".into());
     } else {
         if active.is_file() {
             let _ = fs::remove_file(&off);
@@ -882,7 +883,13 @@ fn read_pak_locres(pak_path: &Path, out: &mut Vec<LocresFile>) -> Result<(), Str
             let mut out_bytes = Vec::with_capacity(uncomp_size as usize);
             for (bs, be) in &blocks {
                 let start = if version >= 7 { offset + bs } else { *bs };
-                let clen = (be - bs) as usize;
+                let Some(raw_len) = be.checked_sub(*bs) else {
+                    return Err("Повреждённый сжатый блок в .pak".into());
+                };
+                if raw_len > 64 * 1024 * 1024 {
+                    return Err("Слишком большой сжатый блок в .pak".into());
+                }
+                let clen = raw_len as usize;
                 f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
                 let mut cbuf = vec![0u8; clen];
                 f.read_exact(&mut cbuf).map_err(|e| e.to_string())?;

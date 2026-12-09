@@ -23,7 +23,7 @@ export function paintMonitorBadge() {
 function monitorsHtml() {
   const cats = CATEGORIES.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
   return `
-    <div class="ny-src-head"><div><b>Слежение</b><span>Программа сама проверяет запросы и загрузчиков и сообщает о новых раздачах — и в фоне, если окно закрыто в трей (но не завершена).</span></div>
+    <div class="ny-src-head"><div><b>Слежение</b><span>Программа сама проверяет запросы и загрузчиков и сообщает о новых раздачах, в том числе в фоне, если окно свёрнуто в трей.</span></div>
       <div><button type="button" class="btn" data-mon-check>${monitorsBusy ? "Проверяю…" : "Проверить сейчас"}</button><button type="button" class="ny-ib wide" data-close-panel title="Закрыть" aria-label="Закрыть">${ICONS.close}</button></div></div>
     <div class="ny-mon-every"><label>Проверять раз в <select id="ny-mon-every">${MON_CHOICES.map(([v, l]) => `<option value="${v}"${v === prefs.monEvery ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
     <div class="ny-mons">${prefs.monitors.length ? prefs.monitors.map(m => `
@@ -44,7 +44,7 @@ function monitorsHtml() {
       <select id="ny-mon-res"><option value="">любое качество</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="2160p">2160p</option></select>
       <label><input type="checkbox" id="ny-mon-nohevc"> не HEVC</label>
       <label><input type="checkbox" id="ny-mon-auto"> сразу в торрент-клиент</label>
-      <span class="ny-hint">С правилом уведомление приходит только о подходящих раздачах, по одной лучшей на серию — без дублей разных кодеков.</span></div>`;
+      <span class="ny-hint">С правилом уведомление приходит только о подходящих раздачах, по одной лучшей на серию, без дублей разных кодеков.</span></div>`;
 }
 
 export function paintMonitors() {

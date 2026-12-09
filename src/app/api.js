@@ -126,7 +126,7 @@ export async function api(method, path, body) {
     }
   } catch (e) {
     const failure = e.name === "AbortError"
-      ? new Error("Сервер не отвечает — проверьте соединение и попробуйте снова.")
+      ? new Error("Сервер не отвечает. Проверьте соединение и попробуйте снова.")
       : new Error(`Нет связи с сервером: ${e.message}`);
     failure.network = true;
     reportApiFail(method, path, 0, failure.message);
@@ -148,7 +148,7 @@ export async function api(method, path, body) {
   const text = await resp.text();
   const data = text ? stripStatusEmoji(JSON.parse(text)) : {};
   if (path === "/whoami" && data.update_required) {
-    document.dispatchEvent(new CustomEvent("project:update-required", { detail: { message: `Эта версия устарела — нужна ${data.min_version} или новее.` } }));
+    document.dispatchEvent(new CustomEvent("project:update-required", { detail: { message: `Эта версия устарела, нужна ${data.min_version} или новее.` } }));
   }
   return data;
 }
@@ -177,7 +177,7 @@ export async function apiBlob(path, onProgress) {
   const controller = new AbortController();
   let timer = setTimeout(() => controller.abort(), BLOB_START_MS); // DevSkim: ignore DS172411
   const arm = ms => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), ms); }; // DevSkim: ignore DS172411
-  const stalled = "Сервер перестал отвечать — проверьте соединение и попробуйте снова.";
+  const stalled = "Сервер перестал отвечать. Проверьте соединение и попробуйте снова.";
   netStart();
   try {
     let resp;
@@ -251,7 +251,7 @@ function xhrRequest(url, body, { contentType, onProgress } = {}) {
     if (contentType) xhr.setRequestHeader("Content-Type", contentType);
     if (onProgress) xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded); };
     xhr.onerror = () => {
-      const err = new Error("Нет связи с сервером — отправка оборвалась.");
+      const err = new Error("Нет связи с сервером, отправка оборвалась.");
       err.status = 0;
       reject(err);
     };

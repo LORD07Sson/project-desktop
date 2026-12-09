@@ -36,10 +36,10 @@ export function openPauseDialog(p, onChange) {
   const max = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
   const overlay = openSheet(`
     <h2>Пауза уведомлений${self ? "" : ` — ${esc(p.name)}`}</h2>
-    <p class="tn-hint">Пока пауза стоит, бот не напоминает о сроках и не пишет о просрочке. Личные напоминания не пропадают — придут в первый день после паузы. То же, что /pause в боте.</p>
+    <p class="tn-hint">Пока пауза стоит, бот не напоминает о сроках и не пишет о просрочке. Личные напоминания не пропадают, они придут в первый день после паузы. То же, что /pause в боте.</p>
     <div class="pp-pause-form">
       <label>До какого дня (включительно)<input type="date" id="pp-until" min="${min}" max="${max}" value="${esc(p.paused_until || "")}"></label>
-      <label>Пометка — необязательно<input type="text" id="pp-note" maxlength="100" placeholder="отпуск, экзамены…" value="${esc(p.pause_note || "")}"></label>
+      <label>Пометка (необязательно)<input type="text" id="pp-note" maxlength="100" placeholder="отпуск, экзамены…" value="${esc(p.pause_note || "")}"></label>
       <div class="chip-row" style="padding:0;">
         ${[3, 7, 14, 30].map(n => `<button type="button" class="qchip" data-pp-days="${n}">${n} ${plural(n, "день", "дня", "дней")}</button>`).join("")}
       </div>
@@ -61,7 +61,7 @@ export function openPauseDialog(p, onChange) {
     try {
       const r = await apiPost(`/people/${p.telegram_id}/pause`, body);
       overlay.remove();
-      toast(r.paused_until ? `Пауза до ${fmtDay(r.paused_until)}.` : "Пауза снята — напоминания снова приходят.");
+      toast(r.paused_until ? `Пауза до ${fmtDay(r.paused_until)}.` : "Пауза снята, напоминания снова приходят.");
       if (onChange) onChange(r);
     } catch (e) { toast(e.message, "error"); }
   };
@@ -82,7 +82,7 @@ export async function openTransferDialog(p, onChange) {
   const n = p.load.length;
   const overlay = openSheet(`
     <h2>Передать дела — ${esc(p.name)}</h2>
-    <p class="tn-hint">Переедут только незакрытые серии — ${n} ${plural(n, "шт.", "шт.", "шт.")}. Завершённые остаются за прежним исполнителем: это история. Одним нажатием обратно не вернуть.</p>
+    <p class="tn-hint">Переедут только незакрытые серии (${n} ${plural(n, "шт.", "шт.", "шт.")}). Завершённые остаются за прежним исполнителем: это история. Одним нажатием обратно не вернуть.</p>
     <div class="pp-transfer-list">
       ${p.load.map(r => `<div class="pp-transfer-item"><b>${esc(r.public_id)}</b> ${esc(r.title)}</div>`).join("")}
     </div>
@@ -109,7 +109,7 @@ export async function openTransferDialog(p, onChange) {
     try {
       const r = await apiPost(`/people/${p.telegram_id}/transfer`, { to_telegram_id: Number(sel.value) });
       overlay.remove();
-      toast(`Передано: ${r.moved}${r.merged ? `, ещё ${r.merged} уже были на ${to ? to.name : "нём"} — дубли убраны` : ""}.`);
+      toast(`Передано: ${r.moved}${r.merged ? `, ещё ${r.merged} уже были на ${to ? to.name : "нём"} (дубли убраны)` : ""}.`);
       if (onChange) onChange(r);
     } catch (e) {
       toast(e.message, "error");
@@ -128,7 +128,7 @@ export async function fillPauseCard(root, telegramId) {
       <span class="dash-cell-title">Пауза уведомлений</span>
       <span class="dash-link">${p.paused_until ? "изменить" : "поставить"}</span>
     </div>
-    <div class="sub">${p.paused_until ? `до ${esc(fmtDay(p.paused_until))}${p.pause_note ? ` — ${esc(p.pause_note)}` : ""} · бот не напоминает о сроках` : "напоминания о сроках приходят — на время отпуска можно выключить"}</div>`;
+    <div class="sub">${p.paused_until ? `до ${esc(fmtDay(p.paused_until))}${p.pause_note ? ` — ${esc(p.pause_note)}` : ""} · бот не напоминает о сроках` : "напоминания о сроках приходят, на время отпуска можно выключить"}</div>`;
   slot.classList.toggle("pp-paused", !!p.paused_until);
   slot.onclick = () => openPauseDialog(p, () => fillPauseCard(root, telegramId));
 }

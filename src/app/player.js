@@ -175,7 +175,7 @@ export function createPlayer({ publicId, onAddNote, onClose, readOnly = false })
     try {
       const res = await apiPost(`/report/${publicId}/files/${file.id}/qc`, {});
       qc = (res.result && res.result.issues) || [];
-      toast(qc.length ? `Нашлось ${qc.length} — отмечены на волне.` : "Замечаний не найдено.", qc.length ? undefined : "success");
+      toast(qc.length ? `Нашлось ${qc.length}, отмечены на волне.` : "Замечаний не найдено.", qc.length ? undefined : "success");
       layout();
     } catch (err) {
       toast(`Проверка не удалась: ${err.message}`, "error");
@@ -257,7 +257,7 @@ export function createPlayer({ publicId, onAddNote, onClose, readOnly = false })
       const key = cacheKey(publicId, f.id);
       let blob = await getCached(key);
       if (!blob) {
-        msg.textContent = "Достаю дорожку… если её нет в кэше сервера, он берёт её из Telegram — это может занять до минуты.";
+        msg.textContent = "Достаю дорожку… если её нет в кэше сервера, он берёт её из Telegram, это может занять до минуты.";
         blob = await apiBlob(`/report/${publicId}/files/${f.id}/download`, (got, total) => {
           if (seq !== loadSeq) return;
           msg.textContent = total ? `Загружаю звук… ${Math.round(got / total * 100)}%` : `Загружаю звук… ${(got / 1048576).toFixed(1)} МБ`;
@@ -270,7 +270,7 @@ export function createPlayer({ publicId, onAddNote, onClose, readOnly = false })
       audio.src = blobUrl;
       await new Promise((res) => { audio.addEventListener("loadedmetadata", res, { once: true }); audio.addEventListener("error", res, { once: true }); });
       if (seq !== loadSeq) return;
-      if (audio.error) throw new Error(`формат .${ext} не играет во встроенном плеере — QC и ffmpeg его откроют, а для прослушивания сконвертируйте в wav или mp3`);
+      if (audio.error) throw new Error(`формат .${ext} не играет во встроенном плеере: QC и ffmpeg его откроют, а для прослушивания сконвертируйте в wav или mp3`);
       if (keep) audio.currentTime = Math.min(keep, dur() - 0.05);
       await peaksP;
       msg.hidden = true;

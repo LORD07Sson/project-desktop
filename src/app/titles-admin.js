@@ -158,7 +158,7 @@ async function openSeasonDetailAdmin(seasonId) {
     const rows = (d.titles || []).map(t => `
       <div class="mini-row u-ptr" data-open-title="${t.id}">
         <span class="name">${esc(t.name)}</span>
-        <span class="val" title="Вышло в эфире (Shikimori) · серии, заведённые студией · состав">${airedText(t)}${t.pct != null ? `${t.pct}%` : "—"} · ${seriesCount(t.episodes_count)} у студии · ${t.crew_count} в составе</span>
+        <span class="val" title="Вышло в эфире (Shikimori) · сколько серий завели в студии · состав">${airedText(t)}${t.pct != null ? `${t.pct}%` : "—"} · ${seriesCount(t.episodes_count)} у студии · ${t.crew_count} в составе</span>
       </div>
     `).join("");
     sheet.innerHTML = `
@@ -198,7 +198,7 @@ async function openSeasonDetailAdmin(seasonId) {
       if (!raw) return;
       const shikiId = parseShikimoriId(raw);
       if (!shikiId) {
-        toast("Не похоже на ссылку Shikimori — вставьте адрес страницы тайтла (…/animes/59193-…) или его номер.", "error");
+        toast("Не похоже на ссылку Shikimori. Вставьте адрес страницы тайтла (…/animes/59193-…) или его номер.", "error");
         return;
       }
       const btn = sheet.querySelector("#title-shiki-add");
@@ -318,7 +318,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
 
       <div class="detail-section">
         <h3>Персонажи ${d.characters.length ? `(${d.characters.length})` : ""}</h3>
-        <div id="char-list">${charRows || `<div class="no-assignee">Персонажей пока нет — найдите тайтл на Shikimori/AniList выше и подтвердите</div>`}</div>
+        <div id="char-list">${charRows || `<div class="no-assignee">Персонажей пока нет. Найдите тайтл на Shikimori/AniList выше и подтвердите</div>`}</div>
         ${d.characters.length ? `<div class="add-row" style="margin-top:8px; flex-wrap:wrap;">
           <button class="btn" id="char-import-ass" title="Взять пары «персонаж — даббер» из поля Actor и назначить дабберов">⤓ Импорт актёров из .ass</button>
           <button class="btn" id="char-mark-ass" title="Проставить дабберов в поле Actor каждой реплики и сохранить копию файла">✎ Разметить .ass дабберами</button>
@@ -338,9 +338,9 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
 
       <div class="detail-section">
         <h3>Интро</h3>
-        <div class="no-assignee u-mb8">Короткое видео, которое ставится в начало финала при сборке (до 500 МБ). Одно на тайтл — новое заменяет прежнее.</div>
+        <div class="no-assignee u-mb8">Короткое видео, которое ставится в начало финала при сборке (до 500 МБ). Одно на тайтл, новое заменяет прежнее.</div>
         <div class="add-row u-align-10">
-          ${intro.has ? `<span class="meta">🎬 ${esc(intro.name || "интро")}</span>` : `<span class="meta">Интро не загружено — соберём без него</span>`}
+          ${intro.has ? `<span class="meta">🎬 ${esc(intro.name || "интро")}</span>` : `<span class="meta">Интро не загружено, соберём без него</span>`}
           <button class="btn" id="intro-pick">${intro.has ? "Заменить интро" : "Загрузить интро"}</button>
           ${intro.has ? `<button class="btn ghost" id="intro-clear">Убрать</button>` : ""}
         </div>
@@ -378,7 +378,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
             btn.disabled = true;
             try {
               await apiPost(`/titles/${titleId}/meta/confirm`, { source, source_id: sourceId, poster_url: btn.dataset.poster || null });
-              toast("Подтверждено — постер и персонажи обновлены.");
+              toast("Подтверждено, постер и персонажи обновлены.");
               await render();
             } catch (e) { toast(`Не удалось подтвердить: ${e.message}`, "error"); btn.disabled = false; }
           });
@@ -466,7 +466,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
       btn.textContent = "Загружаю…";
       try {
         await apiUpload(`/titles/${titleId}/intro`, file, {});
-        toast("Интро загружено — оно будет в начале финала.", "success");
+        toast("Интро загружено, оно будет в начале финала.", "success");
         await render();
       } catch (e) {
         toast(`Не удалось загрузить интро: ${e.message}`, "error");
@@ -526,7 +526,7 @@ async function importActorsFromAss(titleId, characters, users, onDone) {
   if (!file) return;
   const { total, empty, actors } = assActors(file.text);
   if (!total) { toast("В файле нет реплик .ass с полем Actor.", "error"); return; }
-  if (!actors.length) { toast("В поле Actor пусто у всех реплик — импортировать нечего.", "error"); return; }
+  if (!actors.length) { toast("В поле Actor пусто у всех реплик, импортировать нечего.", "error"); return; }
   const plan = planImport(actors, characters, users);
   const overlay = openSheet(`
     <h2>Импорт актёров из «${esc(file.name)}»</h2>
@@ -644,7 +644,7 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
       <span class="dl-name">${esc(p.name || "без имени")}</span>
       ${p.characters.length ? `<span class="dl-cast">${esc(p.characters.slice(0, 2).map(c => c.name).join(", "))}${p.characters.length > 2 ? ` +${p.characters.length - 2}` : ""}</span>` : ""}
       <b>${p.lines}</b>
-      <span class="dl-meta"><small>${share(p.lines)}</small>${team.has(p.telegram_id) ? "" : `<span class="dl-chip dim" title="В Actor указан человек, которого нет в команде">не в команде</span>`}${p.joint ? `<span class="dl-chip" title="Ещё ${p.joint} ${plural(p.joint, "реплика", "реплики", "реплик")} вместе с другими — в плитке «вместе»">+${p.joint} вместе</span>` : ""}</span>
+      <span class="dl-meta"><small>${share(p.lines)}</small>${team.has(p.telegram_id) ? "" : `<span class="dl-chip dim" title="В Actor указан человек, которого нет в команде">не в команде</span>`}${p.joint ? `<span class="dl-chip" title="Ещё ${p.joint} ${plural(p.joint, "реплика", "реплики", "реплик")} вместе с другими (в плитке «вместе»)">+${p.joint} вместе</span>` : ""}</span>
       ${bar(p.lines)}
     </div>`;
   };
@@ -670,16 +670,16 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   const emptyText = !r.total
     ? "В файле нет ни одной строки с репликами (Dialogue). Похоже, это не субтитры или файл пустой."
     : !counted && (r.signs || /надпис|sign/i.test(file.name))
-      ? `Это файл надписей: в нём ${r.signs || r.total} ${plural(r.signs || r.total, "надпись", "надписи", "надписей")} и ни одной реплики для озвучки. Реплики считаются по файлу росписи — обычно он называется «… - Роли.ass» или «… - Роспись.ass».`
+      ? `Это файл надписей: в нём ${r.signs || r.total} ${plural(r.signs || r.total, "надпись", "надписи", "надписей")} и ни одной реплики для озвучки. Реплики считаются по файлу росписи: обычно он называется «… - Роли.ass» или «… - Роспись.ass».`
       : !counted
-        ? `У всех ${r.empty} ${plural(r.empty, "строки", "строк", "строк")} пустое поле Actor (Name) — неизвестно, кто их озвучивает. Распишите роли в Aegisub: в поле Actor укажите «Даббер - Персонаж».`
+        ? `У всех ${r.empty} ${plural(r.empty, "строки", "строк", "строк")} пустое поле Actor (Name), неизвестно, кто их озвучивает. Распишите роли в Aegisub: в поле Actor укажите «Даббер - Персонаж».`
         : `Не узнали, кто озвучивает: ${unknownLines} ${plural(unknownLines, "реплика", "реплики", "реплик")} без знакомых имён. В поле Actor пишут «Даббер - Персонаж», «Персонаж (Даббер)» или только персонажа, если в тайтле ему назначен даббер. Ники, которых нет в команде, можно привязать к людям в заметке с подсчётом.`;
   const any = r.people.length || r.groups.length;
   const stats = any || unknownLines ? `<div class="dl-stats">
       <span class="dl-stat"><b>${voiced}</b> ${plural(voiced, "реплика", "реплики", "реплик")}</span>
       <span class="dl-stat"><b>${r.people.length}</b> ${plural(r.people.length, "даббер", "даббера", "дабберов")}</span>
       ${r.joint ? `<span class="dl-stat"><b>${r.joint}</b> вместе</span>` : ""}
-      ${r.signs ? `<span class="dl-stat dim"><b>${r.signs}</b> ${plural(r.signs, "надпись", "надписи", "надписей")} — не в счёте</span>` : ""}
+      ${r.signs ? `<span class="dl-stat dim"><b>${r.signs}</b> ${plural(r.signs, "надпись", "надписи", "надписей")} (не в счёте)</span>` : ""}
       ${r.empty ? `<span class="dl-stat warn"><b>${r.empty}</b> без Actor</span>` : ""}
       ${unknownLines ? `<span class="dl-stat bad"><b>${unknownLines}</b> не узнали</span>` : ""}
     </div>` : "";
@@ -691,7 +691,7 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
       <div class="ar-label">Не узнали <span class="dl-sec-n">${unknownLines}</span></div>
       <div class="dl-unk">${r.unknown.slice(0, 60).map(u => `<div class="dl-unk-row"><span class="dl-unk-a">${esc(u.actor)}</span><span class="dl-unk-n">${u.lines}</span>
         <small>${u.reason === "unvoiced" ? `персонажу «${esc(u.character)}» не назначен даббер` : "нет такого даббера или персонажа"}</small></div>`).join("")}
-        ${r.partial.map(u => `<div class="dl-unk-row part"><span class="dl-unk-a">${esc(u.actor)}</span><span class="dl-unk-n">${u.lines}</span><small>из «${esc(u.of)}» — сама реплика засчитана</small></div>`).join("")}
+        ${r.partial.map(u => `<div class="dl-unk-row part"><span class="dl-unk-a">${esc(u.actor)}</span><span class="dl-unk-n">${u.lines}</span><small>из «${esc(u.of)}» (сама реплика засчитана)</small></div>`).join("")}
       </div>
       <div class="dl-sec-hint">Ники, которых нет в команде, привязываются к людям в заметке с подсчётом.</div>
     </section>` : "";
@@ -771,7 +771,7 @@ function tallyCheckHtml(c, tally, timed) {
       <span><small>по файлу</small><b>${c.fileSum}</b></span>
       ${delta ? `<span class="dl-delta">${dlSigned(delta)}</span>` : ""}
     </div>
-    ${c.perMember ? `<div class="dl-sec-hint">В заметке совместные реплики посчитаны каждому участнику — сравниваю так же.</div>` : ""}
+    ${c.perMember ? `<div class="dl-sec-hint">В заметке совместные реплики посчитаны каждому участнику, сравниваю так же.</div>` : ""}
     ${c.diffs.map(person).join("")}
     ${c.groupDiffs.map(g => row(`${g.name} вместе`, `в заметке ${g.was} → по файлу ${g.now}`)).join("")}
     ${c.extra.map(x => row(x.p.name, `нет в заметке, по файлу ${x.now}`)).join("")}

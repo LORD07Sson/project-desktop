@@ -95,7 +95,7 @@ function playSample(btn, sample) {
   stopPlayer();
   if (same || !sample) return;
   const src = mediaUrl(`/voice-sample/file/${encodeURIComponent(sample.id)}`);
-  if (!src) { toast("Нет доступа к медиа — переподключитесь.", "error"); return; }
+  if (!src) { toast("Нет доступа к медиа, переподключитесь.", "error"); return; }
   const audio = new Audio(src);
   player = { audio, btn, label: btn.innerHTML };
   btn.classList.add("playing");
@@ -268,7 +268,7 @@ async function openManager(onChange) {
     if (file.size > MAX_BYTES) { toast("Запись до 50 МБ.", "error"); return; }
     try {
       await apiPost("/voice-sample", { audio: await toDataUrl(file), character_id: characterId });
-      toast(role ? "Запись роли сохранена." : "Свой голос сохранён — его услышат при росписи.");
+      toast(role ? "Запись роли сохранена." : "Свой голос сохранён, его услышат при росписи.");
       await renderMine(true);
       onChange();
     } catch (e) { toast(`Не удалось загрузить: ${e.message}`, "error"); }
@@ -287,7 +287,7 @@ export async function openVoicePicker({ users, selectedId = "", title = "Ког�
   const withVoice = list.filter(has).length;
   const overlay = openSheet(`
     <h2>${esc(title)}</h2>
-    <p class="sheet-sub">${withVoice ? `Записи есть у ${withVoice} из ${list.length} — нажмите ▶, чтобы послушать, и выберите человека.` : "Пока никто не записал голос в профиле — можно только выбрать по имени."}</p>
+    <p class="sheet-sub">${withVoice ? `Записи есть у ${withVoice} из ${list.length}. Нажмите ▶, чтобы послушать, и выберите человека.` : "Пока никто не записал голос в профиле, можно только выбрать по имени."}</p>
     <div class="vs-pick">
       ${list.map(u => `<div class="vs-pick-row${String(u.telegram_id) === String(selectedId) ? " on" : ""}" role="button" tabindex="0" data-pick="${u.telegram_id}">
         <span class="vs-pick-name">${esc(label(u))}${u.username && label(u) !== u.username ? ` <small>@${esc(u.username)}</small>` : ""}</span>

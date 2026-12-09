@@ -107,7 +107,7 @@ function paint() {
   }
   lastUnread = unread;
   if (!shown.length) {
-    list.innerHTML = `<div class="ib-empty">${items.length ? "В этом фильтре пусто." : "Ничего нового — всё под контролем."}</div>`;
+    list.innerHTML = `<div class="ib-empty">${items.length ? "В этом фильтре пусто." : "Ничего нового, всё под контролем."}</div>`;
     return;
   }
   let last = "", html = "";
@@ -139,7 +139,7 @@ function paint() {
         toast(r.found ? "Нашёл рав и отправил составу." : `Рав${r.group ? ` от «${r.group}»` : ""} пока не вышел. Поиск идёт сам.`, r.found ? "success" : undefined);
       } else {
         await apiPost(`/titles/${b.dataset.tid}/nyaa-skip`, { episode: Number(b.dataset.ep) });
-        toast(`Серия ${b.dataset.ep} пропущена, дальше — следующая.`);
+        toast(`Серия ${b.dataset.ep} пропущена, дальше следующая.`);
       }
       refreshInbox();
     } catch (err) {

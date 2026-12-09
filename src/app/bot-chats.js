@@ -43,8 +43,8 @@ export async function mountBotChats(root) {
     };
     root.innerHTML = `
       <div class="ar">
-        <p class="ar-hint u-m0">Группы и каналы, где состоит бот. Добавьте бота в группу и напишите там любое сообщение — она появится здесь. В новой группе всё включено.</p>
-        ${mentionCandidates.length && !chats.some(c => c.mention && c.active) ? `<div class="bc-warn bc-warn-act"><span>Рабочий чат для упоминаний не выбран — рассылка по расписанию сейчас никуда не уходит.</span><span class="bc-pick">${mentionCandidates.map(c => `<button type="button" class="btn" data-pick-mention="${c.chat_id}">Выбрать «${esc(pickLabel(c))}»</button>`).join("")}</span></div>` : ""}
+        <p class="ar-hint u-m0">Группы и каналы, где состоит бот. Добавьте бота в группу и напишите там любое сообщение, и она появится здесь. В новой группе всё включено.</p>
+        ${mentionCandidates.length && !chats.some(c => c.mention && c.active) ? `<div class="bc-warn bc-warn-act"><span>Рабочий чат для упоминаний не выбран, рассылка по расписанию сейчас никуда не уходит.</span><span class="bc-pick">${mentionCandidates.map(c => `<button type="button" class="btn" data-pick-mention="${c.chat_id}">Выбрать «${esc(pickLabel(c))}»</button>`).join("")}</span></div>` : ""}
         ${chats.length ? `<div class="bcn-grid">${chats.map(c => chatHtml(c, d.features || [])).join("")}</div>` : `<div class="ar-empty">Бот пока ни в одной группе.</div>`}
       </div>`;
 

@@ -36,9 +36,9 @@ function previewHtml(r) {
   const facts = [i.season ? `${i.season} сезон` : "", i.episode != null ? `${i.episode} серия` : "", i.quality || ""].filter(Boolean).join(" · ");
   const match = r.title_match
     ? `Тайтл студии: <b>${esc(r.title_match.name)}</b> — ${r.title_match.taken ? `взят в работу: заведутся отчёты «${esc(r.episode_label || "")}» на каждую роль, видео станет равкой серии` : "не взят в работу: отчётов не будет, видео приложится к серии"}`
-    : "Тайтл студии не найден — серия ляжет только в архив.";
+    : "Тайтл студии не найден, серия ляжет только в архив.";
   const autoNote = r.auto && r.auto.includes("episode") ? " Номер серии подставлен автоматически из «Следующей серии»." : "";
-  const waits = r.waits_for ? ` <b>Серия ${r.waits_for} ещё не в архиве — эта серия встанет в очередь и перенесётся после неё.</b>` : "";
+  const waits = r.waits_for ? ` <b>Серия ${r.waits_for} ещё не в архиве, поэтому эта серия встанет в очередь и перенесётся после неё.</b>` : "";
   const topic = r.topic.new ? "Тема тайтла будет создана заново, в ней закрепится превью с постером." : `Серия ляжет в существующую тему № ${r.topic.id}.`;
   return `
     <div class="ar-result">
@@ -94,10 +94,10 @@ export async function mountArchive(root) {
         <div class="ar-grid">
           <div class="ar-card">
             <h4>Откуда и куда</h4>
-            ${pickerHtml("ar-source", "Канал-источник", channels, d.source, "Бот должен быть админом канала — тогда он видит каждый новый пост.")}
+            ${pickerHtml("ar-source", "Канал-источник", channels, d.source, "Бот должен быть админом канала, тогда он видит каждый новый пост.")}
             ${pickerHtml("ar-target", "Архивная группа", groups, d.target, "Группа с включёнными «Темами»; у бота права «Управлять темами», «Публиковать» и «Закреплять».")}
-            ${d.target && target && target.status && target.status !== "administrator" ? `<div class="bc-warn">Бот в этой группе не админ — темы он не увидит и создать не сможет.</div>` : ""}
-            ${d.target && target && !target.is_forum ? `<div class="bc-warn">В этой группе не включены темы — серии пойдут в общую ленту.</div>` : ""}
+            ${d.target && target && target.status && target.status !== "administrator" ? `<div class="bc-warn">Бот в этой группе не админ: темы он не увидит и создать не сможет.</div>` : ""}
+            ${d.target && target && !target.is_forum ? `<div class="bc-warn">В этой группе не включены темы, поэтому серии пойдут в общую ленту.</div>` : ""}
           </div>
           <div class="ar-card">
             <h4>Название файла и темы</h4>
@@ -106,9 +106,9 @@ export async function mountArchive(root) {
               <button data-name-pref="romaji" class="${d.name_pref !== "english" ? "on" : ""}">Ромадзи<small>Kimi ni Todoke</small></button>
               <button data-name-pref="english" class="${d.name_pref === "english" ? "on" : ""}">Английское<small>Your Name</small></button>
             </div>
-            <p class="ar-hint">Берётся из Shikimori и AniList автоматически; если английского нет — остаётся ромадзи. Для отдельного тайтла название можно задать вручную во вкладке «Проверка подписи».</p>
+            <p class="ar-hint">Берётся из Shikimori и AniList автоматически; если английского нет, остаётся ромадзи. Для отдельного тайтла название можно задать вручную во вкладке «Проверка подписи».</p>
             <details class="ar-how"><summary>Как это работает</summary>
-              <p class="ar-hint">Каждое новое видео бот переименовывает («[DreamyVoice] Romaji Title TV (7).mp4»), оформляет подпись и кладёт в тему тайтла. Тему он создаёт сам и закрепляет в ней превью с постером. Тайтл, сезон, качество и серия берутся из хештегов: <code>#Название_тайтла #1_сезон #4K #7</code>.<br>Историю канала Telegram боту не отдаёт: старые серии <b>перешлите боту в личку</b> (можно пачкой) — уже перенесённые он пропустит.</p>
+              <p class="ar-hint">Каждое новое видео бот переименовывает («[DreamyVoice] Romaji Title TV (7).mp4»), оформляет подпись и кладёт в тему тайтла. Тему он создаёт сам и закрепляет в ней превью с постером. Тайтл, сезон, качество и серия берутся из хештегов: <code>#Название_тайтла #1_сезон #4K #7</code>.<br>Историю канала Telegram боту не отдаёт: старые серии <b>перешлите боту в личку</b> (можно пачкой), уже перенесённые он пропустит.</p>
             </details>
           </div>
         </div>
@@ -124,8 +124,8 @@ export async function mountArchive(root) {
             </div>
           </div>
           <p class="ar-hint">${queueTotal
-            ? `В очереди <b>${queueTotal}</b> ${plural(queueTotal, "пост", "поста", "постов")}${eta ? ` — при лимите ${d.queue.limit_mbit} Мбит/с это примерно <b>${eta}</b>` : ""}. Заливка идёт по одной: тайтл за тайтлом, серия за серией.`
-            : "Очередь пуста — бот ничего не ждёт."}</p>
+            ? `В очереди <b>${queueTotal}</b> ${plural(queueTotal, "пост", "поста", "постов")}${eta ? `, при лимите ${d.queue.limit_mbit} Мбит/с это примерно <b>${eta}</b>` : ""}. Заливка идёт по одной: тайтл за тайтлом, серия за серией.`
+            : "Очередь пуста, бот ничего не ждёт."}</p>
           ${d.queue && d.queue.items.length ? `<div class="ar-list">${d.queue.items.map(q => `
             <div class="ar-row${q.active ? " live" : ""}">
               <span class="ar-num">${q.post}</span>
@@ -136,11 +136,11 @@ export async function mountArchive(root) {
         </div>
         <div class="ar-card">
           <h4>Ждут предыдущую серию <em>${held.length}</em></h4>
-          <p class="ar-hint">Серия, пришедшая раньше предыдущей (например, 2-я без 1-й), ждёт здесь и переносится сама, как только предыдущая ляжет в архив. Если предыдущей не будет, отправьте серию без ожидания.</p>
+          <p class="ar-hint">Если серия пришла раньше предыдущей (например, 2-я без 1-й), она ждёт здесь и переносится сама, как только предыдущая ляжет в архив. Если предыдущей не будет, отправьте серию без ожидания.</p>
           ${held.length ? `<div class="ar-list">${held.map(h => `
             <div class="ar-row">
               <b>${esc(h.title)}</b>
-              <span class="ar-meta">${h.season} сезон · серия ${h.episode} — ждёт серию ${h.waits_for}${h.forced ? " · отправится в течение 30 секунд" : ""}</span>
+              <span class="ar-meta">${h.season} сезон · серия ${h.episode}, ждёт серию ${h.waits_for}${h.forced ? " · отправится в течение 30 секунд" : ""}</span>
               <span class="ar-row-actions">
                 <button class="btn" data-hold-release="${esc(h.key)}"${h.forced ? " disabled" : ""}>Отправить без ожидания</button>
                 <button class="btn" data-hold-drop="${esc(h.key)}">Убрать</button>
@@ -158,7 +158,7 @@ export async function mountArchive(root) {
               <button class="btn" id="ar-refresh">Обновить</button>
             </div>
           </div>
-          <p class="ar-hint">Создайте тему в архивной группе — она появится здесь сама (бот должен быть админом группы), и серия с похожим названием ляжет в неё. Для тем, созданных до подключения бота, укажите номер ниже.</p>
+          <p class="ar-hint">Создайте тему в архивной группе, и она появится здесь сама (бот должен быть админом группы), а серия с похожим названием ляжет в неё. Если тему создали до подключения бота, укажите её номер ниже.</p>
           ${topics.length ? `<div class="ar-topics">${topics.map(t => {
             const bound = (t.tags || []).length > 0;
             const raw = bound ? t.tags[0] : (t.suggest || "");
@@ -167,14 +167,14 @@ export async function mountArchive(root) {
             <div class="ar-topic${bound ? " bound" : ""}" data-topic-row="${t.topic_id}">
               <div class="ar-topic-head">
                 <div><b>${esc(t.name)}</b><span class="ar-meta">тема № ${t.topic_id}</span></div>
-                <label class="ar-switch sm" title="Включено — серии этого тайтла ложатся в эту тему"><input type="checkbox" data-topic-use="${t.topic_id}" ${bound ? "checked" : ""}><i></i></label>
+                <label class="ar-switch sm" title="Если включено, серии этого тайтла ложатся в эту тему"><input type="checkbox" data-topic-use="${t.topic_id}" ${bound ? "checked" : ""}><i></i></label>
               </div>
               <div class="ar-topic-foot">
-                <input class="field-input" data-topic-tag="${t.topic_id}" value="${esc(tag)}" placeholder="Название_тайтла (как в хештеге)" title="Хештег тайтла — по нему бот находит тему">
+                <input class="field-input" data-topic-tag="${t.topic_id}" value="${esc(tag)}" placeholder="Название_тайтла (как в хештеге)" title="Хештег тайтла, по нему бот находит тему">
                 <button class="btn" data-forget-topic="${t.topic_id}" title="Убрать из списка и снять привязки (сама тема в Telegram останется)">Убрать</button>
               </div>
             </div>`;
-          }).join("")}</div>` : `<div class="ar-empty">Тем пока нет — они появятся, когда вы создадите тему в группе или придёт первая серия.</div>`}
+          }).join("")}</div>` : `<div class="ar-empty">Тем пока нет. Они появятся, когда вы создадите тему в группе или придёт первая серия.</div>`}
         </div>
         <form id="ar-bind" class="ar-card ar-inline">
           <h4>Привязать к существующей теме</h4>
@@ -189,7 +189,7 @@ export async function mountArchive(root) {
       <section data-ar-pane="next" hidden>
         <form id="ar-ctx" class="ar-card">
           <h4>Следующая серия</h4>
-          <p class="ar-hint">Достаточно один раз выложить серию с хештегами — бот запомнит тайтл и дальше сам ставит 2, 3, 4… только для новых постов. Можно прописать вручную: тогда оно не сменится на другой тайтл и не забывается. Явные хештеги в подписи всегда главнее.</p>
+          <p class="ar-hint">Достаточно один раз выложить серию с хештегами, и бот запомнит тайтл, а дальше сам поставит 2, 3, 4… только для новых постов. Можно прописать вручную: тогда оно не сменится на другой тайтл и не забывается. Явные хештеги в подписи всегда главнее.</p>
           <div class="ar-fields">
             <input class="field-input" id="ar-ctx-tag" placeholder="Название_тайтла (как в хештеге)" value="${esc(d.context ? d.context.title_tag : "")}" style="flex:3; min-width:200px;">
             <input class="field-input u-w90" id="ar-ctx-season" type="number" min="1" placeholder="Сезон" value="${d.context && d.context.season ? d.context.season : ""}">
@@ -200,14 +200,14 @@ export async function mountArchive(root) {
             <button class="btn primary" type="submit">Сохранить</button>
             ${d.context ? `<button class="btn" type="button" id="ar-ctx-clear">Сбросить</button>` : ""}
           </div>
-          <p class="ar-hint u-mt12">${d.context ? `Сейчас: <b>${esc(d.context.title_tag.split("_").join(" "))}</b>${d.context.season ? ` · ${d.context.season} сезон` : ""}${d.context.quality ? ` · ${esc(d.context.quality)}` : ""} — следующая серия <b>${d.context.next_episode}</b>.${d.context.auto ? " Запомнено ботом по последней серии; забудется, если 3 дня не будет новых. Чтобы закрепить — нажмите «Сохранить»." : ""}` : "Не задано: бот берёт тайтл и номер только из хештегов поста."}</p>
+          <p class="ar-hint u-mt12">${d.context ? `Сейчас: <b>${esc(d.context.title_tag.split("_").join(" "))}</b>${d.context.season ? ` · ${d.context.season} сезон` : ""}${d.context.quality ? ` · ${esc(d.context.quality)}` : ""} — следующая серия <b>${d.context.next_episode}</b>.${d.context.auto ? " Запомнено ботом по последней серии; забудется, если 3 дня не будет новых. Чтобы закрепить, нажмите «Сохранить»." : ""}` : "Не задано: бот берёт тайтл и номер только из хештегов поста."}</p>
         </form>
       </section>
 
       <section data-ar-pane="check" hidden>
         <div class="ar-card">
           <h4>Проверка подписи</h4>
-          <p class="ar-hint">Вставьте подпись поста из канала — покажу, как бот её разберёт и что получится в архиве. Ничего не отправляется.</p>
+          <p class="ar-hint">Вставьте подпись поста из канала, покажу, как бот её разберёт и что получится в архиве. Ничего не отправляется.</p>
           <textarea class="field-input" id="ar-sample" rows="2">${esc(sampleCaption)}</textarea>
           <div class="ar-actions" style="justify-content:flex-start; margin-top:10px;"><button class="btn primary" id="ar-preview">Показать, что получится</button></div>
           <div class="u-mt14" id="ar-preview-out"></div>
@@ -235,14 +235,14 @@ export async function mountArchive(root) {
     root.querySelector("#ar-enabled").addEventListener("change", e => apply("/archive", { enabled: e.target.checked }, e.target.checked ? "Автоперенос включён." : "Автоперенос выключен."));
     root.querySelector("#ar-source").addEventListener("change", e => apply("/archive", { source: e.target.value }, "Канал сохранён."));
     root.querySelector("#ar-target").addEventListener("change", e => apply("/archive", { target: e.target.value }, "Группа сохранена."));
-    root.querySelectorAll("[data-name-pref]").forEach(b => b.addEventListener("click", () => apply("/archive", { name_pref: b.dataset.namePref }, "Сохранено — для новых серий.")));
+    root.querySelectorAll("[data-name-pref]").forEach(b => b.addEventListener("click", () => apply("/archive", { name_pref: b.dataset.namePref }, "Сохранено для новых серий.")));
     root.querySelectorAll("[data-hold-release]").forEach(b => b.addEventListener("click", () => apply("/archive/hold/release", { key: b.dataset.holdRelease }, "Серия будет отправлена.")));
     root.querySelectorAll("[data-hold-drop]").forEach(b => b.addEventListener("click", () => apply("/archive/hold/drop", { key: b.dataset.holdDrop }, "Убрано из очереди.")));
     root.querySelector("#ar-refresh")?.addEventListener("click", load);
     root.querySelector("#ar-queue-refresh")?.addEventListener("click", load);
     root.querySelector("#ar-requeue")?.addEventListener("click", async () => {
       if (!await askConfirm("Вернуть в очередь ВСЕ перенесённые серии и залить заново? Старая копия каждой серии удаляется только после того, как новая успешно залита. На сотню серий уйдёт несколько часов.")) return;
-      try { await apiPost("/archive/requeue", {}); toast("Серии возвращены в очередь — бот начнёт в течение 30 секунд.", "success"); setTimeout(load, 4000); }
+      try { await apiPost("/archive/requeue", {}); toast("Серии возвращены в очередь, бот начнёт в течение 30 секунд.", "success"); setTimeout(load, 4000); }
       catch (e) { toast(e.message, "error"); }
     });
     root.querySelector("#ar-topic-search")?.addEventListener("input", e => {
@@ -296,8 +296,8 @@ export async function mountArchive(root) {
                 <input class="field-input" id="ar-name-input" value="${esc(r.file_title || "")}" placeholder="Название в имени файла (ромадзи или английское)">
                 <button class="btn primary" type="submit">Запомнить для тайтла</button>
               </div>
-              <div class="ar-chips">${["romaji", "english"].filter(k => r.name_options && r.name_options[k]).map(k => `<button class="ar-chipbtn" type="button" data-name-opt="${esc(r.name_options[k])}" title="Подставить в поле — потом нажмите «Запомнить для тайтла»">${k === "romaji" ? "Ромадзи" : "English"}: ${esc(r.name_options[k])}</button>`).join("")}</div>
-              <p class="ar-hint u-m0">Если бот подобрал не то — впишите нужное, оно запомнится для этого тайтла. Пусто — снова автоматически.</p>
+              <div class="ar-chips">${["romaji", "english"].filter(k => r.name_options && r.name_options[k]).map(k => `<button class="ar-chipbtn" type="button" data-name-opt="${esc(r.name_options[k])}" title="Подставить в поле, потом нажмите «Запомнить для тайтла»">${k === "romaji" ? "Ромадзи" : "English"}: ${esc(r.name_options[k])}</button>`).join("")}</div>
+              <p class="ar-hint u-m0">Если бот подобрал не то, впишите нужное, оно запомнится для этого тайтла. Если оставить пустым, снова будет автоматически.</p>
             </form>`);
           out.querySelectorAll("[data-name-opt]").forEach(btn => btn.addEventListener("click", () => {
             out.querySelector("#ar-name-input").value = `${btn.dataset.nameOpt} ${(r.file_title || "").match(/(TV|Movie|OVA|ONA|Special)$/i)?.[1] || "TV"}`;

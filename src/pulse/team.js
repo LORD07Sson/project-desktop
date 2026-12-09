@@ -145,7 +145,7 @@ export function showTeam(wrap, data, { onMap = null } = {}) {
   const shortVer = v => String(v).replace(/\+.*$/, "");
   const PRE_VER = "до v2.3.9";
   const verHtml = p => p.version ? `<span class="tm-ver${isOld(p) ? " old" : ""}" title="${esc(p.version)}">v${esc(shortVer(p.version))}</span>`
-    : p.desktop ? `<span class="tm-ver old" title="Версии до 2.3.9 номер не сообщают — программу пора обновить">${PRE_VER}</span>` : "";
+    : p.desktop ? `<span class="tm-ver old" title="Версии до 2.3.9 номер не сообщают, программу пора обновить">${PRE_VER}</span>` : "";
   const withVer = people.filter(p => p.version), oldPeople = people.filter(isOld);
   const unknownVer = people.filter(p => !p.version && (p.desktop || p.last_at));
   const tile = (p, i) => {
@@ -186,7 +186,7 @@ export function showTeam(wrap, data, { onMap = null } = {}) {
   wrap.classList.add("team-mode");
   wrap.innerHTML = `<div class="tm">
     <header class="tm-head">
-      <div><h1>Аналитика команды</h1><p>${onMap ? "Кто в сети, чем занят, куда ходит и как голосует." : "Серий в работе сейчас нет — здесь видно, кто чем занят."}</p></div>
+      <div><h1>Аналитика команды</h1><p>${onMap ? "Кто в сети, чем занят, куда ходит и как голосует." : "Серий в работе сейчас нет, здесь видно, кто чем занят."}</p></div>
       ${onMap ? `<button type="button" class="calm tm-tomap" data-tomap>← Карта студии</button>` : ""}
     </header>
     <div class="tm-bento">

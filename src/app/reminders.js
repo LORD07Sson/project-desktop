@@ -38,7 +38,7 @@ export async function openRemindersSheet(onChange) {
       <p class="tn-hint">Личное напоминание бот пришлёт вам в Telegram в выбранный день. То же, что «🔔 Уведомления» в боте.</p>
       <form class="rm-form" id="rm-form">
         <input type="date" id="rm-date" min="${d.today}" value="${d.today}" required aria-label="Когда напомнить">
-        <input type="text" id="rm-text" maxlength="500" placeholder="О чём напомнить — например, сдать сведение Фрирен 2" required aria-label="Текст напоминания">
+        <input type="text" id="rm-text" maxlength="500" placeholder="О чём напомнить (например, сдать сведение Фрирен 2)" required aria-label="Текст напоминания">
         <button class="btn primary" type="submit">Напомнить</button>
       </form>
       <div class="rm-sec-title">Мои напоминания${active.length ? ` · ${active.length}` : ""}</div>

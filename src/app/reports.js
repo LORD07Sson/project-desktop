@@ -617,22 +617,22 @@ export function renderReports() {
     const icEl = empty.querySelector(".empty-state-ic");
     if (state.quickFilter === "favorites") {
       icEl.textContent = "★";
-      textEl.textContent = "Пока нет избранного — нажмите ☆ у номера отчёта в списке, чтобы отметить нужные.";
+      textEl.textContent = "Пока нет избранного. Нажмите ☆ у номера отчёта в списке, чтобы отметить нужные.";
     } else if (state.quickFilter === "overdue") {
       icEl.textContent = "🎉";
-      textEl.textContent = "Просроченных нет — всё по срокам.";
+      textEl.textContent = "Просроченных нет, всё по срокам.";
     } else if (state.quickFilter === "unassigned") {
       icEl.textContent = "✅";
       textEl.textContent = "Без исполнителя ничего не осталось.";
     } else if (state.quickFilter === "stuck") {
       icEl.textContent = "✅";
-      textEl.textContent = "Застрявших нет — все серии движутся.";
+      textEl.textContent = "Застрявших нет, все серии движутся.";
     } else if (state.quickFilter === "mine") {
       icEl.textContent = "🗂️";
       textEl.textContent = "На вас пока ничего не назначено.";
     } else {
       icEl.textContent = "🗂️";
-      textEl.textContent = "Ничего не найдено — попробуйте другой фильтр.";
+      textEl.textContent = "Ничего не найдено. Попробуйте другой фильтр.";
     }
   }
 

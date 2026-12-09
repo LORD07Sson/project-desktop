@@ -51,7 +51,7 @@ const NOTE_INLINE_AT = /(^|[^\w@])@([A-Za-z][A-Za-z0-9_]{3,31})\b/g;
 export function decorateNote(escapedHtml) {
   return String(escapedHtml).split(/(<a [^>]*>.*?<\/a>)/).map(part => part.startsWith("<a ") ? part : part
     .replace(NOTE_INLINE_TC, (_, pre, tc) => `${pre}<span class="note-time inline" role="button" data-seek="${tc.split(":").reduce((acc, x) => acc * 60 + Number(x), 0)}" title="Перемотать дорожку на ${tc}">${tc}</span>`)
-    .replace(NOTE_INLINE_AT, (_, pre, nick) => `${pre}<span class="note-mention" title="упоминание — человеку придёт уведомление">@${nick}</span>`)).join("");
+    .replace(NOTE_INLINE_AT, (_, pre, nick) => `${pre}<span class="note-mention" title="Упоминание: человеку придёт уведомление">@${nick}</span>`)).join("");
 }
 
 const TALLY_RE = /([^\s—–\-:\d,;][^—–\n]*?)\s*[—–-]\s*(\d+)(?=[\s,;]|$)/g;
@@ -178,7 +178,7 @@ export function tallyHtml(text, roster = null) {
         <span class="nt-fan-txt"><b>${esc(g.part)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>
       </div>`;
     }).join("")}</div>` : "";
-    const bind = group && canBind ? ` role="button" tabindex="0" data-roster-bind="" data-roster-parts="${esc(parts.join("~~"))}" title="Нажмите, чтобы привязать кого-то из них"` : roster && roster.canBind ? ` role="button" tabindex="0" data-roster-bind="${esc(r.name)}" title="${who ? `${esc(who.name || "привязан")} — нажмите, чтобы привязать к другому` : "Не узнали — нажмите, чтобы привязать к человеку"}"` : (who ? ` title="${esc(who.name)}"` : "");
+    const bind = group && canBind ? ` role="button" tabindex="0" data-roster-bind="" data-roster-parts="${esc(parts.join("~~"))}" title="Нажмите, чтобы привязать кого-то из них"` : roster && roster.canBind ? ` role="button" tabindex="0" data-roster-bind="${esc(r.name)}" title="${who ? `${esc(who.name || "привязан")}. Нажмите, чтобы привязать к другому` : "Не узнали. Нажмите, чтобы привязать к человеку"}"` : (who ? ` title="${esc(who.name)}"` : "");
     const artId = who && who.id ? who.id : group ? (group.find(g => g.who && g.who.id && roster.art && roster.art.has(g.who.id)) || {}).who?.id : "";
     const arts = artId && roster && roster.art ? roster.art.get(String(artId)) || [] : [];
     return `<div class="nt-tile${who ? "" : " unknown"}${group ? " group" : ""}${arts.length ? " art" : ""}"${bind}>${artSlidesHtml(arts.map(imgProxy))}
@@ -199,7 +199,7 @@ export function bindChoices(people) {
 }
 export function rosterPartsDialog(parts, people, onDone) {
   const overlay = openSheet(`<h2>Кого привязать?</h2>
-    <p class="sheet-sub">В этой строке несколько человек — выберите одного.</p>
+    <p class="sheet-sub">В этой строке несколько человек, выберите одного.</p>
     <div class="rb-list">${parts.map(part => `<button type="button" class="rb-row" data-rp="${esc(part)}">${esc(part)}</button>`).join("")}</div>
     <div class="sheet-actions"><button class="btn" data-close>Отмена</button></div>`);
   const sheet = overlay.querySelector(".sheet");
@@ -283,7 +283,7 @@ export function pipelineAdvanceHtml(pipeline, assignable, canEdit = true, canAdv
     ? `<select id="pipeline-next-user" class="field-input people-pick">${userOptionsHtml(assignable, next.telegram_id || null)}</select>`
     : next.telegram_id ? `<b>${esc(nameOf(next))}</b>` : "";
   const many = curIdxs.length > 1;
-  const label = !waiting.length ? (many ? "Все сдали — передать дальше" : "Передать дальше")
+  const label = !waiting.length ? (many ? "Все сдали, передать дальше" : "Передать дальше")
     : many ? `Передать дальше · сдали ${curIdxs.length - waiting.length} из ${curIdxs.length}` : "Передать дальше без отметки о сдаче";
   return `<div class="rd-pass">
       <span>${waiting.length ? `Ждём: ${who}.` : `Сдано: ${who}.`} Дальше — <b>${esc(next.role)}</b>${next.telegram_id ? "" : " (никто не выбран)"}:</span>
@@ -442,7 +442,7 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
   const pipeLeft = pipe.length && !pipe.every(s => s.done) ? `сдали ${pipeDone} из ${pipe.length}` : "";
   const sendFile = [...list].reverse().find(isFinalFile) || [...list].reverse().find(isVideoFile);
   const sendBtn = sendFile ? `<button class="rd-add" data-send-file="${sendFile.id}" data-file-name="${esc(sendFile.file_name || "видео")}" title="Бот перешлёт видео выбранным людям">${iconHtml("mail")}Прислать…</button>` : "";
-  const nyaa = can("reports.files") && !detail.dub_only && !hasVideo ? `<button class="rd-add rd-nyaa" id="report-nyaa" title="Сервер скачивает видео целиком — это долго и нагружает канал">${iconHtml("download")}<span>Скачать с Nyaa<small>качает сервер</small></span></button>` : "";
+  const nyaa = can("reports.files") && !detail.dub_only && !hasVideo ? `<button class="rd-add rd-nyaa" id="report-nyaa" title="Сервер скачивает видео целиком, это долго и нагружает канал">${iconHtml("download")}<span>Скачать с Nyaa<small>качает сервер</small></span></button>` : "";
   const missing = [pipeLeft ? "озвучку" : "", !hasVideo ? "видео" : ""].filter(Boolean);
   const ready = hasVideo && !hasFinal && !pipeLeft && (detail.pipeline_roles || []).length;
   const assemble = can("reports.assemble") ? `<button class="rd-add${ready ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Ждёт: ${esc(missing.join(" и "))}"` : ""}>${iconHtml("film")}${hasFinal ? "Собрать заново" : "Собрать финал"}</button>` : "";
@@ -456,7 +456,7 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
     </div>` : "";
   const dots = pipe.length ? `<span class="rd-fs-dots">${pipe.map(s => `<i class="${s.done || s.submitted_at ? "on" : ""}" title="${esc((s.user_name || "") + " · " + (s.role || ""))}"></i>`).join("")}</span>` : "";
   const voiceBody = `<div class="rd-fs-lines">
-      <span class="${hasSubs ? "ok" : ""}"${!ownSubs && rawSubs ? ` title="Файл субтитров лежит в «Равках и субтитрах» — сборка возьмёт его оттуда"` : ""}>Субтитры ${hasSubs ? (ownSubs ? "✓" : "✓ из равок") : "—"}</span>
+      <span class="${hasSubs ? "ok" : ""}"${!ownSubs && rawSubs ? ` title="Файл субтитров лежит в «Равках и субтитрах», сборка возьмёт его оттуда"` : ""}>Субтитры ${hasSubs ? (ownSubs ? "✓" : "✓ из равок") : "—"}</span>
       ${pipe.length ? `<span class="${pipeLeft ? "" : "ok"}">Озвучка ${pipeDone}/${pipe.length} ${dots}</span>` : `<span class="${hasAudio ? "ok" : ""}">Звук ${hasAudio ? "✓" : "—"}</span>`}
     </div>`;
   const voiceState = pipeLeft ? "todo" : hasSubs || hasAudio || pipe.length ? "done" : "opt";

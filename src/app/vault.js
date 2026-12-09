@@ -39,7 +39,7 @@ async function call(path, body = {}) {
 
 export function vaultEntryHtml() {
   return `<section class="pf-card vault-entry">
-    <div><b class="vault-entry-t">${vsvg(LOCK_SVG)}Хранилище</b><div class="pf-quiet">логины, пароли и ключи сервисов — по кодовой фразе</div></div>
+    <div><b class="vault-entry-t">${vsvg(LOCK_SVG)}Хранилище</b><div class="pf-quiet">логины, пароли и ключи сервисов по кодовой фразе</div></div>
     <button class="btn" data-open-vault>Открыть</button>
   </section>`;
 }
@@ -68,7 +68,7 @@ function renderGate(box, st) {
   box.innerHTML = `
     <h3 class="vault-title">${vsvg(LOCK_SVG)}Хранилище разработчика</h3>
     <p class="pf-quiet">${setup
-      ? "Задай личную кодовую фразу — минимум 12 символов. Её не хранит ни приложение, ни сервер: только хэш. Забудешь — сменить можно, только зная старую."
+      ? "Задай личную кодовую фразу, минимум 12 символов. Её не хранит ни приложение, ни сервер: только хэш. Если забудешь, сменить получится только по старой фразе."
       : "Введи кодовую фразу. После 5 ошибок вход закроется на 15 минут, а тебе в Telegram придёт предупреждение."}</p>
     <form class="vault-gate">
       <input type="password" class="field-input" name="phrase" autocomplete="off" placeholder="Кодовая фраза" required minlength="${setup ? 12 : 1}">
@@ -240,7 +240,7 @@ function renderEdit(box, item) {
       <select class="field-input" name="kind">${Object.entries(KINDS).map(([k, t]) => `<option value="${k}"${(item?.kind || (filterKind !== "all" ? filterKind : "account")) === k ? " selected" : ""}>${t}</option>`).join("")}</select>
       ${item?.aliases?.length ? `<div class="pf-quiet">Прежние названия: ${item.aliases.map(esc).join(", ")}</div>` : ""}
       <input class="field-input" name="login" placeholder="Логин или почта (необязательно)" maxlength="200" autocomplete="off" value="${esc(item?.login || "")}">
-      <textarea class="field-input" name="value" rows="3" autocomplete="off" placeholder="${item ? "Новое значение — оставь пустым, чтобы не менять" : "Пароль, токен или ключ"}" ${item ? "" : "required"}></textarea>
+      <textarea class="field-input" name="value" rows="3" autocomplete="off" placeholder="${item ? "Новое значение (оставь пустым, чтобы не менять)" : "Пароль, токен или ключ"}" ${item ? "" : "required"}></textarea>
       <textarea class="field-input" name="note" rows="2" maxlength="1000" placeholder="Заметка: где используется, когда менять">${esc(item?.note || "")}</textarea>
       <div class="sheet-actions">
         <button type="button" class="btn ghost" data-back>Назад</button>
@@ -264,7 +264,7 @@ function renderRename(box, item) {
     <h3>Переименовать «${esc(item.name)}»</h3>
     <form class="vault-form">
       <input class="field-input" name="name" maxlength="80" required value="${esc(item.name)}">
-      <p class="pf-quiet">Старое название сохранится в записи как прежнее — по нему тоже можно будет найти.</p>
+      <p class="pf-quiet">Старое название сохранится в записи как прежнее, по нему тоже можно будет найти.</p>
       <div class="sheet-actions"><button type="button" class="btn ghost" data-back>Назад</button><button type="submit" class="btn primary">Переименовать</button></div>
     </form>`;
   const form = box.querySelector("form");

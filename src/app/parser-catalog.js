@@ -295,7 +295,7 @@ function pager(page, pages, attr) {
 }
 
 let tabLabels = {};
-const TABS = [["authors", "Авторы", "Профили авторов с постами и файлами"], ["posts", "Посты", "Лента: новые, популярные, теги"], ["releases", "Раздачи", "Торренты: качает сервер — можно закрыть вкладку"]];
+const TABS = [["authors", "Авторы", "Профили авторов с постами и файлами"], ["posts", "Посты", "Лента: новые, популярные, теги"], ["releases", "Раздачи", "Торренты: качает сервер, вкладку можно закрыть"]];
 const tabs = active => `<div class="pc-top">
   <div class="pc-headline"><span><b>Каталог</b><small>${esc((TABS.find(t => t[0] === active) || TABS[0])[2])}</small></span>
     <button type="button" class="btn sm" data-pc-close title="Вернуться к поиску по ссылке">✕ Закрыть</button></div>
@@ -639,7 +639,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
             ? `<span class="pc-cover" data-pc-open="${i}" title="Подробнее">${x.cover ? `<img src="${esc(pcImg(x.cover))}" alt="" referrerpolicy="no-referrer">` : ""}</span>`
             : `<span class="pc-cover" data-pc-cover="${esc(x.id)}" data-pc-open="${i}" title="Подробнее"></span>`}
           <span class="pc-rbody">
-            <span class="pc-rflags"><span class="pc-badge">${esc(x.category_name)}</span>${x.trusted ? `<span class="pc-rflag ok" title="Раздачу выложил доверенный автор">доверенный</span>` : ""}${x.remake ? `<span class="pc-rflag bad" title="Перезалив чужой раздачи">перезалив</span>` : ""}${dead ? `<span class="pc-rflag bad" title="Сейчас никто не раздаёт — скачивание может не начаться">нет сидов</span>` : ""}</span>
+            <span class="pc-rflags"><span class="pc-badge">${esc(x.category_name)}</span>${x.trusted ? `<span class="pc-rflag ok" title="Раздачу выложил доверенный автор">доверенный</span>` : ""}${x.remake ? `<span class="pc-rflag bad" title="Перезалив чужой раздачи">перезалив</span>` : ""}${dead ? `<span class="pc-rflag bad" title="Сейчас никто не раздаёт, скачивание может не начаться">нет сидов</span>` : ""}</span>
             <b class="pc-ptitle pc-open" data-pc-open="${i}" title="${esc(x.title)}">${esc(x.title)}</b>
             <small class="pc-rstats"><span>${esc(x.size)}</span><span class="up">▲ ${x.seeders}</span><span class="down">▼ ${x.leechers}</span><span>⬇ ${fmtNum(x.downloads)}</span><span>${esc(fmtTs(x.published))}</span></small>
             <span class="pc-ract"><button type="button" class="btn sm primary" data-pc-server="${i}"${job ? ` data-job-id="${esc(String(job))}" data-idle="Скачать" disabled` : ""} title="Сервер скачает раздачу сам, потом заберёте файл из «Очереди и загрузок»">${job ? "В очереди" : "Скачать"}</button><button type="button" class="btn sm" data-pc-magnet="${i}">В торрент-клиент</button><button type="button" class="btn sm" data-pc-copy="${i}">Magnet</button></span>
@@ -703,7 +703,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         <div class="pc-rmain">
           <span class="pc-cover pc-dcover"></span>
           <div class="pc-rinfo">
-            <span class="pc-rflags"><span class="pc-badge">${esc(x.category_name)}</span>${x.trusted ? `<span class="pc-rflag ok">доверенный</span>` : ""}${x.remake ? `<span class="pc-rflag bad">перезалив</span>` : ""}${isDead(x) ? `<span class="pc-rflag bad" title="Сейчас никто не раздаёт — скачивание может не начаться">нет сидов</span>` : ""}</span>
+            <span class="pc-rflags"><span class="pc-badge">${esc(x.category_name)}</span>${x.trusted ? `<span class="pc-rflag ok">доверенный</span>` : ""}${x.remake ? `<span class="pc-rflag bad">перезалив</span>` : ""}${isDead(x) ? `<span class="pc-rflag bad" title="Сейчас никто не раздаёт, скачивание может не начаться">нет сидов</span>` : ""}</span>
             <b class="pc-rtitle">${esc(x.title)}</b>
             <small class="pc-rstats"><span>${esc(x.size)}</span><span class="up">▲ ${x.seeders}</span><span class="down">▼ ${x.leechers}</span><span>⬇ ${fmtNum(x.downloads)}</span></small>
   <span class="pc-ract"><button type="button" class="btn sm primary" data-pc-get title="Сервер скачает выбранное сам, потом заберёте файл из «Очереди и загрузок»">Скачать</button><button type="button" class="btn sm" data-pc-dmagnet>В торрент-клиент</button><button type="button" class="btn sm" data-pc-dcopy>Magnet</button></span>
@@ -713,7 +713,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         ${(d.images || []).length > 1 ? `<div class="pc-gallery">${d.images.map((u, i) => `<img src="${esc(pcImg(u))}" alt="" loading="lazy" referrerpolicy="no-referrer" data-pc-gal="${i}" title="Открыть картинку">`).join("")}</div>` : ""}
         <div class="pc-files">
           <div class="pc-fhead"><label><input type="checkbox" data-pc-fall checked> Файлы (${files.length})${root ? ` <small class="pc-froot">📁 ${esc(root)}</small>` : ""}</label><span data-pc-fsum></span></div>
-          ${files.map((f, i) => `<label class="pc-file"><input type="checkbox" data-pc-file="${i}" checked><span class="pc-fname" title="${esc(f.path)}">${esc(shown(f.path))}</span><small>${esc(f.size)}</small></label>`).join("") || `<div class="pc-empty">Список файлов не указан — скачается вся раздача.</div>`}
+          ${files.map((f, i) => `<label class="pc-file"><input type="checkbox" data-pc-file="${i}" checked><span class="pc-fname" title="${esc(f.path)}">${esc(shown(f.path))}</span><small>${esc(f.size)}</small></label>`).join("") || `<div class="pc-empty">Список файлов не указан, скачается вся раздача.</div>`}
         </div>
       </div>
     </div>`;
@@ -882,12 +882,12 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
               <span class="pp-ico">${svg(f.kind)}</span>
               <span class="pp-rmain"><b title="${esc(f.name)}">${esc(f.name)}</b>
                 <small><span data-pp-size="${i}">${f.size ? fmtBytes(f.size) : `<i class="pp-wait">размер…</i>`}</span>${f.duration ? ` · ${fmtDur(f.duration)}` : ""}${f.resolution ? ` · ${esc(f.resolution)}` : ""} · ${esc(KIND[f.kind] || "Файл")} ${esc((f.ext || "").toUpperCase())}</small></span>
-              <button type="button" class="pp-get" data-pp-dl="${i}" title="Сервер скачает файл — потом заберёте его в «Очереди и загрузках»">${svg("down")}<span>Скачать</span></button>
+              <button type="button" class="pp-get" data-pp-dl="${i}" title="Сервер скачает файл, потом заберёте его в «Очереди и загрузках»">${svg("down")}<span>Скачать</span></button>
             </div>`).join("")}</div>` : ""}
           ${links.length ? `<div class="pp-list">${links.map((l, i) => `
             <div class="pp-row" data-kind="link">
               <span class="pp-ico">${svg("link")}</span>
-              <span class="pp-rmain"><b title="${esc(l.url)}">${esc(l.label)}</b><small>${l.downloadable ? "облако — сервер скачает сам" : "внешний сайт"}</small></span>
+              <span class="pp-rmain"><b title="${esc(l.url)}">${esc(l.label)}</b><small>${l.downloadable ? "облако, сервер скачает сам" : "внешний сайт"}</small></span>
               ${l.downloadable
                 ? `<button type="button" class="pp-get" data-pp-link="${i}">${svg("down")}<span>Скачать</span></button>`
                 : `<button type="button" class="pp-get ghost" data-pp-open="${esc(l.url)}">${svg("ext")}<span>Открыть</span></button>`}
@@ -1020,7 +1020,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
           return;
         }
         el.innerHTML = `${svg("ok")}В очереди · ${ok}${ok < btns.length ? ` из ${btns.length}` : ""}`;
-        toast(`В очереди загрузок: ${ok}${ok < btns.length ? ` из ${btns.length}` : ""}. Когда будут готовы — «Сохранить все готовые»`, ok < btns.length ? "info" : "success");
+        toast(`В очереди загрузок: ${ok}${ok < btns.length ? ` из ${btns.length}` : ""}. Когда будут готовы, нажмите «Сохранить все готовые»`, ok < btns.length ? "info" : "success");
         onQueued?.();
         return;
       }
@@ -1256,7 +1256,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         <input type="search" class="pc-search" placeholder="Имя автора или id" value="${esc(st.q)}" spellcheck="false">
         <select class="pc-select" data-pc-service>${services.map(([v, n]) => `<option value="${esc(v)}"${v === st.service ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
         <select class="pc-select" data-pc-sort>${SORTS.map(([v, n]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${n}</option>`).join("")}</select>
-        <button type="button" class="btn sm" data-pc-order title="${ord === "asc" ? "По возрастанию — нажми, чтобы перевернуть" : "По убыванию — нажми, чтобы перевернуть"}">${ord === "asc" ? "↑" : "↓"}</button>
+        <button type="button" class="btn sm" data-pc-order title="${ord === "asc" ? "По возрастанию. Нажми, чтобы перевернуть" : "По убыванию. Нажми, чтобы перевернуть"}">${ord === "asc" ? "↑" : "↓"}</button>
         <button type="button" class="btn sm${st.imported ? " on" : ""}" data-pc-imported title="Показать только авторов с импортированными постами">С постами</button>
         ${can("random") ? `<button type="button" class="btn sm" data-pc-random="author">${DICE}Случайный</button>` : ""}
       </div>
@@ -1298,7 +1298,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   async function showPosts(service, id, page) {
     stopView();
     const my = ++seq;
-    const favBtn = on => `<button type="button" class="btn sm pc-favbtn${on ? " on" : ""}" data-pc-fav aria-pressed="${on}" title="${on ? "Убрать из избранного" : "Добавить в избранное — автор появится над списком авторов"}">${on ? "★ В избранном" : "☆ В избранное"}</button>`;
+    const favBtn = on => `<button type="button" class="btn sm pc-favbtn${on ? " on" : ""}" data-pc-fav aria-pressed="${on}" title="${on ? "Убрать из избранного" : "Добавить в избранное, автор появится над списком авторов"}">${on ? "★ В избранном" : "☆ В избранное"}</button>`;
     const bindPosts = (d, who) => {
       keys = ev => {
         if (ev.key === "Escape" || ev.key === "Backspace") { ev.preventDefault(); (authorsBack || showAuthors)(); return; }
@@ -1311,7 +1311,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         if (fav) {
           const on = toggleFav(who);
           fav.outerHTML = favBtn(on);
-          toast(on ? "Автор в избранном — он будет над списком авторов" : "Убрано из избранного", "info");
+          toast(on ? "Автор в избранном, он будет над списком авторов" : "Убрано из избранного", "info");
           return;
         }
         const pg = ev.target.closest("[data-pc-ppage]");

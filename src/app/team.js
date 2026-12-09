@@ -105,7 +105,7 @@ function renderPeople(root) {
   const noRole = roleFilter === "—" && can("roles.manage") ? `<div class="tm-hint">Роль видна на карточке и в пайплайне. <button class="pf-link" data-tm-roles>Назначить роли →</button></div>` : "";
   host.innerHTML = users.length
     ? `${noRole}<div class="tm-grid">${users.map(u => personHtml(u, maxLoad)).join("")}</div>`
-    : `<div class="bento-empty">Никого не нашлось — попробуйте другой фильтр.</div>`;
+    : `<div class="bento-empty">Никого не нашлось. Попробуйте другой фильтр.</div>`;
   loadAvatars(host);
   host.querySelectorAll("[data-open-user]").forEach(card => {
     card.addEventListener("click", () => openUserProfile(parseInt(card.dataset.openUser, 10)));

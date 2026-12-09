@@ -275,7 +275,7 @@ function agendaHtml(data) {
   return `
     <div class="kcal-agh"><b>${pad2(selected.getDate())}</b><div><span>${MONTHS_GEN[selected.getMonth()]}</span><small>${WD_LONG[selected.getDay()]}${isToday ? " · сегодня" : ""}</small></div>
       <em class="chip${hot ? " hot" : ""}">${evs.length ? `${evs.length} ${word(evs.length)}` : "свободно"}</em></div>
-    <div class="kcal-al">${evs.length ? evs.map(item).join("") : `<div class="kcal-empty">Свободный день — сроков и релизов нет</div>`}</div>`;
+    <div class="kcal-al">${evs.length ? evs.map(item).join("") : `<div class="kcal-empty">Свободный день, сроков и релизов нет</div>`}</div>`;
 }
 
 function monthHtml(data) {

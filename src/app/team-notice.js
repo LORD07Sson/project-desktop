@@ -73,8 +73,8 @@ export function clearTeamNotice() {
 export function openNoticeEditor() {
   const overlay = openSheet(`
     <h2>Объявление для команды</h2>
-    <p class="tn-hint">Одна закреплённая строка — её видят все: в боте при входе и здесь, над вкладками. Не для срочного, а для фонового «важно помнить».</p>
-    <textarea id="tn-input" class="tn-input" maxlength="${maxLength}" rows="4" placeholder="Например: Никита в отпуске до 30 сентября — не назначайте ему серии">${esc(current ? current.text : "")}</textarea>
+    <p class="tn-hint">Одна закреплённая строка, которую видят все: в боте при входе и здесь, над вкладками. Не для срочного, а для фонового «важно помнить».</p>
+    <textarea id="tn-input" class="tn-input" maxlength="${maxLength}" rows="4" placeholder="Например: Никита в отпуске до 30 сентября, не назначайте ему серии">${esc(current ? current.text : "")}</textarea>
     <div class="tn-count"><span id="tn-count">0</span> / ${maxLength}</div>
     <div class="sheet-actions">
       ${current ? `<button class="btn danger" id="tn-clear">Убрать объявление</button>` : ""}
@@ -99,7 +99,7 @@ export function openNoticeEditor() {
       current = d.notice;
       render();
       overlay.remove();
-      toast("Объявление поставлено — его видит вся команда.");
+      toast("Объявление поставлено, его видит вся команда.");
     } catch (err) {
       toast(`Не удалось поставить: ${err.message}`, "error");
       e.target.disabled = false;

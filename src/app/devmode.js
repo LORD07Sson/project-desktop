@@ -108,7 +108,7 @@ function fillDevOverdue(root, telegramId, list) {
   date.min = new Date().toISOString().slice(0, 10);
   const run = async deadline => {
     const what = deadline ? `Дать личный срок ${deadline}` : "Снять просрочку";
-    if (!await askConfirm(`${what} этому человеку по сериям: ${list.length}? Меняется только у него — общий срок отчётов и остальные исполнители не меняются.`, { yes: "Применить" })) return;
+    if (!await askConfirm(`${what} этому человеку по сериям: ${list.length}? Меняется только у него, общий срок отчётов и остальные исполнители не меняются.`, { yes: "Применить" })) return;
     try {
       const r = await apiPost(`/dev/user/${telegramId}/clear-overdue`, { deadline });
       toast(`Изменено серий: ${r.changed}.`);
@@ -288,7 +288,7 @@ function rawHtml(row, editable = {}, docs = {}) {
 const REPORT_EDITABLE = {
   title: "Короткое название, от 1 до 200 знаков",
   created_at: "ГГГГ-ММ-ДД ЧЧ:ММ:СС",
-  user_id: "ID пользователя, создавшего отчёт (внутренний, не Telegram)",
+  user_id: "ID того, кто создал отчёт (внутренний, не Telegram)",
   title_id: "ID тайтла; пусто — без тайтла",
   title_episode_id: "ID серии тайтла; пусто — без привязки",
   work_role: "Роль; пусто — без роли",

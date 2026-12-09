@@ -232,7 +232,7 @@ export async function mountPermissions(root) {
       const size = next.size;
       withDependencies(next, box.dataset.pmPerm, box.checked);
       save(role.key, next, next.size !== size
-        ? (box.checked ? "Вместе с ним включено «Видеть тайтлы» — без него остальные права тайтлов не работают." : "Сняты и остальные права тайтлов — без «Видеть тайтлы» они не работают.")
+        ? (box.checked ? "Вместе с ним включено «Видеть тайтлы», без него остальные права тайтлов не работают." : "Сняты и остальные права тайтлов: без «Видеть тайтлы» они не работают.")
         : null);
     }));
     root.querySelectorAll("[data-pm-group]").forEach(b => b.addEventListener("click", () => {
@@ -253,12 +253,12 @@ export async function mountPermissions(root) {
         creating = false;
         const made = data.roles.find(r => r.name === name);
         if (made) current = made.key;
-        toast(`Роль «${name}» создана — отметьте её права.`, "success");
+        toast(`Роль «${name}» создана. Отметьте её права.`, "success");
       } catch (err) { toast(err.message, "error"); }
       paint();
     });
     root.querySelector("#pm-delete")?.addEventListener("click", async () => {
-      if (role.members) { toast(`Роль «${role.name}» назначена людям (${role.members}) — сначала снимите её в Команда → Роли.`, "error"); return; }
+      if (role.members) { toast(`Роль «${role.name}» назначена людям (${role.members}). Сначала снимите её в Команда → Роли.`, "error"); return; }
       if (!await askConfirm(`Удалить роль «${role.name}»? Её права тоже пропадут.`)) return;
       try {
         data = await apiPost("/permissions/role/delete", { name: role.name });

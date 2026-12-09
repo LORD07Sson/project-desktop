@@ -183,7 +183,7 @@ function renderList() {
     const on = isChatMuted(id);
     showContextMenu(e.clientX, e.clientY, [{
       label: on ? `🔔 Включить уведомления ${what}` : `🔕 Без уведомлений ${what}`,
-      action: () => { setChatMuted(id, !on); toast(on ? "Уведомления включены." : "Уведомления выключены — @упоминания всё равно придут."); },
+      action: () => { setChatMuted(id, !on); toast(on ? "Уведомления включены." : "Уведомления выключены, но @упоминания всё равно придут."); },
     }]);
   };
   el.querySelectorAll("[data-chat]").forEach(b => b.addEventListener("contextmenu", e => muteMenu(e, b.dataset.chat, "из этой беседы")));
@@ -213,7 +213,7 @@ function renderList() {
 
 function messagesHtml(c) {
   const visibleMessages = messages.filter(m => m.kind !== "deleted" && m.deleted !== true && m.is_deleted !== true);
-  if (!visibleMessages.length) return `<div class="ms-empty">Здесь пока пусто — напишите первым.</div>`;
+  if (!visibleMessages.length) return `<div class="ms-empty">Здесь пока пусто, напишите первым.</div>`;
   const moderated = canModerate && (c.kind === "general" || c.kind === "topic");
   let html = "";
   let lastDay = null;
@@ -269,7 +269,7 @@ function threadHeadHtml(c) {
       ${c.kind === "general" ? `<div class="ms-people">${c.participants.slice(0, 6).map(p => `<span class="avatar-bubble" data-avatar-for="${p.telegram_id}" title="${esc(p.name)}">${initial(p.name)}</span>`).join("")}${c.participants.length > 6 ? `<span class="ms-people-more">+${c.participants.length - 6}</span>` : ""}</div>` : ""}
       ${c.kind === "dm" && c.peer ? `<button type="button" class="btn" data-open-profile="${c.peer.telegram_id}">${OPEN_ICON}Профиль</button>` : ""}
       ${c.kind === "dm" ? `<button type="button" class="btn" data-clear-dm title="Переписка пропадёт только у вас, у собеседника останется">${TRASH_ICON}Очистить</button>` : ""}
-      ${c.kind === "dm" && canDeleteThreads ? `<button type="button" class="btn danger" data-clear-dm-both title="Удалить переписку целиком — у вас и у собеседника">${TRASH_ICON}У обоих</button>` : ""}
+      ${c.kind === "dm" && canDeleteThreads ? `<button type="button" class="btn danger" data-clear-dm-both title="Удалить переписку целиком: у вас и у собеседника">${TRASH_ICON}У обоих</button>` : ""}
       ${c.kind === "topic" && canDeleteThreads ? `
         <button type="button" class="btn" data-del-topic="${c.topic_id}" title="Удалить тему со всей перепиской">${TRASH_ICON}Тему</button>
         <button type="button" class="btn danger" data-del-channel="${c.channel_id}" title="Удалить канал со всеми темами">${TRASH_ICON}Канал</button>` : ""}
@@ -293,7 +293,7 @@ function renderThread({ keepScroll } = {}) {
     <div class="ms-replybar" id="ms-replybar" ${replyTo ? "" : "hidden"}>${REPLY_ICON}<span>Ответ <b>${esc(replyTo ? replyTo.author : "")}</b>: ${esc(replyTo ? replyTo.text : "")}</span><button type="button" class="icon-btn" data-reply-cancel aria-label="Не отвечать">✕</button></div>
     <div class="ms-compose">
       <div class="ms-suggest" id="ms-suggest" hidden></div>
-      <button type="button" class="icon-btn ms-attach" id="ms-attach" title="Прикрепить файл — картинку, zip, видео, документ до 2 ГБ (или вставьте Ctrl+V)" aria-label="Прикрепить файл">${CLIP_ICON}</button>
+      <button type="button" class="icon-btn ms-attach" id="ms-attach" title="Прикрепить файл: картинку, zip, видео или документ до 2 ГБ (или вставьте Ctrl+V)" aria-label="Прикрепить файл">${CLIP_ICON}</button>
       <textarea id="ms-input" rows="1" maxlength="2000" placeholder="${esc(placeholder)}"></textarea>
       <button type="button" class="btn primary ms-send" id="ms-send" aria-label="Отправить" title="Отправить (Enter)">${SEND_ICON}</button>
     </div>`;
@@ -669,7 +669,7 @@ async function fillReportCards(root) {
 
 function gotoMessage(id) {
   const el = document.querySelector(`.ms-msg[data-mid="${Number(id)}"]`);
-  if (!el) { toast("Это сообщение выше — прокрутите историю."); return; }
+  if (!el) { toast("Это сообщение выше, прокрутите историю."); return; }
   el.scrollIntoView({ block: "center", behavior: "smooth" });
   el.classList.remove("flash");
   void el.offsetWidth;

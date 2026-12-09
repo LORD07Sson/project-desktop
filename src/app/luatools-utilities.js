@@ -206,7 +206,7 @@ export async function renderUtilities(el, { ltConfig, gameName, cachedDownload }
 
   invoke("lt_tool_info", { tool: "steamautocrack" }).then(i => {
     const s = el.querySelector("#lt-sac-status");
-    if (s) s.textContent = i.installed ? `Установлено · ${i.version || "?"}` : "Не установлено — скачается при запуске (~37 МБ)";
+    if (s) s.textContent = i.installed ? `Установлено · ${i.version || "?"}` : "Не установлено, скачается при запуске (~37 МБ)";
   }).catch(() => {});
   el.querySelector("#lt-sac-run")?.addEventListener("click", e => withBusy(e.currentTarget, () => launchTool("steamautocrack", "SteamAutoCrack")));
   el.querySelector("#lt-steamless-find")?.addEventListener("click", async () => {

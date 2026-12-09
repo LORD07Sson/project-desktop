@@ -178,7 +178,7 @@ function paintReportBar() {
   bar.id = "ny-report-bar";
   bar.className = "ny-report-bar";
   bar.innerHTML = `<div><b>Видео для отчёта ${esc(reportTarget.publicId)}</b><span>Найдите раздачу. ☁ — сервер скачает видео и прикрепит к отчёту сам. 💻 — видео скачается на этот компьютер и на сервер не пойдёт: при сборке «у себя» оно возьмётся отсюда. Стрелка — просто в торрент-клиент (потом «Прикрепить видео»).</span><span id="ny-rb-local"></span></div>
-    <button type="button" class="btn" data-rb-mine title="Указать уже скачанное видео на этом компьютере — на сервер оно не загружается">Файл на компьютере</button>
+    <button type="button" class="btn" data-rb-mine title="Указать уже скачанное видео на этом компьютере, на сервер оно не загружается">Файл на компьютере</button>
     <button type="button" class="btn primary" data-rb-attach>Прикрепить видео</button>
     <button type="button" class="btn ghost" data-rb-close>Закрыть</button>
     <div class="ny-rb-prog" id="ny-rb-prog" hidden><div class="ny-rb-bar"><i></i></div><span></span><button type="button" class="btn ghost" data-rb-cancel>Отменить скачивание</button></div>`;
@@ -215,7 +215,7 @@ async function cancelServerDownload() {
   if (!serverJob) return;
   try { await apiPost("/nyaa/share-cancel", { job: serverJob.id }); toast("Отменяю скачивание…", "info"); }
   catch (e) {
-    if (/не найден/i.test(String(e.message))) { clearServerJob("Задача на сервере уже закончилась или сервер перезапускался — скачивание остановлено."); return; }
+    if (/не найден/i.test(String(e.message))) { clearServerJob("Задача на сервере уже закончилась или сервер перезапускался, скачивание остановлено."); return; }
     toast(`Не удалось отменить: ${e.message}`, "error");
   }
 }
@@ -273,7 +273,7 @@ function pickTorrentFile(videos, limit) {
 async function serverDownload(it) {
   if (!reportTarget) return;
   track("action", "nyaa.download_server", reportTarget.publicId);
-  if (serverJob) { toast("Одно скачивание на сервере уже идёт — дождитесь или отмените его.", "error"); return; }
+  if (serverJob) { toast("Одно скачивание на сервере уже идёт. Дождитесь или отмените его.", "error"); return; }
   const { publicId } = reportTarget;
   let info;
   try { info = await apiGet("/nyaa/files", { id: it.id }); }
@@ -300,7 +300,7 @@ function paintLocalStatus() {
   const pct = Math.round((v.progress || 0) * 100);
   el.textContent = v.state === "downloading" ? `💻 Качается на компьютер: ${pct}%${v.speed > 0 ? ` · ${fmtSize(v.speed)}/с` : ""}. Сборка «у себя» подождёт.`
     : v.state === "ready" ? `💻 Видео на компьютере: ${v.name}`
-    : "💻 Раздача не отслеживается — укажите скачанный файл кнопкой «Файл на компьютере».";
+    : "💻 Раздача не отслеживается. Укажите скачанный файл кнопкой «Файл на компьютере».";
 }
 document.addEventListener("local-video-changed", paintLocalStatus);
 
@@ -319,10 +319,10 @@ async function localDownload(it) {
   } catch (e) { toast(`Не удалось отправить в клиент: ${e}`, "error"); return; }
   if (client.kind === "qbittorrent") {
     trackLocalDownload(publicId, magnet, it.title);
-    toast("Видео качается на ваш компьютер — приложение дождётся и запомнит файл. Пока качается, субтитры и звук можно прикреплять к отчёту.", "success");
+    toast("Видео качается на ваш компьютер, приложение дождётся и запомнит файл. Пока качается, субтитры и звук можно прикреплять к отчёту.", "success");
   } else {
     setLocalVideo(publicId, { name: it.title, state: "lost" });
-    toast(`${CLIENT_NAMES[client.kind]} отправлен. Ход скачивания виден только в qBittorrent — когда файл скачается, нажмите «Файл на компьютере».`, "info");
+    toast(`${CLIENT_NAMES[client.kind]} отправлен. Ход скачивания виден только в qBittorrent. Когда файл скачается, нажмите «Файл на компьютере».`, "info");
   }
 }
 
@@ -385,7 +385,7 @@ function statusHtml() {
   const now = Date.now();
   if (loadNow) {
     const sec = Math.max(0, Math.round((now - loadNow.since) / 1000));
-    const fail = loadNow.tried.length ? `${loadNow.tried.includes("pc") ? "Напрямую не получилось — " : "Через сервер не получилось — "}` : "";
+    const fail = loadNow.tried.length ? `${loadNow.tried.includes("pc") ? "Напрямую не получилось, " : "Через сервер не получилось, "}` : "";
     return `<span class="ny-spin"></span><span>${esc(fail)}Загружаю ${esc(loadNow.what)} · ${esc(pathLabel(loadNow.path, loadNow.via))} · ${sec} с</span>`;
   }
   if (lastLoad) {
@@ -659,7 +659,7 @@ function maybeAutoSwitch() {
   lastSwitch = Date.now();
   logSrc(`Nyaa: ${hostOf(prefs.base)} → ${hostOf(target)} (текущее на паузе или медленное)`);
   prefs.base = target; savePrefs();
-  toast(`Nyaa: переключился на ${hostOf(target)} — так быстрее.`, "success");
+  toast(`Nyaa: переключился на ${hostOf(target)}, так быстрее.`, "success");
   items = []; load(); paintSources(); paintSourceChip();
 }
 
@@ -750,7 +750,7 @@ function pingCell(url, path, who) {
   const tunneled = chk && typeof chk.ping === "number" && chk.ping < 2;
   const ping = chk && typeof chk.ping === "number" && !tunneled ? chk.ping : null;
   const tip = ping != null ? `${who}: полный ответ ${durText(last.ms)}, пинг ${ping} мс (только соединение) · ${age}`
-    : tunneled ? `${who}: полный ответ ${durText(last.ms)} · пинг не измерить — соединение перехватывает VPN или прокси · ${age}` : `${who}: ${age}`;
+    : tunneled ? `${who}: полный ответ ${durText(last.ms)} · пинг не измерить (соединение перехватывает VPN или прокси) · ${age}` : `${who}: ${age}`;
   return `<span class="ny-c ${cls}${ping != null ? " has-ping" : ""}" title="${esc(tip)}">${val}${ping != null ? `<small class="ny-rtt">пинг ${ping} мс</small>` : ""}</span>`;
 }
 
@@ -1630,7 +1630,7 @@ function maybeWarnBeta() {
     <div class="nda">
       <span class="kd-label">Бета-версия</span>
       <h2>Nyaa (Beta)</h2>
-      <p>Раздел «Релизы» ещё тестируется: что-то может работать нестабильно, а сайты — быть недоступными у вашего провайдера.</p>
+      <p>Раздел «Релизы» ещё тестируется: что-то может работать нестабильно, а сайты могут быть недоступны у вашего провайдера.</p>
       <p>Программа сама ничего не скачивает: она показывает ленту, копирует magnet и по вашей кнопке отправляет раздачи в ваш торрент-клиент. Скачивайте только то, что вам разрешено законом и правами на материал.</p>
       <p>Если что-то работает неправильно, сообщите администратору.</p>
       <label class="ny-beta-ck"><input type="checkbox" id="ny-beta-skip"> Больше не показывать</label>

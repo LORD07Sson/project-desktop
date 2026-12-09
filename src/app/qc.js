@@ -149,7 +149,7 @@ export async function runQcAnalysis(path, opts = {}) {
       </div>
       <div class="qc-wave-card"><canvas class="qc-waveform"></canvas></div>`;
     if (!report.findings.length) {
-      body.innerHTML = statsHtml + `<div class="qc-clean">Замечаний не найдено — дорожка чистая.</div>`;
+      body.innerHTML = statsHtml + `<div class="qc-clean">Замечаний не найдено, дорожка чистая.</div>`;
       loadWaveform(overlay, path, report.findings);
       return;
     }
@@ -338,7 +338,7 @@ async function openQcDialog() {
   });
   if (!list.length) return;
   if (list.length > 40) {
-    toast("Больше 40 файлов за раз — это надолго; возьмите частями.", "error");
+    toast("Больше 40 файлов за раз надолго, лучше возьмите частями.", "error");
     return;
   }
   await runQc(list);

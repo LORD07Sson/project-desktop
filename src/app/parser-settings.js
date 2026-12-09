@@ -57,7 +57,7 @@ async function post(path, body, extra = {}) {
 export function askCatalogLogin() {
   return formSheet({
     title: "Вход в каталог",
-    sub: "Логин и пароль выдаёт владелец. Забыли пароль — попросите его сменить.",
+    sub: "Логин и пароль выдаёт владелец. Если забыли пароль, попросите его сменить.",
     fields: [
       { name: "login", label: "Логин", autocomplete: "username" },
       { name: "password", label: "Пароль", type: "password", autocomplete: "current-password" },
@@ -94,10 +94,10 @@ export function mountOwnerAccounts(box) {
       return;
     }
     if (!box.isConnected) return;
-    if (!res.ok) { locked(); if (res.status === 403) toast("Сессия настроек истекла — введите пароль снова", "info"); return; }
+    if (!res.ok) { locked(); if (res.status === 403) toast("Сессия настроек истекла, введите пароль снова", "info"); return; }
     const { items } = await res.json();
     if (!box.isConnected) return;
-    box.innerHTML = `<div class="pr-set-row"><span><b>Аккаунты каталога</b><small>Сменили пароль или удалили — человек выйдет из каталога сразу.</small></span>
+    box.innerHTML = `<div class="pr-set-row"><span><b>Аккаунты каталога</b><small>Если сменили пароль или удалили, человек выйдет из каталога сразу.</small></span>
         <span class="pr-set-acts"><button type="button" class="btn sm primary" data-acc-new>Создать</button><button type="button" class="btn sm" data-acc-lock>Закрыть</button></span></div>
       <div class="pr-acc-list">${items.map(a => `
         <div class="pr-acc">

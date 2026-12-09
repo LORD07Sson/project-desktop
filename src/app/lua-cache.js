@@ -31,7 +31,7 @@ export async function mountLuaCache(root) {
         <div class="ar-card">
           <div class="ar-card-head"><h4>Кэш LuaTools в Telegram</h4>
             <label class="ar-switch"><input type="checkbox" id="lc-enabled" ${d.enabled ? "checked" : ""}><i></i></label></div>
-          <p class="ar-hint u-m0">Тема в группе: <b>«${esc(d.topic_name)}»</b>.${effective ? "" : ' <span class="u-err">Группа не выбрана — кэш не пополняется.</span>'}</p>
+          <p class="ar-hint u-m0">Тема в группе: <b>«${esc(d.topic_name)}»</b>.${effective ? "" : ' <span class="u-err">Группа не выбрана, кэш не пополняется.</span>'}</p>
           <label class="ar-label" for="lc-target">Группа</label>
           <select id="lc-target" class="field-input ar-select">
             <option value=""${d.target ? "" : " selected"}>Как у архива документов${fallback ? ` (${esc(fallback.title)})` : ""}</option>

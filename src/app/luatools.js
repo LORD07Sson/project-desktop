@@ -481,7 +481,7 @@ async function refreshAll(body) {
     if (currentPage === "home") {
       const box = body.querySelector("#lt-home-drift");
       if (box && driftedLaunch.length) {
-        box.innerHTML = `${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} игр — восстановить</span>`;
+        box.innerHTML = `${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} игр (восстановить)</span>`;
         box.hidden = false;
       }
     }
@@ -538,7 +538,7 @@ function renderOnboarding(el) {
         ${pluginStatus?.installed ? '✅' : '⚠'} Плагин ${pluginStatus?.installed ? `(${pluginStatus.mode})` : 'не установлен'}
       </div>
     </div>
-    ${!pluginStatus?.installed ? '<p>Перейдите в раздел <strong>Режим</strong> чтобы установить плагин автоматически.</p>' : ''}
+    ${!pluginStatus?.installed ? '<p>Перейдите в раздел <strong>Режим</strong>, чтобы установить плагин автоматически.</p>' : ''}
     <div class="lt-section u-mt16"><h3>Настройки</h3>
       <div class="lt-settings-list">
         <label class="lt-info-row"><input type="checkbox" id="lt-ob-hw" ${ltConfig.filter_hardware !== false ? "checked" : ""}> Скрывать железо/софт в поиске</label>
@@ -647,10 +647,10 @@ async function renderHome(el) {
            </span>`
         : '<span class="lt-error">Steam не найден</span>'}</div>
       ${ps?.mode ? `<button class="lt-hi-row lt-hi-link" data-page="mode">${HOME_ICONS.mode}<span>Режим · ${esc(ps.mode)}${modeUpdate() ? ` · <span class="lt-warn">доступно обновление ${esc(modeUpdate().latest)}</span>` : ""}</span><span class="lt-hi-chev">${UI_ICONS.chevR}</span></button>` : ""}
-      ${steamInfo?.running && !ps?.installed ? `<div class="lt-hi-row lt-hi-warn">${HOME_ICONS.warn}<span>Steam запущен — установка плагина его перезапустит</span></div>` : ""}
+      ${steamInfo?.running && !ps?.installed ? `<div class="lt-hi-row lt-hi-warn">${HOME_ICONS.warn}<span>Steam запущен, установка плагина его перезапустит</span></div>` : ""}
       <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-outdated" data-page="manage" hidden></button>
-      <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-drift" ${driftedLaunch.length ? "" : "hidden"}>${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} игр — восстановить</span></button>
-      ${ltIsLoggedIn() ? "" : `<div class="lt-hi-row">${HOME_ICONS.user}<span class="lt-muted">Вход в lua.tools не выполнен — без него недоступен основной источник</span><button class="lt-btn lt-btn-sm lt-hi-action" id="lt-login-btn">Войти</button></div>`}
+      <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-drift" ${driftedLaunch.length ? "" : "hidden"}>${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} игр (восстановить)</span></button>
+      ${ltIsLoggedIn() ? "" : `<div class="lt-hi-row">${HOME_ICONS.user}<span class="lt-muted">Вход в lua.tools не выполнен, без него недоступен основной источник</span><button class="lt-btn lt-btn-sm lt-hi-action" id="lt-login-btn">Войти</button></div>`}
     </div>
     <div class="lt-drop-zone lt-hd" id="lt-drop-home">
       <span class="lt-hd-icon">${HOME_ICONS.drop}</span>
@@ -696,7 +696,7 @@ async function renderHome(el) {
     games++; depots += list.length;
     const row = el.querySelector("#lt-home-outdated");
     if (!row) return;
-    row.innerHTML = `${HOME_ICONS.warn}<span>Устаревшие манифесты: ${games} ${games === 1 ? "игра" : games < 5 ? "игры" : "игр"} (${depots} депо закреплены на старой версии) — открыть «Управление»</span>`;
+    row.innerHTML = `${HOME_ICONS.warn}<span>Устаревшие манифесты: ${games} ${games === 1 ? "игра" : games < 5 ? "игры" : "игр"} (${depots} депо закреплены на старой версии). Открыть «Управление»</span>`;
     row.hidden = false;
   });
 }
@@ -1032,7 +1032,7 @@ async function renderManage(el) {
     const grid = el.querySelector("#lt-manage-grid");
     const emptyText = !installedList.length ? "Нет установленных lua-файлов. Добавьте игру через «Добавить»."
       : q ? "Ничего не нашлось"
-      : { outdated: "Устаревших нет — всё актуально", missing: "Все игры скачаны в Steam", disk: "Ни одна игра пока не скачана в Steam", renpy: "Ren'Py-игр среди скачанных нет" }[ms.filter] || "Ничего не нашлось";
+      : { outdated: "Устаревших нет, всё актуально", missing: "Все игры скачаны в Steam", disk: "Ни одна игра пока не скачана в Steam", renpy: "Ren'Py-игр среди скачанных нет" }[ms.filter] || "Ничего не нашлось";
     grid.innerHTML = list.length
       ? `<div class="lt-gc-grid ${ms.selecting ? "is-selecting" : ""}">${slice.map(i => gameCardHtml({
         appId: i.app_id, name: gameName(i.app_id),
@@ -1213,7 +1213,7 @@ async function renderTools(el) {
                 <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-ach-none">Сбросить все</button>
                 <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-ach-save" ${changed ? "" : "disabled"}>Сохранить</button>
                 ${changed ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-ach-revert">Отмена</button>' : ""}
-              </div>` : '<span class="lt-muted lt-ach-note">Только просмотр — данные из профиля Steam</span>'}
+              </div>` : '<span class="lt-muted lt-ach-note">Только просмотр (данные из профиля Steam)</span>'}
             </div>
             <label class="lt-search">${UI_ICONS.search}<input type="text" id="lt-ach-search" placeholder="Поиск достижений" value="${esc(q)}"></label>
             <div id="lt-ach-list"></div>`;
@@ -1251,7 +1251,7 @@ async function renderTools(el) {
             try {
               const res = await invoke("lt_game_stats_save", { appId, achievements: edits, stats: [] });
               list.forEach(a => orig.set(`${a.statId}:${a.bit}`, a.got));
-              toast(res === "saved_restart" ? "Достижения сохранены — перезапустите Steam для применения" : "Достижения сохранены", "ok");
+              toast(res === "saved_restart" ? "Достижения сохранены. Перезапустите Steam для применения" : "Достижения сохранены", "ok");
               redraw();
             } catch (err) { toast(errMsg(err), "error"); }
           }));
@@ -1321,7 +1321,7 @@ async function renderTools(el) {
         if (!edits.length) { toast("Нет изменений", "info"); return; }
         try {
           const res = await invoke("lt_game_stats_save", { appId, achievements: [], stats: edits });
-          toast(res === "saved_restart" ? "Статистика сохранена — перезапустите Steam" : "Статистика сохранена", "ok");
+          toast(res === "saved_restart" ? "Статистика сохранена. Перезапустите Steam" : "Статистика сохранена", "ok");
           drawRight();
         } catch (err) { toast(errMsg(err), "error"); }
       }));
@@ -1343,8 +1343,8 @@ async function renderTools(el) {
             <span class="lt-pt-unit">часов</span>
             <button class="lt-btn lt-btn-accent" id="lt-pt-save">Сохранить</button>
           </div>
-          <p class="lt-muted lt-pt-note">Steam читает время в игре только при запуске${pt.steam_running ? " — он будет закрыт и открыт заново" : ""}. Перед записью делается копия localconfig.vdf.ltbak.</p>`
-          : '<p class="lt-muted">Steam ещё не записал данные об этой игре. Запустите её хотя бы раз — после этого время можно будет поменять.</p>'}
+          <p class="lt-muted lt-pt-note">Steam читает время в игре только при запуске${pt.steam_running ? ", поэтому он будет закрыт и открыт заново" : ""}. Перед записью делается копия localconfig.vdf.ltbak.</p>`
+          : '<p class="lt-muted">Steam ещё не записал данные об этой игре. Запустите её хотя бы раз, после этого время можно будет поменять.</p>'}
         </div>`;
       body.querySelector("#lt-pt-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
         const h = parseFloat(body.querySelector("#lt-pt-hours").value);
@@ -1365,7 +1365,7 @@ async function renderTools(el) {
       const allOv = await invoke("lt_launch_overrides_check").catch(() => []);
       body.innerHTML = `<div class="lt-panel">
         <div class="lt-panel-title">Параметры запуска</div>
-        <p class="lt-muted">${game.installed ? `Игра установлена: ${esc(game.path)}` : "Игра не установлена на диск — Steam предложит её скачать."}</p>
+        <p class="lt-muted">${game.installed ? `Игра установлена: ${esc(game.path)}` : "Игра не установлена на диск, Steam предложит её скачать."}</p>
         ${drift ? `<p class="lt-warn">Steam сбросил параметры (сейчас: «${esc(current || "пусто")}»). <button class="lt-btn lt-btn-sm" id="lt-launch-reapply">Вернуть «${esc(saved)}»</button></p>` : ""}
         <div class="lt-row-gap"><input type="text" class="lt-input lt-grow" id="lt-launch-args" placeholder="Например: -windowed -nointro" value="${esc(current ?? "")}">
         <button class="lt-btn" id="lt-launch-save">Сохранить в Steam</button>
@@ -1594,7 +1594,7 @@ async function renderTools(el) {
             <div class="lt-dp-title">${esc(e.comment || `Depot ${e.id}`)} <span class="lt-chip lt-chip-${typeOf(e) === "DLC" ? "dlc" : typeOf(e) === "ИГРА" ? "game" : "depot"}">${typeOf(e)}</span></div>
             <div class="lt-dp-sub">${e.id}${e.sizeOnDisk ? ` · ${fmtSize(e.sizeOnDisk)}` : ""}</div>
             ${mf ? `<div class="lt-dp-mf">манифест ${esc(mf)}${e.latestGid && mf !== e.latestGid
-              ? (e.manifestId ? ` <span class="lt-warn">· в Steam новее: ${esc(e.latestGid)}</span>` : ` <span class="lt-muted">· в Steam новее — обновится автоматически</span>`)
+              ? (e.manifestId ? ` <span class="lt-warn">· в Steam новее: ${esc(e.latestGid)}</span>` : ` <span class="lt-muted">· в Steam новее, обновится автоматически</span>`)
               : ""}</div>` : ""}
           </div>
           ${e.manifestId && e.latestGid && e.manifestId !== e.latestGid && !e.disabled ? `<button class="lt-btn lt-btn-sm" data-dp-update="${e.id}" title="Закрепить на актуальном манифесте и скачать его">${UI_ICONS.refresh} Обновить</button>` : ""}
@@ -1649,7 +1649,7 @@ async function renderTools(el) {
 
 const MODES = [
   { key: "bst", mode: "BetterSteamTools", title: "BetterSteamTools", badges: ["rec", "cloud"], repo: "madoiscool/BetterSteamTools",
-    desc: "Форк OpenSteamTool с открытым кодом, активно поддерживается — исправления и новые функции." },
+    desc: "Форк OpenSteamTool с открытым кодом, активно поддерживается: выходят исправления и новые функции." },
   { key: "ost", mode: "stplug-in", title: "OpenSteamTool (Nightly)", badges: ["exp"], repo: "madoiscool/OST-Nightly",
     desc: "Nightly-сборки upstream OpenSteamTool. Свежие изменения раньше всех, но может быть нестабильным." },
   { key: "ltsp", mode: "LTSP", title: "LTSP", badges: [], repo: "madoiscool/LTSP",
@@ -1701,11 +1701,11 @@ function modeHeroHtml() {
   const upd = modeUpdate();
   const ver = ps?.version ? `v${esc(bareVer(ps.version))}` : "";
   const checked = modeCheckedAt ? `проверено ${agoText(modeCheckedAt)}` : "обновления ещё не проверялись";
-  const steamNote = steamInfo?.running ? `<span class="lt-warn">Steam запущен — установка его перезапустит</span>` : "";
+  const steamNote = steamInfo?.running ? `<span class="lt-warn">Steam запущен, установка его перезапустит</span>` : "";
   let title, line, action = "";
   if (!ps?.installed) {
     title = "Плагин не установлен";
-    line = "Без плагина игры из LuaProject не появятся в Steam. Начните с BetterSteamTools — он рекомендуется.";
+    line = "Без плагина игры из LuaProject не появятся в Steam. Лучше поставить BetterSteamTools.";
     action = `<button class="lt-btn lt-hs-btn" data-install-mode="bst">Установить BetterSteamTools</button>`;
   } else if (!known) {
     title = `Свой анлокер · ${esc(ps.mode || "")}`;
@@ -1716,7 +1716,7 @@ function modeHeroHtml() {
     action = `<button class="lt-btn lt-hs-btn" data-install-mode="${known.key}">Обновить до ${esc(upd.latest)}</button>`;
   } else {
     title = `${esc(known.title)} ${ver}`;
-    line = modeLatest[known.key] && ps.version ? `<span class="lt-ok">Последняя версия</span>` : "Версию сравнить не с чем — нажмите «Проверить обновления»";
+    line = modeLatest[known.key] && ps.version ? `<span class="lt-ok">Последняя версия</span>` : "Версию сравнить не с чем. Нажмите «Проверить обновления»";
   }
   return `<div class="lt-mhero${upd ? " is-update" : !ps?.installed ? " is-missing" : ""}">
     <span class="lt-mhero-ic">${UI_ICONS.puzzle}</span>
@@ -1738,7 +1738,7 @@ async function renderMode(el) {
   el.innerHTML = `<div class="lt-narrow lt-narrow-wide">
     <div class="lt-head">
       <div><h2 class="lt-page-title lt-title-tight">Режим</h2>
-      <p class="lt-page-sub">Переключите бэкенд, используемый для разблокировки игр, добавленных через LuaProject.</p></div>
+      <p class="lt-page-sub">Выберите плагин, который открывает в Steam игры из LuaProject.</p></div>
       <button class="lt-btn lt-btn-ghost" id="lt-mode-check">${UI_ICONS.refresh} Проверить обновления</button>
     </div>
     ${modeHeroHtml()}
@@ -1765,7 +1765,7 @@ async function renderMode(el) {
     <div class="lt-mcard">
       <div class="lt-mcard-main">
         <div class="lt-mcard-title">${UI_ICONS.wrench}<strong>Свой анлокер</strong>${current && !anyKnown ? BADGE.active : ""}</div>
-        <p class="lt-mcard-desc">Используйте своё решение для разблокировки — мы в него не вмешиваемся. Плагины, установленные этим приложением, будут удалены.</p>
+        <p class="lt-mcard-desc">Если пользуетесь своим анлокером, мы в него не лезем. Плагины, которые ставило это приложение, будут удалены.</p>
         <div class="lt-mcard-status">${current && !anyKnown ? `Активен · ${esc(current)}` : "Неактивен"}</div>
       </div>
       <button class="lt-btn lt-btn-ghost" data-install-mode="custom"${busy ? " disabled" : ""}>${modeInstalling === "custom" ? "Устанавливаю…" : "Переключиться на этот"}</button>
@@ -1809,13 +1809,13 @@ async function renderMode(el) {
     try { const info = await invoke("lt_tool_info", { tool: "cloudredirect" }); if (info?.version) crVer = info.version; } catch { /* not installed */ }
     let crStatus;
     if (cr.conflict === "lumacore") {
-      crStatus = '<span class="lt-warn">Конфликт: в папке Steam остались файлы LumaCore — CloudRedirect не развернётся, пока они там. Переключитесь на BetterSteamTools выше, он их уберёт.</span>';
+      crStatus = '<span class="lt-warn">Конфликт: в папке Steam остались файлы LumaCore, CloudRedirect не развернётся, пока они там. Переключитесь на BetterSteamTools выше, он их уберёт.</span>';
     } else if (cr.conflict === "no_bst" || !cr.supported) {
-      crStatus = '<span class="lt-warn">Нужен BetterSteamTools — выберите его в списке режимов выше.</span>';
+      crStatus = '<span class="lt-warn">Нужен BetterSteamTools. Выберите его в списке режимов выше.</span>';
     } else if (!cr.dll_deployed) {
-      crStatus = 'Готов к установке — откройте «Управление» и нажмите Deploy DLL.';
+      crStatus = 'Готов к установке. Откройте «Управление» и нажмите Deploy DLL.';
     } else if (cr.enabled) {
-      crStatus = '<span class="lt-ok">Включён</span> — не забудьте перезапустить Steam после изменений.';
+      crStatus = '<span class="lt-ok">Включён.</span> Не забудьте перезапустить Steam после изменений.';
     } else {
       crStatus = 'Установлен, но выключен.';
     }
@@ -1823,7 +1823,7 @@ async function renderMode(el) {
     box.innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
         <div class="lt-mcard-title lt-cr-title">${UI_ICONS.cloud}<strong>CloudRedirect</strong>${crVer ? `<span class="lt-muted">${esc(crVer)}</span>` : ""}</div>
-        <p class="lt-mcard-desc">Возвращает Steam Cloud для разблокированных игр через сторонние хранилища — Google Drive, OneDrive, Cloudflare R2, S3, WebDAV и локальную папку. Работает только с BetterSteamTools; после включения перезапустите Steam.</p>
+        <p class="lt-mcard-desc">Возвращает Steam Cloud для разблокированных игр через сторонние хранилища: Google Drive, OneDrive, Cloudflare R2, S3, WebDAV и локальную папку. Работает только с BetterSteamTools; после включения перезапустите Steam.</p>
         <div class="lt-mcard-status">${crStatus}</div>
       </div>
       <div class="lt-row-gap">
@@ -1841,7 +1841,7 @@ async function renderMode(el) {
     box.querySelector("#lt-cr-toggle").addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
         await invoke("lt_cloud_redirect_toggle", { enable: !cr.enabled });
-        toast(cr.enabled ? "CloudRedirect выключен" : "CloudRedirect включён — перезапустите Steam", "ok");
+        toast(cr.enabled ? "CloudRedirect выключен" : "CloudRedirect включён. Перезапустите Steam", "ok");
         renderMode(el);
       } catch (err) { toast(errMsg(err), "error"); }
     }));
@@ -1932,7 +1932,7 @@ async function renderPlugin(el) {
   const row = (ok, label, value) => `<div class="lt-st-row">${ok ? `<span class="lt-st-ok">${UI_ICONS.ok}</span>` : `<span class="lt-st-no">${UI_ICONS.no}</span>`}<span class="lt-st-label">${label}</span><span class="lt-st-val">${value}</span></div>`;
   el.innerHTML = `<div class="lt-narrow lt-narrow-wide">
     <h2 class="lt-page-title lt-title-tight">Плагин</h2>
-    <p class="lt-page-sub">Анлокер Steam, через который работают игры, добавленные в LuaProject.</p>
+    <p class="lt-page-sub">Анлокер Steam, через который работают игры из LuaProject.</p>
     <div class="lt-panel lt-st">
       <div class="lt-st-head">${UI_ICONS.puzzle}<strong>Статус</strong></div>
       <div class="lt-st-row"><span class="lt-st-tag">${UI_ICONS.tag}</span><span class="lt-st-label">Установленная версия</span><span class="lt-st-val"><strong>${esc(ver)}</strong></span></div>
@@ -1946,7 +1946,7 @@ async function renderPlugin(el) {
           : '<button class="lt-btn lt-hs-btn" data-page="mode">Установить</button>'}
       </div>
     </div>
-    <div class="lt-feat-title">Ключевые возможности</div>
+    <div class="lt-feat-title">Что умеет</div>
     <div class="lt-feat"><span class="lt-feat-ic">${UI_ICONS.plus}</span>Игры из lua-файлов появляются в библиотеке Steam и скачиваются как обычные</div>
     <div class="lt-feat"><span class="lt-feat-ic">${UI_ICONS.refresh}</span>Манифесты обновляются автоматически, если депо не закреплены</div>
     <div class="lt-feat"><span class="lt-feat-ic">${UI_ICONS.cloud}</span>CloudRedirect — сохранения в облаке для разблокированных игр (BetterSteamTools)</div>
@@ -2103,8 +2103,8 @@ async function renderLibrary(el) {
         const added = await invoke("lt_renpy_manual_add");
         if (added) {
           const msg = added.engine === "renpy"
-            ? `Добавлена игра «${added.name}» (Ren'Py) — подсказки включены`
-            : `Добавлена игра «${added.name}» (${added.engine_label || added.engine}) — можно запускать Translate`;
+            ? `Добавлена игра «${added.name}» (Ren'Py), подсказки включены`
+            : `Добавлена игра «${added.name}» (${added.engine_label || added.engine}), можно запускать Translate`;
           toast(msg, "ok");
           await reloadManual();
         }
@@ -2138,7 +2138,7 @@ async function renderLibrary(el) {
           toast(cur?.enabled ? "Перевод выключен" : "Перевод включён", "ok");
         } else {
           await invoke("lt_renpy_manual_set", { path: m.path, enable: !m.enabled });
-          toast(m.enabled ? "Подсказки выключены" : "Подсказки включены — перезапустите игру", "ok");
+          toast(m.enabled ? "Подсказки выключены" : "Подсказки включены. Перезапустите игру", "ok");
         }
         await reloadManual();
       } catch (err) { toast(errMsg(err), "error"); }
@@ -2367,9 +2367,9 @@ async function renderSettings(el) {
     <div class="lt-section"><h3>Источники</h3>
     <div class="lt-settings-list">
       <label class="lt-info-row"><input type="checkbox" id="lt-src-hubcap" ${cfg.src_hubcap ? 'checked' : ''}> Hubcap
-        <span class="lt-src-state ${cfg.hubcap_key ? "is-ok" : "is-warn"}">${cfg.hubcap_key ? "ключ задан" : "нет API-ключа — задайте в «Утилиты → Hubcap»"}</span></label>
+        <span class="lt-src-state ${cfg.hubcap_key ? "is-ok" : "is-warn"}">${cfg.hubcap_key ? "ключ задан" : "нет API-ключа, задайте в «Утилиты → Hubcap»"}</span></label>
       <label class="lt-info-row"><input type="checkbox" id="lt-src-kernelua" ${cfg.src_kernelua ? 'checked' : ''}> KerneLua
-        <span class="lt-src-state ${cfg.kernelua_token ? "is-ok" : "is-warn"}">${cfg.kernelua_token ? "Discord подключён" : "не подключён — «Утилиты → KerneLua»"}</span></label>
+        <span class="lt-src-state ${cfg.kernelua_token ? "is-ok" : "is-warn"}">${cfg.kernelua_token ? "Discord подключён" : "не подключён («Утилиты → KerneLua»)"}</span></label>
     </div></div>
 
     <div class="lt-section"><h3>Магазин Steam</h3>
@@ -2400,7 +2400,7 @@ async function renderSettings(el) {
     </div>
 
     <div class="lt-section"><h3>Бэкап и перенос</h3>
-      <p class="lt-muted lt-note">Все lua вместе с их манифестами в один zip — для переустановки Steam, Windows или переноса на другой ПК.</p>
+      <p class="lt-muted lt-note">Все lua вместе с их манифестами в одном zip для переустановки Steam, Windows или переноса на другой ПК.</p>
       <div class="lt-row-gap">
         <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-backup-export">Сохранить бэкап…</button>
         <button class="lt-btn lt-btn-sm" id="lt-backup-import">Восстановить из бэкапа…</button>
@@ -2469,7 +2469,7 @@ async function renderSettings(el) {
   });
   invoke("lt_store_button_state").then(st => {
     const n = el.querySelector("#lt-store-state");
-    if (n && st.enabled) n.textContent = st.cef_debug ? "Работает: Steam доступен по CEF." : "Включено, но Steam запущен без отладки CEF — перезапустите Steam из LuaProject.";
+    if (n && st.enabled) n.textContent = st.cef_debug ? "Работает: Steam доступен по CEF." : "Включено, но Steam запущен без отладки CEF. Перезапустите Steam из LuaProject.";
   }).catch(() => {});
   el.querySelector("#lt-cfg-apibase-save")?.addEventListener("click", async () => {
     const v = el.querySelector("#lt-cfg-apibase").value.trim();
@@ -2537,7 +2537,7 @@ async function renderSettings(el) {
   ostEditor.addEventListener("input", check);
   el.querySelector("#lt-ost-reload")?.addEventListener("click", async () => { await loadOstConfig(); toast("Перечитано", "ok"); });
   el.querySelector("#lt-ost-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
-    if (check().length) { toast("В конфиге ошибки — плагин не сможет его прочитать. Исправьте перед сохранением.", "error"); return; }
+    if (check().length) { toast("В конфиге ошибки, плагин не сможет его прочитать. Исправьте перед сохранением.", "error"); return; }
     try {
       const prev = await invoke("lt_ost_config_read").catch(() => null);
       await invoke("lt_ost_config_write", { content: ostEditor.value });
@@ -2566,13 +2566,13 @@ async function runDiagnostics(box, appId, lua) {
   const baseOn = lua.entries.some(e => e.id === (lua.baseAppId || appId));
   const outdated = await outdatedDepots(appId);
   const rows = [
-    [!!steam?.path, "Steam найден", steam?.path ? esc(steam.path) : "Steam не найден — установите его"],
+    [!!steam?.path, "Steam найден", steam?.path ? esc(steam.path) : "Steam не найден. Установите его"],
     [!!ps?.installed, "Плагин установлен", ps?.installed ? `${esc(ps.mode)}${ps.version ? ` · v${esc(String(ps.version).replace(/^v/i, ""))}` : ""}` : "Без плагина Steam не видит lua", ps?.installed ? "" : '<button class="lt-btn lt-btn-sm" data-page="mode">Установить</button>'],
     [true, "Lua на месте", `${lua.depotCount} депо, ${lua.dlcCount} DLC`],
-    [baseOn, "Основное приложение включено", baseOn ? "addappid для игры активен" : "Строка игры выключена — включите её в «Инструменты → Депо»", baseOn ? "" : '<button class="lt-btn lt-btn-sm" data-diag="tools">Открыть</button>'],
-    [!missing.length, "Манифесты скачаны", !pins.length ? "Депо не закреплены — Steam возьмёт актуальные" : missing.length ? `Нет манифестов для депо ${missing.map(esc).join(", ")}` : `${pins.length} из ${pins.length}`, missing.length ? '<button class="lt-btn lt-btn-sm" data-diag="fetch">Догрузить</button>' : ""],
-    [!outdated.length, "Закреплённые версии актуальны", outdated.length ? `${outdated.length} депо отстают от Steam — игра может не обновиться` : "Совпадают со Steam или не закреплены", outdated.length ? '<button class="lt-btn lt-btn-sm" data-diag="tools">Обновить</button>' : ""],
-    [null, "Steam перезапущен после добавления", "Steam читает lua только при запуске. Нет игры в библиотеке — перезапустите его.", '<button class="lt-btn lt-btn-sm" data-diag="restart">Перезапустить Steam</button>'],
+    [baseOn, "Основное приложение включено", baseOn ? "addappid для игры активен" : "Строка игры выключена. Включите её в «Инструменты → Депо»", baseOn ? "" : '<button class="lt-btn lt-btn-sm" data-diag="tools">Открыть</button>'],
+    [!missing.length, "Манифесты скачаны", !pins.length ? "Депо не закреплены, Steam возьмёт актуальные" : missing.length ? `Нет манифестов для депо ${missing.map(esc).join(", ")}` : `${pins.length} из ${pins.length}`, missing.length ? '<button class="lt-btn lt-btn-sm" data-diag="fetch">Догрузить</button>' : ""],
+    [!outdated.length, "Закреплённые версии актуальны", outdated.length ? `${outdated.length} депо отстают от Steam, игра может не обновиться` : "Совпадают со Steam или не закреплены", outdated.length ? '<button class="lt-btn lt-btn-sm" data-diag="tools">Обновить</button>' : ""],
+    [null, "Steam перезапущен после добавления", "Steam читает lua только при запуске. Если игры нет в библиотеке, перезапустите его.", '<button class="lt-btn lt-btn-sm" data-diag="restart">Перезапустить Steam</button>'],
   ];
   box.innerHTML = rows.map(([ok, title, sub, act = ""]) => `<div class="lt-diag-row">
       <span class="lt-diag-ic ${ok === true ? "is-ok" : ok === false ? "is-bad" : "is-info"}">${ok === true ? UI_ICONS.ok : ok === false ? UI_ICONS.no : HOME_ICONS.warn}</span>
@@ -2671,14 +2671,14 @@ async function openDetail(appId) {
         <section class="lt-gd-sec"><h3 class="lt-strip-title">Источники</h3>
           <div class="lt-src-grid">
             ${sourceList.map(s => srcCard(`data-dl-source="${esc(s)}"`, s, "lua.tools", `lt-src-lt-${esc(s)}`, true)).join("")}
-            ${!ltIsLoggedIn() ? '<div class="lt-src-card is-off"><div class="lt-src-main"><strong>lua.tools</strong><span class="lt-muted">Основной источник — нужен вход</span></div><button class="lt-btn lt-btn-sm" id="lt-login-btn">Войти</button></div>' : ""}
+            ${!ltIsLoggedIn() ? '<div class="lt-src-card is-off"><div class="lt-src-main"><strong>lua.tools</strong><span class="lt-muted">Основной источник, нужен вход</span></div><button class="lt-btn lt-btn-sm" id="lt-login-btn">Войти</button></div>' : ""}
             ${srcCard('data-dl-alt="server"', ...SRC_INFO.server, "lt-server-badge")}
             ${ltConfig.src_hubcap && ltConfig.hubcap_key ? srcCard('data-dl-alt="hubcap"', ...SRC_INFO.hubcap, "lt-hubcap-badge") : ""}
             ${ltConfig.src_kernelua && ltConfig.kernelua_token ? srcCard('data-dl-alt="kernelua"', ...SRC_INFO.kernelua, "lt-kernelua-badge") : ""}
           </div>
         </section>
 
-        ${luaInfo ? '<section class="lt-gd-sec"><h3 class="lt-strip-title">Диагностика — почему игры может не быть в Steam</h3><div class="lt-diag" id="lt-diag"><div class="lt-loading">Проверяю…</div></div></section>' : ""}
+        ${luaInfo ? '<section class="lt-gd-sec"><h3 class="lt-strip-title">Диагностика: почему игры может не быть в Steam</h3><div class="lt-diag" id="lt-diag"><div class="lt-loading">Проверяю…</div></div></section>' : ""}
 
         ${variants.length ? `<div class="lt-section"><h4>Варианты (${variants.length})</h4>
           <div class="lt-var-list">${variants.map(v => `<div class="lt-var-row ${v.hash === currentHash ? 'lt-var-active' : ''}">
@@ -2743,7 +2743,7 @@ async function openDetail(appId) {
         if (key.startsWith("lt:")) return doDownload(appId, key.slice(3), name);
         return doAltDownload(appId, key, name);
       }
-      toast(ltIsLoggedIn() ? "Ни в одном источнике этой игры нет" : "Ни в одном источнике нет — войдите в lua.tools, там выбор больше", "warn");
+      toast(ltIsLoggedIn() ? "Ни в одном источнике этой игры нет" : "Ни в одном источнике нет. Войдите в lua.tools, там выбор больше", "warn");
     }));
     (async () => {
       if (!fixesCache) {
@@ -2833,7 +2833,7 @@ async function cachedDownload(key, url, label) {
     const hit = await invoke("lt_cache_get", { key, headers: clientHeaders(), destDir });
     if (hit) { toast("Взято из кэша студии", "info"); return hit; }
   } catch { }
-  if (!ltIsLoggedIn()) throw new Error("Нет в кэше студии — войдите в lua.tools");
+  if (!ltIsLoggedIn()) throw new Error("Нет в кэше студии. Войдите в lua.tools");
   await ltEnsureFresh().catch(() => {});
   const filePath = await invoke("lt_download", { url, token: ltSession()?.access_token, destDir });
   invoke("lt_cache_put", { key, label: label || "", path: filePath, headers: clientHeaders() }).catch(() => {});
@@ -2899,7 +2899,7 @@ async function handleStoreAdd(appId) {
     else if (ltConfig.src_hubcap && ltConfig.hubcap_key) await doAltDownload(appId, "hubcap", name);
     else if (ltConfig.src_kernelua && ltConfig.kernelua_token) await doAltDownload(appId, "kernelua", name);
     else { status(ltIsLoggedIn() ? "Нет источников" : "Войдите в LuaProject"); return; }
-    status(installedList.some(i => i.app_id === appId) ? "Добавлено ✓ — перезапустите Steam" : "Не удалось — см. LuaProject");
+    status(installedList.some(i => i.app_id === appId) ? "Добавлено ✓. Перезапустите Steam" : "Не удалось (см. LuaProject)");
   } catch (e) { status("Ошибка: " + errMsg(e)); }
 }
 
@@ -3050,7 +3050,7 @@ async function openGameDrawer(appId, stepping = false) {
     detail: () => { closeGameDrawer(); openDetail(appId); },
     outdated: async () => {
       const n = await updateOutdatedPins(appId);
-      toast(n ? `${name}: обновлено депо — ${n}` : "Закреплённые депо уже актуальны", "ok");
+      toast(n ? `${name}: обновлено депо (${n})` : "Закреплённые депо уже актуальны", "ok");
       refreshManage();
       openGameDrawer(appId, true);
     },
@@ -3151,7 +3151,7 @@ async function doLogin() {
     try {
       loginPkce = await ltPkceStart();
       await openExternal(loginPkce.url);
-      toast("Открыл вход заново. Если lua.tools снова отвечает ошибкой — попробуйте «Код от бота».", "info");
+      toast("Открыл вход заново. Если lua.tools снова отвечает ошибкой, попробуйте «Код от бота».", "info");
     } catch (e) { toast(errMsg(e), "error"); }
     return;
   }

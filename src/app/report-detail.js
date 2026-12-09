@@ -102,10 +102,10 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
     if (!st) {
       if (card.dataset.state === "waiting") return;
       card.dataset.state = "waiting";
-      card.innerHTML = `<b>🎬 Сборка финала</b><span class="rd-asm-step">Жду подтверждения в боте — откройте карточку и нажмите «Собрать».</span>
+      card.innerHTML = `<b>🎬 Сборка финала</b><span class="rd-asm-step">Жду подтверждения в боте. Откройте карточку и нажмите «Собрать».</span>
         ${botName ? `<button type="button" class="btn primary rd-asm-cancel" data-asm-open>📲 Открыть бота в Telegram</button>` : ""}`;
       card.querySelector("[data-asm-open]")?.addEventListener("click", () => {
-        openExternal(`tg://resolve?domain=${botName}`).catch(() => openExternal(`https://t.me/${botName}`).catch(() => toast("Откройте бота в Telegram — карточка сборки ждёт в чате.", "info")));
+        openExternal(`tg://resolve?domain=${botName}`).catch(() => openExternal(`https://t.me/${botName}`).catch(() => toast("Откройте бота в Telegram, карточка сборки ждёт в чате.", "info")));
       });
       return;
     }
@@ -161,7 +161,7 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
       seenActive = true;
       paint(st);
       if (st.stage === "done") {
-        toast(postWanted.has(publicId) && st.post_id ? "Финал собран — открываю редактор поста. Публикуете вы сами." : "Финал собран и прикреплён к отчёту.", "success");
+        toast(postWanted.has(publicId) && st.post_id ? "Финал собран, открываю редактор поста. Публикуете вы сами." : "Финал собран и прикреплён к отчёту.", "success");
         if (postWanted.has(publicId) && st.post_id && !postOpened) {
           postWanted.delete(publicId);
           postOpened = true;
@@ -222,7 +222,7 @@ function audioCheckHtml(check) {
 }
 
 async function openSendFileSheet(publicId, fileId, fileName, ref = "", button = null) {
-  const overlay = openSheet(`<h2>Кому прислать?</h2><p class="bc-hint">${esc(fileName || "файл")} есть в отчёте — бот перешлёт его выбранным людям.</p>${dialogSkeletonHtml(3)}`);
+  const overlay = openSheet(`<h2>Кому прислать?</h2><p class="bc-hint">${esc(fileName || "файл")} есть в отчёте, бот перешлёт его выбранным людям.</p>${dialogSkeletonHtml(3)}`);
   let people = [];
   try {
     ({ people } = await apiGet(`/report/${publicId}/send-targets`));
@@ -234,7 +234,7 @@ async function openSendFileSheet(publicId, fileId, fileName, ref = "", button = 
   const sheet = overlay.querySelector(".sheet");
   sheet.innerHTML = `
     <h2>Кому прислать?</h2>
-    <p class="bc-hint">${esc(fileName || "файл")} есть в отчёте — бот перешлёт его выбранным людям в личку.</p>
+    <p class="bc-hint">${esc(fileName || "файл")} есть в отчёте, бот перешлёт его выбранным людям в личку.</p>
     <div class="ar-list">
       <label class="ar-row ad-pick"><input type="checkbox" data-send-to="me" checked><b>Мне</b></label>
       ${people.map(p => `<label class="ar-row ad-pick"><input type="checkbox" data-send-to="${Number(p.telegram_id)}"><b>${esc(p.name)}</b></label>`).join("") || `<p class="bc-hint">Других участников нет.</p>`}
@@ -269,7 +269,7 @@ async function openSendFileSheet(publicId, fileId, fileName, ref = "", button = 
 function dangerZoneWarning(onConfirm) {
   const overlay = openSheet(`
     <h2 class="dz-title">⚠ Опасная зона</h2>
-    <p class="dz-text">Пожалуйста, не нагружайте сервер просто так — вы должны это понимать.</p>
+    <p class="dz-text">Пожалуйста, не нагружайте сервер просто так, вы должны это понимать.</p>
     <p class="dz-text">Делайте это только тогда, когда <b>все звуки, субтитры, надписи и название собраны</b>. Тогда можете смело скачивать видео.</p>
     <p class="dz-text dz-strong">Иначе я вас побью, и вы будете за это отвечать.</p>
     <label class="dz-ack"><input type="checkbox" id="dz-ack"> Всё готово, я понимаю, что нагружаю сервер</label>
@@ -444,7 +444,7 @@ export async function openReportDetail(publicId) {
                   <select id="pipeline-user-pick" class="field-input people-pick">${userOptionsHtml(assignable, null)}</select>
                   <button class="btn" id="pipeline-add-step">+</button>
                 </div>
-                <label class="bc-feature" style="margin-top:10px;" title="Все этапы открыты сразу: даббер, звукарь, тайминг и остальные работают одновременно, никто никого не ждёт"><input type="checkbox" id="pipeline-parallel" ${pipelineParallel ? "checked" : ""}><span><b>Без очереди</b> — все этапы одновременно, не нужно ждать предыдущего</span></label>
+                <label class="bc-feature" style="margin-top:10px;" title="Все этапы открыты сразу: даббер, звукарь, тайминг и остальные работают одновременно, никто никого не ждёт"><input type="checkbox" id="pipeline-parallel" ${pipelineParallel ? "checked" : ""}><span><b>Без очереди:</b> все этапы одновременно, не нужно ждать предыдущего</span></label>
                 <div class="sheet-actions" style="margin-top:8px;">
                   <button class="btn primary" id="btn-pipeline-save">Сохранить пайплайн</button>
                   ${hasPipe ? `<button class="btn danger" id="btn-pipeline-clear">Снять</button>` : ""}
@@ -553,7 +553,7 @@ export async function openReportDetail(publicId) {
                 </span>
               </h3>
               ${files.files.length ? `<div id="files-list">${files.files.map(file => fileHtml(file, canEdit, submittedRole.get(String(file.uploaded_by?.telegram_id || "")), assigneeNames.get(String(file.uploaded_by?.telegram_id || "")))).join("")}</div>` : `<div class="rd-empty">Файлов пока нет — добавьте кнопкой выше или перетащите файл в окно.</div>`}
-              ${detail.is_sound ? `<div class="no-assignee" style="margin:8px 0;">🎚 Сдача звукаря: загрузите итоговый файл — видео с новым звуком или готовую дорожку. Админ сразу получит уведомление «Дорожка сдана».</div>` : ""}
+              ${detail.is_sound ? `<div class="no-assignee" style="margin:8px 0;">🎚 Сдача звукаря: загрузите итоговый файл (видео с новым звуком или готовую дорожку). Админ сразу получит уведомление «Дорожка сдана».</div>` : ""}
 
               ${(raws.raws || []).length ? `
               <div class="rd-subhead" title="Можно прикрепить несколько файлов в каждой категории. Их увидят участники, которым доступен этот отчёт.">Равки и субтитры <span class="n">${rawFileCountLabel}</span></div>
@@ -759,7 +759,7 @@ export async function openReportDetail(publicId) {
         ? `<div class="chip-row" style="margin-bottom:8px;">${pipelineDraft.map((s, i) =>
             `<span class="chip">${i + 1}. ${esc(s.role)}${s.name ? ` — ${esc(s.name)}` : ""} <button class="icon-btn" data-remove-step="${i}" style="padding:0 2px; border:none;">✕</button></span>`
           ).join("")}</div>`
-        : `<div class="no-assignee">Пока пусто — добавьте первый этап</div>`;
+        : `<div class="no-assignee">Пока пусто. Добавьте первый этап</div>`;
       host.querySelectorAll("[data-remove-step]").forEach(btn => {
         btn.addEventListener("click", () => {
           pipelineDraft.splice(parseInt(btn.dataset.removeStep, 10), 1);
@@ -806,7 +806,7 @@ export async function openReportDetail(publicId) {
       b.disabled = true;
       try {
         const res = await apiPost(`/report/${publicId}/pipeline/submit`, { index, undo });
-        toast(undo ? "Отметка снята." : res.advanced ? `Все сдали — этап передан дальше: ${res.role}.` : res.complete ? "Все сдали — пайплайн пройден." : res.left ? `Отмечено. Ждём ещё: ${res.left}.` : "Отмечено.", "success");
+        toast(undo ? "Отметка снята." : res.advanced ? `Все сдали, этап передан дальше: ${res.role}.` : res.complete ? "Все сдали, пайплайн пройден." : res.left ? `Отмечено. Ждём ещё: ${res.left}.` : "Отмечено.", "success");
         await render();
       } catch (e) { toast(`Не удалось отметить: ${e.message}`, "error"); b.disabled = false; }
     }));
@@ -989,7 +989,7 @@ export async function openReportDetail(publicId) {
           runLocalRender(publicId, started.selection, overlay, () => startAssemblyWatch(publicId, overlay, true, "", !!started.post));
           return;
         }
-        toast(started === "post" ? "Сборка запущена — по готовности откроется редактор поста." : "Сборка запущена — ход виден в карточке ниже.", "success");
+        toast(started === "post" ? "Сборка запущена. По готовности откроется редактор поста." : "Сборка запущена, ход виден в карточке ниже.", "success");
         startAssemblyWatch(publicId, overlay, true, "", started === "post");
       } catch (err) {
         toast(`Не удалось запустить сборку: ${err.message}`, "error");
@@ -1064,7 +1064,7 @@ export async function openReportDetail(publicId) {
       }
       const seconds = secondsFromTimeInput(timeInput.value);
       if (seconds === null) {
-        toast("Время — в формате 04:12 или 1:02:03.", "error");
+        toast("Укажите время в формате 04:12 или 1:02:03.", "error");
         timeInput.focus();
         return;
       }
@@ -1093,7 +1093,7 @@ export async function openReportDetail(publicId) {
         const sec = Number(tc.dataset.seek);
         if (!player) sheet.querySelector("[data-play-file]")?.click();
         if (player) { player.seekTo(Math.max(0, sec - 1)); player.el.scrollIntoView({ behavior: "smooth", block: "center" }); }
-        else toast("К серии ещё не загружена дорожка — перематывать нечего.");
+        else toast("К серии ещё не загружена дорожка, перематывать нечего.");
         return;
       }
       const act = e.target.closest("[data-note-act]");
@@ -1121,7 +1121,7 @@ export async function openReportDetail(publicId) {
           await render();
         } else if (kind === "save") {
           const text = item.querySelector(".note-edit textarea").value.trim();
-          if (!text) { toast("Пустая заметка — лучше удалите её.", "error"); return; }
+          if (!text) { toast("Пустая заметка. Лучше удалите её.", "error"); return; }
           await apiPost(`/report/${publicId}/notes/${id}/edit`, { text });
           editingNote = null;
           await render();
@@ -1155,7 +1155,7 @@ export async function openReportDetail(publicId) {
     });
     sheet.querySelectorAll("[data-count-lines]").forEach(btn => {
       btn.addEventListener("click", async () => {
-        if (!detail.title_id) { toast("Серия не привязана к тайтлу — неоткуда взять персонажей и дабберов.", "error"); return; }
+        if (!detail.title_id) { toast("Серия не привязана к тайтлу, неоткуда взять персонажей и дабберов.", "error"); return; }
         btn.disabled = true;
         try {
           const [title, users, blob] = await Promise.all([
@@ -1172,14 +1172,14 @@ export async function openReportDetail(publicId) {
     });
     sheet.querySelectorAll("[data-mark-dubbers]").forEach(btn => {
       btn.addEventListener("click", async () => {
-        if (!detail.title_id) { toast("Серия не привязана к тайтлу — неоткуда взять персонажей и дабберов.", "error"); return; }
+        if (!detail.title_id) { toast("Серия не привязана к тайтлу, неоткуда взять персонажей и дабберов.", "error"); return; }
         btn.disabled = true;
         try {
           const [title, users, blob] = await Promise.all([
             apiGet(`/titles/${detail.title_id}`), loadAssignable(),
             apiBlob(`/report/${publicId}/files/${btn.dataset.markDubbers}/download`),
           ]);
-          if (!(title.characters || []).length) { toast("У тайтла нет персонажей — подтяните их в карточке тайтла (Shikimori/AniList).", "error"); return; }
+          if (!(title.characters || []).length) { toast("У тайтла нет персонажей. Подтяните их в карточке тайтла (Shikimori/AniList).", "error"); return; }
           const text = decodeSubs(await blob.arrayBuffer());
           const attach = can("reports.files") ? async (name, content) => {
             await apiUpload(`/report/${publicId}/files/upload`, new File([content], name, { type: "text/plain" }));
@@ -1204,7 +1204,7 @@ export async function openReportDetail(publicId) {
 Прислать его через бота в Telegram? Бот возьмёт файл из архива.`)) {
             try {
               const res = await apiPost(`/report/${publicId}/files/${fileId}/send`, { to: ["me"] });
-              toast(res.sent?.length ? "Бот прислал файл вам в Telegram." : "Бот не смог прислать файл — напишите боту /start.", res.sent?.length ? "success" : "error");
+              toast(res.sent?.length ? "Бот прислал файл вам в Telegram." : "Бот не смог прислать файл. Напишите боту /start.", res.sent?.length ? "success" : "error");
             } catch (err) {
               toast(`Бот не смог прислать файл: ${err.message}`, "error");
             }

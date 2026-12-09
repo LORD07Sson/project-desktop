@@ -289,7 +289,7 @@ function voteCardHtml(t, rank, isLeader, showWork = true) {
   const total = voteActivity(t);
   // Меньше трёх голосов — процент ещё ничего не значит: полоска приглушена.
   const thin = total < 3;
-  const barTitle = total ? `Одобрение ${pct}% · ${total} ${votesWord(total)}${thin ? " — пока мало голосов" : ""}` : "Голосов пока нет";
+  const barTitle = total ? `Одобрение ${pct}% · ${total} ${votesWord(total)}${thin ? ", пока мало голосов" : ""}` : "Голосов пока нет";
   return `
     <div class="af-card${isLeader ? " lead" : ""}${t.in_work ? " in-work" : ""}" data-open-title-detail="${t.id}" data-af="${t.id}">
       ${posterSrc ? `<img class="af-poster" ${hdPosterAttrs(t.id, t.poster_url, 320)} alt="" loading="lazy">` : `<div class="af-poster af-poster-ph">🎬</div>`}
@@ -502,7 +502,7 @@ function renderTitlesBody(wrap) {
   const rankOf = new Map(ranked.map((t, i) => [t.id, i + 1]));
   const leader = leaderOf(currentTitles);
   const addCard = can("titles.create")
-    ? `<button type="button" class="af-add" data-af-add><b>＋</b><span>Добавить тайтл</span><em>сезоны и тайтлы — в «Управлении»</em></button>` : "";
+    ? `<button type="button" class="af-add" data-af-add><b>＋</b><span>Добавить тайтл</span><em>сезоны и тайтлы в «Управлении»</em></button>` : "";
   wrap.innerHTML = voteHeroHtml(currentTitles, currentSeasonName) + toolbarHtml() + (!shown.length ? empty : view === "table"
     ? titlesTableHtml(shown)
     : `<div class="af-grid">${shown.map(t => voteCardHtml(t, rankOf.get(t.id), t.id === leader, shown.filter(x => x.in_work).length * 2 <= shown.length)).join("")}${addCard}</div>`);

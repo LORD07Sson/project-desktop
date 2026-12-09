@@ -174,14 +174,19 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
     box.querySelector("#lt-tl-cancel")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
         await invoke("lt_renpy_tl_cancel", { appId });
-        toast("Перевод поставлен на паузу — прогресс сохранён", "info");
+        toast("Перевод поставлен на паузу, прогресс сохранён", "info");
       } catch (err) { toast(errMsg(err), "error"); }
     }));
     box.querySelector("#lt-tl-toggle")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
         await invoke("lt_renpy_tl_set", { appId, enable: !tl.enabled });
         tl = await invoke("lt_renpy_tl_state", { appId });
-        toast(tl.enabled ? "Перевод включён — перезапустите игру или нажмите F9" : "Перевод выключен", "ok");
+        const onMsg = isUnity
+          ? "Перевод включён. Перезапустите игру (Alt+T в игре)"
+          : isUnreal
+            ? "Перевод включён. Перезапустите игру"
+            : "Перевод включён. Перезапустите игру или нажмите F9";
+        toast(tl.enabled ? onMsg : "Перевод выключен", "ok");
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
@@ -235,7 +240,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         try {
           await invoke("lt_renpy_tl_edit", { appId, orig: hit.orig, newTr: val });
           hit.tr = val;
-          toast(eng === "renpy" ? "Сохранено — в игре подхватится на лету (или F8)" : "Сохранено в игре и общей базе", "ok");
+          toast(eng === "renpy" ? "Сохранено, в игре подхватится на лету (или F8)" : "Сохранено в игре и общей базе", "ok");
         } catch (err) { toast(errMsg(err), "error"); }
       });
     };
@@ -285,7 +290,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         glossary = await invoke("lt_renpy_tl_glossary_get");
         const updated = await invoke("lt_renpy_tl_glossary_apply", { appId });
         await loadWords();
-        toast(updated ? `Обновлено ${updated} записей — в игре нажмите F8 → Обновить словарь` : "Все слова из словаря уже применены", "ok");
+        toast(updated ? `Обновлено ${updated} записей. В игре нажмите F8 → Обновить словарь` : "Все слова из словаря уже применены", "ok");
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
@@ -313,7 +318,9 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
       invoke("lt_renpy_tl_state", { appId }).then(fresh => {
         if (!box.isConnected) return;
         tl = fresh;
-        if (!box.contains(document.activeElement)) drawTl();
+        const ae = document.activeElement;
+        const editing = ae && box.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+        if (!editing) drawTl();
       }).catch(() => { });
     }
   };
@@ -344,7 +351,7 @@ export async function renderRenpyHints(sec, appId) {
         <p class="lt-mcard-desc">Рядом с вариантами ответа видно, к чему они ведут:
           <span class="lt-ok">+1 персонаж</span>, <span class="lt-err">−1 мораль</span>, деньги, предметы, квесты, бои, достижения, сцены и концовки.
           Если выбор доводит параметр до значения, которое проверяет сюжет, рядом стоит <span class="lt-ok">порог</span>.
-          Закрытые варианты показываются серым с причиной: чего не хватает и сколько есть сейчас, какой предмет нужен, «уже было» или «позже по сюжету»; прошедшие шаги квестов скрыты. Варианты, за которыми то, что вы ещё не видели, помечены «новое», из прошлых прохождений — «выбирали».</p>
+          Закрытые варианты показываются серым с причиной: чего не хватает и сколько есть сейчас, какой предмет нужен, «уже было» или «позже по сюжету»; прошедшие шаги квестов скрыты. Варианты, которые ведут к новым сценам, помечены «новое», а те, что вы уже брали в прошлых прохождениях, помечены «выбирали».</p>
         <div class="lt-hint-keys">
           <span><kbd>F8</kbd> помощник: куда идти, параметры и пороги, журнал выборов, читы с отменой, настройки</span>
         </div>
@@ -365,7 +372,7 @@ export async function renderRenpyHints(sec, appId) {
   sec.querySelector("#lt-renpy-toggle").addEventListener("click", e => withBusy(e.currentTarget, async () => {
     try {
       await invoke("lt_renpy_hints_set", { appId, enable: !st.enabled });
-      toast(st.enabled ? "Подсказки выключены" : "Подсказки включены — перезапустите игру", "ok");
+      toast(st.enabled ? "Подсказки выключены" : "Подсказки включены. Перезапустите игру", "ok");
       renderRenpyHints(sec, appId);
     } catch (err) { toast(errMsg(err), "error"); }
   }));

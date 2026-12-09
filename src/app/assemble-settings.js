@@ -181,7 +181,7 @@ export async function mountAssembleSettings(root) {
       e.preventDefault();
       try {
         data = await apiPost("/assemble/profile", { profile: read() });
-        toast("Профиль сохранён — он в кнопке «Качество» в боте.", "success");
+        toast("Профиль сохранён, он в кнопке «Качество» в боте.", "success");
         paint();
       } catch (err) { toast(err.message, "error"); }
     });

@@ -320,7 +320,7 @@ async function wireCasting(root, d, openProfile) {
     card.classList.add("pickable");
     card.setAttribute("role", "button");
     card.setAttribute("tabindex", "0");
-    card.title = "Выбрать, кто озвучит, — с прослушиванием голосов";
+    card.title = "Выбрать, кто озвучит (с прослушиванием голосов)";
     const none = card.querySelector(".tpg-char-voice.none");
     if (none) none.textContent = "назначить голос";
     const open = async () => {

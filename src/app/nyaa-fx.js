@@ -110,9 +110,9 @@ export async function openShare(anchor, it, cover = "") {
     box.innerHTML = `<div class="fx-fl">${tfiles.files.map(f => {
       const big = f.size > tfiles.limit;
       return `<label class="${big ? "off" : ""}"><input type="checkbox" data-fi="${f.i}" ${tsel.has(f.i) ? "checked" : ""} ${big ? "disabled" : ""}><span>${esc(f.path)}</span><em>${big ? "больше 2 ГБ" : fmtB(f.size)}</em></label>`;
-    }).join("")}</div><div class="fx-sum">Выбрано: ${tsel.size} · ${fmtB(sum)}${sum > tfiles.cap ? " — слишком много, максимум 12 ГБ" : ""}</div>`;
+    }).join("")}</div><div class="fx-sum">Выбрано: ${tsel.size} · ${fmtB(sum)}${sum > tfiles.cap ? " (слишком много, максимум 12 ГБ)" : ""}</div>`;
   };
-  const hints = { link: "Карточка с обложкой и кнопкой «Открыть раздачу».", torrent: "Карточка и файл .torrent.", get: "Бот сам скачает выбранные файлы на сервер и пришлёт их (до 2 ГБ каждый). Музыка и видео — файлами, без сжатия." };
+  const hints = { link: "Карточка с обложкой и кнопкой «Открыть раздачу».", torrent: "Карточка и файл .torrent.", get: "Бот сам скачает выбранные файлы на сервер и пришлёт их (до 2 ГБ каждый). Музыка и видео приходят файлами, без сжатия." };
   const paintMode = () => {
     pop.querySelector(".fx-modes").innerHTML = MODES.map(([k, l]) => `<button type="button" data-mode="${k}" class="${mode === k ? "on" : ""}">${l}</button>`).join("");
     pop.querySelector(".fx-mh").textContent = picked ? "Будет отправлен ваш файл." : hints[mode];

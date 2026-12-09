@@ -119,7 +119,7 @@ export async function openAdminPanel() {
     <div class="detail-section"><div id="admin-access-slot">${dialogSkeletonHtml(3)}</div></div>
     <div class="detail-section">
       <h3>Объявление для команды</h3>
-      <div class="mini-row"><span class="name">Закреплённая строка для всех — в боте и над вкладками десктопа.</span><button class="btn" id="btn-open-notice">Объявление</button></div>
+      <div class="mini-row"><span class="name">Закреплённая строка для всех: в боте и над вкладками десктопа.</span><button class="btn" id="btn-open-notice">Объявление</button></div>
     </div>
     <div class="detail-section">
       <h3>Пост в канал</h3>
@@ -127,7 +127,7 @@ export async function openAdminPanel() {
     </div>
     <div class="detail-section">
       <h3>Роли</h3>
-      <div class="mini-row"><span class="name">Роль человека по умолчанию — из неё собираются пайплайны отчётов.</span><button class="btn" id="btn-open-roles">Роли</button></div>
+      <div class="mini-row"><span class="name">Роль человека по умолчанию, из неё собираются пайплайны отчётов.</span><button class="btn" id="btn-open-roles">Роли</button></div>
     </div>
     <div class="detail-section">
       <h3>Дни рождения</h3>
@@ -220,7 +220,7 @@ async function openOwnerRequestsSheet() {
     `).join("");
     sheet.innerHTML = `
       <h2>На подтверждении</h2>
-      <p style="color:var(--ink-soft); font-size:12px; margin-top:-8px;">Действия, которые обычные админы просят подтвердить — только вы это видите.</p>
+      <p style="color:var(--ink-soft); font-size:12px; margin-top:-8px;">Действия, которые обычные админы просят подтвердить. Только вы это видите.</p>
       <div>${rows || `<div class="no-assignee">Нет заявок от админов</div>`}</div>
       <div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>
     `;

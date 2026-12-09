@@ -62,7 +62,7 @@ export async function downloadWithCard({ command, args, savePath, name, button =
   });
   card.classList.add("busy");
   bar.classList.add("indet");
-  note.textContent = initialNote || "Скачиваю… (если файла нет в кэше, сервер достаёт его из архива Telegram — это может занять минуту)";
+  note.textContent = initialNote || "Скачиваю… (если файла нет в кэше, сервер достаёт его из архива Telegram, это может занять минуту)";
   try {
     await invoke(command, { ...args, initData: state.token || "", savePath, job });
     bar.classList.remove("indet");

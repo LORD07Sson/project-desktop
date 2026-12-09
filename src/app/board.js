@@ -461,7 +461,7 @@ function columnHtml(col, collapsed, expanded, folded) {
       <div class="board-col-head" data-fold="${esc(col.status)}" role="button" tabindex="0" aria-expanded="${isFolded ? "false" : "true"}" title="${isFolded ? "Показать карточки" : "Скрыть карточки"}">
         <svg class="board-col-fold" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         <span class="lb" title="${esc(cleanLabel(col.label))}"><span class="dot ${STATUS_DOT_CLASS[col.status] || "draft"}"></span>${esc(cleanLabel(col.label).split("/")[0])}</span>
-        <span class="cnt${col.overWip && !quickOn ? " over" : ""}" title="${quickOn ? `По фильтру из ${col.total} в статусе` : col.overWip ? `Серий в этом статусе больше, чем ${col.wipLimit} — команда может не успевать` : "Всего в статусе"}">${count}${quickOn ? `<span class="cnt-of"> из ${col.total}</span>` : col.overWip ? ` · лимит ${col.wipLimit}` : ""}</span>
+        <span class="cnt${col.overWip && !quickOn ? " over" : ""}" title="${quickOn ? `По фильтру из ${col.total} в статусе` : col.overWip ? `Серий в этом статусе больше ${col.wipLimit}, команда может не успевать` : "Всего в статусе"}">${count}${quickOn ? `<span class="cnt-of"> из ${col.total}</span>` : col.overWip ? ` · лимит ${col.wipLimit}` : ""}</span>
         ${(col.status === "completed" || col.status === "cancelled") && col.total && can("reports.delete") ? `<button class="board-col-purge" data-purge="${esc(col.status)}" title="Удалить все серии из этой колонки" aria-label="Удалить все"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>` : ""}
         <button class="board-col-collapse" data-collapse="${esc(col.status)}" title="Свернуть/развернуть колонку" aria-label="Свернуть/развернуть колонку"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
       </div>
@@ -503,7 +503,7 @@ async function renderBoard(root) {
   }
   if (mySeq !== boardRenderSeq) return;
   if (!layout || !Array.isArray(layout.columns)) {
-    root.innerHTML = `<div class="bento-empty">Доска вернулась в непонятном виде — попробуйте обновить.</div>`;
+    root.innerHTML = `<div class="bento-empty">Доска вернулась в непонятном виде. Попробуйте обновить.</div>`;
     return;
   }
   const collapsed = readCollapsed();

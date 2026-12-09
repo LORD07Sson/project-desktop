@@ -97,7 +97,7 @@ async function boot() {
     state.token = await invoke("token_load");
   } catch (_) { state.token = null; }
   if (!state.token) {
-    renderError("Не выполнен вход — откройте основное окно Project и войдите.");
+    renderError("Не выполнен вход. Откройте основное окно Project и войдите.");
     return;
   }
   await load();

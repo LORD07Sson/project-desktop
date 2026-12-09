@@ -11,8 +11,8 @@ export function humanDlError(e) {
   const t = String(e || "");
   if (/отмен/i.test(t)) return "Отменено";
   if (/404|not found|нет в|нет на сервере/i.test(t)) return t.replace(/:?s*HTTP 404 Not Found/i, "").trim() || "Нет в источнике";
-  if (/401|403|unauthor|forbidden/i.test(t)) return "Нет доступа — проверьте вход или ключ";
-  if (/timed? ?out|таймаут|network|сеть|dns/i.test(t)) return "Сеть недоступна — попробуйте DNS-over-HTTPS";
+  if (/401|403|unauthor|forbidden/i.test(t)) return "Нет доступа. Проверьте вход или ключ";
+  if (/timed? ?out|таймаут|network|сеть|dns/i.test(t)) return "Сеть недоступна. Попробуйте DNS-over-HTTPS";
   return t;
 }
 

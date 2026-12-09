@@ -172,7 +172,7 @@ function makeRenderDiagnostic(monitor, startedAt, error = "", phase = "") {
 async function copySupportReport(report) {
   try {
     await navigator.clipboard.writeText(report || "Диагностика FFmpeg недоступна.");
-    toast("Диагностика скопирована — отправьте её разработчику.", "success");
+    toast("Диагностика скопирована. Отправьте её разработчику.", "success");
   } catch (e) {
     toast(`Не удалось скопировать диагностику: ${String((e && e.message) || e)}`, "error");
   }
@@ -189,7 +189,7 @@ function showRenderFailure(error, monitor, startedAt, phase) {
   const sheet = openSheet(`<h2>Операция не завершилась</h2>
     <p class="lr-error-summary">Этап: ${esc(phase || monitor?.label || monitor?.stage || "подготовка")} · последний прогресс FFmpeg ${Math.round((monitor?.fraction || 0) * 100)}%</p>
     <pre class="lr-error-detail">${esc(detail || "FFmpeg завершился без текста ошибки.")}</pre>
-    ${journal.length ? `<details class="lr-console" open><summary><span>Журнал рендера — последние строки</span></summary><pre class="lr-error-detail lr-error-log">${esc(journalText(60))}</pre></details>` : ""}
+    ${journal.length ? `<details class="lr-console" open><summary><span>Журнал рендера (последние строки)</span></summary><pre class="lr-error-detail lr-error-log">${esc(journalText(60))}</pre></details>` : ""}
     <p class="lr-error-summary">Скопируйте диагностику и отправьте её разработчику. Подробная причина также записана в лог приложения.</p>
     <div class="sheet-actions"><button type="button" class="btn" data-lr-logs>Открыть логи</button><button type="button" class="btn primary" data-lr-copy>Скопировать диагностику</button><button type="button" class="btn" data-lr-close>Закрыть</button></div>`);
   const tail = sheet.querySelector(".lr-error-log");
@@ -234,7 +234,7 @@ async function prepareLocalVideo(publicId, el) {
     v = getLocalVideo(publicId);
   }
   if (cancelled) throw new Error("Операция отменена.");
-  if (!v || v.state !== "ready" || !v.path) throw new Error("Видео на компьютере не найдено — укажите файл кнопкой «Файл на компьютере» в Nyaa.");
+  if (!v || v.state !== "ready" || !v.path) throw new Error("Видео на компьютере не найдено. Укажите файл кнопкой «Файл на компьютере» в Nyaa.");
   paint(el, { title: "🖥 Сборка у себя", label: "Читаю параметры видео…", fraction: 0, cancel: false });
   let path = v.path;
   let info;
@@ -242,7 +242,7 @@ async function prepareLocalVideo(publicId, el) {
     info = await invoke("local_render_probe", { path });
   } catch (e) {
     if (!/не выбирали|доступ/i.test(String((e && e.message) || e))) throw e;
-    toast("Укажите файл видео ещё раз — после перезапуска приложение не помнит разрешение на чтение.", "info");
+    toast("Укажите файл видео ещё раз: после перезапуска приложение не помнит разрешение на чтение.", "info");
     path = await pickLocalVideo(publicId);
     if (!path) throw new Error("Операция отменена.");
     info = await invoke("local_render_probe", { path });
@@ -251,7 +251,7 @@ async function prepareLocalVideo(publicId, el) {
 }
 
 export async function runLocalRender(publicId, selection, overlay, onUploaded) {
-  if (running) { toast("Сборка у себя уже идёт — дождитесь или отмените её.", "error"); return false; }
+  if (running) { toast("Сборка у себя уже идёт. Дождитесь или отмените её.", "error"); return false; }
   running = publicId;
   const startedAt = Date.now();
   const el = card(overlay);
@@ -329,7 +329,7 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
       localPath = lv.path;
       selection = Object.assign({}, selection, { video: 0, local_video: lv.info });
     }
-    paint(el, { title: "🖥 Сборка у себя", label: "Готовлю план сборки… Если видео серии ещё нет на сервере, он сначала достаёт его из Telegram — это может занять несколько минут.", fraction: 0, cancel: false });
+    paint(el, { title: "🖥 Сборка у себя", label: "Готовлю план сборки… Если видео серии ещё нет на сервере, он сначала достаёт его из Telegram, это может занять несколько минут.", fraction: 0, cancel: false });
     phase = "запрос плана сборки";
     plan = await apiPost(`/report/${publicId}/local-render/plan`, selection);
     journalAdd("ok", `План получен с сервера: файлов ${(plan.downloads || []).length}, шагов ffmpeg ${(plan.steps || []).length}`);
@@ -349,7 +349,7 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     if (monitor) monitor.active = false;
     if (stallTimer) clearInterval(stallTimer);
     phase = "загрузка финала на сервер";
-    shareProgress({ stage: "render", label: "Рендер готов — готовлю отправку на сервер" }, true);
+    shareProgress({ stage: "render", label: "Рендер готов, готовлю отправку на сервер" }, true);
     if (await askSaveCopy(done)) await saveCopy(done);
     shareProgress({ stage: "render", label: `Отправляю готовое видео на сервер: ${(done.size / 1048576).toFixed(0)} МБ` }, true);
     paint(el, { title: "⬆ Отправляю готовое видео на сервер", label: `${done.out_name} · ${(done.size / 1048576).toFixed(0)} МБ · ${done.encoder}`, fraction: 1, cancel: false });
@@ -358,10 +358,10 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     const upStart = Date.now();
     await invoke("local_render_upload", { publicId, path: done.path, initData: state.token || "" });
     reportSample({ kind: "up", bytes: done.size || 0, ms: Date.now() - upStart });
-    journalAdd("ok", "Сервер принял видео — дальше бот: обложка, Telegram, отчёт");
+    journalAdd("ok", "Сервер принял видео, дальше бот: обложка, Telegram, отчёт");
     if (uploadRaw && localPath) {
       phase = "загрузка равки в отчёт";
-      paint(el, { title: "⬆ Загружаю равку в отчёт", label: `${localPath.split("\\").pop().split("/").pop()} — это может занять время`, fraction: 1, cancel: false });
+      paint(el, { title: "⬆ Загружаю равку в отчёт", label: `${localPath.split("\\").pop().split("/").pop()} (это может занять время)`, fraction: 1, cancel: false });
       const live = liveStart(publicId, "upload", `равка ${localPath.split(/[\\/]/).pop()}`);
       try {
         await invoke("upload_report_file", { reportId: publicId, filePath: localPath, initData: state.token || "" });

@@ -222,7 +222,7 @@ async function fillBotStatus(root) {
       ${errors.length ? `<div class="bs-errors">${errors.slice().reverse().map(e => {
         const warn = / WARNING /.test(e);
         return `<div class="bs-err ${warn ? "warn" : "err"}">${esc(e)}</div>`;
-      }).join("")}</div>` : `<div class="no-assignee">Чисто — ошибок в логе нет</div>`}
+      }).join("")}</div>` : `<div class="no-assignee">Чисто, ошибок в логе нет</div>`}
     </div>`;
 }
 

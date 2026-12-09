@@ -9,7 +9,7 @@ export function shortVersion(line) {
 export function checkTool(name, version) {
   return version
     ? { label: name, status: OK, detail: shortVersion(version) }
-    : { label: name, status: BAD, detail: "не найден или не запускается — проверьте логи приложения" };
+    : { label: name, status: BAD, detail: "не найден или не запускается, проверьте логи приложения" };
 }
 
 export function checkEncoder(label, available, reason, softwareFallback) {
@@ -21,8 +21,8 @@ export function checkEncoder(label, available, reason, softwareFallback) {
 }
 
 export function checkServer(pingMs) {
-  if (pingMs == null) return { label: "Сервер команды", status: BAD, detail: "нет связи — проверьте интернет и VPN" };
-  return { label: "Сервер команды", status: pingMs > 1500 ? WARN : OK, detail: `${pingMs} мс${pingMs > 1500 ? " — медленно" : ""}` };
+  if (pingMs == null) return { label: "Сервер команды", status: BAD, detail: "нет связи, проверьте интернет и VPN" };
+  return { label: "Сервер команды", status: pingMs > 1500 ? WARN : OK, detail: `${pingMs} мс${pingMs > 1500 ? " (медленно)" : ""}` };
 }
 
 export function checkStorage(estimate) {
@@ -34,7 +34,7 @@ export function checkStorage(estimate) {
 
 export function checkNotify(permission) {
   if (permission === "granted") return { label: "Уведомления", status: OK, detail: "разрешены" };
-  if (permission === "denied") return { label: "Уведомления", status: WARN, detail: "запрещены в системе — не услышите о назначениях" };
+  if (permission === "denied") return { label: "Уведомления", status: WARN, detail: "запрещены в системе, не услышите о назначениях" };
   return { label: "Уведомления", status: WARN, detail: "ещё не разрешены" };
 }
 

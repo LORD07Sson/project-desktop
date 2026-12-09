@@ -295,7 +295,7 @@ function moodRowsHtml() {
   const trending = f(cat.filter(t => t.group !== "anons").sort((a, b) => (b.popularity || 0) - (a.popularity || 0))).slice(0, 18);
   return `
     <div class="wm-moodrows">
-      ${rowHtml(mood ? `Под настроение: ${MOODS.find(m => m[0] === mood)?.[1] || mood}` : "В тренде", trending.map(t => tileHtml(t)).join("")) || `<div class="wm-empty">Под это настроение ничего не нашлось — попробуйте другое.</div>`}
+      ${rowHtml(mood ? `Под настроение: ${MOODS.find(m => m[0] === mood)?.[1] || mood}` : "В тренде", trending.map(t => tileHtml(t)).join("")) || `<div class="wm-empty">Под это настроение ничего не нашлось. Попробуйте другое.</div>`}
       ${rowHtml("Онгоинги сезона", f(byScore(cat.filter(t => t.group === "ongoing"))).map(t => tileHtml(t)).join(""))}
       ${rowHtml("Скоро выйдет", f(cat.filter(t => t.group === "anons")).map(t => tileHtml(t, { meta: t.aired_on ? `с ${new Date(t.aired_on).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}` : "дата уточняется" })).join(""), { note: "анонсы" })}
     </div>`;
@@ -474,7 +474,7 @@ function listSectionHtml() {
       </div>
     </div>`).join("");
   const emptyMsg = listFilter === "all"
-    ? "Пока пусто — жмите «+ В список» на баннере или в карточке тайтла."
+    ? "Пока пусто. Жмите «+ В список» на баннере или в карточке тайтла."
     : `В разделе «${LIST_STATUS_MAP[listFilter] || ""}» пока пусто.`;
   return `
     <section class="wm-row wm-gridsec" data-wm-sec="mylist">

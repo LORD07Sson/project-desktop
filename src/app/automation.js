@@ -44,8 +44,8 @@ const HELP = {
   },
   lua: {
     how: ["Что участник скачал в LuaTools с lua.tools (lua и zip манифестов, DLC, Denuvo-фиксы и их манифесты), бот кладёт в архивную группу, в тему «lua и другие».",
-      "Следующий, кто качает то же самое, получает копию из Telegram, если она свежая (срок задаётся ниже) — лимит lua.tools не тратится. Устаревшая копия качается заново с lua.tools; если файл не изменился, в Telegram он повторно не заливается, только продлевается дата.",
-      "Копия устаревает и сама: при заливке запоминается номер сборки игры в Steam, и как только выходит патч (сборка сменилась), копия больше не выдаётся — следующая загрузка идёт с источника."],
+      "Следующий, кто качает то же самое, получает копию из Telegram, если она свежая (срок задаётся ниже), так лимит lua.tools не тратится. Устаревшая копия качается заново с lua.tools; если файл не изменился, в Telegram он повторно не заливается, только продлевается дата.",
+      "Копия устаревает и сама: при заливке запоминается номер сборки игры в Steam, и как только выходит патч (сборка сменилась), копия больше не выдаётся, и следующая загрузка идёт с источника."],
     news: ["Новая вкладка: кэш LuaTools в Telegram.", "Автосверка со Steam: патч игры сразу делает копию устаревшей."],
   },
   speed: {
@@ -189,7 +189,7 @@ async function mountSpeed(root) {
         <div class="ar-card-head"><h4>Ночной режим</h4>
           <label class="ar-switch sm"><input type="checkbox" id="sp-night-on" ${d.night_on ? "checked" : ""}><i></i></label></div>
         <p class="ar-hint u-mb10">В заданные часы по Москве действуют свои лимиты, например ночью, когда студия не работает, можно качать быстрее.
-          Сейчас: <b>${d.night_now ? "ночной режим включён" : "обычный режим"}</b>; действующие лимиты — архив ${d.effective_archive || "без ограничения"}, торренты ${d.effective_torrent || "без ограничения"}, Anime 365 ${d.effective_a365 || "без ограничения"} (Мбит/с).</p>
+          Сейчас: <b>${d.night_now ? "ночной режим включён" : "обычный режим"}</b>; действующие лимиты: архив ${d.effective_archive || "без ограничения"}, торренты ${d.effective_torrent || "без ограничения"}, Anime 365 ${d.effective_a365 || "без ограничения"} (Мбит/с).</p>
         <div class="au-sp-night">
           <label class="au-sp-f"><span>С (час МСК)</span><input class="field-input" type="number" min="0" max="23" id="sp-night-from" value="${d.night_from}"></label>
           <label class="au-sp-f"><span>До (час МСК)</span><input class="field-input" type="number" min="0" max="23" id="sp-night-to" value="${d.night_to}"></label>
@@ -259,11 +259,11 @@ function wireDocsRoutes(box, d, saveAll) {
     box.innerHTML = `
     <div class="ar-card">
       <h4>Маршруты <em>${st.routes.length}</em></h4>
-      <p class="ar-hint u-mb10">Маршрут решает, в какую группу и тему уедет файл. Файл проверяется по маршрутам сверху вниз, срабатывает первый подошедший; если не подошёл ни один — маршрут «По умолчанию». Пустое условие значит «любой»: маршрут без видов берёт любые виды, без тайтлов — любые тайтлы. Порядок меняйте стрелками: чем выше, тем важнее.</p>
+      <p class="ar-hint u-mb10">Маршрут решает, в какую группу и тему уедет файл. Файл проверяется по маршрутам сверху вниз, срабатывает первый подошедший; если не подошёл ни один, срабатывает маршрут «По умолчанию». Пустое условие значит «любой»: маршрут без видов берёт любые виды, без тайтлов любые тайтлы. Порядок меняйте стрелками: чем выше, тем важнее.</p>
       ${st.routes.map((r, i) => `
       <div class="ar-result" data-rt="${i}" style="display:grid; gap:8px; margin-bottom:10px;">
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input class="field-input u-mw220" data-f="name" value="${esc(r.name)}" title="Название маршрута — только для вас">
+          <input class="field-input u-mw220" data-f="name" value="${esc(r.name)}" title="Название маршрута (только для вас)">
           <span class="ar-meta">отправлено <b>${r.sent || 0}</b></span>
           <span class="u-flex1"></span>
           <button class="btn" data-up title="Выше — приоритетнее">↑</button><button class="btn" data-down title="Ниже">↓</button>
@@ -291,7 +291,7 @@ function wireDocsRoutes(box, d, saveAll) {
           <label class="u-grid-4"><span class="ar-label u-m0">Схема тем</span><select class="field-input ar-select" data-f="scheme">${schemeOpts(r.scheme)}</select></label>
           <label class="u-grid-4"><span class="ar-label u-m0">Префикс названия темы</span><input class="field-input u-mw200" data-f="prefix" value="${esc(r.prefix)}"></label>
         </div>
-      </div>`).join("") || `<p class="ar-hint">Своих маршрутов нет — всё уезжает по маршруту «По умолчанию».</p>`}
+      </div>`).join("") || `<p class="ar-hint">Своих маршрутов нет, всё уезжает по маршруту «По умолчанию».</p>`}
       <button class="btn" id="rt-add">+ Добавить маршрут</button>
       <button class="btn primary" id="rt-save" style="margin-left:6px;">Сохранить маршруты</button>
     </div>
@@ -308,7 +308,7 @@ function wireDocsRoutes(box, d, saveAll) {
 
     <div class="ar-card u-mt14">
       <h4>Проверить на файле</h4>
-      <p class="ar-hint u-mb8">Выберите вид, размер и тайтл — покажу, по какому маршруту, в какую группу и тему уедет такой файл. Ничего не отправляется. Проверяются сохранённые маршруты.</p>
+      <p class="ar-hint u-mb8">Выберите вид, размер и тайтл, и я покажу, по какому маршруту, в какую группу и тему уедет такой файл. Ничего не отправляется. Проверяются сохранённые маршруты.</p>
       <div class="u-row-end">
         <label class="u-grid-4"><span class="ar-label u-m0">Вид</span><select class="field-input ar-select" id="rt-t-cat">${Object.entries(d.cat_labels).map(([k, l]) => `<option value="${k}">${esc(String(l).split(" (")[0])}</option>`).join("")}</select></label>
         <label class="u-grid-4"><span class="ar-label u-m0">Размер, МБ</span><input class="field-input u-mw100" type="number" min="0" id="rt-t-size" value="5"></label>
@@ -389,7 +389,7 @@ async function mountDocs(root) {
           <option value=""${d.target ? "" : " selected"}>— не выбрана —</option>
           ${d.chats.map(c => `<option value="${c.chat_id}"${String(c.chat_id) === String(d.target) ? " selected" : ""}>${esc(c.title)}${c.is_forum ? " · с темами" : ""} (${c.chat_id})</option>`).join("")}
         </select>
-        ${target && !target.is_forum ? `<div class="bc-warn">В группе не включены темы — всё пойдёт в общую ленту.</div>` : ""}
+        ${target && !target.is_forum ? `<div class="bc-warn">В группе не включены темы, всё пойдёт в общую ленту.</div>` : ""}
         <div class="ar-actions" style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
           <span class="ar-meta">Отправлено <b>${d.done}</b></span>
           ${d.dup ? `<span class="ar-meta">дублей пропущено <b>${d.dup}</b></span>` : ""}
@@ -401,7 +401,7 @@ async function mountDocs(root) {
 
       <div class="ar-card">
         <h4>Правила по видам файлов</h4>
-        <p class="ar-hint u-mb8">Что отправлять и какого размера максимум (0 — без ограничения). Файлы, не подошедшие по правилам, пропускаются и при смене правил рассматриваются заново.</p>
+        <p class="ar-hint u-mb8">Что отправлять и какого размера максимум (0 — без ограничения). Файлы, которые не подходят под правила, пропускаются, а при смене правил проверяются заново.</p>
         ${d.rules.map(r => `
         <div class="bcn-feature" data-dc-rule="${r.cat}" style="gap:10px; align-items:center;">
           <span class="u-flex1 au-cat-lbl">${catIcon(r.cat)}<span>${esc(r.label)}</span></span>
@@ -423,14 +423,14 @@ async function mountDocs(root) {
             <input class="field-input u-mw180" id="dc-window" value="${esc(d.window)}" placeholder="круглосуточно"></label>
           <button class="btn" id="dc-feed-save">Сохранить</button>
         </div>
-        ${d.window && !d.in_window ? `<p class="ar-hint" style="margin:8px 0 0;">Сейчас вне окна — бот ждёт.</p>` : ""}
+        ${d.window && !d.in_window ? `<p class="ar-hint" style="margin:8px 0 0;">Сейчас вне окна, бот ждёт.</p>` : ""}
         <span class="ar-label">Порядок</span>
         <div class="ar-seg" id="dc-order">
           <button data-order="new" class="${d.order === "new" ? "on" : ""}">Новые первыми<small>свежие версии раньше накопившихся</small></button>
           <button data-order="old" class="${d.order === "old" ? "on" : ""}">По порядку<small>от самых старых</small></button>
         </div>
         <label class="bcn-feature"><span>После завершения отчёта удалять его кэш на сервере. Файлы останутся в Telegram и скачаются снова при необходимости.</span><span class="ar-switch sm"><input type="checkbox" id="dc-free-cache" ${d.free_cache ? "checked" : ""}><i></i></span></label>
-        <label class="bcn-feature"><span>Включая файлы, накопившиеся раньше (иначе только новые)</span><span class="ar-switch sm"><input type="checkbox" id="dc-backfill" ${d.backfill ? "checked" : ""}><i></i></span></label>
+        <label class="bcn-feature"><span>Брать и старые файлы, которые накопились раньше (иначе только новые)</span><span class="ar-switch sm"><input type="checkbox" id="dc-backfill" ${d.backfill ? "checked" : ""}><i></i></span></label>
         <p class="ar-hint u-mt6">Файлы одного отчёта идут подряд: видео, под ним торрент (ответом на видео), потом субтитры, звук, надписи. Одинаковые файлы (то же имя и размер) второй раз не отправляются; zip подписывается списком содержимого.</p>
       </div>
 
@@ -455,7 +455,7 @@ async function mountDocs(root) {
         ${d.upcoming.length ? `<div class="ar-list">${d.upcoming.map(r => `
           <div class="ar-row"><b class="au-cat-lbl">${catIcon(r.cat)}<span>${esc(r.public_id || "")} · ${esc(r.name || r.type || "файл")}</span></b>
             <span class="ar-meta">${fmtBytes(r.size)}${r.version > 1 ? ` · v${r.version}` : ""}</span>
-            <button class="btn" data-dc-ex="${r.file}">Исключить</button></div>`).join("")}</div>` : `<p class="ar-hint">${d.enabled ? "Очередь пуста." : "Архив выключен — очередь не считается."}</p>`}
+            <button class="btn" data-dc-ex="${r.file}">Исключить</button></div>`).join("")}</div>` : `<p class="ar-hint">${d.enabled ? "Очередь пуста." : "Архив выключен, очередь не считается."}</p>`}
       </div>
 
       <div class="ar-card">

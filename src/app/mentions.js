@@ -25,7 +25,7 @@ export async function openMentionsSheet(onChange) {
   function render(d) {
     sheet.innerHTML = `
       <h2>Список на упоминание</h2>
-      <p class="tn-hint">Кого поднимать в рабочем чате, пока ему не выдали доступ в бота. Кому выдали — выпадает из списка сам.</p>
+      <p class="tn-hint">Кого поднимать в рабочем чате, пока ему не выдали доступ в бота. Кому выдали, тот выпадает из списка сам.</p>
       <div class="mn-auto">
         <label class="mn-switch"><input type="checkbox" id="mn-auto"${d.auto_enabled ? " checked" : ""}><span></span></label>
         <div class="mn-auto-text">

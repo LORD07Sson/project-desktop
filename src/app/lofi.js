@@ -149,7 +149,7 @@ function pick(id) {
   play();
 }
 
-const STATUS_TEXT = { idle: "Пауза", loading: "Подключаюсь…", playing: "В эфире", error: "Станция не отвечает — попробуйте другую" };
+const STATUS_TEXT = { idle: "Пауза", loading: "Подключаюсь…", playing: "В эфире", error: "Станция не отвечает, попробуйте другую" };
 
 function render() {
   const btn = $("#lofi-btn");

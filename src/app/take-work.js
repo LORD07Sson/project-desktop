@@ -62,13 +62,13 @@ const FILE_KINDS = [
 ];
 
 function episodesHtml(plan) {
-  if (!plan.episodes.length) return `<div class="tw-note">Расписания пока нет — серии можно будет завести вручную на «Доске».</div>`;
+  if (!plan.episodes.length) return `<div class="tw-note">Расписания пока нет. Серии можно будет завести вручную на «Доске».</div>`;
   return `<div class="tw-eps">${plan.episodes.map(e => {
     const cls = e.exists ? "exists" : (e.aired ? "aired" : "");
     const sub = e.exists ? "заведена" : (e.aired ? "вышла" : (e.at ? shortDate(e.at) : "—"));
     return `<div class="tw-ep ${cls}" title="${e.at ? new Date(e.at).toLocaleString("ru-RU") : ""}">${e.n}<small>${sub}</small></div>`;
   }).join("")}</div>
-  <div class="tw-legend"><span class="aired">вышла — можно завести сейчас</span><span class="exists">уже заведена</span><span>ещё не вышла — заведётся сама в день выхода</span></div>`;
+  <div class="tw-legend"><span class="aired">вышла (можно завести сейчас)</span><span class="exists">уже заведена</span><span>ещё не вышла (заведётся сама в день выхода)</span></div>`;
 }
 
 export async function openTakeWork(titleId, onDone) {
@@ -114,7 +114,7 @@ export async function openTakeWork(titleId, onDone) {
         ${episodesHtml(plan)}
       </div>
       <div class="tw-field">
-        <label><em class="tw-n">2</em>Срок на серию — от её выхода</label>
+        <label><em class="tw-n">2</em>Срок на серию от её выхода</label>
         <div class="tw-seg" data-seg="deadline">${DEADLINES.map(([minutes, label]) => `<button type="button" data-v="${minutes}" class="${minutes === deadlineMinutes ? "on" : ""}">${label}</button>`).join("")}</div>
       </div>
       <div class="tw-field">
@@ -122,17 +122,17 @@ export async function openTakeWork(titleId, onDone) {
         <div class="tw-seg" data-seg="priority">${PRIORITIES.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === priority ? "on" : ""}">${l}</button>`).join("")}</div>
       </div>
       <div class="tw-field tw-full">
-        <label><em class="tw-n">3</em>Состав — каждая роль получит свою задачу в каждой серии</label>
+        <label><em class="tw-n">3</em>Состав (каждая роль получит свою задачу в каждой серии)</label>
         <div class="tw-crew" data-crew>${crew.map(c => crewRowHtml(c.role, c.telegram_id)).join("")}</div>
         <datalist id="tw-roles">${[...new Set([...(plan.roles_suggest || []), ...DEFAULT_ROLES])].map(r => `<option value="${esc(r)}">`).join("")}</datalist>
         <div class="tw-crew-hint" data-crew-hint></div>
         <button type="button" class="btn ghost tw-add" data-crew-add>+ Роль</button>
       </div>
       <div class="tw-field tw-full">
-        <label><em class="tw-n">4</em>Файлы серий — необязательно</label>
+        <label><em class="tw-n">4</em>Файлы серий (необязательно)</label>
         <div class="tw-files-ep"><select data-tf-ep aria-label="Серия"></select><small data-tf-total></small></div>
         <div class="tw-kinds" data-tf-kinds></div>
-        <small class="tw-files-note">Выберите серию — у каждого вида свои файлы, их можно добавлять сколько угодно. Загрузятся после «Взять в работу». Общие равки ложатся в серию (их увидят все её задачи, можно и для ещё не вышедшей), остальное — в задачи серии: только для заведённых или тех, что заводятся сейчас.</small>
+        <small class="tw-files-note">Выберите серию: у каждого вида свои файлы, их можно добавлять сколько угодно. Загрузятся после «Взять в работу». Общие равки ложатся в серию (их увидят все её задачи, можно и для ещё не вышедшей), а остальное в задачи серии: только для заведённых или тех, что заводятся сейчас.</small>
       </div>
       <div class="tw-field tw-full tw-nyaa">
         <label class="tw-toggle">
@@ -174,7 +174,7 @@ export async function openTakeWork(titleId, onDone) {
   const isShared = kind => FILE_KINDS.find(([k]) => k === kind)[2];
   const renderQueued = () => {
     if (!plan.episodes.length) {
-      sheet.querySelector("[data-tf-kinds]").innerHTML = `<div class="tw-note">Расписания пока нет — файлы можно будет добавить в карточке задачи.</div>`;
+      sheet.querySelector("[data-tf-kinds]").innerHTML = `<div class="tw-note">Расписания пока нет. Файлы можно будет добавить в карточке задачи.</div>`;
       epSelect.hidden = true;
       return;
     }
@@ -259,7 +259,7 @@ export async function openTakeWork(titleId, onDone) {
     const rows = [...sheet.querySelectorAll("[data-crew-row]")].map(r => ({ role: r.querySelector(".tw-role").value.trim(), user: r.querySelector(".tw-user").value })).filter(r => r.role);
     const free = rows.filter(r => !r.user).map(r => r.role);
     const hint = sheet.querySelector("[data-crew-hint]");
-    hint.innerHTML = [renamed.length ? `Одинаковые роли пронумерованы: ${renamed.map(esc).join(", ")} — у каждого своя задача в каждой серии.` : "", free.length ? `Без исполнителя: ${free.map(esc).join(", ")} — задачи появятся свободными, их возьмёт любой.` : ""].filter(Boolean).join("<br>");
+    hint.innerHTML = [renamed.length ? `Одинаковые роли пронумерованы (${renamed.map(esc).join(", ")}): у каждого своя задача в каждой серии.` : "", free.length ? `Без исполнителя (${free.map(esc).join(", ")}): задачи появятся свободными, их возьмёт любой.` : ""].filter(Boolean).join("<br>");
     return { dup: [], free };
   };
   crewCheck();

@@ -131,9 +131,9 @@ function restartTimer() {
 function paintDots(root) {
   const box = root.querySelector(".ny-dots");
   if (!box) return;
-  box.innerHTML = banners.map((b, i) => `<button type="button" class="${i === idx ? "on" : ""}${b.own ? " own" : ""}" data-ny-dot="${i}" title="${b.own ? "Свой баннер — правый клик: цвета или убрать" : `Баннер ${i + 1}`}" aria-label="Баннер ${i + 1}"></button>`).join("")
+  box.innerHTML = banners.map((b, i) => `<button type="button" class="${i === idx ? "on" : ""}${b.own ? " own" : ""}" data-ny-dot="${i}" title="${b.own ? "Свой баннер (правый клик: цвета или убрать)" : `Баннер ${i + 1}`}" aria-label="Баннер ${i + 1}"></button>`).join("")
     + `<button type="button" class="add" data-ny-add title="Добавить свой баннер (увеличится нейросетью до 4K)" aria-label="Добавить свой баннер">+</button>`
-    + `<button type="button" class="pin${pinned ? " on" : ""}" data-ny-pin title="${pinned ? "Баннер закреплён — нажми, чтобы снова менялись" : "Закрепить этот баннер"}" aria-label="Закрепить баннер" aria-pressed="${pinned}">📌</button>`;
+    + `<button type="button" class="pin${pinned ? " on" : ""}" data-ny-pin title="${pinned ? "Баннер закреплён. Нажмите, чтобы снова менялись" : "Закрепить этот баннер"}" aria-label="Закрепить баннер" aria-pressed="${pinned}">📌</button>`;
 }
 
 function startParticles(hero) {
@@ -312,7 +312,7 @@ async function addOwn() {
 }
 
 export async function addOwnFromBytes(bytes) {
-  toast("Баннер: увеличиваю нейросетью до 4K — это может занять до минуты…");
+  toast("Баннер: увеличиваю нейросетью до 4K, это может занять до минуты…");
   try {
     const png = await invoke("upscale_image", { bytes: Array.from(bytes), model: "anime", width: 3840 });
     const big = new Blob([png instanceof ArrayBuffer ? png : new Uint8Array(png)], { type: "image/png" });
@@ -326,7 +326,7 @@ export async function addOwnFromBytes(bytes) {
     await loadOwn();
     show(banners.findIndex(b => b.id === id), false);
     restartTimer();
-    toast("Баннер добавлен — цвета подобраны по картинке, их можно поменять.", "success");
+    toast("Баннер добавлен. Цвета подобраны по картинке, их можно поменять.", "success");
     openPaletteEditor(banners.find(b => b.id === id));
     return id;
   } catch (e) {

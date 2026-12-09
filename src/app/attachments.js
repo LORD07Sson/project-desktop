@@ -103,15 +103,15 @@ export function pastedFile(e) {
 export function tooBig(file, { anyFile = false, maxMb = ATTACH_MAX_MB } = {}) {
   if (!file) return false;
   if (!anyFile && !/^image\//.test(file.type)) {
-    toast("Сюда можно прикрепить только картинку. Файлы — в чат или боту в Telegram.", "error");
+    toast("Сюда можно прикрепить только картинку. Файлы отправляйте в чат или боту в Telegram.", "error");
     return true;
   }
   if (!file.size) {
-    toast(`Файл «${file.name || "без имени"}» пустой — нечего отправлять.`, "error");
+    toast(`Файл «${file.name || "без имени"}» пустой, нечего отправлять.`, "error");
     return true;
   }
   if (file.size > maxMb * 1024 * 1024) {
-    toast(`${anyFile ? "Файл" : "Картинка"} больше ${maxMb >= 1000 ? `${(maxMb / 1000).toFixed(0)} ГБ` : `${maxMb} МБ`} — так не отправить.`, "error");
+    toast(`${anyFile ? "Файл" : "Картинка"} больше ${maxMb >= 1000 ? `${(maxMb / 1000).toFixed(0)} ГБ` : `${maxMb} МБ`}, так не отправить.`, "error");
     return true;
   }
   return false;

@@ -790,17 +790,17 @@ export function startPulse(DATA) {
     if (n.kind === "title") {
       const eps = epNodes.filter(x => x.tn === n && vis(x)), lt = eps.filter(late).length;
       html = `<b>${esc(n.t.name)}</b><div>Готовность<em>${n.pct}%</em></div><div>Серий в работе<em>${eps.filter(x => x.e.stage < 4).length}</em></div>
-        <div class="${lt ? "bad" : ""}">Просрочено<em>${lt || "нет"}</em></div>${hasAir(n) ? `<div class="${n.air <= 1 ? "soon" : ""}">${n.nextEp} серия в эфире<em>${airText(n.air)}</em></div>` : ""}<small>Нажмите — откроется последняя серия</small>`;
+        <div class="${lt ? "bad" : ""}">Просрочено<em>${lt || "нет"}</em></div>${hasAir(n) ? `<div class="${n.air <= 1 ? "soon" : ""}">${n.nextEp} серия в эфире<em>${airText(n.air)}</em></div>` : ""}<small>Нажмите, чтобы открыть последнюю серию</small>`;
     } else if (n.kind === "ep") {
       const e = n.e;
       html = `<b>${esc(n.tn.t.name)}${e.ep ? ` · ${e.ep} серия` : ""}</b><div>Этап<em>${STAGES[e.stage]}</em></div>
         <div class="${e.days < 0 ? "bad" : ""}">Срок<em>${dueText(e.days)}</em></div>
         ${e.stuck ? `<div class="bad">На этапе<em>${e.stuck} дн</em></div>` : ""}
-        ${e.eta ? `<div class="${e.eta.stuck ? "bad" : "soon"}">Ожидаемый выход<em>${esc(fmtWhen(e.eta.ts))}</em></div><div>Оценка<em>${e.eta.learned ? "по истории этапов" : "пока грубая"}</em></div>` : ""}<div>Делают<em>${esc(e.who.map(p => p.n).join(", "))}</em></div><div>Дорожек<em>${e.tracks}</em></div><div class="${e.qc > 2 ? "bad" : ""}">Открытых пунктов<em>${e.qc}</em></div><small>Нажмите — откроется серия</small>`;
+        ${e.eta ? `<div class="${e.eta.stuck ? "bad" : "soon"}">Ожидаемый выход<em>${esc(fmtWhen(e.eta.ts))}</em></div><div>Оценка<em>${e.eta.learned ? "по истории этапов" : "пока грубая"}</em></div>` : ""}<div>Делают<em>${esc(e.who.map(p => p.n).join(", "))}</em></div><div>Дорожек<em>${e.tracks}</em></div><div class="${e.qc > 2 ? "bad" : ""}">Открытых пунктов<em>${e.qc}</em></div><small>Нажмите, чтобы открыть серию</small>`;
     } else if (n.kind === "person") {
       const ld = personLoad(n);
       html = `<b>${esc(n.p.n)}</b><div>Серий в работе<em>${ld.n}</em></div><div class="${ld.late ? "bad" : ""}">Из них просрочено<em>${ld.late || "нет"}</em></div>
-        ${personTip(n.p.n)}<small>${ld.titles.length ? esc(ld.titles.join(" · ")) : "Сейчас без задач — можно назначить"}</small>`;
+        ${personTip(n.p.n)}<small>${ld.titles.length ? esc(ld.titles.join(" · ")) : "Сейчас без задач, можно назначить"}</small>`;
     } else return;
     tip.innerHTML = html; tip.hidden = false;
     const p = toScreen(n.px, n.py), w = tip.offsetWidth, h = tip.offsetHeight;
@@ -836,7 +836,7 @@ export function startPulse(DATA) {
     const cnt = w => all.filter(a => a.w === w).length, sum = [[0, "просрочено"], [1, "застряло ещё"], [2, "эфир скоро"]].filter(([w]) => cnt(w)).map(([w, l]) => `${l} ${cnt(w)}`).join(" · ");
     box.innerHTML = `<div class="attn-h"><span><b>●</b> ВНИМАНИЕ</span><span>${all.length}</span></div>` + (sum ? `<div class="attn-sum">${esc(sum)}</div>` : "") +
       (items.length ? items.map((a, i) => `<button type="button" class="at" data-at="${i}" style="--c:${a.c}"><b>${a.t}</b><span>${esc(a.nm)}</span><small>${esc(a.d)}</small><i data-open="${i}" role="button" aria-label="Открыть серию">›</i></button>`).join("")
-        : `<div class="attn-empty">Ничего не горит — всё по плану.</div>`) +
+        : `<div class="attn-empty">Ничего не горит, всё по плану.</div>`) +
       (all.length > ATTN_SHORT ? `<button type="button" class="attn-more" data-attn-more>${attnAll ? "Свернуть" : `Показать все · ещё ${all.length - ATTN_SHORT}`}</button>` : "") + algoBlock();
     box.querySelector("[data-attn-more]")?.addEventListener("click", () => { attnAll = !attnAll; renderAttn(); });
     box.querySelectorAll("[data-at]").forEach(b => b.addEventListener("click", e => {
@@ -1155,7 +1155,7 @@ export function startPulse(DATA) {
       <div class="meter"><div class="meter-h"><span>Готовность серии</span><span class="tag">${info.stage >= 4 ? "ГОТОВО" : d < 0 ? "ПРОСРОЧЕНО" : d <= 2 ? "СРОК СКОРО" : "В СРОК"}</span></div>
         <div class="meter-b"><div class="big"><span data-cnt="${info.pct}">0</span>%</div><div class="delta"><b>${d >= 99 ? "—" : d < 0 ? `−${-d} дн` : `${d} дн`}</b><span>${d >= 99 ? "срок не задан" : d < 0 ? "просрочка" : "до срока"}</span></div><canvas id="dots" width="400" height="96"></canvas></div></div>
       <div class="fp-sum"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-8M15 8h5v5"/></svg>Сводка по серии</div>
-      <div class="fp-note"><b>${info.qc ? `Открытых пунктов чек-листа: ${info.qc}` : "Открытых пунктов нет"}</b>${info.stage >= 4 ? "Серия завершена." : d < 0 ? "Срок прошёл — стоит напомнить исполнителям или сдвинуть срок." : info.stuck ? `Серия ${info.stuck} дн на этапе «${esc(STAGES[info.stage])}» — стоит проверить.` : "Идёт по плану."}${info.eta ? `<br>Ожидаемый выход: <b>${esc(fmtWhen(info.eta.ts))}</b> (${info.eta.learned ? "оценка по истории этапов" : "пока грубая оценка"}).` : ""}</div>
+      <div class="fp-note"><b>${info.qc ? `Открытых пунктов чек-листа: ${info.qc}` : "Открытых пунктов нет"}</b>${info.stage >= 4 ? "Серия завершена." : d < 0 ? "Срок прошёл, стоит напомнить исполнителям или сдвинуть срок." : info.stuck ? `Серия ${info.stuck} дн на этапе «${esc(STAGES[info.stage])}», стоит проверить.` : "Идёт по плану."}${info.eta ? `<br>Ожидаемый выход: <b>${esc(fmtWhen(info.eta.ts))}</b> (${info.eta.learned ? "оценка по истории этапов" : "пока грубая оценка"}).` : ""}</div>
       <button type="button" class="btn fp-ask" id="fpOpen2">Открыть карточку серии ›</button>`;
     $("#fpOpen")?.addEventListener("click", () => send({ type: "open-report", public_id: info.public_id }));
     $("#fpOpen2")?.addEventListener("click", () => send({ type: "open-report", public_id: info.public_id }));

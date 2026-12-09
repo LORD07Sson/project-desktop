@@ -635,7 +635,7 @@ function wireControls() {
   v.addEventListener("waiting", () => { root.classList.add("buffering"); if (P && !P.onRelay && v.getAttribute("src")) watchDirect(); });
   v.addEventListener("playing", () => { clearDirectWatch(); stopBufferGate(); root.classList.remove("buffering"); setWait(""); });
   v.addEventListener("canplay", () => { clearDirectWatch(); root.classList.remove("buffering"); if (P && !P.gating) setWait(""); });
-  v.addEventListener("error", () => { if (!v.getAttribute("src") || switchToRelay()) return; fail("Видео не загрузилось — попробуйте другое качество или озвучку."); });
+  v.addEventListener("error", () => { if (!v.getAttribute("src") || switchToRelay()) return; fail("Видео не загрузилось. Попробуйте другое качество или озвучку."); });
   v.addEventListener("durationchange", () => { root.querySelector("[data-ap-dur]").textContent = fmtTime(v.duration); });
   v.addEventListener("progress", () => {
     if (!v.duration || !v.buffered.length) return;

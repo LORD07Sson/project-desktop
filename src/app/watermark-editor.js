@@ -14,11 +14,11 @@ export function watermarkSectionHtml(titleId, wm) {
 <div class="detail-section" id="ta-watermark">
   <h3>${titleId ? "Водяной знак" : "Общий водяной знак студии"}</h3>
   <div class="no-assignee u-mb8">${titleId ? "Логотип (png, лучше с прозрачным фоном) накладывается на серии тайтла при сборке финала." : "Общий логотип студии: накладывается при сборке на серии без тайтла и на тайтлы, у которых нет своего знака."}</div>
-  ${titleId && !wm.has ? `<div class="no-assignee wm-studio-note u-mb8">Своего знака у тайтла нет — при сборке берётся общий знак студии. <button type="button" class="btn sm ghost" id="wm-open-studio">Общий знак студии</button></div>` : ""}
+  ${titleId && !wm.has ? `<div class="no-assignee wm-studio-note u-mb8">Своего знака у тайтла нет, при сборке берётся общий знак студии. <button type="button" class="btn sm ghost" id="wm-open-studio">Общий знак студии</button></div>` : ""}
   <div class="add-row u-align-10">
     ${wm.has ? `<span style="background:repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 50% / 14px 14px; border-radius:6px; padding:4px;"><img src="${mediaUrl(`/titles/${titleId}/watermark/image`, { v: Date.now() })}" alt="" style="max-height:48px; max-width:120px; display:block;"></span><span class="meta wm-fname" title="${esc(wm.name || "logo.png")}">${esc(wm.name || "logo.png")}</span>` : `<span class="meta">Логотип не загружен</span>`}
     <button class="btn" id="wm-pick">${wm.has ? "Заменить png" : "Загрузить png"}</button>
-    ${wm.has ? `<button class="btn ghost" id="wm-trim" title="Если в png вокруг знака большой прозрачный кадр, двигать можно только весь кадр. Обрезка оставляет только рисунок — на видео он останется на том же месте и того же размера.">✂ Обрезать пустые поля</button><button class="btn ghost" id="wm-clear">Убрать</button>` : ""}
+    ${wm.has ? `<button class="btn ghost" id="wm-trim" title="Если в png вокруг знака большой прозрачный кадр, двигать можно только весь кадр. Обрезка оставляет только рисунок, на видео он останется на том же месте и того же размера.">✂ Обрезать пустые поля</button><button class="btn ghost" id="wm-clear">Убрать</button>` : ""}
   </div>
   ${wm.has ? `<div class="wm-edit">
     <div class="wm-zoombar">
@@ -31,7 +31,7 @@ export function watermarkSectionHtml(titleId, wm) {
       <label class="cp-check u-m0" title="Знак слегка притягивается к краям и центру кадра"><input type="checkbox" id="wm-snap"> Прилипать к краям</label>
     </div>
     <div class="wm-view" id="wm-view">
-    <div class="wm-stage" id="wm-stage" title="Перетащите знак мышью — где поставите, там он и будет в видео. Колесо мыши — приближение">
+    <div class="wm-stage" id="wm-stage" title="Перетащите знак мышью: где поставите, там он и будет в видео. Колесо мыши приближает">
       <i class="wm-g wm-g-v1"></i><i class="wm-g wm-g-v2"></i><i class="wm-g wm-g-h1"></i><i class="wm-g wm-g-h2"></i><i class="wm-g wm-safe"></i>
       <img class="wm-logo" id="wm-logo" tabindex="0" draggable="false" src="${mediaUrl(`/titles/${titleId}/watermark/image`, { v: Date.now() })}" alt="Водяной знак">
       <span class="wm-stage-note">кадр видео 16:9</span>
@@ -41,7 +41,7 @@ export function watermarkSectionHtml(titleId, wm) {
       <span class="meta" id="wm-pos-label"></span>
       <span class="wm-presets">${[["tl", "↖", 0, 0], ["tr", "↗", 1, 0], ["bl", "↙", 0, 1], ["br", "↘", 1, 1], ["c", "●", .5, .5]].map(([k, label, x, y]) => `<button type="button" class="btn ghost" data-wm-preset="${x}:${y}" title="Поставить в угол или по центру">${label}</button>`).join("")}</span>
     </div>
-    <div class="no-assignee">Перетащите знак мышью или кликните в нужную точку. Колесо мыши приближает (как лупа), приблизенный кадр двигается полосами прокрутки или средней кнопкой мыши. Стрелки на клавиатуре двигают знак на 1%, с Shift — на 5%.</div>
+    <div class="no-assignee">Перетащите знак мышью или кликните в нужную точку. Колесо мыши приближает (как лупа), приближённый кадр двигается полосами прокрутки или средней кнопкой мыши. Стрелки на клавиатуре двигают знак на 1%, с Shift на 5%.</div>
   </div>` : ""}
   <div class="add-row u-align-10">
     <span class="meta u-minw90">Прозрачность</span>
@@ -190,7 +190,7 @@ export function wireWatermarkSection(sheet, titleId, wm, rerender) {
     if (!file) return;
     try {
       const saved = await apiUpload(`/titles/${titleId}/watermark`, file, wmFields());
-      toast(saved && saved.trimmed ? "Водяной знак загружен, пустые поля обрезаны — теперь знак двигается свободно." : "Водяной знак загружен.", "success");
+      toast(saved && saved.trimmed ? "Водяной знак загружен, пустые поля обрезаны, теперь знак двигается свободно." : "Водяной знак загружен.", "success");
       await rerender();
     } catch (e) { toast(`Не удалось загрузить: ${e.message}`, "error"); }
   });
@@ -206,7 +206,7 @@ export function wireWatermarkSection(sheet, titleId, wm, rerender) {
     btn.disabled = true;
     try {
       const r = await apiPost(`/titles/${titleId}/watermark/trim`, {});
-      toast(r.trimmed ? "Пустые поля обрезаны: на видео знак остался на месте и того же размера, теперь его можно двигать." : "Обрезать нечего — знак уже без пустых полей.", "success");
+      toast(r.trimmed ? "Пустые поля обрезаны: на видео знак остался на месте и того же размера, теперь его можно двигать." : "Обрезать нечего, знак уже без пустых полей.", "success");
       await rerender();
     } catch (err) {
       toast(`Не удалось обрезать: ${err.message}`, "error");

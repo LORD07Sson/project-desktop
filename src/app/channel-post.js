@@ -401,7 +401,7 @@ export async function openChannelPostSheet(openId = null) {
   async function openCoverPicker(index) {
     await flush();
     const pid = post.id;
-    const picker = openSheet(`<h2>Обложка видео</h2><p class="cp-hint">Сервер вырезает кадры из видео — выберите, какой станет превью в канале.</p>${dialogSkeletonHtml(4)}`, "wide");
+    const picker = openSheet(`<h2>Обложка видео</h2><p class="cp-hint">Сервер вырезает кадры из видео. Выберите, какой станет превью в канале.</p>${dialogSkeletonHtml(4)}`, "wide");
     let info;
     try {
       info = await apiGet(`/posts/${pid}/media/${index}/frames`);
@@ -415,7 +415,7 @@ export async function openChannelPostSheet(openId = null) {
     const paint = chosen => {
       box.innerHTML = `
         <h2>Обложка видео</h2>
-        <p class="cp-hint">Кадры из видео (${fmt(info.duration)}). Нажмите на нужный — он станет превью в канале.${chosen == null ? " Сейчас обложка выбирается Telegram автоматически." : ""}</p>
+        <p class="cp-hint">Кадры из видео (${fmt(info.duration)}). Нажмите на нужный, и он станет превью в канале.${chosen == null ? " Сейчас обложка выбирается Telegram автоматически." : ""}</p>
         <div class="cp-frames">${info.frames.map(f => `
           <button type="button" class="cp-frame${f.n === chosen ? " on" : ""}" data-cp-frame="${f.n}">
             <img src="${mediaUrl(`/posts/${pid}/media/${index}/frame/${f.n}`)}" alt="">
@@ -452,7 +452,7 @@ export async function openChannelPostSheet(openId = null) {
     const media = d.media.map((m, i) => m.kind === "photo"
       ? `<img src="${mediaUrl(`/posts/${post.id}/media/${i}`)}" alt="">`
       : `<span class="cp-pv-video"><img src="${mediaUrl(`/posts/${post.id}/media/${i}`)}" alt="">${I.play}</span>`).join("");
-    const text = post.html ? sanitize(post.html) : `<span class="cp-pv-empty">Пустой пост — начните с заголовка</span>`;
+    const text = post.html ? sanitize(post.html) : `<span class="cp-pv-empty">Пустой пост. Начните с заголовка</span>`;
     const links = d.links.filter(l => l.text);
     pv.innerHTML = `
       <div class="cp-pv-post">
@@ -474,8 +474,8 @@ export async function openChannelPostSheet(openId = null) {
     const st = sheet.querySelector("#cp-stats");
     st.innerHTML = `
       <span>${post.plain_length} симв.</span>
-      ${d.media.length && !post.caption_fits ? `<span class="warn">Длиннее ${meta.limits.caption} — текст уйдёт отдельным сообщением под медиа</span>` : ""}
-      ${post.too_long ? `<span class="danger">Длиннее ${meta.limits.message} — Telegram не примет</span>` : ""}`;
+      ${d.media.length && !post.caption_fits ? `<span class="warn">Длиннее ${meta.limits.caption}, текст уйдёт отдельным сообщением под медиа</span>` : ""}
+      ${post.too_long ? `<span class="danger">Длиннее ${meta.limits.message}, Telegram не примет</span>` : ""}`;
     renderPublish();
   }
 
@@ -483,7 +483,7 @@ export async function openChannelPostSheet(openId = null) {
     const el = sheet.querySelector("#cp-publish");
     if (!el || !post) return;
     if (!meta.is_owner) {
-      el.innerHTML = `<div class="cp-hint">Публикует владелец — черновик готов, позовите его. Черновик виден и в боте.</div>`;
+      el.innerHTML = `<div class="cp-hint">Публикует владелец. Черновик готов, позовите его. Черновик виден и в боте.</div>`;
       return;
     }
     el.innerHTML = `
@@ -519,7 +519,7 @@ export async function openChannelPostSheet(openId = null) {
   }
 
   function renderEmpty() {
-    sheet.querySelector("#cp-editor").innerHTML = `<div class="tk-empty">Черновиков нет — нажмите «Новый».</div>`;
+    sheet.querySelector("#cp-editor").innerHTML = `<div class="tk-empty">Черновиков нет. Нажмите «Новый».</div>`;
     sheet.querySelector("#cp-preview").innerHTML = "";
     sheet.querySelector("#cp-stats").innerHTML = "";
     sheet.querySelector("#cp-publish").innerHTML = "";

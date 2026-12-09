@@ -68,12 +68,10 @@ init -1999 python:
             return True
 
         def unescape_py(s):
-            return (
-                s.replace(u"\\n", u"\n")
-                .replace(u"\\t", u"\t")
-                .replace(u'\\"', u'"')
-                .replace(u"\\'", u"'")
-                .replace(u"\\\\", u"\\")
+            return re.sub(
+                r'\\([nt"\'\\])',
+                lambda m: {u"n": u"\n", u"t": u"\t", u'"': u'"', u"'": u"'", u"\\": u"\\"}[m.group(1)],
+                s,
             )
 
         def extract_sl_expr(expr, out):

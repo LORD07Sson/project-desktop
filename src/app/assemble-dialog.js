@@ -122,7 +122,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
     const localRow = () => {
       if (!hasLocalVideo) return "";
       const pct = Math.round((localVideo.progress || 0) * 100);
-      const meta = localVideo.state === "downloading" ? `качается: ${pct}% — сборка подождёт` : "на этом компьютере, на сервер не загружается";
+      const meta = localVideo.state === "downloading" ? `качается: ${pct}%, сборка подождёт` : "на этом компьютере, на сервер не загружается";
       return `<label class="ar-row ad-pick"><input type="radio" name="ad-video" value="local" checked>
           <b>💻 ${esc(localVideo.name)}</b>${metaSpan(meta)}</label>`;
     };
@@ -130,7 +130,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       <div class="ar-list">${localRow()}${videoList.map(f => `
         <label class="ar-row ad-pick"><input type="radio" name="ad-video" value="${f.id}"${String(f.id) === videoPick ? " checked" : ""}>
           <b>${esc(f.name)}</b>${metaSpan(fileMeta(f.id, [f.final ? "готовый финал" : ""]))}</label>`).join("")}</div>
-      <div class="bc-warn ad-warn" id="ad-final-warn" hidden>Это готовый финал прошлой сборки: всё, что в него уже вшито (субтитры, интро, логотип), ляжет второй раз. Для пересборки выберите исходное видео${videoList.some(f => !f.final) ? " выше" : " — прикрепите его к отчёту"}.</div>`;
+      <div class="bc-warn ad-warn" id="ad-final-warn" hidden>Это готовый финал прошлой сборки: всё, что в него уже вшито (субтитры, интро, логотип), ляжет второй раз. Для пересборки выберите исходное видео${videoList.some(f => !f.final) ? " выше" : " (прикрепите его к отчёту)"}.</div>`;
 
     sheet.classList.add("ad-sheet");
     sheet.innerHTML = `
@@ -145,25 +145,25 @@ export async function openAssembleDialog(publicId, ctx = {}) {
             <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="${f.id}"${String(f.id) === subPick ? " checked" : ""}>
               <b>${esc(f.name)}</b>${metaSpan(f.id < 0 ? "из равок серии" : fileMeta(f.id))}</label>`).join("")}
             <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="0"${subPick === "0" ? " checked" : ""}><b>Без субтитров</b>
-              <span class="ar-meta">${opts.subs.length ? "видео без субтитров" : "файла субтитров в отчёте нет — видео будет без них"}</span></label>
+              <span class="ar-meta">${opts.subs.length ? "видео без субтитров" : "файла субтитров в отчёте нет, видео будет без них"}</span></label>
           </div>
           <details class="ad-to ad-note">
             <summary><span class="ad-to-sum">Что будет с оригиналом</span></summary>
-            <p class="ar-hint">Из mkv всегда убираются его встроенные субтитры, шрифты, главы и названия дорожек — остаётся одна видеодорожка и одна звуковая. Потом в картинку вшиваются выбранные вами субтитры (или ничего, если не выбрали). Субтитры и надписи, которые уже «выжжены» в само изображение оригинала, убрать нельзя.</p>
+            <p class="ar-hint">Из mkv всегда убираются его встроенные субтитры, шрифты, главы и названия дорожек, остаётся одна видеодорожка и одна звуковая. Потом в картинку вшиваются выбранные вами субтитры (или ничего, если не выбрали). Субтитры и надписи, которые уже «выжжены» в само изображение оригинала, убрать нельзя.</p>
           </details>
           ${opts.audios.length ? `
           <span class="ar-label">Дорожки${opts.audios.length > 1 ? `<button type="button" class="pf-link ad-label-link" id="ad-audio-all">отметить все</button>` : ""}<small>Отметьте нужные, звучат вместе</small></span>
           <div class="ar-list">${opts.audios.map(a => `
-            <label class="ar-row ad-pick"><input type="checkbox" data-ad-audio="${a.id}"${audioPick.has(a.id) ? " checked" : ""}><b>${a.archive ? "📦 " : ""}${esc(a.name)}</b>${metaSpan(fileMeta(a.id, [a.archive ? "архив — возьму все звуковые файлы внутри" : ""]))}</label>`).join("")}</div>
+            <label class="ar-row ad-pick"><input type="checkbox" data-ad-audio="${a.id}"${audioPick.has(a.id) ? " checked" : ""}><b>${a.archive ? "📦 " : ""}${esc(a.name)}</b>${metaSpan(fileMeta(a.id, [a.archive ? "архив, возьму все звуковые файлы внутри" : ""]))}</label>`).join("")}</div>
           <div class="ar-seg" id="ad-mode"${audioPick.size ? "" : " hidden"}>
             <button type="button" data-v="replace"${mode === "replace" ? ' class="on"' : ""}>Заменить оригинал<small>слышна только дорожка</small></button>
             <button type="button" data-v="mix"${mode === "mix" ? ' class="on"' : ""}>Смешать с оригиналом<small>оба звука вместе</small></button>
-          </div>` : `<span class="ar-label">Дорожки</span><p class="ar-hint">Своей озвучки в отчёте нет — звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками (раздел «Файлы») — они появятся здесь.</p>`}
-          <span class="ar-label">Склейка — картинка в начале видео <small>Как карточка с титрами у студии; её кадр станет и превью в Telegram</small></span>
+          </div>` : `<span class="ar-label">Дорожки</span><p class="ar-hint">Своей озвучки в отчёте нет, поэтому звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками (раздел «Файлы»), и они появятся здесь.</p>`}
+          <span class="ar-label">Склейка (картинка в начале видео) <small>Как карточка с титрами у студии; её кадр станет и превью в Telegram</small></span>
           <div class="ar-fields" id="ad-cover-img">
             <button type="button" class="btn" id="ad-cover-pick">Выбрать картинку…</button>
             <button type="button" class="btn ghost" id="ad-cover-clear" hidden>Убрать</button>
-            <span class="ar-hint u-m0" id="ad-cover-name">не выбрана — без склейки</span>
+            <span class="ar-hint u-m0" id="ad-cover-name">не выбрана (без склейки)</span>
             <img id="ad-cover-thumb" alt="" hidden style="max-height:72px; border-radius:8px;">
           </div>
           <div class="ar-fields" id="ad-splice-opts" hidden>
@@ -171,7 +171,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
               <input class="field-input u-mw80" id="ad-splice-sec" type="number" min="1" max="30" step="1" value="4"> сек.</label>
             ${opts.intro ? `<select class="field-input u-mw260" id="ad-splice-pos"><option value="start">В самом начале, до интро</option><option value="after_intro">После интро</option></select>` : ""}
           </div>
-          <p class="ar-hint ad-facts">${opts.intro ? `Интро тайтла: ${esc(opts.intro)}.` : "Интро: нет — соберём без него."} ${opts.watermark ? `Водяной знак: ${esc(opts.watermark)}.` : "Водяной знак: нет."}</p>
+          <p class="ar-hint ad-facts">${opts.intro ? `Интро тайтла: ${esc(opts.intro)}.` : "Интро нет, соберём без него."} ${opts.watermark ? `Водяной знак: ${esc(opts.watermark)}.` : "Водяной знак: нет."}</p>
         </div>
         <aside class="ad-side">
           <span class="ar-label">Где собирать <small>У себя быстрее: рендер на вашей видеокарте, а не на сервере</small></span>
@@ -182,7 +182,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
           <p class="ar-hint" id="ad-where-hint"></p>
           <p class="ar-hint" id="ad-tools-status" hidden></p>
           <label class="ar-row ad-pick ad-up-raw" id="ad-up-raw-row" hidden><input type="checkbox" id="ad-up-raw"><b>Загрузить и равку в отчёт после сборки</b>
-            <span class="ar-meta">видео с компьютера уйдёт на сервер отдельным файлом — это долго, зато исходник будет в отчёте</span></label>
+            <span class="ar-meta">видео с компьютера уйдёт на сервер отдельным файлом: это долго, зато исходник будет в отчёте</span></label>
           <span class="ar-label">Качество и формат <button type="button" class="pf-link ad-label-link" id="ad-prof-edit">изменить свой профиль</button></span>
           <select class="field-input" id="ad-profile">${opts.profiles.map(p => `<option value="${p.index}"${p.index === defaultProfile(opts.profiles) ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
           <p class="ar-hint" id="ad-profile-desc"></p>
@@ -202,7 +202,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       <div class="sheet-actions">
         <p class="ar-hint ad-sum" id="ad-sum"></p>
         <button class="btn" data-close>Отмена</button>
-        ${can("posts.manage") ? `<button class="btn" id="ad-start-post" title="Соберёт видео и откроет редактор поста для канала — сразу ничего не публикуется">📣 Собрать и сделать пост</button>` : ""}
+        ${can("posts.manage") ? `<button class="btn" id="ad-start-post" title="Соберёт видео и откроет редактор поста для канала, сразу ничего не публикуется">📣 Собрать и сделать пост</button>` : ""}
         <button class="btn primary" id="ad-start">🎬 Собрать финал</button>
       </div>`;
 
@@ -236,7 +236,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       const name = outName();
       const type = name.endsWith(".mkv") ? "document" : "video";
       const top = reportFiles.filter(f => f.file_type === type && f.file_name === name).reduce((m, f) => Math.max(m, Number(f.version) || 1), 0);
-      nameHint.textContent = top ? `Получится: ${name} — такой файл в отчёте уже есть (v${top}), сборка ляжет его новой версией v${top + 1}.` : `Получится: ${name}`;
+      nameHint.textContent = top ? `Получится: ${name}. Такой файл в отчёте уже есть (v${top}), сборка ляжет его новой версией v${top + 1}.` : `Получится: ${name}`;
       paintSum();
     };
     nameInput.addEventListener("input", paintName);
@@ -277,7 +277,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
         : "";
       estBox.innerHTML = `<b>≈ ${fmtSize(e.low)} – ${fmtSize(e.high)}</b>
         <span>${renderTxt}</span>
-        <span>${e.over_limit ? "Может не поместиться в Telegram (лимит 2 ГБ) — выберите профиль полегче." : "Помещается в Telegram (лимит 2 ГБ)."}</span>
+        <span>${e.over_limit ? "Может не поместиться в Telegram (лимит 2 ГБ), выберите профиль полегче." : "Помещается в Telegram (лимит 2 ГБ)."}</span>
         <small>${esc(srcInfo)}. Интро и склейка добавят своё; точность ±30% для режима CRF, ±8% для заданного битрейта.</small>`;
       [...profileSel.options].forEach(o => {
         const x = estimate.estimates.find(y => String(y.index) === o.value);
@@ -367,7 +367,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
           if (typeof syncWhere === "function") syncWhere();
         } catch (e) {
           coverImage = null;
-          label.textContent = "не выбрана — без склейки";
+          label.textContent = "не выбрана (без склейки)";
           toast(`Не удалось загрузить картинку: ${e.message}`, "error");
         }
       });
@@ -376,7 +376,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
 
     sheet.querySelector("#ad-cover-clear").addEventListener("click", () => {
       coverImage = null;
-      sheet.querySelector("#ad-cover-name").textContent = "не выбрана — без склейки";
+      sheet.querySelector("#ad-cover-name").textContent = "не выбрана (без склейки)";
       sheet.querySelector("#ad-cover-thumb").hidden = true;
       sheet.querySelector("#ad-cover-clear").hidden = true;
       sheet.querySelector("#ad-splice-opts").hidden = true;
@@ -434,9 +434,9 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       sheet.querySelectorAll("#ad-start, #ad-start-post").forEach(b => { b.disabled = cantStart; });
       paintEstimate();
       whereHint.textContent = localInfo.pending ? "Проверяю, можно ли собрать у себя…"
-        : mustLocal && !localInfo.ok ? "Видео лежит на вашем компьютере, поэтому собрать можно только у себя, а ffmpeg или кодировщик не нашёлся. Детали — строкой ниже."
-        : mustLocal ? `Видео возьмётся с этого компьютера${localVideo && localVideo.state === "downloading" ? " — когда докачается (приложение подождёт)" : ""}; на сервер оно не загружается. Рендер пойдёт на ${localInfo.nvenc ? "видеокарте NVIDIA" : "процессоре"}, готовый файл уйдёт в Telegram и в отчёт.`
-        : !localInfo.ok ? "Сборка у себя недоступна: не нашёлся ffmpeg или рабочий кодировщик (нужна видеокарта NVIDIA). Детали — строкой ниже."
+        : mustLocal && !localInfo.ok ? "Видео лежит на вашем компьютере, поэтому собрать можно только у себя, а ffmpeg или кодировщик не нашёлся. Детали строкой ниже."
+        : mustLocal ? `Видео возьмётся с этого компьютера${localVideo && localVideo.state === "downloading" ? " (когда докачается, приложение подождёт)" : ""}; на сервер оно не загружается. Рендер пойдёт на ${localInfo.nvenc ? "видеокарте NVIDIA" : "процессоре"}, готовый файл уйдёт в Telegram и в отчёт.`
+        : !localInfo.ok ? "Сборка у себя недоступна: не нашёлся ffmpeg или рабочий кодировщик (нужна видеокарта NVIDIA). Детали строкой ниже."
         : where === "local" ? `Рендер пойдёт на этом компьютере (${localInfo.nvenc ? "видеокарта NVIDIA, NVENC" : "процессор"}). Всё то же, что на сервере: интро, склейка, озвучка, логотип. Файлы скачаются с сервера, готовое видео бот отправит в Telegram и прикрепит к отчёту.`
         : "Рендер пойдёт на сервере (2 ядра процессора).";
       paintSum();

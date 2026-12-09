@@ -54,7 +54,7 @@ export async function openRolesSheet(targetTelegramId = null) {
     const targeted = targetTelegramId !== null;
     sheet.innerHTML = `
       <h2>${targeted ? "Специализации участника" : "Роли команды"}</h2>
-      <p class="tn-hint">Можно назначить несколько ролей одному человеку — например, «Даббер» и «Саббер».</p>
+      <p class="tn-hint">Можно назначить несколько ролей одному человеку, например «Даббер» и «Саббер».</p>
       <div class="rl-layout${targeted ? " targeted" : ""}">
         ${targeted ? "" : `<div class="rl-roles">
           <div class="rl-roles-list">${rolesHtml(data)}</div>

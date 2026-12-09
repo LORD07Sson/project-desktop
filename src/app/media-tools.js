@@ -93,7 +93,7 @@ function poolBarHtml() {
       <div class="mt-pool-chips" id="mt-pool-chips">
         ${filePool.length
           ? filePool.map((f, i) => `<span class="mt-pool-chip" title="${esc(f.path)}">${esc(baseName(f.path))}<button class="mt-pool-chip-remove" data-pool-open="${i}" title="Открыть во внешнем плеере" aria-label="Открыть во внешнем плеере">▶</button><button class="mt-pool-chip-remove" data-pool-remove="${i}" title="Убрать из пула" aria-label="Убрать из пула">${ICONS.close}</button></span>`).join("")
-          : `<span class="mt-info-line">Файлов пока нет — добавьте, они станут доступны во всех вкладках.</span>`}
+          : `<span class="mt-info-line">Файлов пока нет. Добавьте их, и они станут доступны во всех вкладках.</span>`}
       </div>
       <button class="btn ghost" id="mt-pool-add">Добавить файлы</button>
     </div>`;
@@ -361,9 +361,9 @@ function audioPanelHtml() {
     return `
       ${picker}
       <div class="mt-empty">
-        <p>Выберите файл со звуковой дорожкой из пула выше — извлечь звук
+        <p>Выберите файл со звуковой дорожкой из пула выше, чтобы извлечь звук
         из видео, перевести в другой формат или нормализовать громкость
-        (EBU R128 loudnorm, два прохода — динамика дубля не меняется).</p>
+        (EBU R128 loudnorm, два прохода, динамика дубля не меняется).</p>
       </div>`;
   }
   const codecs = [
@@ -416,7 +416,7 @@ function wireAudioPanel(root) {
     if (audioState.normalize && audioState.codec === "copy") {
       audioState.codec = "aac";
       codecSel.value = "aac";
-      toast("«Как есть» несовместимо с нормализацией — переключил на AAC.");
+      toast("«Как есть» несовместимо с нормализацией, переключил на AAC.");
     }
   };
   codecSel.addEventListener("change", reconcile);
@@ -459,7 +459,7 @@ function concatPanelHtml() {
           <button class="icon-btn" data-move-up="${i}" title="Выше" aria-label="Выше" ${i === 0 ? "disabled" : ""}>${ICONS.up}</button>
           <button class="icon-btn" data-move-down="${i}" title="Ниже" aria-label="Ниже" ${i === concatState.paths.length - 1 ? "disabled" : ""}>${ICONS.down}</button>
           <button class="icon-btn" data-remove-concat="${i}" title="Убрать" aria-label="Убрать">${ICONS.close}</button>
-        </div>`).join("") : `<div class="no-assignee">Добавьте хотя бы два файла — порядок в списке и есть порядок склейки.</div>`}
+        </div>`).join("") : `<div class="no-assignee">Добавьте хотя бы два файла: порядок в списке и есть порядок склейки.</div>`}
     </div>
     <button class="btn primary" id="mt-concat-run" ${concatState.paths.length >= 2 ? "" : "disabled"}>Склеить</button>
   `;
@@ -680,7 +680,7 @@ function dubPanelHtml() {
       </select>
       <input class="u-w90" id="mt-dub-bitrate" type="text" placeholder="192k" value="${esc(dubState.bitrate)}">
     </div>
-    <div class="mt-info-line">Картинка копируется без перекодирования — качество видео не меняется.</div>
+    <div class="mt-info-line">Картинка копируется без перекодирования, качество видео не меняется.</div>
     <button class="btn primary" id="mt-dub-run" ${video && dub ? "" : "disabled"}>Свести</button>
   `;
 }
@@ -751,7 +751,7 @@ const framesState = {
 function framesPanelHtml() {
   const picker = `<div class="mt-file-row">${poolSelectHtml("mt-frames-pick", framesState.poolIndex, f => f.info && f.info.video)}${framesState.path ? infoLineHtml(framesState.info) : ""}</div>`;
   if (!framesState.path) {
-    return `${picker}<div class="mt-empty"><p>Выберите видео из пула выше — снять кадр, собрать контактный лист или сделать GIF.</p></div>`;
+    return `${picker}<div class="mt-empty"><p>Выберите видео из пула выше, чтобы снять кадр, собрать контактный лист или сделать GIF.</p></div>`;
   }
   const kinds = [["single", "Один кадр"], ["sheet", "Контактный лист"], ["gif", "GIF"]];
   return `
@@ -783,7 +783,7 @@ function framesPanelHtml() {
         <input class="u-w100" id="mt-gif-fps" type="number" min="5" max="50" value="${esc(framesState.gifFps)}">
         <input class="u-w100" id="mt-gif-width" type="number" min="1" value="${esc(framesState.gifWidth)}">
       </div>
-      <div class="mt-info-line">Палитра подбирается под этот фрагмент отдельным проходом — без этого GIF выходит грязным на любом градиенте.</div>` : ""}
+      <div class="mt-info-line">Палитра подбирается под этот фрагмент отдельным проходом, без этого GIF выходит грязным на любом градиенте.</div>` : ""}
     <button class="btn primary" id="mt-frames-run">${framesState.kind === "gif" ? "Собрать GIF" : "Снять"}</button>
   `;
 }
@@ -868,7 +868,7 @@ function speedDurationHtml() {
 function speedPanelHtml() {
   const picker = `<div class="mt-file-row">${poolSelectHtml("mt-speed-pick", speedState.poolIndex, f => f.info && (f.info.video || f.info.audio))}${speedState.path ? infoLineHtml(speedState.info) : ""}</div>`;
   if (!speedState.path) {
-    return `${picker}<div class="mt-empty"><p>Выберите файл из пула выше — изменить скорость и картинки, и звука разом.</p></div>`;
+    return `${picker}<div class="mt-empty"><p>Выберите файл из пула выше, чтобы изменить скорость и картинки, и звука разом.</p></div>`;
   }
   const speed = Number(speedState.speed) || 1;
   return `
@@ -971,7 +971,7 @@ function subsPanelHtml() {
         <input class="u-w90" id="mt-subs-font" type="number" min="8" max="96" value="${esc(subsState.fontSize)}">
         <span class="mt-info-line">действует для .srt; у .ass стиль задан внутри самого файла</span>
       </div>
-      <div class="mt-info-line">Вшивание перекодирует картинку — это самая долгая операция здесь.</div>
+      <div class="mt-info-line">Вшивание перекодирует картинку, это самая долгая операция здесь.</div>
     ` : `
       <div class="mt-form-row">
         <span>Номер дорожки</span>
@@ -1044,7 +1044,7 @@ const reaperState = { selected: new Set(), markers: "", sampleRate: "48000" };
 function reaperPanelHtml() {
   const audio = filePool.map((f, i) => ({ f, i })).filter(({ f }) => f.info && f.info.audio);
   if (!audio.length) {
-    return `<div class="mt-empty"><p>Добавьте звуковые файлы в пул выше — каждый станет дорожкой проекта Reaper.</p></div>`;
+    return `<div class="mt-empty"><p>Добавьте звуковые файлы в пул выше, каждый станет дорожкой проекта Reaper.</p></div>`;
   }
   return `
     <div class="mt-form-row" style="flex-direction:column;align-items:flex-start;gap:6px;">

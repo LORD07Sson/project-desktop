@@ -34,20 +34,20 @@ export async function mountReportsArchive(root) {
     const stat = (n, label, warn) => `<div class="ar-card u-p12-16"><b style="font-size:22px;${warn ? "color:var(--danger,#ff6b6b);" : ""}">${n}</b><div class="ar-meta">${label}</div></div>`;
 
     const statePill = d.enabled
-      ? (d.paused ? "на общей паузе" : d.busy ? "сервер занят — жду" : !d.in_window ? "вне окна времени" : d.current ? `переношу ${esc(d.current)}` : "работает")
+      ? (d.paused ? "на общей паузе" : d.busy ? "сервер занят, жду" : !d.in_window ? "вне окна времени" : d.current ? `переношу ${esc(d.current)}` : "работает")
       : "выключен";
 
     const paneSettings = `
       <div class="ar-card">
         <div class="ar-card-head"><h4>Архив отчётов</h4>
           <label class="ar-switch"><input type="checkbox" id="ra-enabled" ${d.enabled ? "checked" : ""}><i></i></label></div>
-        <p class="ar-hint u-m0">Отчёты уезжают в архивную группу: карточка с названием, автором, датами, заметками и списком файлов — в теме своего тайтла (тема создаётся сама). Это только текст, нагрузки на канал нет. Отчёты и файлы в студии остаются как были.</p>
-        <label class="ar-label" for="ra-target">Общая группа <small class="ar-meta">— куда едут отчёты, не попавшие ни под один маршрут (вкладка «Маршруты»)</small></label>
+        <p class="ar-hint u-m0">Отчёты уезжают в архивную группу: карточка с названием, автором, датами, заметками и списком файлов ложится в тему своего тайтла (тема создаётся сама). Это только текст, нагрузки на канал нет. Отчёты и файлы в студии остаются как были.</p>
+        <label class="ar-label" for="ra-target">Общая группа <small class="ar-meta">сюда едут отчёты, которые не подошли ни под один маршрут (вкладка «Маршруты»)</small></label>
         <select id="ra-target" class="field-input ar-select">
           <option value=""${d.target ? "" : " selected"}>— не выбрана —</option>
           ${d.chats.map(c => `<option value="${c.chat_id}"${String(c.chat_id) === String(d.target) ? " selected" : ""}>${esc(c.title)}${c.is_forum ? " · с темами" : ""} (${c.chat_id})</option>`).join("")}
         </select>
-        ${target && !target.is_forum ? `<div class="bc-warn">В группе не включены темы — всё пойдёт в общую ленту.</div>` : ""}
+        ${target && !target.is_forum ? `<div class="bc-warn">В группе не включены темы, всё пойдёт в общую ленту.</div>` : ""}
       </div>
       <div class="ar-card">
         <h4>Что переносить</h4>
@@ -80,7 +80,7 @@ export async function mountReportsArchive(root) {
           с <select id="ra-win-from" class="field-input u-mw110">${hourOptions(d.win_from)}</select>
           до <select id="ra-win-to" class="field-input u-mw110">${hourOptions(d.win_to)}</select>
           <button class="btn" id="ra-win-save">Сохранить</button>
-          ${windowOn ? `<button class="btn" id="ra-win-clear">В любое время</button>` : `<span class="ar-meta">сейчас — в любое время</span>`}
+          ${windowOn ? `<button class="btn" id="ra-win-clear">В любое время</button>` : `<span class="ar-meta">сейчас: в любое время</span>`}
         </div>
         <label class="ar-label" for="ra-batch">Отчётов за один запуск (раз в 2 минуты)</label>
         <div class="u-row">
@@ -100,7 +100,7 @@ export async function mountReportsArchive(root) {
             <button class="btn" id="ra-refresh">Обновить</button>
           </div>
         </div>
-        <p class="ar-hint u-mb8">Порядок — самые давние первыми. В колонке справа — когда отчёт уедет по сроку и окну времени.</p>
+        <p class="ar-hint u-mb8">Порядок: самые давние первыми. В колонке справа показано, когда отчёт уедет по сроку и окну времени.</p>
         ${d.queue.length ? `<div class="ar-list">${d.queue.slice(0, 40).map((r, i) => `
           <div class="ar-row"><b>${esc(r.public_id)} · ${esc(r.title)}</b>
             <span class="ar-meta">${esc(r.title_name)} · файлов: ${r.files} · ${r.current ? "переношу…" : r.failed ? "не вышло (3 попытки)" : r.forced ? "сейчас" : `уедет ≈ ${esc(r.eta)}`}</span>
@@ -129,7 +129,7 @@ export async function mountReportsArchive(root) {
             <button class="btn" id="rt-add">+ Маршрут</button>
             <button class="btn primary" id="rt-save" ${dirty ? "" : "disabled"}>Сохранить маршруты</button>
           </div></div>
-        <p class="ar-hint u-m0">Маршрут — правило «если отчёт подходит под условия → отправить в такую группу и такую схему тем». Условия внутри маршрута складываются по «И» (пусто — любые). Отчёт попадает в <b>первый подошедший сверху</b> маршрут; не подошёл ни один — едет в общую группу (она задаётся во вкладке «Настройки», там тема на тайтл, как раньше).</p>
+        <p class="ar-hint u-m0">Маршрут — правило «если отчёт подходит под условия → отправить в такую группу и такую схему тем». Условия внутри маршрута складываются по «И» (пусто — любые). Отчёт попадает в <b>первый подошедший сверху</b> маршрут; не подошёл ни один, тогда едет в общую группу (она задаётся во вкладке «Настройки», там тема на тайтл, как раньше).</p>
         ${dirty ? `<div class="bc-warn">Есть несохранённые изменения.</div>` : ""}
       </div>
       ${draft.map((r, i) => `
@@ -163,7 +163,7 @@ export async function mountReportsArchive(root) {
       </div>`).join("")}
       <div class="ar-card">
         <h4>Общая группа (по умолчанию) <em>перенесено: ${d.default_count}</em></h4>
-        <p class="ar-hint u-m0">${target ? `Сюда едут отчёты, не попавшие ни под один маршрут: <b>${esc(target.title)}</b>, тема на тайтл.` : "Общая группа не задана — отчёты без подходящего маршрута никуда не поедут."} Меняется во вкладке «Настройки».</p>
+        <p class="ar-hint u-m0">${target ? `Сюда едут отчёты, которые не подошли ни под один маршрут: <b>${esc(target.title)}</b>, тема на тайтл.` : "Общая группа не задана, отчёты без подходящего маршрута никуда не поедут."} Меняется во вкладке «Настройки».</p>
         <div class="u-row8-mt8">
           <input class="field-input u-mw150" id="rt-check-default" placeholder="R-000022">
           <button class="btn" id="rt-check-any">Проверить на отчёте</button>
@@ -219,7 +219,7 @@ export async function mountReportsArchive(root) {
     q("#ra-win-save")?.addEventListener("click", () => save({ window: { from: q("#ra-win-from").value, to: q("#ra-win-to").value } }));
     q("#ra-win-clear")?.addEventListener("click", () => save({ window: { from: "", to: "" } }));
     q("#ra-batch-save")?.addEventListener("click", () => save({ batch: q("#ra-batch").value }));
-    q("#ra-all")?.addEventListener("click", () => save({ now: "all" }, "Всё в очереди — бот перенесёт по одному."));
+    q("#ra-all")?.addEventListener("click", () => save({ now: "all" }, "Всё в очереди, бот перенесёт по одному."));
     q("#ra-retry")?.addEventListener("click", () => save({ retry: true }, "Вернул в очередь."));
     q("#ra-refresh")?.addEventListener("click", load);
     const repaint = () => load();
@@ -268,7 +268,7 @@ export async function mountReportsArchive(root) {
       try {
         const r = await apiPost("/reports-archive/check", { public_id: id });
         checkResult[key] = r.ok
-          ? `${esc(r.facts.title)} · ${esc(r.facts.status)} → <b>${esc(r.route)}${r.default ? " (общая группа)" : ""}</b>, тема «${esc(r.topic)}» (${esc(r.scheme)})${r.facts.done ? " — уже перенесён" : ""}`
+          ? `${esc(r.facts.title)} · ${esc(r.facts.status)} → <b>${esc(r.route)}${r.default ? " (общая группа)" : ""}</b>, тема «${esc(r.topic)}» (${esc(r.scheme)})${r.facts.done ? " (уже перенесён)" : ""}`
           : esc(r.message);
       } catch (e) { checkResult[key] = esc(e.message); }
       load();

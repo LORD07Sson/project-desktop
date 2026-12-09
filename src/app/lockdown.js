@@ -14,7 +14,7 @@ function render() {
   el.innerHTML = `
     <span class="ld-ic">🚨</span>
     <div class="ld-body">
-      <b>Аварийный режим</b> — удаление, смена доступов и публикации временно отключены.
+      <b>Аварийный режим:</b> удаление, смена доступов и публикации временно отключены.
       <span class="ld-meta">Включил: ${esc(current.by || "?")}${current.at ? ` · ${esc(current.at)}` : ""}${current.reason ? ` · ${esc(current.reason)}` : ""}</span>
     </div>
     ${current.can_disable ? `<button type="button" class="btn ld-off" id="ld-off">Снять режим</button>` : ""}`;
@@ -38,7 +38,7 @@ async function disableLockdown() {
   if (!await askConfirm("Снять аварийный режим? Удаление, доступы и публикации снова заработают у всех.")) return;
   try {
     await apiPost("/lockdown", { on: false });
-    toast("Аварийный режим снят — команда получила сообщение.");
+    toast("Аварийный режим снят, команда получила сообщение.");
     await refreshLockdown();
   } catch (e) { toast(`Не удалось снять: ${e.message}`, "error"); }
 }
@@ -69,7 +69,7 @@ export async function openLockdownSheet() {
     <label class="ld-reason">Причина (увидит вся команда)
       <input type="text" id="ld-reason" maxlength="300" placeholder="Например: массово удаляются отчёты">
     </label>
-    <label class="ld-ack"><input type="checkbox" id="ld-ack"> Я понимаю последствия — ответственность за включение на мне, это попадёт в журнал действий</label>
+    <label class="ld-ack"><input type="checkbox" id="ld-ack"> Я понимаю последствия: ответственность за включение на мне, это попадёт в журнал действий</label>
     <div class="sheet-actions">
       <span class="u-flex1"></span>
       <button class="btn" data-close>Отмена</button>
@@ -87,7 +87,7 @@ export async function openLockdownSheet() {
     try {
       await apiPost("/lockdown", { on: true, reason: sheet.querySelector("#ld-reason").value.trim() });
       overlay.remove();
-      toast("🚨 Аварийный режим включён — команда и владелец получили сообщение.");
+      toast("🚨 Аварийный режим включён, команда и владелец получили сообщение.");
       await refreshLockdown();
     } catch (e) {
       toast(`Не удалось включить: ${e.message}`, "error");

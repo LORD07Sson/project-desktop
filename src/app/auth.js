@@ -416,5 +416,5 @@ document.addEventListener("session-expired", async e => {
   if ($("#app-screen").hidden) return;
   await invoke("token_clear").catch(() => {});
   logout();
-  $("#auth-error").textContent = `Сессия истекла (${e.detail}) — войдите заново.`;
+  $("#auth-error").textContent = `Сессия истекла (${e.detail}), войдите заново.`;
 });

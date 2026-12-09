@@ -132,7 +132,7 @@ function openEditor(hero, telegramId) {
   if (old && old.naturalWidth > 1) {
     fetch(old.src).then(r => (r.ok ? r.blob() : Promise.reject(new Error(r.status)))).then(b => window.createImageBitmap(b))
       .then(bmp => { ctx.drawImage(bmp, Math.round((W - bmp.width) / 2), 0); bmp.close(); })
-      .catch(() => toast("Не удалось загрузить сохранённое граффити — рисуете с чистого листа.", "error"));
+      .catch(() => toast("Не удалось загрузить сохранённое граффити, рисуете с чистого листа.", "error"));
   }
   if (old) old.style.visibility = "hidden";
 
@@ -293,7 +293,7 @@ function openEditor(hero, telegramId) {
     for (let i = 3; i < px.length; i += 4) if (px[i]) { empty = false; break; }
     try {
       await apiPost(`/graffiti/${encodeURIComponent(telegramId)}`, { png: empty ? "" : canvas.toDataURL("image/png") });
-      toast(empty ? "Граффити стёрто." : "Граффити сохранено — его видят все.");
+      toast(empty ? "Граффити стёрто." : "Граффити сохранено, его видят все.");
       close(true);
     } catch (e) { toast(`Не удалось сохранить: ${e.message}`, "error"); }
   }

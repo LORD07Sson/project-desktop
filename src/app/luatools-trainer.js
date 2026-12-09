@@ -191,10 +191,10 @@ export async function renderTrainerTab(body, appId) {
     if (st.smartPhase === "refine_needed") {
       content = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Найдено ${st.smartTotal.toLocaleString()} адресов</span> со значением <strong>${esc(st.smartInit)}</strong> (маленькое число). Измените ${st.smartLabel ? `«${esc(st.smartLabel)}»` : "число"} в игре, введите новое число ниже и нажмите <strong>«Уточнить (=)»</strong>.</div>`;
     } else if (!st.smartHits.length) {
-      content = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Готов — отслеживаю ${st.smartTotal.toLocaleString()} чистых адресов</span>${st.smartPruned ? ` (отсеяно шума: ${st.smartPruned.toLocaleString()})` : ""} со значением <strong>${esc(st.smartInit)}</strong>. Измените ${st.smartLabel ? `«${esc(st.smartLabel)}»` : "число"} в игре или введите новое число ниже.</div>`;
+      content = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Готов: отслеживаю ${st.smartTotal.toLocaleString()} чистых адресов</span>${st.smartPruned ? ` (отсеяно шума: ${st.smartPruned.toLocaleString()})` : ""} со значением <strong>${esc(st.smartInit)}</strong>. Измените ${st.smartLabel ? `«${esc(st.smartLabel)}»` : "число"} в игре или введите новое число ниже.</div>`;
     } else {
       const needMore = st.smartHits.length === 1 && (st.smartHits[0].mirrors || 1) > 4;
-      content = `${needMore ? `<div class="lt-empty lt-empty-sm u-mt8"><span class="lt-warn">● Осталось ${st.smartTotal.toLocaleString()} адресов</span> — ещё слишком много для точного попадания. Измените ${st.smartLabel ? `«${esc(st.smartLabel)}»` : "число"} в игре ещё раз и нажмите <strong>«Уточнить (=)»</strong>.</div>` : ""}<div class="lt-tr-hits u-mt8"><table class="lt-table"><thead><tr><th>Было → Стало</th><th>Точность</th><th>Тип</th><th>Адрес</th><th></th></tr></thead><tbody>
+      content = `${needMore ? `<div class="lt-empty lt-empty-sm u-mt8"><span class="lt-warn">● Осталось ${st.smartTotal.toLocaleString()} адресов</span>, это ещё слишком много для точного попадания. Измените ${st.smartLabel ? `«${esc(st.smartLabel)}»` : "число"} в игре ещё раз и нажмите <strong>«Уточнить (=)»</strong>.</div>` : ""}<div class="lt-tr-hits u-mt8"><table class="lt-table"><thead><tr><th>Было → Стало</th><th>Точность</th><th>Тип</th><th>Адрес</th><th></th></tr></thead><tbody>
         ${st.smartHits.map((h, idx) => {
           const added = st.watched.some(w => w.addr === h.addr);
           const conf = h.confidence ?? 65;
@@ -211,7 +211,7 @@ export async function renderTrainerTab(body, appId) {
       </tbody></table></div>`;
     }
     const truncWarn = st.smartTruncated
-      ? '<div class="lt-empty lt-empty-sm u-mt8"><span class="lt-warn">⚠ Достигнут лимит 1.2M адресов (слишком частая цифра)</span> — просканирована не вся память. Если адрес не найдётся, начните с ненулевого числа.</div>'
+      ? '<div class="lt-empty lt-empty-sm u-mt8"><span class="lt-warn">⚠ Достигнут лимит 1.2M адресов (слишком частая цифра)</span>, просканирована не вся память. Если адрес не найдётся, начните с ненулевого числа.</div>'
       : "";
     box.innerHTML = truncWarn + content + refineBar;
     const hitsEl = box.querySelector(".lt-tr-hits");
@@ -265,7 +265,7 @@ export async function renderTrainerTab(body, appId) {
         }
         st.smartRefineVal = "";
         st.smartPhase = "ready";
-        toast(`Осталось адресов: ${st.smartTotal.toLocaleString()} — измените число ещё раз и уточните`, "info");
+        toast(`Осталось адресов: ${st.smartTotal.toLocaleString()}. Измените число ещё раз и уточните`, "info");
         drawSmartBody();
       } catch (err) { toast(errMsg(err), "error"); }
       finally { refineInFlight = false; }
@@ -320,7 +320,7 @@ export async function renderTrainerTab(body, appId) {
     const prevScroll = box.querySelector(".lt-tr-hits")?.scrollTop || 0;
     box.dataset.sig = sig;
     if (!list.length) {
-      box.innerHTML = `<div class="lt-empty lt-empty-sm">${isRunning ? "Жду дискретных изменений в памяти (нули, битовые маски и UI-анимации отсеиваются)…" : "Нажмите «Наблюдать», если нужно искать неизвестные значения без ввода числа. Поиск вслепую может находить служебные поля движка — для точности используйте «Умный поиск» выше."}</div>`;
+      box.innerHTML = `<div class="lt-empty lt-empty-sm">${isRunning ? "Жду дискретных изменений в памяти (нули, битовые маски и UI-анимации отсеиваются)…" : "Нажмите «Наблюдать», если нужно искать неизвестные значения без ввода числа. Поиск вслепую может находить служебные поля движка, поэтому для точности используйте «Умный поиск» выше."}</div>`;
       return;
     }
     box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Тип</th><th>Оценка</th><th>Изменение</th><th>Адрес</th><th></th></tr></thead><tbody>
@@ -444,7 +444,7 @@ export async function renderTrainerTab(body, appId) {
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-del="${idx}" title="Убрать">✕</button>
           </div>`).join("")}</div>` : `<div class="lt-tr-empty">
             <div class="lt-tr-empty-t">Список активных опций пока пуст</div>
-            <div class="lt-tr-empty-s">Найдите монеты, очки или шкалу через «Умный поиск» выше — адрес добавится сюда и получит хоткей Num 1–9.</div>
+            <div class="lt-tr-empty-s">Найдите монеты, очки или шкалу через «Умный поиск» выше. Адрес добавится сюда и получит хоткей Num 1–9.</div>
           </div>`}
       </div>
 
@@ -496,7 +496,7 @@ export async function renderTrainerTab(body, appId) {
     body.querySelector("#lt-tr-manual-details")?.addEventListener("toggle", e => { st.manualOpen = e.currentTarget.open; });
     body.querySelector("#lt-tr-reanalyze")?.addEventListener("click", () => renderTrainerTab(body, appId));
     body.querySelector("#lt-tr-launch")?.addEventListener("click", async () => {
-      try { await invoke("lt_launch_game", { appId, args: "" }); toast("Запускаю игру — нажмите «Обновить» через пару секунд", "info"); }
+      try { await invoke("lt_launch_game", { appId, args: "" }); toast("Запускаю игру. Нажмите «Обновить» через пару секунд", "info"); }
       catch (e) { toast(errMsg(e), "error"); }
     });
     body.querySelectorAll("[data-tr-savedir]").forEach(b => b.addEventListener("click", () => {
@@ -544,10 +544,10 @@ export async function renderTrainerTab(body, appId) {
         st.smartInit = v;
         st.smartHits = [];
         toast(truncated
-          ? `Лимит 1.2M адресов (частая цифра) — лучше начните с ненулевого числа или уточните`
+          ? `Лимит 1.2M адресов (частая цифра). Лучше начните с ненулевого числа или уточните`
           : (count > 120000
-            ? `Найдено ${count.toLocaleString()} адресов — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} и нажмите «Уточнить (=)»`
-            : `Готов (${count.toLocaleString()} чистых адресов) — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} в игре`), truncated ? "warn" : "ok");
+            ? `Найдено ${count.toLocaleString()} адресов. Измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} и нажмите «Уточнить (=)»`
+            : `Готов (${count.toLocaleString()} чистых адресов). Измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} в игре`), truncated ? "warn" : "ok");
         draw();
       } catch (err) { toast(errMsg(err), "error"); }
     }));
@@ -653,7 +653,7 @@ export async function renderTrainerTab(body, appId) {
               const targetNum = Number(trimmed.replace(",", "."));
               const curNum = Number(String(cur ?? "").replace(",", "."));
               if (cur !== undefined && Number.isFinite(targetNum) && Number.isFinite(curNum) && Math.abs(curNum - targetNum) > 0.05) {
-                toast(`${w.label}: игра вернула ${cur} — включите тумблер ВКЛ или ищите базовый адрес`, "warn");
+                toast(`${w.label}: игра вернула ${cur}. Включите тумблер ВКЛ или ищите базовый адрес`, "warn");
                 return;
               }
             } catch { }
@@ -771,7 +771,7 @@ export async function renderTrainerTab(body, appId) {
     if (idx < 0) return;
     const hit = st.watched[idx];
     hit.frozen = !!p.active;
-    if (p.stale) toast(`${hit.label}: адрес стал недоступен — заморозка отключена`, "warn");
+    if (p.stale) toast(`${hit.label}: адрес стал недоступен, заморозка отключена`, "warn");
     const row = body.querySelector(`.lt-tr-wrow[data-w-idx="${idx}"]`);
     if (row) {
       row.classList.toggle("is-active", hit.frozen);
@@ -808,7 +808,7 @@ export async function renderTrainerTab(body, appId) {
     if (st.watchSnap?.pid === deadPid) st.watchSnap = { ...st.watchSnap, running: false, candidates: [] };
     await invoke("lt_trainer_freeze_clear", { pid: deadPid }).catch(() => {});
     await invoke("lt_trainer_smart_track_stop").catch(() => {});
-    toast("Процесс игры завершён — список адресов и заморозка сброшены", "warn");
+    toast("Процесс игры завершён, список адресов и заморозка сброшены", "warn");
     if (body.isConnected) draw();
   };
 

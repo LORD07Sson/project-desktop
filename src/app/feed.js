@@ -317,7 +317,7 @@ export async function loadFeed() {
   markFeedSeen(events[0]?.created_at);
 
   if (!events.length) {
-    root.innerHTML = headerHtml(d.is_owner) + `<div class="empty-state">Пока тихо<div class="sub" style="margin-top:4px;">как только кто-то что-то сделает с отчётом — появится здесь</div></div>`;
+    root.innerHTML = headerHtml(d.is_owner) + `<div class="empty-state">Пока тихо<div class="sub" style="margin-top:4px;">как только кто-то что-то сделает с отчётом, это появится здесь</div></div>`;
     return;
   }
 

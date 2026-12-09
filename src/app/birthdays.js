@@ -61,7 +61,7 @@ export async function openBirthdaysSheet(onChange) {
         <label class="bd-noyear"><input type="checkbox" id="bd-noyear"> без года</label>
         <button class="btn primary" type="submit">Добавить</button>
       </form>
-      <div class="bd-list">${sorted.length ? sorted.map(rowHtml).join("") : `<div class="no-assignee">Пока никого — добавьте первый день рождения</div>`}</div>
+      <div class="bd-list">${sorted.length ? sorted.map(rowHtml).join("") : `<div class="no-assignee">Пока никого. Добавьте первый день рождения</div>`}</div>
       <div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
     sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
     sheet.querySelector("#bd-date").addEventListener("input", e => {

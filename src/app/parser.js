@@ -176,7 +176,7 @@ function layout() {
           </div>
           <div class="pr-head">
             <h2>Загрузчик видео <span class="pr-beta">Beta</span></h2>
-            <small>Вставьте ссылку на страницу с видео — найдём постер, потоки и качества.</small>
+            <small>Вставьте ссылку на страницу с видео, найдём постер, потоки и качества.</small>
           </div>
           <form class="pr-form" id="pr-form" novalidate>
             <label class="pr-url-field" id="pr-url-field">
@@ -190,7 +190,7 @@ function layout() {
           <div class="pr-hints">
             <span class="pr-hints-l">
               <span>Не нашлось видео? <button type="button" class="pr-link" id="pr-deep" title="Открыть страницу в браузере на сервере и перехватить сеть">Глубокий анализ</button></span>
-              <button type="button" class="pr-set-pill" id="pr-set-pill" hidden title="Активные настройки загрузчика — нажмите, чтобы открыть"></button>
+              <button type="button" class="pr-set-pill" id="pr-set-pill" hidden title="Активные настройки загрузчика. Нажмите, чтобы открыть"></button>
             </span>
           </div>
           <div class="pr-recent" id="pr-recent" hidden></div>
@@ -199,7 +199,7 @@ function layout() {
             <div class="pr-set-row pr-set-col">
               <span><b>Загрузчик</b><small>Каким движком качать потоки.</small></span>
               <div class="pr-engines" id="pr-engines" role="group" aria-label="Загрузчик">
-                <button type="button" class="pr-engine" data-engine="auto" title="Сначала N_m3u8DL-RE, если не вышло — yt-dlp">Авто <small>по очереди</small></button>
+                <button type="button" class="pr-engine" data-engine="auto" title="Сначала N_m3u8DL-RE, если не вышло, то yt-dlp">Авто <small>по очереди</small></button>
                 <button type="button" class="pr-engine" data-engine="nm3u8" title="Только N_m3u8DL-RE: HLS и DASH">N_m3u8DL-RE <small>HLS и DASH</small></button>
                 <button type="button" class="pr-engine" data-engine="ytdlp" title="Только yt-dlp">yt-dlp <small>поддерживаемые сайты</small></button>
               </div>
@@ -230,12 +230,12 @@ function layout() {
           <button type="button" class="pr-tip" id="pr-tip-page">
             <span class="pr-tip-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.5 15 12l-5 2.5z"/></svg></span>
             <b>Страница с плеером</b>
-            <small>Ссылка на серию или ролик — найдём все качества</small>
+            <small>Ссылка на серию или ролик, найдём все качества</small>
           </button>
           <button type="button" class="pr-tip" id="pr-tip-direct">
             <span class="pr-tip-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span>
             <b>Прямая ссылка</b>
-            <small>.m3u8, .mpd или .mp4 — скачаем как есть</small>
+            <small>.m3u8, .mpd или .mp4, скачаем как есть</small>
           </button>
           <button type="button" class="pr-tip pr-tip-cat" id="pr-tip-catalog">
             <span class="pr-tip-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span>
@@ -582,7 +582,7 @@ export async function loadParser() {
       cookieInput.value = "";
       cookieOrigin = "";
       syncSettingsMeta();
-      setStatus("Адрес сайта изменился — прежние cookies сброшены. Введите cookies для нового сайта или запустите поиск без них.", { err: true });
+      setStatus("Адрес сайта изменился, прежние cookies сброшены. Введите cookies для нового сайта или запустите поиск без них.", { err: true });
       return;
     }
     if (!deep && cookies) {
@@ -655,7 +655,7 @@ export async function loadParser() {
       if (!deep && !fromFallback && !found && !referer) {
         fellBack = true;
         analyzeAbort = null;
-        setStatus("Обычный поиск ничего не нашёл — пробую глубокий анализ…", { cancellable: true });
+        setStatus("Обычный поиск ничего не нашёл, пробую глубокий анализ…", { cancellable: true });
         submit.disabled = deepBtn.disabled = false;
         return analyze(true, true);
       }
@@ -753,7 +753,7 @@ export async function loadParser() {
     }).join("");
 
     const candidatesBlock = (r.candidates && r.candidates.length)
-      ? (pickHtml ? `<details class="pr-reqs pr-all"><summary>Все потоки (${count}) — выбрать вручную</summary><div class="pr-list">${rowsHtml}</div></details>` : `<div class="pr-list">${rowsHtml}</div>`)
+      ? (pickHtml ? `<details class="pr-reqs pr-all"><summary>Все потоки (${count}), выбрать вручную</summary><div class="pr-list">${rowsHtml}</div></details>` : `<div class="pr-list">${rowsHtml}</div>`)
       : `<div class="empty">${esc(r.reason?.message || "Видео не нашлось даже глубоким анализом.")} Проверьте, что ссылка открывает страницу с плеером, или выберите поток вручную из сетевых запросов ниже.${!r.deep ? `<div class="pr-empty-act"><button type="button" class="btn sm primary" data-retry-deep>Запустить глубокий анализ</button></div>` : ""}</div>`;
 
     const allReqs = (r.requests || []).filter(x => x.status && x.status < 400);
@@ -775,7 +775,7 @@ export async function loadParser() {
         </div>`;
     }).join("");
     const requestsBlock = reqs.length
-      ? `<details class="pr-reqs"><summary>Сетевые запросы страницы (${reqs.length}) — выбрать вручную</summary><div class="pr-req-list">${reqRows}</div></details>`
+      ? `<details class="pr-reqs"><summary>Сетевые запросы страницы (${reqs.length}), выбрать вручную</summary><div class="pr-req-list">${reqRows}</div></details>`
       : "";
 
     const notice = r.reason && r.candidates?.length ? `<div class="pr-status">${esc(r.reason.message)}</div>` : "";
@@ -1125,7 +1125,7 @@ export async function loadParser() {
         ${done.length > 1 ? `<button type="button" class="btn sm primary" id="pr-save-all"${savingAll ? " disabled" : ""}>${savingAll ? esc(savingAll) : `Сохранить все готовые (${done.length}) в папку`}</button>` : ""}
         ${clearable.length > 0 ? `<button type="button" class="btn sm" id="pr-clear-failed">Очистить ошибки и отмены (${clearable.length})</button>` : ""}
       </div>` : "";
-      restWrap.innerHTML = rest.length ? `<details class="pr-reqs"${wasOpen ? " open" : ""}><summary>Готовые и завершённые (${rest.length}) — файлы хранятся 30 минут</summary>
+      restWrap.innerHTML = rest.length ? `<details class="pr-reqs"${wasOpen ? " open" : ""}><summary>Готовые и завершённые (${rest.length}), файлы хранятся 30 минут</summary>
         ${histBar}
         <div class="pr-req-list">${rest.map(j => {
           const isSaving = savingJobs.has(j.id);

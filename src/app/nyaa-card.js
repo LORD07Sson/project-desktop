@@ -26,7 +26,7 @@ async function hydrate(card) {
     card.classList.add("ready");
   } catch (_) {
     const s = card.querySelector("small");
-    if (s) s.textContent = "Не удалось загрузить описание — откройте раздачу.";
+    if (s) s.textContent = "Не удалось загрузить описание. Откройте раздачу.";
   }
 }
 

@@ -78,11 +78,11 @@ export async function mountAntivirus(root) {
     const warns = [];
     if (bh && !bh.realtime) warns.push("защита файлов в реальном времени выключена");
     if (bh && !bh.enabled) warns.push("поведенческая защита выключена");
-    if (age === null) warns.push("базы не обновлялись — нажмите «Обновить базы»");
+    if (age === null) warns.push("базы не обновлялись, нажмите «Обновить базы»");
     else if (age > 3) warns.push(`базы устарели (${Math.floor(age)} дн.)`);
     if (def && def.AntivirusEnabled === false) warns.push("Защитник Windows выключен");
     const level = issues.length ? "bad" : (warns.length ? "warn" : "ok");
-    const title = level === "bad" ? (found ? "Найдены угрозы" : "Есть тревоги защиты — откройте «Поведение»") : (level === "warn" ? "Требуется внимание" : "Вы защищены");
+    const title = level === "bad" ? (found ? "Найдены угрозы" : "Есть тревоги защиты, откройте «Поведение»") : (level === "warn" ? "Требуется внимание" : "Вы защищены");
     const last = st && st.last_scan && st.last_scan.finished ? `последняя проверка ${fmtDate(st.last_scan.finished)}` : "проверок ещё не было";
     const dbText = st ? (age === null ? "встроенные базы" : (age < 1 ? "базы обновлены сегодня" : `базы обновлены ${Math.floor(age)} дн. назад`)) : "";
     const icon = level === "ok"
@@ -95,7 +95,7 @@ export async function mountAntivirus(root) {
         ${level !== "ok" ? `<p class="av-sub">${esc(last)} · ${esc(dbText)}</p>` : ""}</div>`;
     prot.innerHTML = [
       switchRow("pr-realtime", "Защита файлов в реальном времени", "Новые файлы в Загрузках, на Рабочем столе, в Temp и автозагрузке проверяются сразу", bh && bh.realtime),
-      switchRow("pr-autoq", "Угрозы — сразу в карантин", "Найденное по базе вредоносное уходит в карантин само (его можно восстановить)", bh && bh.auto_quarantine),
+      switchRow("pr-autoq", "Угрозы сразу в карантин", "Найденное по базе вредоносное уходит в карантин само (его можно восстановить)", bh && bh.auto_quarantine),
       switchRow("pr-miner", "Защита от майнеров", "Программы без подписи с долгой нагрузкой на процессор и соединениями с пулами", bh && bh.miner),
       switchRow("pr-ransom", "Защита от шифровальщиков", "Массовое переименование файлов, файлы-требования выкупа", bh && bh.ransomware),
       switchRow("pr-network", "Защита от связи с C2-серверами", "Предупреждает, если программа соединяется с адресом из списков управляющих серверов вредоносов", bh && bh.network),
@@ -161,7 +161,7 @@ export async function mountAntivirus(root) {
       const r = await call("av_defender", { action });
       if (action === "update") toast(r.ok ? "Базы Защитника обновлены." : `Защитник: ${r.message || "не удалось"}`, r.ok ? "success" : "error");
       else if (r && r.ok === false) toast(`Защитник: ${r.message || "не удалось"}`, "error");
-      else toast(r && r.threats && (Array.isArray(r.threats) ? r.threats.length : 1) ? "Защитник сообщил об угрозах — смотрите «Безопасность Windows»." : "Защитник: угроз не найдено.", "success");
+      else toast(r && r.threats && (Array.isArray(r.threats) ? r.threats.length : 1) ? "Защитник сообщил об угрозах, смотрите «Безопасность Windows»." : "Защитник: угроз не найдено.", "success");
     } catch (e) { toast(String(e), "error"); }
     await refreshHeader();
   }
@@ -182,7 +182,7 @@ export async function mountAntivirus(root) {
     setBusy(true);
     report = null;
     paintBody();
-    if (elevated) toast("Подтвердите запрос Windows (UAC) — проверка пойдёт с правами администратора.", "success");
+    if (elevated) toast("Подтвердите запрос Windows (UAC), и проверка пойдёт с правами администратора.", "success");
     try {
       report = await call("av_scan", { mode, paths: paths || null, elevated, allFiles });
       if (report.cancelled) toast("Проверка остановлена.", "success");
@@ -251,16 +251,16 @@ export async function mountAntivirus(root) {
     const host = root.querySelector("#av-body");
     root.querySelectorAll("[data-av-tab]").forEach(b => b.classList.toggle("on", b.dataset.avTab === tab));
     if (tab === "results") {
-      if (!report) { host.innerHTML = `<div class="no-assignee">${busy ? "Идёт проверка…" : (st0 => st0 && st0.finished ? `Подробности прошлой проверки${st0.found ? ` (найдено: ${st0.found})` : ""} не сохраняются после перезапуска. Запустите проверку ещё раз, чтобы увидеть результаты.` : "Запустите проверку — результаты появятся здесь.")(lastScanInfo)}</div>`; return; }
+      if (!report) { host.innerHTML = `<div class="no-assignee">${busy ? "Идёт проверка…" : (st0 => st0 && st0.finished ? `Подробности прошлой проверки${st0.found ? ` (найдено: ${st0.found})` : ""} не сохраняются после перезапуска. Запустите проверку ещё раз, чтобы увидеть результаты.` : "Запустите проверку, и результаты появятся здесь.")(lastScanInfo)}</div>`; return; }
       host.innerHTML = `
         <div class="bc-hint u-mb8">Проверено объектов: <b>${report.scanned.toLocaleString("ru-RU")}</b> за ${fmtDur(report.seconds)} · база v${report.db_version}${report.cancelled ? " · <b>остановлено</b>" : ""}</div>
-        ${report.coverage && report.coverage.denied_dirs > 0 && !report.coverage.elevated ? `<div class="bc-warn u-mb10">Закрытых системой папок: <b>${report.coverage.denied_dirs}</b> — обычному пользователю они недоступны, поэтому их содержимое не проверено.
+        ${report.coverage && report.coverage.denied_dirs > 0 && !report.coverage.elevated ? `<div class="bc-warn u-mb10">Закрытых системой папок: <b>${report.coverage.denied_dirs}</b>. Обычно пользователю они недоступны, поэтому их содержимое не проверено.
           <div class="u-mt8"><button class="btn primary" id="av-rescan-admin">Проверить с правами администратора</button></div></div>` : ""}
-        ${report.coverage && report.coverage.elevated ? `<div class="bc-hint u-mb8">Проверка выполнена <b>с правами администратора</b>.${report.coverage.denied_dirs ? ` Всё равно закрыто: ${report.coverage.denied_dirs} папок (служебные каталоги, защищённые самой системой) — для них запустите проверку Защитником Windows (он работает от имени системы).` : ""}</div>` : ""}
+        ${report.coverage && report.coverage.elevated ? `<div class="bc-hint u-mb8">Проверка выполнена <b>с правами администратора</b>.${report.coverage.denied_dirs ? ` Всё равно закрыто: ${report.coverage.denied_dirs} папок (служебные папки, которые защищает сама система). Для них запустите проверку Защитником Windows (он работает от имени системы).` : ""}</div>` : ""}
         ${report.coverage ? `<details class="av-cover"><summary>Что именно проверено</summary>
           <div class="bc-hint u-my6">Просмотрено файлов: <b>${(report.coverage.total_files || report.coverage.files).toLocaleString("ru-RU")}</b>, из них проверено по базе: <b>${report.coverage.files.toLocaleString("ru-RU")}</b>.
             Процессов: <b>${report.coverage.processes}</b> · папок: <b>${report.coverage.folders.toLocaleString("ru-RU")}</b>.<br>
-            Не проверялось: файлов других типов (картинки, видео, текст, данные программ) — <b>${(report.coverage.skipped_type || 0).toLocaleString("ru-RU")}</b>${report.coverage.all_files ? "" : " — вредоносный код они сами не запускают; чтобы проверить и их, включите «Все файлы» (дольше)"}; файлов больше 300 МБ — ${report.coverage.skipped_large} (только по имени); папок без доступа — ${report.coverage.denied_dirs}.<br>
+            Не проверялось: файлов других типов (картинки, видео, текст, данные программ) <b>${(report.coverage.skipped_type || 0).toLocaleString("ru-RU")}</b>${report.coverage.all_files ? "" : " (вредоносный код они сами не запускают; чтобы проверить и их, включите «Все файлы», но это дольше)"}; файлов больше 300 МБ: ${report.coverage.skipped_large} (только по имени); папок без доступа: ${report.coverage.denied_dirs}.<br>
             Типы файлов: ${report.coverage.types.map(t => `.${esc(t)}`).join(" ")}. Проверяются также запущенные процессы, сетевые соединения, автозапуск и исключения Защитника.</div>
           <div class="av-path">${report.coverage.roots.map(esc).join("<br>")}</div>
           ${report.coverage.denied_list && report.coverage.denied_list.length ? `<div class="bc-hint" style="margin:8px 0 2px;">Недоступные папки${report.coverage.denied_dirs > report.coverage.denied_list.length ? ` (первые ${report.coverage.denied_list.length} из ${report.coverage.denied_dirs})` : ""}:</div><div class="av-path">${report.coverage.denied_list.map(esc).join("<br>")}</div>` : ""}
@@ -296,16 +296,16 @@ export async function mountAntivirus(root) {
           <span style="width:20px;">${icon[h.kind] || "•"}</span>
           <div style="flex:1; min-width:0;"><b>${esc(h.title)}</b>${h.detail ? `<div class="bc-hint" style="margin:2px 0 0; word-break:break-all;">${esc(h.detail)}</div>` : ""}</div>
           <span class="bc-hint" style="margin:0; white-space:nowrap;">${fmtDate(h.at)}</span>
-        </div>`).join("") : `<div class="no-assignee">История пуста — здесь появятся проверки, карантин и срабатывания защиты.</div>`;
+        </div>`).join("") : `<div class="no-assignee">История пуста. Здесь появятся проверки, карантин и срабатывания защиты.</div>`;
     } else if (tab === "behavior") {
       const [st, alerts] = await Promise.all([call("bh_status").catch(() => null), call("bh_alerts").catch(() => [])]);
       const badge = root.querySelector('[data-av-tab="behavior"] small');
       if (badge) badge.textContent = alerts.length || "";
       host.innerHTML = `
         <div class="bc-chat">
-          <label class="bc-feature"><input type="checkbox" id="bh-on" ${st && st.enabled ? "checked" : ""}><span><b>Поведенческая защита</b> — следит за запущенными программами, пока работает приложение</span></label>
+          <label class="bc-feature"><input type="checkbox" id="bh-on" ${st && st.enabled ? "checked" : ""}><span><b>Поведенческая защита:</b> следит за запущенными программами, пока работает приложение</span></label>
           <p class="bc-hint u-mt6">Предупреждает о майнерах (долгая нагрузка у программы без подписи, соединения на порты пулов), запуске неподписанных программ из временных папок, приёмах вирусов (PowerShell с загрузкой из сети, certutil, mshta), вредоносных документах, новых записях автозапуска и признаках шифровальщика.
-            Ничего не блокирует сама: решение — за вами. ${st && st.running ? "Сейчас работает." : "Сейчас выключена."}</p>
+            Ничего не блокирует сама: решение за вами. ${st && st.running ? "Сейчас работает." : "Сейчас выключена."}</p>
         </div>
         ${alerts.length ? `<div style="display:flex; justify-content:flex-end; margin:8px 0;"><button class="btn" id="bh-clear">Очистить список</button></div>` + alerts.map((a, i) => {
           const [sevText, sevColor] = a.severity === "critical" ? ["Критично", "var(--s-stop)"] : (SEV[a.severity] || SEV.low);
@@ -381,7 +381,7 @@ ${a.path}`)) return; await call("av_quarantine", { path: a.path, pid: a.pid || n
     go.textContent = mode === "full" ? "Полная проверка" : (mode === "custom" ? "Выбрать папку и проверить" : "Проверить");
   }));
   root.querySelector(".av-go").addEventListener("click", async () => {
-    if (mode === "full" && !await askConfirm("Полная проверка просматривает все диски — это может занять от нескольких минут до часа. Продолжить?")) return;
+    if (mode === "full" && !await askConfirm("Полная проверка просматривает все диски, это может занять от нескольких минут до часа. Продолжить?")) return;
     if (mode === "custom") {
       const dir = await pickOutputDir();
       if (!dir) return;

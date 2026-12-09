@@ -45,21 +45,21 @@ function detailHtml(it) {
   if (it.stage === "done") {
     return link(it.url)
       + (it.newer ? `<div class="a3-note warn">На 365 лежит прежняя версия: видео изменилось (${esc(it.newer.file || "новый файл")}${it.newer.size ? ` · ${fmtSize(it.newer.size)}` : ""}). Перезалейте новую.</div>` : "")
-      + (it.replaced_url ? `<div class="a3-note warn">Это перезаливка — прежний перевод удалите на сайте 365: ${link(it.replaced_url)}</div>` : "")
+      + (it.replaced_url ? `<div class="a3-note warn">Это перезаливка, прежний перевод удалите на сайте 365: ${link(it.replaced_url)}</div>` : "")
       + (it.reupload_error ? `<div class="a3-note bad">Перезалить не вышло: ${esc(it.reupload_error)}</div>` : "")
       + (it.done_at ? `<div class="a3-note">залито ${esc(relTime(it.done_at))}</div>` : "");
   }
-  const replacing = it.replaces ? `<div class="a3-note warn">Перезаливка — прежний перевод потом удалите на сайте: ${link(it.replaces)}</div>` : "";
+  const replacing = it.replaces ? `<div class="a3-note warn">Перезаливка, прежний перевод потом удалите на сайте: ${link(it.replaces)}</div>` : "";
   if (it.stage === "uploading") {
     const pct = Math.max(0, Math.min(100, it.progress || 0));
     return `<div class="a3-bar"><i style="width:${pct}%"></i></div><div class="a3-note">${esc(it.text || "")}</div>${replacing}`;
   }
-  if (it.stage === "queued") return `<div class="a3-note">${esc(it.text || "Ждёт своей очереди — перед заливкой проверки пройдут ещё раз")}</div>${replacing}`;
+  if (it.stage === "queued") return `<div class="a3-note">${esc(it.text || "Ждёт своей очереди, перед заливкой проверки пройдут ещё раз")}</div>${replacing}`;
   const c = it.check;
-  if (k === "elsewhere" && it.twin) return `<div class="a3-note">Эта серия уже залита из «Архива» — второй раз не зальётся.</div>${it.twin.url ? link(it.twin.url) : ""}`;
-  if (k === "elsewhere") return `<div class="a3-note">Наша озвучка этой серии уже есть на 365 — второй раз не зальётся.</div>${link(c.dup)}`;
+  if (k === "elsewhere" && it.twin) return `<div class="a3-note">Эта серия уже залита из «Архива», второй раз не зальётся.</div>${it.twin.url ? link(it.twin.url) : ""}`;
+  if (k === "elsewhere") return `<div class="a3-note">Наша озвучка этой серии уже есть на 365, второй раз не зальётся.</div>${link(c.dup)}`;
   if (it.stage === "failed") return `<div class="a3-note bad">${esc(it.error || "")}</div>${it.hint ? `<div class="a3-note">${esc(it.hint)}</div>` : ""}`;
-  if (!c) return `<div class="a3-note">${it.unbound ? "Привяжите тайтл к аниме на 365 — тогда можно проверить." : "Сезон и дубли ещё не проверялись."}</div>`;
+  if (!c) return `<div class="a3-note">${it.unbound ? "Привяжите тайтл к аниме на 365, тогда можно проверить." : "Сезон и дубли ещё не проверялись."}</div>`;
   if (!c.ok) return `<div class="a3-note bad">${esc(String(c.error || "").replace("выберите его в десктопе («Архив» → «Привязать»)", "нажмите «Привязать»"))}</div><div class="a3-note">проверено ${esc(relTime(c.at))}</div>`;
   const facts = checkFacts(c.lines).map(f => `<span class="a3-ck ${f.tone}">${esc(f.text)}</span>`).join("");
   return `<div class="a3-checks">${facts}</div>`;
@@ -130,10 +130,10 @@ function finalsHtml(d) {
           : todo(it));
   const groups = groupItems(shown);
   const empty = query ? "Ничего не нашлось" : { todo: "Всё собранное уже на 365 🎉", queue: "Очередь пуста", done: "На 365 пока ничего нет",
-    newer: "Все залитые серии — в последней версии", all: "Собранных финалов пока нет" }[finalsFilter];
+    newer: "Все залитые серии в последней версии", all: "Собранных финалов пока нет" }[finalsFilter];
   return `
     <div class="a3-tools">
-      <span class="a3-scope" title="Вкладки считают только финалы, собранные в программе; общий счётчик сверху — вместе с архивом">Финалы</span>${filtersHtml([["todo", "Не залито", items.filter(todo).length], ["queue", "Очередь", count("queue")],
+      <span class="a3-scope" title="Вкладки считают только финалы из программы; общий счётчик сверху учитывает ещё и архив">Финалы</span>${filtersHtml([["todo", "Не залито", items.filter(todo).length], ["queue", "Очередь", count("queue")],
         ...(count("newer") ? [["newer", "Новая версия", count("newer")]] : []),
         ["done", "На 365", items.filter(isOn365).length], ["all", "Все", items.length]], finalsFilter, "a3-ff")}
       <span class="u-flex1"></span>
@@ -180,9 +180,9 @@ function chipTitle(it) {
   const k = kindOf(it);
   const c = it.check || {};
   if (k === "done") return "Залито отсюда";
-  if (k === "newer") return "На 365 прежняя версия — есть новое видео";
+  if (k === "newer") return "На 365 прежняя версия, есть новое видео";
   if (k === "elsewhere") return "Наша озвучка уже на 365";
-  if (k === "ready") return "Нет на 365 — можно залить";
+  if (k === "ready") return "Нет на 365, можно залить";
   if (it.stage === "uploading") return `Заливается ${it.progress || 0}%`;
   if (it.stage === "queued") return `В очереди${it.queue_pos ? ` №${it.queue_pos}` : ""}`;
   if (k === "bad") return it.error || c.error || "Проверка не пройдена";
@@ -211,7 +211,7 @@ function cardHtml(list) {
     : canUpload() ? `<button type="button" class="a3-tag ready a3-upall" data-a3-upall="${esc(ready.map(it => it.key).join(","))}" data-a3-name="${esc(name)}" title="Залить все серии, которых нет на 365">↑ Залить ${ready.length}</button>`
       : `<span class="a3-tag ready">${ready.length} можно залить</span>`;
   const meta = [`${esc(String(first.season))}-й сезон`,
-    `<span class="${unbound ? "a3-warn" : first.auto ? "a3-auto" : ""}"${first.auto ? ` title="Аниме на 365 подобрано автоматически — проверьте, что это нужное"` : ""}>${esc(where)}</span>${first.bound ? bindBtn : ""}`,
+    `<span class="${unbound ? "a3-warn" : first.auto ? "a3-auto" : ""}"${first.auto ? ` title="Аниме на 365 подобрано автоматически, проверьте, что это нужное"` : ""}>${esc(where)}</span>${first.bound ? bindBtn : ""}`,
     withPoster.series_season ? `на 365: ${esc(withPoster.series_season)}` : ""].filter(Boolean);
   const progress = list.length ? Math.round(on * 100 / list.length) : 0;
   const open = list.find(it => it.key === openEp);
@@ -246,8 +246,8 @@ function cardHtml(list) {
 function toolsHtml(a, items, missing) {
   const scanLine = a.checking ? "Сверяю архив с 365… это пара минут, страница обновится сама"
     : a.scanning ? `Бот читает посты архива… осталось ${a.unindexed}`
-    : a.unindexed ? `В индексе нет ${a.unindexed} постов архива — нажмите «Обновить архив»`
-      : `Индекс архива полный · ${items.length} серий · нажмите на номер серии — подробности`;
+    : a.unindexed ? `В индексе нет ${a.unindexed} постов архива. Нажмите «Обновить архив»`
+      : `Индекс архива полный · ${items.length} серий · нажмите на номер серии для подробностей`;
   return `
     <div class="a3-tools">
       ${filtersHtml([["missing", "Нет на 365", items.filter(missing).length], ["on", "На 365", items.filter(isOn365).length],
@@ -264,7 +264,7 @@ function toolsHtml(a, items, missing) {
 
 function emptyText(items) {
   return {
-    missing: items.length ? `Всё проверенное из архива уже на 365 🎉${items.some(it => kindOf(it) === "unbound") ? " Осталось привязать тайтлы — вкладка «Не привязано»." : ""}` : "Индекс архива пуст — нажмите «Обновить архив»",
+    missing: items.length ? `Всё проверенное из архива уже на 365 🎉${items.some(it => kindOf(it) === "unbound") ? " Осталось привязать тайтлы во вкладке «Не привязано»." : ""}` : "Индекс архива пуст. Нажмите «Обновить архив»",
     on: "Ничего из архива на 365 не найдено", queue: "Очередь пуста", newer: "Новых версий нет", unbound: "Все тайтлы архива привязаны", all: "Индекс архива пуст",
   }[archFilter];
 }
@@ -304,13 +304,13 @@ function manualHtml() {
         <div><label class="field-label">Видео</label><input class="field-input" id="a3-mvideo" type="file" accept="video/*,.mkv,.mp4,.webm,.avi,.mov,.ts"></div>
         <div><label class="field-label">Надписи / субтитры (если есть)</label><input class="field-input" id="a3-msub" type="file" accept=".ass,.ssa,.srt,.vtt"></div>
       </div>
-      <div class="a3-note">Советуем H264 и mp4. Субтитры — лучше ass. Загружайте отдельно видео и субтитры, а не хардсаб (по возможности).</div>
+      <div class="a3-note">Советуем H264 и mp4. Субтитры лучше ass. Загружайте отдельно видео и субтитры, а не хардсаб (по возможности).</div>
       <div class="a3-tools u-mt12">
         <button type="button" class="btn ghost" data-a3-mcheck ${manual.busy ? "disabled" : ""}>Проверить</button>
         <button type="button" class="btn primary" data-a3-msend ${manual.busy || !(c && c.ok) ? "disabled" : ""}>Загрузить и добавить перевод</button>
         ${c && c.ok && c.endpoints ? `<select class="field-input a3-chan" id="a3-mchan">${c.endpoints.map((p, i) => `<option value="${i}">${esc(p.label || p.id)}${p.recommended ? " (рекомендуется)" : ""}</option>`).join("")}</select>` : ""}
       </div>
-      <div id="a3-mstatus" class="a3-mstatus">${c ? (c.ok ? `<div class="a3-note">✅ Проверки пройдены: этой серии в нашей подписи на 365 нет. Сезон аниме: ${esc(c.series.season || "?")}, ${c.series.season_number}-й по названию — убедитесь, что это нужный.</div>` : `<div class="a3-note bad">${esc(c.error)}</div>`) : ""}</div>
+      <div id="a3-mstatus" class="a3-mstatus">${c ? (c.ok ? `<div class="a3-note">✅ Проверки пройдены: этой серии в нашей подписи на 365 нет. Сезон аниме: ${esc(c.series.season || "?")}, ${c.series.season_number}-й по названию, убедитесь, что это нужный.</div>` : `<div class="a3-note bad">${esc(c.error)}</div>`) : ""}</div>
     </div>`;
 }
 
@@ -340,7 +340,7 @@ async function tusUpload(file, point, onProgress) {
       offset = Number(r.headers.get("Upload-Offset") || offset + TUS_CHUNK);
       fails = 0;
     } catch (e) {
-      if (++fails >= 6) throw new Error(`Загрузка на 365 обрывается (${e.message}) — попробуйте позже.`);
+      if (++fails >= 6) throw new Error(`Загрузка на 365 обрывается (${e.message}). Попробуйте позже.`);
       await new Promise(res => setTimeout(res, 3000 * fails)); // DevSkim: ignore DS172411
       try {
         const h = await fetch(location, { method: "HEAD", headers: { "Tus-Resumable": "1.0.0" } });
@@ -391,14 +391,14 @@ async function manualSend(root) {
     const vid = await tusUpload(f.video, point, (d, t) => bar("Видео", d, t));
     let sub = null;
     if (f.sub) sub = await tusUpload(f.sub, point, (d, t) => bar("Субтитры", d, t));
-    show(`<div class="a3-note">Файл загружен — проверяю ещё раз и добавляю перевод…</div>`);
+    show(`<div class="a3-note">Файл загружен, проверяю ещё раз и добавляю перевод…</div>`);
     const res = await apiPost("/a365/manual/create", {
       seriesId: manual.series.id, episodeNumber: Number(f.number), episodeType: f.epType, type: f.type, authors: f.authors,
       addedByAuthor: f.author, serverId: vid.serverId, videoUuid: vid.uuid, videoFilename: f.video.name, videoSize: f.video.size,
       ...(sub ? { subUuid: sub.uuid, subFilename: f.sub.name, subSize: f.sub.size } : {}),
     });
     manual.check = null;
-    show(`<div class="a3-note">✅ Перевод добавлен — появится на сайте после модерации 365.</div><button type="button" class="a3-link" data-a3-open="${esc(res.url)}">${esc(res.url)}</button>`);
+    show(`<div class="a3-note">✅ Перевод добавлен, появится на сайте после модерации 365.</div><button type="button" class="a3-link" data-a3-open="${esc(res.url)}">${esc(res.url)}</button>`);
     toast("Перевод добавлен на Anime 365.", "ok");
     loadSeriesEpisodes(root);
   } catch (e) {
@@ -443,7 +443,7 @@ function searchSeries(input, results, onPick) {
 function openBind(root, tag, season, name) {
   const overlay = openSheet(`
     <h3 style="margin:0 0 4px;">Привязать «${esc(name)}», ${esc(season)}-й сезон</h3>
-    <div class="a3-note u-mb10">Выберите аниме на 365 именно этого сезона — по нему проверки сверят номер сезона, и туда лягут серии.</div>
+    <div class="a3-note u-mb10">Выберите аниме на 365 именно этого сезона: по нему проверки сверят номер сезона, и туда лягут серии.</div>
     <input class="field-input" id="a3-bsearch" placeholder="Название на 365" value="${esc(name)}" autocomplete="off">
     <div id="a3-bresults" class="a3-results" style="max-height:52vh;"></div>
     <div class="sheet-actions"><button type="button" class="btn ghost" data-close>Отмена</button></div>`, "wide");
@@ -562,7 +562,7 @@ function paint(root) {
             <span>${acc.ok ? `подпись «${esc(acc.authors || "")}» <button type="button" class="link-btn" data-a3-authors="${esc(acc.authors || "")}" title="Сменить подпись озвучки на 365">изменить</button> · заливает бот` : `<span class="a3-bad">${esc(acc.error || "аккаунт не принят")}</span>`}</span>
           </div></div>
           <div class="a3-fact" title="Самый быстрый адрес загрузки 365 по последнему замеру"><b>${esc(speed)}</b><span>скорость</span></div>
-          <div class="a3-fact" title="После «Залить» серия ждёт — можно передумать"><b>${d.grace ? `${d.grace} с` : "сразу"}</b><span>${d.grace ? "на отмену" : "старт заливки"}</span></div>
+          <div class="a3-fact" title="После «Залить» серия ждёт, можно передумать"><b>${d.grace ? `${d.grace} с` : "сразу"}</b><span>${d.grace ? "на отмену" : "старт заливки"}</span></div>
         </div>
       </div>
       ${heroHtml(every)}
@@ -664,7 +664,7 @@ function bind(root) {
       if (manual.check) {
         manual.check = null;
         const send = root.querySelector("[data-a3-msend]"); if (send) send.disabled = true;
-        const st = root.querySelector("#a3-mstatus"); if (st) st.innerHTML = `<div class="a3-note">Данные изменились — нажмите «Проверить» ещё раз.</div>`;
+        const st = root.querySelector("#a3-mstatus"); if (st) st.innerHTML = `<div class="a3-note">Данные изменились, нажмите «Проверить» ещё раз.</div>`;
       }
       return;
     }
@@ -685,43 +685,43 @@ function bind(root) {
       else if (b.hasAttribute("data-a3-checkarch")) {
         busy("Сверяю…");
         await apiPost("/a365/check", { archive: true });
-        toast("Сверяю архив с 365 — это пара минут, страница обновится сама.", "ok");
+        toast("Сверяю архив с 365, это займёт пару минут, страница обновится сама.", "ok");
       }
       else if (b.hasAttribute("data-a3-scan")) {
         busy("Читаю…");
         const r = await apiPost("/a365/archive/scan");
-        toast(r.unindexed ? `Бот прочитает ${r.unindexed} постов архива — это пара минут.` : "Индекс архива уже полный.", "ok");
+        toast(r.unindexed ? `Бот прочитает ${r.unindexed} постов архива, это займёт пару минут.` : "Индекс архива уже полный.", "ok");
       } else if (b.dataset.a3Check) {
         busy("Проверяю…");
         const r = await apiPost("/a365/check", { key: b.dataset.a3Check });
-        toast(r.ok ? "Проверки пройдены — можно заливать." : (r.dup ? "Наша озвучка этой серии уже есть на 365." : `Проверка не пройдена: ${r.error}`), r.ok ? "ok" : "error");
+        toast(r.ok ? "Проверки пройдены, можно заливать." : (r.dup ? "Наша озвучка этой серии уже есть на 365." : `Проверка не пройдена: ${r.error}`), r.ok ? "ok" : "error");
       } else if (b.dataset.a3Upload) {
         const grace = (last && last.grace) || 0;
         const ok = await askConfirm(`Залить ${b.dataset.a3Label || "серию"} на Anime 365?\n\nПеревод появится на публичном сайте после модерации 365. `
-          + "Перед заливкой сервер ещё раз проверит сезон и дубли нашей озвучки — если что-то не так, не зальёт."
-          + (grace ? `\n\nСтарт — через ${grace} с: до этого можно отменить, а идущую заливку — остановить.` : ""), { yes: "Залить" });
+          + "Перед заливкой сервер ещё раз проверит сезон и дубли нашей озвучки: если что-то не так, не зальёт."
+          + (grace ? `\n\nСтарт через ${grace} с: до этого можно отменить, а идущую заливку остановить.` : ""), { yes: "Залить" });
         if (!ok) return;
         busy("Проверяю…");
         await apiPost("/a365/upload", { key: b.dataset.a3Upload });
-        toast(grace ? `Поставлено в очередь — старт через ${grace} с, можно отменить.` : "Поставлено в очередь — бот заливает по одной.", "ok");
+        toast(grace ? `Поставлено в очередь, старт через ${grace} с, можно отменить.` : "Поставлено в очередь, бот заливает по одной.", "ok");
       } else if (b.dataset.a3Reupload) {
         const sameFile = b.dataset.a3Reupload === b.dataset.a3Replaces;
         const ok = await askConfirm(`Перезалить ${b.dataset.a3Label || "серию"} на Anime 365?\n\n`
           + (sameFile ? "Уйдёт текущий файл серии. " : "Уйдёт новая версия видео. ")
-          + "Новый перевод встанет рядом с прежним: API 365 не умеет удалять — прежний перевод удалите на сайте сами"
+          + "Новый перевод встанет рядом с прежним: API 365 не умеет удалять, поэтому прежний перевод удалите на сайте сами"
           + (b.dataset.a3Url ? ` (${b.dataset.a3Url})` : "") + ".\n\nПроверки сезона пройдут снова; до старта можно отменить.", { yes: "Перезалить" });
         if (!ok) return;
         busy("Проверяю…");
         await apiPost("/a365/reupload", { key: b.dataset.a3Reupload, replaces: b.dataset.a3Replaces });
-        toast("Перезаливка в очереди — до старта можно отменить.", "ok");
+        toast("Перезаливка в очереди, до старта можно отменить.", "ok");
       } else if (b.dataset.a3Dismiss) {
         busy("Закрываю…");
         await apiPost("/a365/newer/dismiss", { key: b.dataset.a3Dismiss, mark: b.dataset.a3Mark });
-        toast("Метка закрыта — на 365 остаётся залитое.", "ok");
+        toast("Метка закрыта, на 365 остаётся залитое.", "ok");
       } else if (b.dataset.a3Upall) {
         const keys = b.dataset.a3Upall.split(",").filter(Boolean);
         const ok = await askConfirm((b.dataset.a3Name ? `Залить на Anime 365 недостающие серии «${b.dataset.a3Name}» — ${keys.length} шт.?\n\n` : `Залить на Anime 365 все проверенные серии — ${keys.length} шт.?\n\n`)
-          + "Встанут в очередь, бот зальёт по одной; перед каждой — ещё раз проверка сезона и дублей.", { yes: "Залить" });
+          + "Встанут в очередь, бот зальёт по одной; перед каждой снова пройдёт проверка сезона и дублей.", { yes: "Залить" });
         if (!ok) return;
         busy("Ставлю в очередь…");
         let put = 0;
@@ -734,7 +734,7 @@ function bind(root) {
         if (b.dataset.a3Stop && !await askConfirm("Остановить заливку на Anime 365?\n\nНедогруженный файл сотрётся с сервера 365, перевод не создастся.", { yes: "Остановить" })) return;
         busy(b.dataset.a3Stop ? "Останавливаю…" : "Отменяю…");
         const r = await apiPost("/a365/cancel", { key: b.dataset.a3Cancel });
-        toast(r.how === "stopping" ? "Останавливаю — на 365 ничего не создастся." : "Отменено — на 365 ничего не залито.", "ok");
+        toast(r.how === "stopping" ? "Останавливаю, на 365 ничего не создастся." : "Отменено, на 365 ничего не залито.", "ok");
       } else {
         return;
       }
@@ -753,7 +753,7 @@ function bind(root) {
     if (e.target.closest("#a3-mnum, #a3-mtype, #a3-mauthors") && manual.check) {
       manual.check = null;
       const send = root.querySelector("[data-a3-msend]"); if (send) send.disabled = true;
-      const st = root.querySelector("#a3-mstatus"); if (st) st.innerHTML = `<div class="a3-note">Данные изменились — нажмите «Проверить» ещё раз.</div>`;
+      const st = root.querySelector("#a3-mstatus"); if (st) st.innerHTML = `<div class="a3-note">Данные изменились, нажмите «Проверить» ещё раз.</div>`;
     }
   });
 }
