@@ -267,28 +267,36 @@ export async function renderTrainerTab(body, appId) {
     const box = body.querySelector("#lt-tr-obs-body");
     if (!box) return;
     const snap = st.watchSnap;
+    const isRunning = !!snap?.running && snap.pid === st.pid;
     const statusEl = body.querySelector("#lt-tr-obs-stat");
     if (statusEl) {
-      statusEl.innerHTML = snap?.running
+      statusEl.innerHTML = isRunning
         ? `<span class="lt-ok">● Наблюдаю</span> · тик ${snap.ticks || 0}`
         : '<span class="lt-muted">Выключен</span>';
     }
+    const toggleBtn = body.querySelector("#lt-tr-obs-toggle");
+    if (toggleBtn) {
+      toggleBtn.textContent = isRunning ? "Остановить" : "Наблюдать";
+      toggleBtn.classList.toggle("lt-btn-ghost", isRunning);
+      toggleBtn.classList.toggle("lt-btn-primary", !isRunning);
+      toggleBtn.disabled = !st.pid || !!info.anticheat;
+    }
     const list = snap?.candidates || [];
-    const sig = `${!!snap?.running}|${st.watched.length}|${list.map(c => `${c.addr}:${c.prev_value}:${c.value}:${c.score}:${c.mirrors}`).join(",")}`;
+    const sig = `${isRunning}|${st.watched.length}|${list.map(c => `${c.addr}:${c.prev_value}:${c.value}:${c.score}:${c.mirrors}`).join(",")}`;
     if (!force && box.dataset.sig === sig) return;
     const prevScroll = box.querySelector(".lt-tr-hits")?.scrollTop || 0;
     box.dataset.sig = sig;
     if (!list.length) {
-      box.innerHTML = `<div class="lt-empty lt-empty-sm">${snap?.running ? "Жду дискретных изменений в памяти (нули и UI-анимации отсеиваются)…" : "Нажмите «Наблюдать», если нужно искать неизвестные значения без ввода числа."}</div>`;
+      box.innerHTML = `<div class="lt-empty lt-empty-sm">${isRunning ? "Жду дискретных изменений в памяти (нули, битовые маски и UI-анимации отсеиваются)…" : "Нажмите «Наблюдать», если нужно искать неизвестные значения без ввода числа. Поиск вслепую может находить служебные поля движка — для точности используйте «Умный поиск» выше."}</div>`;
       return;
     }
-    box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Тип</th><th>Точность</th><th>Изменение</th><th>Адрес</th><th></th></tr></thead><tbody>
+    box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Тип</th><th>Оценка</th><th>Изменение</th><th>Адрес</th><th></th></tr></thead><tbody>
       ${list.map(c => {
         const added = st.watched.some(w => w.addr === c.addr);
-        const score = c.score ?? 50;
+        const score = Math.min(75, c.score ?? 50);
         return `<tr>
           <td><span class="lt-chip lt-chip-depot">${esc(c.category)}</span>${c.mirrors > 1 ? ` <span class="lt-muted" style="font-size:.7rem">×${c.mirrors}</span>` : ""}</td>
-          <td><strong class="${score >= 70 ? "lt-ok" : "lt-muted"}">${score}%</strong></td>
+          <td><strong class="${score >= 65 ? "lt-ok" : "lt-muted"}">~${score}%</strong></td>
           <td><span class="lt-muted">${esc(c.prev_value)}</span> → <strong>${esc(c.value)}</strong> <span class="${String(c.delta).startsWith("-") ? "lt-warn" : "lt-ok"}">(${esc(c.delta)})</span></td>
           <td><code>${esc(c.hex)}</code></td>
           <td class="lt-td-actions">
@@ -506,8 +514,9 @@ export async function renderTrainerTab(body, appId) {
     });
 
     body.querySelector("#lt-tr-obs-toggle")?.addEventListener("click", async () => {
+      const isRunning = !!st.watchSnap?.running && st.watchSnap.pid === st.pid;
       try {
-        if (watching) {
+        if (isRunning) {
           await invoke("lt_trainer_watch_stop");
           toast("Наблюдатель остановлен", "info");
         } else {
@@ -669,12 +678,31 @@ export async function renderTrainerTab(body, appId) {
     }
   }).then(fn => { hotkeyUnlisten = fn; }).catch(() => {});
 
+  const handleProcessExit = async deadPid => {
+    if (!deadPid || st.pid !== deadPid) return;
+    st.pid = 0;
+    st.hasScan = false;
+    st.hits = [];
+    st.total = 0;
+    st.smartTracking = false;
+    st.smartHits = [];
+    for (const w of st.watched) w.frozen = false;
+    info.processes = (info.processes || []).filter(p => p.pid !== deadPid);
+    if (info.game_process?.pid === deadPid) info.game_process = null;
+    if (st.watchSnap?.pid === deadPid) st.watchSnap = { ...st.watchSnap, running: false, candidates: [] };
+    await invoke("lt_trainer_freeze_clear", { pid: deadPid }).catch(() => {});
+    await invoke("lt_trainer_smart_track_stop").catch(() => {});
+    toast("Процесс игры завершён — заморозка и наблюдатель остановлены", "warn");
+    if (body.isConnected) draw();
+  };
+
   pollTimer = setInterval(async () => {
     if (!body.isConnected || !st.pid) { if (!body.isConnected) stopPoll(); return; }
+    const curPid = st.pid;
 
     if (st.smartTracking) {
       try {
-        const res = await invoke("lt_trainer_smart_track_poll", { pid: st.pid });
+        const res = await invoke("lt_trainer_smart_track_poll", { pid: curPid });
         if (!res.active) {
           st.smartTracking = false;
           drawSmartBody();
@@ -706,13 +734,18 @@ export async function renderTrainerTab(body, appId) {
           const refEl = body.querySelector("#lt-smart-refine-val");
           if (!refEl || document.activeElement !== refEl) drawSmartBody();
         }
-      } catch { }
+      } catch (err) {
+        if (/заверш|открыть процесс/i.test(errMsg(err))) {
+          await handleProcessExit(curPid);
+          return;
+        }
+      }
     }
 
     if (st.watchSnap?.running) {
       try {
         st.watchSnap = await invoke("lt_trainer_watch_status");
-        drawObserverBody();
+        drawObserverBody(!st.watchSnap?.running);
       } catch { }
     }
 
@@ -730,7 +763,7 @@ export async function renderTrainerTab(body, appId) {
       const addrs = [...new Set(list)];
       if (!addrs.length) continue;
       try {
-        const live = await invoke("lt_trainer_read", { pid: st.pid, addrs, valType: vt });
+        const live = await invoke("lt_trainer_read", { pid: curPid, addrs, valType: vt });
         const byAddr = new Map(live.map(x => [x.addr, x.value]));
         if (vt === st.valType) {
           for (const h of st.hits) {
@@ -746,7 +779,12 @@ export async function renderTrainerTab(body, appId) {
           const inp = body.querySelector(`[data-w-val="${idx}"]`);
           if (inp && document.activeElement !== inp) inp.value = w.value;
         });
-      } catch { }
+      } catch (err) {
+        if (/заверш|открыть процесс/i.test(errMsg(err))) {
+          await handleProcessExit(curPid);
+          return;
+        }
+      }
     }
   }, 650);
 }

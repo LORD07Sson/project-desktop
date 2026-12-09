@@ -903,6 +903,21 @@ fn plausible_i32(v: i32) -> bool {
     (0..=5_000_000).contains(&v)
 }
 
+fn is_bitflag_or_packed_i32(prev: i32, cur: i32) -> bool {
+    if prev < 0 || cur < 0 { return false; }
+    let pu = prev as u32;
+    let cu = cur as u32;
+    let xor = pu ^ cu;
+    if xor == 0 { return false; }
+    if (xor & 0xFFFF) == 0 { return true; }
+    let diff = (cu as i64 - pu as i64).unsigned_abs();
+    if cu == 0xFF00 || pu == 0xFF00 || diff == 0xFF00 { return true; }
+    if pu >= 4 && cu >= 4 && pu.is_power_of_two() && cu.is_power_of_two() { return true; }
+    if (pu == 0 && cu >= 256 && cu.is_power_of_two()) || (cu == 0 && pu >= 256 && pu.is_power_of_two()) { return true; }
+    if cu >= 256 && (cu & 0xFF) == 0 && (pu == 0 || (pu & 0xFF) == 0) && cu.count_ones() <= 8 { return true; }
+    false
+}
+
 fn plausible_f32(v: f32) -> bool {
     v.is_finite() && (0.0..=100_000.0).contains(&v) && (v == 0.0 || v >= 0.01) && (v * 100.0).fract().abs() < 0.02
 }
@@ -979,15 +994,17 @@ fn classify_candidate(c: &CandMeta, struct_neighbors: u32) -> (String, String, u
         ValType::I64 => "Ресурс (i64)",
     };
 
-    let mut score: u32 = 20;
-    if c.stable_ticks >= 2 { score += 20; } else if c.stable_ticks >= 1 { score += 10; }
-    if c.changes >= 2 && c.max_stable >= 1 { score += 25; }
-    if c.inc_count > 0 && c.dec_count > 0 { score += 18; }
-    let clean_step = (d.abs().round() as i64) % 5 == 0 || (d.abs() >= 1.0 && d.abs() <= 10.0);
-    if clean_step { score += 7; }
-    if (1..=6).contains(&struct_neighbors) { score += 12; }
-    let score = score.min(99) as u8;
-    let conf = if score >= 70 { 3 } else if score >= 45 { 2 } else { 1 };
+    let mut score: u32 = 15;
+    if c.stable_ticks >= 2 { score += 16; } else if c.stable_ticks >= 1 { score += 8; }
+    if c.changes >= 2 && c.max_stable >= 1 { score += 20; }
+    if c.inc_count > 0 && c.dec_count > 0 { score += 14; }
+    let da = d.abs().round() as i64;
+    let pow2_mult = da >= 256 && (da % 256 == 0);
+    let clean_step = !pow2_mult && (da % 5 == 0 || (d.abs() >= 1.0 && d.abs() <= 10.0));
+    if clean_step { score += 5; }
+    if (1..=6).contains(&struct_neighbors) { score += 5; }
+    let score = score.min(75) as u8;
+    let conf = if score >= 60 { 3 } else if score >= 40 { 2 } else { 1 };
     (cat.into(), delta, conf, score)
 }
 
@@ -1002,11 +1019,21 @@ fn watch_worker() {
         #[cfg(windows)]
         {
             let Ok(proc) = winmem::ProcHandle::open(pid) else {
-                if let Ok(mut g) = watch_runtime().lock() { g.running = false; }
+                if let Ok(mut g) = watch_runtime().lock() {
+                    g.running = false;
+                    g.candidates.clear();
+                    g.page_hashes.clear();
+                    g.hot_pages.clear();
+                }
                 continue;
             };
             if !proc.is_alive() {
-                if let Ok(mut g) = watch_runtime().lock() { g.running = false; }
+                if let Ok(mut g) = watch_runtime().lock() {
+                    g.running = false;
+                    g.candidates.clear();
+                    g.page_hashes.clear();
+                    g.hot_pages.clear();
+                }
                 continue;
             }
             let regions = proc.rw_regions();
@@ -1074,7 +1101,7 @@ fn watch_worker() {
                     let new_v = decode_f64(c.val_type, &raw);
                     let diff = new_v - old_v;
                     let valid = match c.val_type {
-                        ValType::I32 => plausible_i32(new_v as i32) && diff.abs() <= 500_000.0,
+                        ValType::I32 => plausible_i32(new_v as i32) && diff.abs() <= 500_000.0 && !is_bitflag_or_packed_i32(old_v as i32, new_v as i32),
                         ValType::F32 => plausible_f32(new_v as f32) && diff.abs() >= 0.5 && diff.abs() <= 50_000.0,
                         ValType::F64 => plausible_f64(new_v) && diff.abs() >= 0.5 && diff.abs() <= 100_000.0,
                         _ => false,
@@ -1140,7 +1167,7 @@ fn watch_worker() {
                                     let ni = i32::from_le_bytes([nb[0], nb[1], nb[2], nb[3]]);
                                     let diff_i = (ni as i64 - oi as i64).abs();
                                     let mut inserted = false;
-                                    if plausible_i32(oi) && plausible_i32(ni) && diff_i >= 1 && diff_i <= 100_000 && !(oi == 0 && ni == 1) {
+                                    if plausible_i32(oi) && plausible_i32(ni) && diff_i >= 1 && diff_i <= 100_000 && !(oi == 0 && ni == 1) && !is_bitflag_or_packed_i32(oi, ni) {
                                         let d = (ni as f64) - (oi as f64);
                                         rt.candidates.insert(addr, CandMeta {
                                             val_type: ValType::I32,
@@ -1257,6 +1284,7 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
             let cur = decode_f64(c.val_type, &c.cur);
             let prev = decode_f64(c.val_type, &c.prev);
             if cur == 0.0 || (cur == 1.0 && prev == 0.0) || (cur == 0.0 && prev == 1.0) { return false; }
+            if c.val_type == ValType::I32 && is_bitflag_or_packed_i32(prev as i32, cur as i32) { return false; }
             true
         })
         .map(|(&a, _)| a)
