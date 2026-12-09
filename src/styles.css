@@ -4885,7 +4885,7 @@ html[data-preview="1"] body { box-shadow: inset 0 0 0 2px rgba(var(--fire-rgb), 
 .idle-seg { display: flex; gap: 4px; padding: 4px; border-radius: var(--radius-pill); background: rgba(10, 18, 40, .32); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(10px); }
 .idle-seg button { height: 30px; padding: 0 14px; border-radius: var(--radius-pill); border: 0; background: transparent; color: rgba(255, 255, 255, .85); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
 .idle-seg button.on { background: rgba(255, 255, 255, .9); color: #10203a; }
-.idle-hint { font-size: var(--fs-sm); opacity: .75; text-shadow: 0 1px 6px rgba(0, 0, 0, .5); }
+.idle-hint { font-size: var(--fs-sm); color: rgba(255, 255, 255, .92); padding: 4px 12px; border-radius: var(--radius-pill); background: rgba(10, 18, 40, .34); border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(8px); text-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
 
 .note-time.inline { display: inline-block; padding: 0 7px; margin: 0 1px; line-height: 1.55; vertical-align: baseline; }
 .note-mention { display: inline-block; padding: 0 6px; border-radius: var(--radius-xs); line-height: 1.55; font-weight: 600; background: rgba(120, 174, 252, .14); color: #a9c9ff; }
