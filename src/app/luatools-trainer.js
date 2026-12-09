@@ -146,12 +146,18 @@ export async function renderTrainerTab(body, appId) {
     const box = body.querySelector("#lt-tr-smart-body");
     if (!box) return;
     if (!st.smartTracking) {
-      box.innerHTML = '<p class="lt-muted u-mt8" style="font-size:.78rem">Выберите название (например, «Монеты»), введите текущее число с экрана (например, <code>802</code>) и нажмите <strong>«Найти и отследить»</strong>. Трейнер за ~1 сек отсеет фоновый шум движка, а затем поймает точный адрес (авто-поиск сразу по i32/f32/f64).</p>';
+      box.innerHTML = `<div class="lt-tr-steps">
+        <span class="lt-tr-step"><span class="lt-tr-step-n">1</span>Выберите параметр и введите число с экрана</span>
+        <span class="lt-tr-step-arr">→</span>
+        <span class="lt-tr-step"><span class="lt-tr-step-n">2</span>Измените его в игре</span>
+        <span class="lt-tr-step-arr">→</span>
+        <span class="lt-tr-step"><span class="lt-tr-step-n">3</span>Уточните новое число или получите адрес сразу</span>
+      </div>`;
       return;
     }
-    const refineBar = `<div class="lt-row-gap u-mt8">
-      <input type="text" class="lt-input lt-grow" id="lt-smart-refine-val" placeholder="Новое число после изменения (необязательно — для мгновенной 100% точности)" value="${esc(st.smartRefineVal)}">
-      <button class="lt-btn lt-btn-sm lt-btn-accent" id="lt-smart-refine-go">Уточнить (=)</button>
+    const refineBar = `<div class="lt-tr-refine-bar">
+      <input type="text" class="lt-input lt-grow lt-tr-s-val" id="lt-smart-refine-val" placeholder="Новое число после изменения в игре…" value="${esc(st.smartRefineVal)}">
+      <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-smart-refine-go">Уточнить (=)</button>
     </div>`;
     let content = "";
     if (st.smartPhase === "warmup") {
@@ -297,45 +303,53 @@ export async function renderTrainerTab(body, appId) {
     const ready = !!activeProc && !info.anticheat;
     const watching = !!st.watchSnap?.running && st.watchSnap.pid === st.pid;
     body.innerHTML = `
-      <div class="lt-panel lt-tr-card">
-        <div class="lt-row-gap">
-          <div class="lt-panel-title lt-grow">Авто-анализ игры</div>
-          <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tr-reanalyze">${UI_ICONS.refresh} Обновить</button>
-          ${info.installed && !info.game_process ? '<button class="lt-btn lt-btn-sm lt-btn-accent" id="lt-tr-launch">▶ Запустить игру</button>' : ""}
-        </div>
-        <div class="lt-tr-meta">
-          <span class="lt-pill">Движок: <strong>${esc(info.engine)}</strong>${info.engine_detail ? ` · ${esc(info.engine_detail)}` : ""}</span>
-          ${info.anticheat
-            ? `<span class="lt-pill is-warn">⚠ ${esc(info.anticheat)}</span>`
-            : '<span class="lt-pill is-ok">✓ Античита нет — память открыта</span>'}
-          ${activeProc
-            ? `<span class="lt-pill is-ok">● Подключён: ${esc(activeProc.name)} (PID ${activeProc.pid})</span>`
-            : '<span class="lt-pill">○ Процесс игры не найден — запустите игру</span>'}
-        </div>
-        <div class="lt-row-gap u-mt10">
-          <select class="lt-select lt-grow" id="lt-tr-proc">
-            <option value="0">— Выберите процесс —</option>
-            ${info.processes.map(p => `<option value="${p.pid}" ${p.pid === st.pid ? "selected" : ""}>${p.matched_game ? "★ " : ""}${esc(p.name)} (PID ${p.pid})</option>`).join("")}
-          </select>
+      <div class="lt-panel lt-tr-hero">
+        <div class="lt-tr-head">
+          <div class="lt-tr-title-wrap">
+            <span class="lt-tr-dot ${info.anticheat ? "is-warn" : (activeProc ? "is-live" : "")}"></span>
+            <span class="lt-tr-hero-title">${activeProc ? (info.anticheat ? "Обнаружен античит" : "Трейнер подключён") : "Ожидание процесса игры"}</span>
+          </div>
           ${info.save_dirs?.length ? info.save_dirs.slice(0, 2).map((d, idx) => `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-tr-savedir="${idx}" title="${esc(d)}">${HOME_ICONS.folder} Сохранения</button>`).join("") : ""}
+          <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tr-reanalyze">${UI_ICONS.refresh} Обновить</button>
+          ${info.installed && !info.game_process ? '<button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-tr-launch">▶ Запустить игру</button>' : ""}
+        </div>
+        <div class="lt-tr-stats">
+          <div class="lt-tr-stat">
+            <span class="lt-tr-stat-k">Движок</span>
+            <span class="lt-tr-stat-v">${esc(info.engine)}</span>
+            ${info.engine_detail ? `<span class="lt-tr-stat-sub" title="${esc(info.engine_detail)}">${esc(info.engine_detail)}</span>` : ""}
+          </div>
+          <div class="lt-tr-stat">
+            <span class="lt-tr-stat-k">Защита памяти</span>
+            ${info.anticheat
+              ? `<span class="lt-tr-stat-v is-warn">⚠ ${esc(info.anticheat)}</span><span class="lt-tr-stat-sub">Доступ ограничен</span>`
+              : '<span class="lt-tr-stat-v is-ok">✓ Античита нет</span><span class="lt-tr-stat-sub">Память открыта для чтения и записи</span>'}
+          </div>
+          <div class="lt-tr-stat">
+            <span class="lt-tr-stat-k">Целевой процесс</span>
+            <select class="lt-select lt-tr-stat-sel" id="lt-tr-proc">
+              <option value="0">— Выберите процесс —</option>
+              ${info.processes.map(p => `<option value="${p.pid}" ${p.pid === st.pid ? "selected" : ""}>${p.matched_game ? "★ " : ""}${esc(p.name)} (PID ${p.pid})</option>`).join("")}
+            </select>
+          </div>
         </div>
       </div>
 
-      <div class="lt-panel u-mt12">
-        <div class="lt-row-gap">
-          <div class="lt-panel-title lt-grow">Умный поиск в 1 шаг</div>
+      <div class="lt-panel lt-tr-finder u-mt12">
+        <div class="lt-tr-head">
+          <div class="lt-panel-title lt-grow" style="margin-bottom:0">Умный поиск</div>
           ${st.gameTerms.length ? '<span class="lt-pill is-ok" style="font-size:.72rem">Словарь из игры</span>' : ""}
         </div>
-        <div class="lt-chips u-mt8" style="margin-bottom:6px">
+        <div class="lt-tr-presets">
           ${(st.gameTerms.length ? st.gameTerms : DEFAULT_PRESETS).map(p => `<button class="lt-chip2 ${st.smartLabel === p.label ? "is-active" : ""}" data-smart-preset="${esc(p.label)}" data-smart-pmode="${esc(p.mode)}" data-smart-pdesc="${esc(p.desc)}" title="${esc(p.desc)}">${esc(p.label)}</button>`).join("")}
         </div>
-        ${st.smartDesc ? `<div class="lt-muted" style="font-size:.76rem;margin-bottom:8px">Что делает «<strong>${esc(st.smartLabel)}</strong>»: ${esc(st.smartDesc)}</div>` : ""}
-        <div class="lt-row-gap">
-          <input type="text" class="lt-input" id="lt-smart-label" style="width:140px" placeholder="Название" value="${esc(st.smartLabel)}" ${ready ? "" : "disabled"}>
-          <select class="lt-select" id="lt-smart-type">
+        ${st.smartDesc ? `<div class="lt-tr-callout"><strong>${esc(st.smartLabel)}</strong><span>— ${esc(st.smartDesc)}</span></div>` : ""}
+        <div class="lt-tr-searchbar">
+          <input type="text" class="lt-input lt-tr-s-name" id="lt-smart-label" placeholder="Название" value="${esc(st.smartLabel)}" ${ready ? "" : "disabled"}>
+          <select class="lt-select lt-tr-s-type" id="lt-smart-type">
             ${[["auto", "Авто (все)"], ["i32", "i32"], ["f32", "f32"], ["f64", "f64"], ["i64", "i64"]].map(([t, lbl]) => `<option value="${t}" ${st.smartType === t ? "selected" : ""}>${lbl}</option>`).join("")}
           </select>
-          <input type="text" class="lt-input lt-grow" id="lt-smart-val" placeholder="Текущее число в игре (например: 802)" value="${esc(st.smartVal)}" ${ready ? "" : "disabled"}>
+          <input type="text" class="lt-input lt-tr-s-val" id="lt-smart-val" placeholder="Текущее число в игре (например: 802)" value="${esc(st.smartVal)}" ${ready ? "" : "disabled"}>
           ${st.smartTracking
             ? '<button class="lt-btn lt-btn-ghost" id="lt-smart-stop">Отмена</button>'
             : `<button class="lt-btn lt-btn-primary" id="lt-smart-go" ${ready ? "" : "disabled"}>Найти и отследить</button>`}
@@ -344,12 +358,16 @@ export async function renderTrainerTab(body, appId) {
       </div>
 
       <div class="lt-panel u-mt12">
-        <div class="lt-row-gap">
-          <div class="lt-panel-title lt-grow">Активный трейнер (${st.watched.length}) <span class="lt-muted" style="font-weight:400;font-size:.76rem">· хоткеи Num 1–9 работают прямо в игре</span></div>
+        <div class="lt-tr-head">
+          <div class="lt-tr-title-wrap">
+            <span class="lt-panel-title" style="margin-bottom:0">Активный трейнер</span>
+            <span class="lt-tr-count">${st.watched.length}</span>
+            <span class="lt-tr-hk-hint"><kbd>Num 1</kbd>–<kbd>Num 9</kbd> в игре</span>
+          </div>
           ${st.watched.some(w => w.frozen) ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tr-unfreeze">Выключить все</button>' : ""}
           ${st.watched.length ? '<button class="lt-btn lt-btn-sm lt-btn-ghost lt-btn-dangertext" id="lt-tr-clear">Очистить всё</button>' : ""}
         </div>
-        ${st.watched.length ? `<div class="lt-tr-watch u-mt8">${st.watched.map((w, idx) => `
+        ${st.watched.length ? `<div class="lt-tr-watch u-mt10">${st.watched.map((w, idx) => `
           <div class="lt-tr-wrow ${w.frozen ? "is-active" : ""}" data-w-idx="${idx}">
             ${w.slot ? `<span class="lt-tr-hk" title="Вкл/выкл прямо в игре">Num ${w.slot}</span>` : '<span class="lt-tr-hk is-none">—</span>'}
             <button class="lt-switch ${w.frozen ? "is-on" : ""}" data-w-freeze="${idx}" aria-label="Вкл/выкл"></button>
@@ -362,43 +380,50 @@ export async function renderTrainerTab(body, appId) {
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:1000" title="+1000">+1k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:99999" title="Поставить 99999">99k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-del="${idx}" title="Убрать">✕</button>
-          </div>`).join("")}</div>` : '<div class="lt-empty lt-empty-sm">Пока пусто. Найдите монеты, здоровье или очки через «Умный поиск в 1 шаг» выше.</div>'}
+          </div>`).join("")}</div>` : `<div class="lt-tr-empty">
+            <div class="lt-tr-empty-t">Список активных опций пока пуст</div>
+            <div class="lt-tr-empty-s">Найдите монеты, очки или шкалу через «Умный поиск» выше — адрес добавится сюда и получит хоткей Num 1–9.</div>
+          </div>`}
       </div>
 
-      <details class="lt-panel u-mt12 lt-tr-manual" ${watching ? "open" : ""}>
-        <summary class="lt-panel-title" style="cursor:pointer">Фоновый наблюдатель (поиск без ввода числа)</summary>
-        <div class="lt-row-gap u-mt10">
-          <span id="lt-tr-obs-stat" class="lt-muted lt-grow" style="font-size:.78rem"></span>
-          <button class="lt-btn lt-btn-sm ${watching ? "lt-btn-ghost" : "lt-btn-primary"}" id="lt-tr-obs-toggle" ${ready ? "" : "disabled"}>${watching ? "Остановить" : "Наблюдать"}</button>
+      <details class="lt-panel lt-tr-details u-mt12" ${watching ? "open" : ""}>
+        <summary>Фоновый наблюдатель (поиск без ввода числа)</summary>
+        <div class="lt-tr-details-body">
+          <div class="lt-row-gap">
+            <span id="lt-tr-obs-stat" class="lt-muted lt-grow" style="font-size:.78rem"></span>
+            <button class="lt-btn lt-btn-sm ${watching ? "lt-btn-ghost" : "lt-btn-primary"}" id="lt-tr-obs-toggle" ${ready ? "" : "disabled"}>${watching ? "Остановить" : "Наблюдать"}</button>
+          </div>
+          <div id="lt-tr-obs-body" class="u-mt8"></div>
         </div>
-        <div id="lt-tr-obs-body" class="u-mt8"></div>
       </details>
 
-      <details class="lt-panel u-mt12 lt-tr-manual" ${st.hasScan ? "open" : ""}>
-        <summary class="lt-panel-title" style="cursor:pointer">Ручной сканнер памяти</summary>
-        <div class="lt-row-gap u-mt10">
-          <select class="lt-select" id="lt-tr-type">
-            ${["i32", "f32", "f64", "i64"].map(t => `<option value="${t}" ${st.valType === t ? "selected" : ""}>${t}</option>`).join("")}
-          </select>
-          <input type="text" class="lt-input lt-grow" id="lt-tr-val" placeholder="Значение" value="${esc(st.query)}" ${ready ? "" : "disabled"}>
-          <button class="lt-btn lt-btn-primary" id="lt-tr-first" ${ready ? "" : "disabled"}>Первый скан</button>
-          ${st.hasScan ? '<button class="lt-btn lt-btn-ghost" id="lt-tr-reset">Сброс</button>' : ""}
+      <details class="lt-panel lt-tr-details u-mt12" ${st.hasScan ? "open" : ""}>
+        <summary>Ручной сканнер памяти</summary>
+        <div class="lt-tr-details-body">
+          <div class="lt-row-gap">
+            <select class="lt-select" id="lt-tr-type">
+              ${["i32", "f32", "f64", "i64"].map(t => `<option value="${t}" ${st.valType === t ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+            <input type="text" class="lt-input lt-grow" id="lt-tr-val" placeholder="Значение" value="${esc(st.query)}" ${ready ? "" : "disabled"}>
+            <button class="lt-btn lt-btn-primary" id="lt-tr-first" ${ready ? "" : "disabled"}>Первый скан</button>
+            ${st.hasScan ? '<button class="lt-btn lt-btn-ghost" id="lt-tr-reset">Сброс</button>' : ""}
+          </div>
+          ${st.hasScan ? `<div class="lt-row-gap u-mt8">
+            <button class="lt-btn lt-btn-sm lt-btn-accent" data-tr-next="exact">Отсеять (=)</button>
+            <button class="lt-btn lt-btn-sm" data-tr-next="increased">Выросло (↑)</button>
+            <button class="lt-btn lt-btn-sm" data-tr-next="decreased">Уменьшилось (↓)</button>
+            <button class="lt-btn lt-btn-sm" data-tr-next="changed">Изменилось</button>
+            <button class="lt-btn lt-btn-sm" data-tr-next="unchanged">Не изменилось</button>
+            <span class="lt-muted u-mla">Найдено: <strong>${st.total.toLocaleString()}</strong>${st.total > st.hits.length ? ` (показано ${st.hits.length})` : ""}</span>
+          </div>` : ""}
+          ${st.hits.length ? `<div class="lt-tr-hits u-mt10"><table class="lt-table"><thead><tr><th>Адрес</th><th>Значение</th><th></th></tr></thead><tbody>
+            ${st.hits.map(h => `<tr>
+              <td><code>${esc(h.hex)}</code></td>
+              <td data-hit-val="${h.addr}"><strong>${esc(h.value)}</strong></td>
+              <td class="lt-td-actions"><button class="lt-btn lt-btn-sm" data-tr-watch="${h.addr}" data-tr-hex="${esc(h.hex)}" data-tr-v="${esc(h.value)}">+ В трейнер</button></td>
+            </tr>`).join("")}
+          </tbody></table></div>` : ""}
         </div>
-        ${st.hasScan ? `<div class="lt-row-gap u-mt8">
-          <button class="lt-btn lt-btn-sm lt-btn-accent" data-tr-next="exact">Отсеять (=)</button>
-          <button class="lt-btn lt-btn-sm" data-tr-next="increased">Выросло (↑)</button>
-          <button class="lt-btn lt-btn-sm" data-tr-next="decreased">Уменьшилось (↓)</button>
-          <button class="lt-btn lt-btn-sm" data-tr-next="changed">Изменилось</button>
-          <button class="lt-btn lt-btn-sm" data-tr-next="unchanged">Не изменилось</button>
-          <span class="lt-muted u-mla">Найдено: <strong>${st.total.toLocaleString()}</strong>${st.total > st.hits.length ? ` (показано ${st.hits.length})` : ""}</span>
-        </div>` : ""}
-        ${st.hits.length ? `<div class="lt-tr-hits u-mt10"><table class="lt-table"><thead><tr><th>Адрес</th><th>Значение</th><th></th></tr></thead><tbody>
-          ${st.hits.map(h => `<tr>
-            <td><code>${esc(h.hex)}</code></td>
-            <td data-hit-val="${h.addr}"><strong>${esc(h.value)}</strong></td>
-            <td class="lt-td-actions"><button class="lt-btn lt-btn-sm" data-tr-watch="${h.addr}" data-tr-hex="${esc(h.hex)}" data-tr-v="${esc(h.value)}">+ В трейнер</button></td>
-          </tr>`).join("")}
-        </tbody></table></div>` : ""}
       </details>`;
 
     drawSmartBody();
