@@ -1778,7 +1778,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
             }
 
             let mut pruned_noise = 0usize;
-            if cands.len() <= 60_000 && !cands.is_empty() {
+            if cands.len() <= 120_000 && !cands.is_empty() {
                 std::thread::sleep(std::time::Duration::from_millis(260));
                 let mut raw = [0u8; 8];
                 let before = cands.len();
@@ -1842,7 +1842,7 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
         let (epoch, truncated, init_str, init_val, mut warmup_ticks, mut pruned_noise, mut cands) = taken;
         #[cfg(windows)]
         {
-            if cands.len() > 60_000 {
+            if cands.len() > 120_000 {
                 return Ok(SmartTrackPoll {
                     active: true,
                     phase: "refine_needed".into(),
@@ -1960,12 +1960,18 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
 }
 
 #[tauri::command]
-pub async fn lt_trainer_smart_track_refine(pid: u32, value: String) -> Result<SmartTrackPoll, String> {
-    let val_str = value.trim().replace(',', ".");
-    let target_v: f64 = val_str.parse().map_err(|_| "Введите корректное новое число".to_string())?;
-    if !target_v.is_finite() {
-        return Err("Недопустимое число".into());
-    }
+pub async fn lt_trainer_smart_track_refine(pid: u32, value: Option<String>, mode: Option<String>) -> Result<SmartTrackPoll, String> {
+    let refine_mode = mode.unwrap_or_else(|| "exact".into()).to_ascii_lowercase();
+    let target_v: Option<f64> = if refine_mode == "exact" {
+        let val_str = value.unwrap_or_default().trim().replace(',', ".");
+        let parsed: f64 = val_str.parse().map_err(|_| "Введите корректное новое число".to_string())?;
+        if !parsed.is_finite() {
+            return Err("Недопустимое число".into());
+        }
+        Some(parsed)
+    } else {
+        None
+    };
     tauri::async_runtime::spawn_blocking(move || -> Result<SmartTrackPoll, String> {
         let taken = {
             let g = smart_track().lock().map_err(|_| "Ошибка трекера".to_string())?;
@@ -1994,11 +2000,23 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: String) -> Result<Sm
                     continue;
                 }
                 let nv = decode_f64(c.vt, &raw);
-                if nv.is_finite() && (nv - target_v).abs() < 0.05 {
-                    c.prev_val = if (c.cur_val - target_v).abs() >= 0.05 { c.cur_val } else { init_val };
+                if !nv.is_finite() {
+                    pruned_noise += 1;
+                    continue;
+                }
+                let ok = match refine_mode.as_str() {
+                    "exact" => target_v.map(|tv| (nv - tv).abs() < 0.05).unwrap_or(false),
+                    "increased" => is_plausible_smart(c.vt, nv) && nv > c.cur_val + 0.05 && (nv - c.cur_val) <= 500_000.0,
+                    "decreased" => is_plausible_smart(c.vt, nv) && nv < c.cur_val - 0.05 && (c.cur_val - nv) <= 500_000.0,
+                    "changed" => is_plausible_smart(c.vt, nv) && (nv - c.cur_val).abs() >= 0.05 && (nv - c.cur_val).abs() <= 500_000.0,
+                    _ => false,
+                };
+                if ok {
+                    c.prev_val = if (c.cur_val - nv).abs() >= 0.05 { c.cur_val } else { init_val };
                     c.cur_val = nv;
                     c.changes = c.changes.max(1).saturating_add(1);
                     c.stable_ticks = 2;
+                    c.consecutive_churn = 0;
                     matched.push(c);
                 } else {
                     pruned_noise += 1;
@@ -2030,10 +2048,45 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: String) -> Result<Sm
         }
         #[cfg(not(windows))]
         {
-            let _ = (truncated, init_str, init_val, pruned_noise, cands, target_v);
+            let _ = (truncated, init_str, init_val, pruned_noise, cands, target_v, refine_mode);
             Err("Поддерживается только Windows".into())
         }
     }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn lt_trainer_detect_mirrors(pid: u32, addr: u64, val_type: String) -> Vec<u64> {
+    let Ok(vt) = ValType::parse(&val_type) else { return vec![addr]; };
+    #[cfg(windows)]
+    {
+        let Ok(proc) = winmem::ProcHandle::open(pid) else { return vec![addr]; };
+        if !proc.is_alive() { return vec![addr]; }
+        let sz = vt.size();
+        let mut base_raw = [0u8; 8];
+        if !proc.read(addr, &mut base_raw[..sz]) { return vec![addr]; }
+        let mut out = vec![addr];
+        let offsets: &[i64] = if sz == 4 { &[-8, -4, 4, 8] } else { &[-8, 8] };
+        let mut probe = [0u8; 8];
+        for &off in offsets {
+            let cand = if off < 0 {
+                addr.checked_sub((-off) as u64)
+            } else {
+                addr.checked_add(off as u64)
+            };
+            if let Some(a) = cand {
+                if proc.read(a, &mut probe[..sz]) && vt.matches_exact(&probe[..sz], &base_raw[..sz]) {
+                    out.push(a);
+                    if out.len() >= 4 { break; }
+                }
+            }
+        }
+        out
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pid, vt);
+        vec![addr]
+    }
 }
 
 #[derive(Clone, Serialize)]

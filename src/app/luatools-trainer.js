@@ -179,6 +179,8 @@ export async function renderTrainerTab(body, appId) {
     const refineBar = `<div class="lt-tr-refine-bar">
       <input type="text" class="lt-input lt-grow lt-tr-s-val" id="lt-smart-refine-val" placeholder="Новое число после изменения в игре…" value="${esc(st.smartRefineVal)}">
       <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-smart-refine-go">Уточнить (=)</button>
+      <button class="lt-btn lt-btn-sm lt-btn-ghost" data-smart-rmode="increased" title="Отсеять только выросшие">↑ Выросло</button>
+      <button class="lt-btn lt-btn-sm lt-btn-ghost" data-smart-rmode="decreased" title="Отсеять только упавшие">↓ Упало</button>
     </div>`;
     let content = "";
     if (st.smartPhase === "warmup") {
@@ -217,19 +219,23 @@ export async function renderTrainerTab(body, appId) {
     refInp?.addEventListener("keydown", e => {
       if (e.key === "Enter") { e.preventDefault(); box.querySelector("#lt-smart-refine-go")?.click(); }
     });
-    box.querySelector("#lt-smart-refine-go")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    const runRefine = async (btn, mode) => withBusy(btn, async () => {
       const rv = (refInp?.value || "").trim();
-      if (!rv) { toast("Введите новое число из игры", "warn"); return; }
-      st.smartRefineVal = rv;
+      if (mode === "exact" && !rv) { toast("Введите новое число из игры", "warn"); return; }
+      if (mode === "exact") st.smartRefineVal = rv;
       refineInFlight = true;
       try {
-        const res = await invoke("lt_trainer_smart_track_refine", { pid: st.pid, value: rv });
+        const res = await invoke("lt_trainer_smart_track_refine", {
+          pid: st.pid,
+          value: mode === "exact" ? rv : null,
+          mode,
+        });
         st.smartTotal = res.total_candidates ?? st.smartTotal;
         st.smartPruned = res.pruned_noise ?? st.smartPruned;
         st.smartTruncated = !!res.truncated;
         st.smartHits = res.changed || [];
         if (!st.smartHits.length) {
-          toast(`Среди отслеживаемых адресов нет значения ${rv}`, "warn");
+          toast(mode === "exact" ? `Среди отслеживаемых адресов нет значения ${rv}` : "Подходящих изменений не найдено", "warn");
           drawSmartBody();
           return;
         }
@@ -259,7 +265,9 @@ export async function renderTrainerTab(body, appId) {
         drawSmartBody();
       } catch (err) { toast(errMsg(err), "error"); }
       finally { refineInFlight = false; }
-    }));
+    });
+    box.querySelector("#lt-smart-refine-go")?.addEventListener("click", e => runRefine(e.currentTarget, "exact"));
+    box.querySelectorAll("[data-smart-rmode]").forEach(b => b.addEventListener("click", e => runRefine(e.currentTarget, b.dataset.smartRmode)));
     box.querySelectorAll("[data-smart-add-idx]").forEach(b => b.addEventListener("click", async () => {
       const h = st.smartHits[Number(b.dataset.smartAddIdx)];
       if (!h) return;
@@ -327,11 +335,15 @@ export async function renderTrainerTab(body, appId) {
     </tbody></table></div>`;
     const hitsEl = box.querySelector(".lt-tr-hits");
     if (hitsEl && prevScroll) hitsEl.scrollTop = prevScroll;
-    box.querySelectorAll("[data-obs-add]").forEach(b => b.addEventListener("click", () => {
+    box.querySelectorAll("[data-obs-add]").forEach(b => b.addEventListener("click", async () => {
+      const addr = Number(b.dataset.obsAdd);
+      const valType = b.dataset.obsType || "i32";
+      const mirrors = st.pid ? await invoke("lt_trainer_detect_mirrors", { pid: st.pid, addr, valType }).catch(() => [addr]) : [addr];
       const added = addWatched({
-        addr: Number(b.dataset.obsAdd),
+        addr,
+        mirrors,
         hex: b.dataset.obsHex,
-        valType: b.dataset.obsType || "i32",
+        valType,
         value: b.dataset.obsVal,
         label: `Значение ${st.watched.length + 1}`,
         mode: "no_decrease",
@@ -403,6 +415,7 @@ export async function renderTrainerTab(body, appId) {
             <span class="lt-tr-count">${st.watched.length}</span>
             <span class="lt-tr-hk-hint"><kbd>Num 1</kbd>–<kbd>Num 9</kbd> в игре</span>
           </div>
+          ${st.watched.some(w => !w.frozen) ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tr-freeze-all">Включить все</button>' : ""}
           ${st.watched.some(w => w.frozen) ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tr-unfreeze">Выключить все</button>' : ""}
           ${st.watched.length ? '<button class="lt-btn lt-btn-sm lt-btn-ghost lt-btn-dangertext" id="lt-tr-clear">Очистить всё</button>' : ""}
         </div>
@@ -410,7 +423,9 @@ export async function renderTrainerTab(body, appId) {
           <div class="lt-tr-wrow ${w.frozen ? "is-active" : ""}" data-w-idx="${idx}">
             ${w.slot ? `<span class="lt-tr-hk" title="Вкл/выкл прямо в игре">Num ${w.slot}</span>` : '<span class="lt-tr-hk is-none">—</span>'}
             <button class="lt-switch ${w.frozen ? "is-on" : ""}" data-w-freeze="${idx}" aria-label="Вкл/выкл"></button>
-            <input type="text" class="lt-input lt-tr-wname" value="${esc(w.label)}" placeholder="Название" title="${esc(w.desc || w.label)}" data-w-name="${idx}">
+            <span class="lt-tr-wstate ${w.frozen ? "is-on" : ""}">${w.frozen ? "ВКЛ" : "ВЫКЛ"}</span>
+            <input type="text" class="lt-input lt-tr-wname" value="${esc(w.label)}" placeholder="Название" title="${esc(w.hex)}${w.mirrors?.length > 1 ? ` (зеркал: ${w.mirrors.length})` : ""}" data-w-name="${idx}">
+            ${w.mirrors?.length > 1 ? `<span class="lt-muted" style="font-size:.7rem" title="Синхронные копии в памяти">×${w.mirrors.length}</span>` : ""}
             <select class="lt-select lt-tr-wmode" data-w-mode="${idx}">
               ${MODES.map(([id, lbl]) => `<option value="${id}" ${(w.mode || "no_decrease") === id ? "selected" : ""}>${lbl}</option>`).join("")}
             </select>
@@ -418,6 +433,7 @@ export async function renderTrainerTab(body, appId) {
             <button class="lt-btn lt-btn-sm lt-btn-primary" data-w-apply="${idx}">Записать</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:0" title="Сбросить в 0">0</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:-10" title="Отнять 10">-10</button>
+            <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:100" title="Прибавить 100">+100</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:1000" title="Прибавить 1000">+1k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:99999" title="Поставить 99999">99k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-del="${idx}" title="Убрать">✕</button>
@@ -512,7 +528,7 @@ export async function renderTrainerTab(body, appId) {
         const truncated = typeof res === "object" && !!res?.truncated;
         if (!count) { toast(`Значение ${v} не найдено в памяти`, "warn"); return; }
         st.smartTracking = true;
-        st.smartPhase = count > 60000 ? "refine_needed" : "ready";
+        st.smartPhase = count > 120000 ? "refine_needed" : "ready";
         st.smartWarmup = 2;
         st.smartTotal = count;
         st.smartPruned = 0;
@@ -521,7 +537,7 @@ export async function renderTrainerTab(body, appId) {
         st.smartHits = [];
         toast(truncated
           ? `Лимит 1.2M адресов (частая цифра) — лучше начните с ненулевого числа или уточните`
-          : (count > 60000
+          : (count > 120000
             ? `Найдено ${count.toLocaleString()} адресов — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} и нажмите «Уточнить (=)»`
             : `Готов (${count.toLocaleString()} чистых адресов) — измените ${st.smartLabel ? `«${st.smartLabel}»` : "число"} в игре`), truncated ? "warn" : "ok");
         draw();
@@ -580,9 +596,12 @@ export async function renderTrainerTab(body, appId) {
         draw();
       } catch (err) { toast(errMsg(err), "error"); }
     })));
-    body.querySelectorAll("[data-tr-watch]").forEach(b => b.addEventListener("click", () => {
+    body.querySelectorAll("[data-tr-watch]").forEach(b => b.addEventListener("click", async () => {
+      const addr = Number(b.dataset.trWatch);
+      const mirrors = st.pid ? await invoke("lt_trainer_detect_mirrors", { pid: st.pid, addr, valType: st.valType }).catch(() => [addr]) : [addr];
       const added = addWatched({
-        addr: Number(b.dataset.trWatch),
+        addr,
+        mirrors,
         hex: b.dataset.trHex,
         valType: st.valType,
         value: b.dataset.trV,
@@ -617,7 +636,24 @@ export async function renderTrainerTab(body, appId) {
         w.draft = "";
         const inp = body.querySelector(`[data-w-val="${idx}"]`);
         if (inp) inp.value = w.value;
-        toast(`${w.label}: записано ${w.value}`, "ok");
+        if (!w.frozen) {
+          setTimeout(async () => {
+            if (!body.isConnected || !st.pid) return;
+            try {
+              const check = await invoke("lt_trainer_read", { pid: st.pid, addrs: [w.addr], valType: w.valType || "i32" });
+              const cur = check?.[0]?.value;
+              const targetNum = Number(trimmed.replace(",", "."));
+              const curNum = Number(String(cur ?? "").replace(",", "."));
+              if (cur !== undefined && Number.isFinite(targetNum) && Number.isFinite(curNum) && Math.abs(curNum - targetNum) > 0.05) {
+                toast(`${w.label}: игра вернула ${cur} — включите тумблер ВКЛ или ищите базовый адрес`, "warn");
+                return;
+              }
+            } catch { }
+            toast(`${w.label}: записано ${trimmed}`, "ok");
+          }, 180);
+        } else {
+          toast(`${w.label}: записано и удерживается ${w.value}`, "ok");
+        }
       } catch (err) { toast(errMsg(err), "error"); }
     };
     body.querySelectorAll("[data-w-val]").forEach(inp => {
@@ -691,6 +727,14 @@ export async function renderTrainerTab(body, appId) {
       st.watched.splice(idx, 1);
       draw();
     }));
+    body.querySelector("#lt-tr-freeze-all")?.addEventListener("click", async () => {
+      for (const w of st.watched) {
+        w.frozen = true;
+        await syncSlot(w);
+      }
+      toast("Все опции включены", "ok");
+      draw();
+    });
     body.querySelector("#lt-tr-unfreeze")?.addEventListener("click", async () => {
       for (const w of st.watched) {
         w.frozen = false;

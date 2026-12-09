@@ -2173,6 +2173,7 @@ fn main() {
             trainer::lt_trainer_smart_track_poll,
             trainer::lt_trainer_smart_track_refine,
             trainer::lt_trainer_smart_track_stop,
+            trainer::lt_trainer_detect_mirrors,
             trainer::lt_trainer_game_terms,
         ])
         .setup(|app| {
