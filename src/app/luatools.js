@@ -1,14 +1,15 @@
 
-import { invoke, listen, openExternal, pickInputFiles, pickInputFile, pickOutputFile, revealInFolder } from "./tauri.js";
+import { invoke, listen, openExternal, pickInputFiles, pickInputFile, pickOutputFile, pickOutputDir, revealInFolder } from "./tauri.js";
 import { $ } from "./utils.js";
 import { toast, clientHeaders, apiGet } from "./api.js";
 import {
   ltSearchSteam, ltFeatured, ltCheckSources, ltGameDetails,
   ltIsLoggedIn, ltSession, ltSaveSession, ltClearSession,
   ltManifestDownloadUrl, ltDenuvoDownloadUrl, ltDenuvoListings, ltDenuvoFixes,
-  ltSetApiConfig, ltTakeLegacySession, ltOnSessionChange, ltFetchUser, ltDepotInfo, ltRedeemBotCode, ltPkceStart, ltPkceExchange, ltEnsureFresh } from "./luatools-api.js";
+  ltSetApiConfig, ltTakeLegacySession, ltOnSessionChange, ltFetchUser, ltDepotInfo, ltRedeemBotCode, ltPkceStart, ltPkceExchange, ltEnsureFresh,
+  ltSupporterStatus, ltCacheHasBatch } from "./luatools-api.js";
 import { setLuatoolsDropHandler } from "./file-drop.js";
-import { parseLua, setDepotLocked, setDepotEnabled, setDepotManifest } from "./luatools-parser.js";
+import { parseLua, diffLua, setDepotLocked, setDepotEnabled, setDepotManifest } from "./luatools-parser.js";
 import { errMsg, esc, md, fmtSize, fmtDate, withBusy, shortHash, confirmAction, promptName, HOME_ICONS, UI_ICONS, DRAWER_ICONS } from "./luatools-ui.js";
 import { renpyTlProgress, renpyTlListeners, renderRenpyTlCard, renderRenpyHints } from "./luatools-renpy.js";
 import { renderUtilities, launchTool } from "./luatools-utilities.js";
@@ -24,6 +25,11 @@ let onboardingDone = false;
 let hardwareAppIds = new Set();
 let ltConfig = {};
 let gameNames = {};
+let appliedFixes = new Set();
+let driftedLaunch = [];
+let supporterInfo = null;
+let ddmSelected = new Set();
+let ddmDestDir = "";
 
 const DL_HISTORY_KEY = "lt_dl_history";
 const dlQueue = { items: [], history: loadDlHistory() };
@@ -36,7 +42,7 @@ function loadDlHistory() {
 }
 function saveDlHistory() {
   try {
-    const slim = dlQueue.history.slice(0, 20).map(({ id, label, appId, status, error, startTime }) => ({ id, label, appId, status, error, startTime }));
+    const slim = dlQueue.history.slice(0, 20).map(({ id, label, appId, status, error, startTime, _destPath }) => ({ id, label, appId, status, error, startTime, _destPath }));
     localStorage.setItem(DL_HISTORY_KEY, JSON.stringify(slim));
   } catch { }
 }
@@ -100,10 +106,18 @@ function queueTurn(item) {
   });
 }
 function queueCancel(id) {
-  const item = dlQueue.items.find(i => i.id === id && i.status === "pending");
+  const item = dlQueue.items.find(i => i.id === id);
   if (!item) return;
-  item._cancel?.();
-  queueDone(item, false, "Отменено");
+  if (item.status === "pending") {
+    item._cancel?.();
+    queueDone(item, false, "Отменено");
+    return;
+  }
+  if (item._ddmAppId) {
+    invoke("lt_depot_downloader_cancel", { appId: item._ddmAppId }).catch(() => {});
+  } else if (item._url) {
+    invoke("lt_download_cancel", { url: item._url }).catch(() => {});
+  }
 }
 function queueMove(id, dir) {
   const idx = dlQueue.items.findIndex(i => i.id === id);
@@ -113,9 +127,56 @@ function queueMove(id, dir) {
   [dlQueue.items[idx], dlQueue.items[to]] = [dlQueue.items[to], dlQueue.items[idx]];
   if (currentPage === "downloads") renderPage("downloads");
 }
-async function confirmOverwrite(appId) {
-  if (!installedList.some(i => i.app_id === appId)) return true;
-  return confirmAction(`Lua для ${gameName(appId)} уже установлен. Заменить его? Текущий файл сохранится в пресетах (auto).`);
+async function confirmOverwriteWithDiff(appId, filePath) {
+  if (!appId || !installedList.some(i => i.app_id === appId)) return { ok: true, keepPins: false };
+  let diff = null;
+  let oldHasPins = false;
+  try {
+    const [oldText, newText] = await Promise.all([
+      invoke("lt_read_lua", { appId }),
+      filePath ? invoke("lt_read_lua_file", { path: filePath }) : Promise.resolve(""),
+    ]);
+    if (oldText && newText) {
+      const oldLua = parseLua(oldText, appId);
+      const newLua = parseLua(newText, appId);
+      oldHasPins = oldLua.hasActivePins;
+      diff = diffLua(oldLua, newLua);
+    }
+  } catch { }
+  return new Promise(resolve => {
+    const wrap = document.createElement("div");
+    wrap.className = "lt-confirm-overlay";
+    const rows = [];
+    if (diff) {
+      for (const e of diff.added) rows.push(`<tr class="lt-diff-add"><td>+</td><td>${e.id}</td><td>${esc(e.comment || (e.hasKey ? "Депо" : "DLC"))}</td><td>${esc(e.manifestId || e.commentedManifestId || "—")}</td></tr>`);
+      for (const c of diff.changed) rows.push(`<tr class="lt-diff-chg"><td>~</td><td>${c.id}</td><td>${esc(c.comment || "Депо")}</td><td><code>${esc(c.oldMf || "—")}</code> → <code>${esc(c.newMf || "—")}</code></td></tr>`);
+      for (const e of diff.removed) rows.push(`<tr class="lt-diff-rem"><td>−</td><td>${e.id}</td><td>${esc(e.comment || (e.hasKey ? "Депо" : "DLC"))}</td><td>${esc(e.manifestId || e.commentedManifestId || "—")}</td></tr>`);
+    }
+    const diffHtml = diff
+      ? (rows.length
+        ? `<div class="lt-diff-box"><table class="lt-table"><thead><tr><th></th><th>ID</th><th>Элемент</th><th>Манифест</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+        : '<p class="lt-muted">Состав депо и манифестов не изменился.</p>')
+      : "";
+    wrap.innerHTML = `<div class="lt-confirm-box lt-diff-modal">
+      <h3>Заменить lua для ${esc(gameName(appId))}?</h3>
+      <p class="lt-muted">Текущий файл сохранится в пресетах (auto).</p>
+      ${diffHtml}
+      ${oldHasPins ? '<label class="lt-info-row u-mt8"><input type="checkbox" id="lt-diff-keep-pins" checked> Сохранить текущие закреплённые манифесты (pins)</label>' : ""}
+      <div class="lt-confirm-actions u-mt12">
+        <button class="lt-btn" data-d="no">Отмена</button>
+        <button class="lt-btn lt-btn-primary" data-d="yes">Заменить</button>
+      </div>
+    </div>`;
+    const finish = ok => {
+      const keepPins = !!wrap.querySelector("#lt-diff-keep-pins")?.checked;
+      wrap.remove();
+      resolve({ ok, keepPins });
+    };
+    wrap.querySelector('[data-d="no"]').addEventListener("click", () => finish(false));
+    wrap.querySelector('[data-d="yes"]').addEventListener("click", () => finish(true));
+    wrap.addEventListener("click", e => { if (e.target === wrap) finish(false); });
+    document.body.appendChild(wrap);
+  });
 }
 
 function queueStatus(item, status, progress) {
@@ -237,8 +298,10 @@ async function installPaths(paths, body) {
       const name = path.split(/[\\/]/).pop();
       const appIdMatch = name.match(/^(\d+)[._]/);
       const appId = appIdMatch ? parseInt(appIdMatch[1], 10) : 0;
+      const ov = await confirmOverwriteWithDiff(appId, path);
+      if (!ov.ok) continue;
       try {
-        await invoke("lt_install_file", { path, appId, autoUpdate: false });
+        await invoke("lt_install_file", { path, appId, autoUpdate: false, keepPins: ov.keepPins });
         toast(`Установлено: ${name}`, "ok");
       } catch (err) { toast(`${name}: ${errMsg(err)}`, "error"); }
     }
@@ -285,9 +348,24 @@ function attachGlobal(body) {
   attachImageFallback(body);
   listen("lt-store-add", ev => handleStoreAdd(Number(ev.payload)));
   listen("lt-download-progress", ev => {
-    const { url, percent } = ev.payload || {};
+    const { url, percent, downloaded, total, speed } = ev.payload || {};
     const active = dlQueue.items.find(i => i._url === url);
-    if (active) { active.progress = percent; if (currentPage === "downloads") renderPage("downloads"); }
+    if (active) {
+      active.progress = percent;
+      if (downloaded != null) active.downloaded = downloaded;
+      if (total != null) active.total = total;
+      if (speed != null) active.speed = speed;
+      if (currentPage === "downloads") renderPage("downloads");
+    }
+  });
+  listen("lt-ddm-progress", ev => {
+    const { app_id, depot_id, percent, index, total } = ev.payload || {};
+    const active = dlQueue.items.find(i => i._ddmAppId === app_id);
+    if (active) {
+      active.progress = percent ?? active.progress;
+      active.sub = `Депо ${depot_id} (${index}/${total})`;
+      if (currentPage === "downloads") renderPage("downloads");
+    }
   });
   listen("renpy-tl-progress", ev => {
     const p = ev.payload || {};
@@ -396,6 +474,19 @@ async function refreshAll(body) {
   if (ltConfig.filter_hardware !== false) {
     invoke("lt_hardware_appids").then(ids => { for (const id of ids) hardwareAppIds.add(id); }).catch(() => {});
   }
+  invoke("lt_applied_fixes_list").then(ids => { appliedFixes = new Set(ids || []); }).catch(() => {});
+  invoke("lt_launch_overrides_check").then(rows => {
+    driftedLaunch = (rows || []).filter(r => r.drifted);
+    if (currentPage === "home") {
+      const box = body.querySelector("#lt-home-drift");
+      if (box && driftedLaunch.length) {
+        box.innerHTML = `${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} игр — восстановить</span>`;
+        box.hidden = false;
+      }
+    }
+  }).catch(() => {});
+  if (ltIsLoggedIn()) ltSupporterStatus().then(s => { supporterInfo = s; updateAuthUI(); }).catch(() => {});
+  if (ltConfig.donate_keys) invoke("lt_donate_keys").catch(() => {});
   loadGameNames();
   syncNavBadges();
   scanOutdated();
@@ -419,8 +510,9 @@ function updateAuthUI() {
     if (el.dataset.variant === "row") {
       const u = ltSession()?.user;
       const who = u?.user_metadata?.full_name || u?.user_metadata?.name || u?.email || "";
+      const sup = supporterInfo?.is_supporter || supporterInfo?.supporter ? ' <span class="lt-badge lt-badge-ok">Supporter</span>' : "";
       el.innerHTML = ltIsLoggedIn()
-        ? `<span>Выполнен вход${who ? ` как ${esc(who)}` : ""}</span><button id="lt-logout-btn" class="lt-btn lt-btn-sm lt-hi-action">Выйти</button>`
+        ? `<span>Выполнен вход${who ? ` как ${esc(who)}` : ""}${sup}</span><button id="lt-logout-btn" class="lt-btn lt-btn-sm lt-hi-action">Выйти</button>`
         : `<span class="lt-muted">Вход в lua.tools не выполнен</span><button id="lt-login-btn" class="lt-btn lt-btn-sm lt-hi-action">Войти</button><button id="lt-code-btn" class="lt-btn lt-btn-sm lt-hi-action">Код от бота</button>`;
       continue;
     }
@@ -557,6 +649,7 @@ async function renderHome(el) {
       ${ps?.mode ? `<button class="lt-hi-row lt-hi-link" data-page="mode">${HOME_ICONS.mode}<span>Режим · ${esc(ps.mode)}${modeUpdate() ? ` · <span class="lt-warn">доступно обновление ${esc(modeUpdate().latest)}</span>` : ""}</span><span class="lt-hi-chev">${UI_ICONS.chevR}</span></button>` : ""}
       ${steamInfo?.running && !ps?.installed ? `<div class="lt-hi-row lt-hi-warn">${HOME_ICONS.warn}<span>Steam запущен — установка плагина его перезапустит</span></div>` : ""}
       <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-outdated" data-page="manage" hidden></button>
+      <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-drift" ${driftedLaunch.length ? "" : "hidden"}>${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} игр — восстановить</span></button>
       ${ltIsLoggedIn() ? "" : `<div class="lt-hi-row">${HOME_ICONS.user}<span class="lt-muted">Вход в lua.tools не выполнен — без него недоступен основной источник</span><button class="lt-btn lt-btn-sm lt-hi-action" id="lt-login-btn">Войти</button></div>`}
     </div>
     <div class="lt-drop-zone lt-hd" id="lt-drop-home">
@@ -584,6 +677,15 @@ async function renderHome(el) {
   }));
   el.querySelector('[data-home="folder"]')?.addEventListener("click", () => revealInFolder(steamInfo.path).catch(err => toast(errMsg(err), "error")));
   el.querySelector('[data-home="restart"]')?.addEventListener("click", () => doRestartSteam());
+  el.querySelector("#lt-home-drift")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    let ok = 0;
+    for (const r of driftedLaunch) {
+      try { await invoke("lt_set_launch_options", { appId: r.app_id, value: r.saved }); ok++; } catch { }
+    }
+    driftedLaunch = [];
+    toast(`Восстановлено параметров запуска: ${ok}`, "ok");
+    if (currentPage === "home") renderHome(el);
+  }));
   el.querySelector('.lt-hs-link[role="button"]')?.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } });
   updateAuthUI();
   renderRecentCards();
@@ -840,6 +942,7 @@ function manageTags(appId) {
   const tags = [g
     ? `<span class="lt-gc-tag is-ok" title="${esc(g.install_dir)}">На диске${g.size_on_disk ? ` · ${fmtSize(g.size_on_disk)}` : ""}</span>`
     : '<span class="lt-gc-tag" title="Lua есть, но игра не скачана в Steam">Не скачана</span>'];
+  if (appliedFixes.has(appId)) tags.push('<span class="lt-gc-tag is-warn" title="Применён Denuvo-фикс">Фикс</span>');
   if (g?.renpy === 2) tags.push('<span class="lt-gc-tag is-violet" title="Мод подсказок к выборам включён">Подсказки</span>');
   else if (g?.renpy === 1) tags.push(`<span class="lt-gc-tag" title="Ren'Py-игра: можно включить подсказки к выборам">Ren'Py</span>`);
   return tags.join("");
@@ -1092,31 +1195,67 @@ async function renderTools(el) {
       try { data = await invoke("lt_game_stats", { appId }); } catch (e) { body.innerHTML = `<div class="lt-error">${esc(errMsg(e))}</div>`; return; }
       if (appId !== toolsState.appId) return;
       const iconUrl = f => f ? (/^https?:/i.test(f) ? f : `https://shared.akamai.steamstatic.com/community_assets/images/apps/${appId}/${encodeURIComponent(f)}`) : "";
-      const renderAch = (list) => {
-        const total = list.length, done = list.filter(a => a.got).length;
+      const renderAch = (list, editable = false) => {
+        const total = list.length;
         if (!total) { body.innerHTML = '<div class="lt-empty">У этой игры нет достижений.</div>'; return; }
-        body.innerHTML = `<div class="lt-ach-head">
-            <div class="lt-ach-sum"><strong>${done}</strong> из ${total} получено
-              <div class="lt-usage-bar"><div class="lt-usage-fill" style="width:${Math.round(done / total * 100)}%"></div></div></div>
-            <span class="lt-muted lt-ach-note">Только просмотр — данные из кэша Steam</span>
-          </div>
-          <label class="lt-search">${UI_ICONS.search}<input type="text" id="lt-ach-search" placeholder="Поиск достижений"></label>
-          <div id="lt-ach-list"></div>`;
-        const draw = q => {
-          q = (q || "").toLowerCase();
-          const rows = list.filter(a => !q || a.name.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
-          body.querySelector("#lt-ach-list").innerHTML = rows.length ? rows.map(a => `<div class="lt-ach ${a.got ? "is-got" : ""}">
-              <img class="lt-ach-icon" src="${esc(iconUrl(a.icon))}" alt="" loading="lazy">
-              <div class="lt-ach-main">
-                <div class="lt-ach-name">${esc(a.name)}</div>
-                ${a.desc ? `<div class="lt-ach-desc">${esc(a.desc)}</div>` : ""}
-                <div class="lt-ach-meta">${a.hidden ? '<span class="lt-ach-hidden">Скрытое достижение</span>' : ""}${a.got ? `<span>Получено ${a.time ? esc(new Date(a.time * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })) : ""}</span>` : ""}</div>
-              </div>
-              <span class="lt-switch ${a.got ? "is-on" : ""} is-static" aria-label="${a.got ? "Получено" : "Не получено"}"></span>
-            </div>`).join("") : '<div class="lt-empty">Ни одно достижение не подходит под поиск.</div>';
+        const orig = new Map(list.map(a => [`${a.statId}:${a.bit}`, a.got]));
+        const dirty = () => list.some(a => orig.get(`${a.statId}:${a.bit}`) !== a.got);
+        let q = "";
+        const redraw = () => {
+          const done = list.filter(a => a.got).length;
+          const changed = editable && dirty();
+          body.innerHTML = `<div class="lt-ach-head">
+              <div class="lt-ach-sum"><strong>${done}</strong> из ${total} получено
+                <div class="lt-usage-bar"><div class="lt-usage-fill" style="width:${Math.round(done / total * 100)}%"></div></div></div>
+              ${editable ? `<div class="lt-row-gap">
+                <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-ach-all">Открыть все</button>
+                <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-ach-none">Сбросить все</button>
+                <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-ach-save" ${changed ? "" : "disabled"}>Сохранить</button>
+                ${changed ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-ach-revert">Отмена</button>' : ""}
+              </div>` : '<span class="lt-muted lt-ach-note">Только просмотр — данные из профиля Steam</span>'}
+            </div>
+            <label class="lt-search">${UI_ICONS.search}<input type="text" id="lt-ach-search" placeholder="Поиск достижений" value="${esc(q)}"></label>
+            <div id="lt-ach-list"></div>`;
+          const drawList = () => {
+            const ql = q.toLowerCase();
+            const rows = list.filter(a => !ql || a.name.toLowerCase().includes(ql) || a.desc.toLowerCase().includes(ql));
+            body.querySelector("#lt-ach-list").innerHTML = rows.length ? rows.map(a => `<div class="lt-ach ${a.got ? "is-got" : ""}">
+                <img class="lt-ach-icon" src="${esc(iconUrl(a.icon))}" alt="" loading="lazy">
+                <div class="lt-ach-main">
+                  <div class="lt-ach-name">${esc(a.name)}</div>
+                  ${a.desc ? `<div class="lt-ach-desc">${esc(a.desc)}</div>` : ""}
+                  <div class="lt-ach-meta">${a.hidden ? '<span class="lt-ach-hidden">Скрытое достижение</span>' : ""}${a.got ? `<span>Получено ${a.time ? esc(new Date(a.time * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })) : ""}</span>` : ""}</div>
+                </div>
+                ${editable
+                  ? `<button class="lt-switch ${a.got ? "is-on" : ""}" data-ach-key="${esc(a.statId)}:${a.bit}" aria-label="Переключить"></button>`
+                  : `<span class="lt-switch ${a.got ? "is-on" : ""} is-static" aria-label="${a.got ? "Получено" : "Не получено"}"></span>`}
+              </div>`).join("") : '<div class="lt-empty">Ни одно достижение не подходит под поиск.</div>';
+            if (editable) {
+              body.querySelectorAll("[data-ach-key]").forEach(btn => btn.addEventListener("click", () => {
+                const hit = list.find(x => `${x.statId}:${x.bit}` === btn.dataset.achKey);
+                if (hit) { hit.got = !hit.got; redraw(); }
+              }));
+            }
+          };
+          drawList();
+          const inp = body.querySelector("#lt-ach-search");
+          inp.addEventListener("input", e => { q = e.target.value.trim(); drawList(); });
+          body.querySelector("#lt-ach-all")?.addEventListener("click", () => { list.forEach(a => { a.got = true; }); redraw(); });
+          body.querySelector("#lt-ach-none")?.addEventListener("click", () => { list.forEach(a => { a.got = false; }); redraw(); });
+          body.querySelector("#lt-ach-revert")?.addEventListener("click", () => { list.forEach(a => { a.got = orig.get(`${a.statId}:${a.bit}`); }); redraw(); });
+          body.querySelector("#lt-ach-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+            const edits = list.filter(a => orig.get(`${a.statId}:${a.bit}`) !== a.got)
+              .map(a => ({ stat_id: String(a.statId), bit: a.bit, got: a.got }));
+            if (!edits.length) return;
+            try {
+              const res = await invoke("lt_game_stats_save", { appId, achievements: edits, stats: [] });
+              list.forEach(a => orig.set(`${a.statId}:${a.bit}`, a.got));
+              toast(res === "saved_restart" ? "Достижения сохранены — перезапустите Steam для применения" : "Достижения сохранены", "ok");
+              redraw();
+            } catch (err) { toast(errMsg(err), "error"); }
+          }));
         };
-        draw("");
-        body.querySelector("#lt-ach-search").addEventListener("input", e => draw(e.target.value.trim()));
+        redraw();
       };
 
       const root = data.schema ? Object.values(data.schema)[0] : null;
@@ -1145,12 +1284,13 @@ async function renderTools(el) {
             const got = ((mask >>> n) & 1) === 1;
             const d = a.display || {};
             list.push({
+              statId, bit: n,
               name: loc(d.name) || a.name, desc: loc(d.desc), hidden: String(d.hidden) === "1",
               icon: got ? d.icon : (d.icon_gray || d.icon), got, time: times[bit] || 0,
             });
           }
         }
-        renderAch(list);
+        renderAch(list, true);
         return;
       }
 
@@ -1160,12 +1300,30 @@ async function renderTools(el) {
         const isFloat = type === "FLOAT" || type === "AVGRATE" || type === "2" || type === "3";
         const raw = progress[id]?.data;
         const val = raw == null ? (st.default ?? 0) : (isFloat ? f32(raw) : raw);
-        return { id, name: loc(st.display?.name) || st.name || `Stat ${id}`, api: st.name || "", val: isFloat ? Number(val).toFixed(2) : val, type };
+        return { id, isFloat, name: loc(st.display?.name) || st.name || `Stat ${id}`, api: st.name || "", val: isFloat ? Number(val).toFixed(2) : String(val), type };
       });
-      body.innerHTML = rows.length ? `<p class="lt-muted lt-ach-note">Только просмотр — значения из кэша Steam.</p>
+      if (!rows.length) { body.innerHTML = '<div class="lt-empty">У этой игры нет статистики (кроме достижений).</div>'; return; }
+      body.innerHTML = `<div class="lt-row-gap u-mb8"><span class="lt-muted lt-grow">Изменения пишутся в UserGameStats (создаётся .ltbak).</span>
+          <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-stats-save">Сохранить статистику</button></div>
         <table class="lt-table"><thead><tr><th>Статистика</th><th>API-имя</th><th>Тип</th><th>Значение</th></tr></thead><tbody>
-        ${rows.map(r => `<tr><td>${esc(r.name)}</td><td><code>${esc(r.api)}</code></td><td>${esc(r.type)}</td><td><strong>${esc(r.val)}</strong></td></tr>`).join("")}
-        </tbody></table>` : '<div class="lt-empty">У этой игры нет статистики (кроме достижений).</div>';
+        ${rows.map(r => `<tr><td>${esc(r.name)}</td><td><code>${esc(r.api)}</code></td><td>${esc(r.type)}</td>
+          <td><input type="number" class="lt-input lt-stat-inp" step="${r.isFloat ? "0.01" : "1"}" data-stat-id="${esc(r.id)}" data-stat-float="${r.isFloat ? "1" : "0"}" data-stat-orig="${esc(r.val)}" value="${esc(r.val)}"></td></tr>`).join("")}
+        </tbody></table>`;
+      body.querySelector("#lt-stats-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+        const edits = [];
+        body.querySelectorAll(".lt-stat-inp").forEach(inp => {
+          if (inp.value === inp.dataset.statOrig) return;
+          const v = Number(inp.value);
+          if (!Number.isFinite(v)) return;
+          edits.push({ stat_id: inp.dataset.statId, is_float: inp.dataset.statFloat === "1", value: v });
+        });
+        if (!edits.length) { toast("Нет изменений", "info"); return; }
+        try {
+          const res = await invoke("lt_game_stats_save", { appId, achievements: [], stats: edits });
+          toast(res === "saved_restart" ? "Статистика сохранена — перезапустите Steam" : "Статистика сохранена", "ok");
+          drawRight();
+        } catch (err) { toast(errMsg(err), "error"); }
+      }));
       return;
     }
 
@@ -1203,6 +1361,7 @@ async function renderTools(el) {
       const current = await invoke("lt_get_launch_options", { appId }).catch(() => null);
       const saved = (ltConfig.launch_saved || {})[appId];
       const drift = saved != null && (current ?? "") !== saved;
+      const allOv = await invoke("lt_launch_overrides_check").catch(() => []);
       body.innerHTML = `<div class="lt-panel">
         <div class="lt-panel-title">Параметры запуска</div>
         <p class="lt-muted">${game.installed ? `Игра установлена: ${esc(game.path)}` : "Игра не установлена на диск — Steam предложит её скачать."}</p>
@@ -1211,7 +1370,30 @@ async function renderTools(el) {
         <button class="lt-btn" id="lt-launch-save">Сохранить в Steam</button>
         <button class="lt-btn lt-btn-accent" id="lt-launch-go">▶ Запустить</button></div>
         <p class="lt-muted lt-pt-note">«Сохранить» пишет параметры в свойства игры в Steam (Steam будет перезапущен). «Запустить» применяет их только к одному запуску.</p>
-      </div>`;
+      </div>
+      ${allOv.length ? `<div class="lt-panel u-mt12">
+        <div class="lt-row-gap"><div class="lt-panel-title lt-grow">Все сохранённые параметры запуска (${allOv.length})</div>
+          ${allOv.some(r => r.drifted) ? '<button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-launch-restore-all">Восстановить все сброшенные</button>' : ""}</div>
+        <div class="lt-ov-list">${allOv.map(r => `<div class="lt-row-gap lt-ov-row">
+          <span class="lt-grow"><strong>${esc(gameName(r.app_id))}</strong> <span class="lt-muted">(${r.app_id})</span> · <code>${esc(r.saved)}</code></span>
+          ${r.drifted ? `<span class="lt-warn">сброшено</span><button class="lt-btn lt-btn-sm" data-ov-fix="${r.app_id}">Вернуть</button>` : '<span class="lt-ok">OK</span>'}
+        </div>`).join("")}</div>
+      </div>` : ""}`;
+      body.querySelector("#lt-launch-restore-all")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+        let ok = 0;
+        for (const r of allOv.filter(x => x.drifted)) {
+          try { await invoke("lt_set_launch_options", { appId: r.app_id, value: r.saved }); ok++; } catch { }
+        }
+        driftedLaunch = [];
+        toast(`Восстановлено: ${ok}`, "ok");
+        drawRight();
+      }));
+      body.querySelectorAll("[data-ov-fix]").forEach(b => b.addEventListener("click", () => withBusy(b, async () => {
+        const r = allOv.find(x => x.app_id === Number(b.dataset.ovFix));
+        if (!r) return;
+        try { await invoke("lt_set_launch_options", { appId: r.app_id, value: r.saved }); toast("Восстановлено", "ok"); drawRight(); }
+        catch (err) { toast(errMsg(err), "error"); }
+      })));
       const save = async value => {
         await invoke("lt_set_launch_options", { appId, value });
         const map = { ...(ltConfig.launch_saved || {}) };
@@ -1302,6 +1484,12 @@ async function renderTools(el) {
           <button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-pr-del" ${sel ? "" : "disabled"}>${UI_ICONS.trash} Удалить</button>
         </div>
       </div>
+      <div class="lt-ddm-bar" id="lt-ddm-bar">
+        <span class="lt-muted" id="lt-ddm-sel-info">Выберите депо для прямой скачки (DDM)</span>
+        <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-ddm-dir-btn" title="Папка назначения">${HOME_ICONS.folder} <span id="lt-ddm-dir-lbl">${ddmDestDir ? esc(ddmDestDir) : "Выбрать папку…"}</span></button>
+        <span class="lt-muted" id="lt-ddm-free"></span>
+        <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-ddm-go" disabled>⬇ Скачать выбранные</button>
+      </div>
       <label class="lt-search">${UI_ICONS.search}<input type="text" id="lt-depot-search" placeholder="Поиск депо по названию, ID или типу…" value="${esc(toolsState.depotQ)}"></label>
       <div id="lt-depots"></div>`;
 
@@ -1343,12 +1531,58 @@ async function renderTools(el) {
       if (body.isConnected && body.querySelector("#lt-depots")) drawDepots();
     });
     const typeOf = e => (e.id === (lua.baseAppId || appId) ? "ИГРА" : e.hasKey ? "ДЕПО" : "DLC");
+    const syncDdmBar = () => {
+      const n = [...ddmSelected].filter(id => all.some(e => e.id === id && e.hasKey)).length;
+      const infoEl = body.querySelector("#lt-ddm-sel-info");
+      if (infoEl) infoEl.textContent = n ? `Выбрано депо: ${n}` : "Выберите депо для прямой скачки (DDM)";
+      const goBtn = body.querySelector("#lt-ddm-go");
+      if (goBtn) goBtn.disabled = !n || !ddmDestDir;
+      if (ddmDestDir) {
+        invoke("lt_disk_free_space", { path: ddmDestDir }).then(bytes => {
+          const f = body.querySelector("#lt-ddm-free");
+          if (f && bytes) f.textContent = `Свободно: ${fmtSize(bytes)}`;
+        }).catch(() => {});
+      }
+    };
+    body.querySelector("#lt-ddm-dir-btn")?.addEventListener("click", async () => {
+      const dir = await pickOutputDir().catch(() => null);
+      if (!dir) return;
+      ddmDestDir = dir;
+      const lbl = body.querySelector("#lt-ddm-dir-lbl");
+      if (lbl) lbl.textContent = dir;
+      syncDdmBar();
+    });
+    body.querySelector("#lt-ddm-go")?.addEventListener("click", async () => {
+      const depots = [...ddmSelected].filter(id => all.some(e => e.id === id && e.hasKey));
+      if (!depots.length || !ddmDestDir) return;
+      const ddmInfo = await invoke("lt_depot_downloader_info").catch(() => null);
+      if (!ddmInfo?.installed) {
+        toast("Скачиваю DepotDownloaderMod…", "info");
+        try { await invoke("lt_depot_downloader_install"); } catch (e) { toast(errMsg(e), "error"); return; }
+      }
+      const item = queueAdd(`${gameName(appId)} · DDM (${depots.length} депо)`, appId);
+      item._ddmAppId = appId;
+      item._destPath = ddmDestDir;
+      if (currentPage === "downloads") renderPage("downloads");
+      try { await queueTurn(item); } catch { return; }
+      queueStatus(item, "downloading", 0);
+      toast(`DDM: скачиваю ${depots.length} депо…`, "info");
+      try {
+        await invoke("lt_depot_downloader_start", { appId, depots, destDir: ddmDestDir });
+        queueDone(item, true);
+        toast(`DDM: ${gameName(appId)} скачано`, "ok");
+      } catch (e) {
+        queueDone(item, false, errMsg(e));
+        toast(`DDM: ${errMsg(e)}`, "error");
+      }
+    });
     const drawDepots = () => {
       const q = toolsState.depotQ.toLowerCase();
       const list = q ? all.filter(e => String(e.id).includes(q) || (e.comment || "").toLowerCase().includes(q) || typeOf(e).toLowerCase().includes(q)) : all;
       body.querySelector("#lt-depots").innerHTML = `<div class="lt-dp-group">В lua <span class="lt-muted">(${all.length})</span></div>` + list.map(e => {
         const mf = e.manifestId || e.commentedManifestId;
         return `<div class="lt-dp ${e.disabled ? "is-off" : ""}">
+          ${e.hasKey && !e.disabled ? `<input type="checkbox" class="lt-dp-pick" data-dp-pick="${e.id}" ${ddmSelected.has(e.id) ? "checked" : ""} title="Выбрать для скачивания через DDM">` : ""}
           <button class="lt-switch ${e.disabled ? "" : "is-on"}" data-dp-toggle="${e.id}" ${e.id === lua.baseAppId ? "disabled title=\"Основное приложение\"" : ""} aria-label="Включить/выключить"></button>
           <div class="lt-dp-main">
             <div class="lt-dp-title">${esc(e.comment || `Depot ${e.id}`)} <span class="lt-chip lt-chip-${typeOf(e) === "DLC" ? "dlc" : typeOf(e) === "ИГРА" ? "game" : "depot"}">${typeOf(e)}</span></div>
@@ -1361,6 +1595,12 @@ async function renderTools(el) {
           ${mf && !e.disabled ? `<label class="lt-dp-lock"><input type="checkbox" data-dp-lock="${e.id}" ${e.manifestId ? "checked" : ""}> Закрепить</label>` : ""}
         </div>`;
       }).join("");
+      body.querySelectorAll("[data-dp-pick]").forEach(cb => cb.addEventListener("change", () => {
+        const id = parseInt(cb.dataset.dpPick, 10);
+        if (cb.checked) ddmSelected.add(id); else ddmSelected.delete(id);
+        syncDdmBar();
+      }));
+      syncDdmBar();
       body.querySelectorAll("[data-dp-toggle]").forEach(b => b.addEventListener("click", async () => {
         const id = parseInt(b.dataset.dpToggle, 10);
         const entry = all.find(x => x.id === id);
@@ -1652,9 +1892,22 @@ async function renderFixes(el, force = false) {
     const slice = list.slice(fixState.page * fixState.perPage, (fixState.page + 1) * fixState.perPage);
     const box = el.querySelector("#lt-fixes-list");
     box.innerHTML = slice.length
-      ? `<div class="lt-gc-grid">${slice.map(g => gameCardHtml({ appId: g.appid, name: g.name || `App ${g.appid}`, img: g.header_image, sub: `Фиксов: ${g.fixCount ?? "?"}` }).replace('data-appid=', 'data-fixappid=')).join("")}</div>`
+      ? `<div class="lt-gc-grid">${slice.map(g => gameCardHtml({
+        appId: g.appid, name: g.name || `App ${g.appid}`, img: g.header_image,
+        sub: `Фиксов: ${g.fixCount ?? "?"}`,
+        tags: appliedFixes.has(Number(g.appid)) ? '<span class="lt-gc-tag is-warn">Фикс применён</span>' : "",
+      }).replace('data-appid=', 'data-fixappid=')).join("")}</div>`
       : '<div class="lt-empty">Нет фиксов</div>';
     box.querySelectorAll("[data-fixappid]").forEach(b => b.addEventListener("click", () => openFixDetail(parseInt(b.dataset.fixappid, 10))));
+    ltCacheHasBatch(slice.map(g => g.appid)).then(avail => {
+      for (const id of Object.keys(avail)) {
+        const card = box.querySelector(`[data-fixappid="${id}"] .lt-gc-body`);
+        if (!card || card.querySelector(".lt-cache-pill")) continue;
+        let tags = card.querySelector(".lt-gc-tags");
+        if (!tags) { tags = document.createElement("span"); tags.className = "lt-gc-tags"; card.appendChild(tags); }
+        tags.insertAdjacentHTML("beforeend", '<span class="lt-gc-tag is-ok lt-cache-pill">В кэше</span>');
+      }
+    }).catch(() => {});
     const pg = el.querySelector("#lt-fix-pager");
     pg.innerHTML = pagerHtml(fixState.page, pages, fixState.perPage, undefined, list.length);
     bindPager(pg, p => { fixState.page = p; draw(); el.closest(".lt-main")?.scrollTo?.(0, 0); }, n => { fixState.perPage = n; fixState.page = 0; draw(); });
@@ -2026,6 +2279,11 @@ async function renderDownloads(el) {
     else hist.push({ ...i, times: 1 });
   }
   const cover = appId => appId ? `<img class="lt-dl-cover" data-lt-img="${appId}" src="${esc(steamHeader(appId))}" alt="" loading="lazy">` : '<span class="lt-dl-cover"></span>';
+  const fmtEta = (dl, tot, spd) => {
+    if (!tot || !spd || dl >= tot) return "";
+    const s = Math.ceil((tot - dl) / spd);
+    return s >= 60 ? ` · ~${Math.floor(s / 60)}м ${s % 60}с` : ` · ~${s}с`;
+  };
   el.innerHTML = `<div class="lt-head"><h2 class="lt-page-title">Загрузки</h2>
       ${hist.length ? '<button class="lt-btn lt-btn-ghost" id="lt-dl-clear">' + UI_ICONS.trash + ' Очистить историю</button>' : ""}</div>
     <section class="lt-dl-block"><h3 class="lt-strip-title">Активные</h3>
@@ -2033,8 +2291,11 @@ async function renderDownloads(el) {
         ${cover(i.appId)}
         <div class="lt-dl-main"><div class="lt-dl-title">${esc(i.label)}</div>
           <div class="lt-usage-bar"><div class="lt-usage-fill" style="width:${i.progress}%"></div></div>
-          <div class="lt-dl-sub">${esc(ST[i.status] || i.status)}${i.status === "downloading" && i.progress ? ` · ${i.progress}%` : ""}</div></div>
-        ${i.status === "pending" ? `<div class="lt-dl-actions"><button class="lt-btn lt-btn-sm" data-dl-move="${i.id}:-1" title="Выше">▲</button><button class="lt-btn lt-btn-sm" data-dl-move="${i.id}:1" title="Ниже">▼</button><button class="lt-btn lt-btn-sm" data-dl-cancel="${i.id}">Отмена</button></div>` : ""}
+          <div class="lt-dl-sub">${esc(ST[i.status] || i.status)}${i.sub ? ` · ${esc(i.sub)}` : ""}${i.status === "downloading" && i.progress ? ` · ${i.progress}%` : ""}${i.total ? ` · ${fmtSize(i.downloaded || 0)} / ${fmtSize(i.total)}` : ""}${i.speed ? ` · ${fmtSize(i.speed)}/с${fmtEta(i.downloaded || 0, i.total || 0, i.speed)}` : ""}</div></div>
+        <div class="lt-dl-actions">
+          ${i.status === "pending" ? `<button class="lt-btn lt-btn-sm" data-dl-move="${i.id}:-1" title="Выше">▲</button><button class="lt-btn lt-btn-sm" data-dl-move="${i.id}:1" title="Ниже">▼</button>` : ""}
+          ${i.status === "pending" || i.status === "downloading" ? `<button class="lt-btn lt-btn-sm" data-dl-cancel="${i.id}">Отмена</button>` : ""}
+        </div>
       </div>`).join("") : '<div class="lt-empty lt-empty-sm">Нет активных загрузок</div>'}
     </section>
     <section class="lt-dl-block"><h3 class="lt-strip-title">История</h3>
@@ -2045,12 +2306,17 @@ async function renderDownloads(el) {
           ${i.startTime ? ` · ${esc(new Date(i.startTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" }))}` : ""}</div></div>
         <div class="lt-dl-actions">
           ${i.status !== "done" && retryFns.has(i.id) ? `<button class="lt-btn lt-btn-sm" data-dl-retry="${i.id}">Повторить</button>` : ""}
-          ${i.appId ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-appid="${i.appId}">Открыть</button>` : ""}
+          ${i._destPath ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-dl-reveal="${esc(i._destPath)}" title="Показать в папке">${HOME_ICONS.folder}</button>` : ""}
+          ${i.appId ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-dl-copy="${i.appId}" title="Копировать AppID">ID</button><button class="lt-btn lt-btn-sm lt-btn-ghost" data-appid="${i.appId}">Открыть</button>` : ""}
         </div>
       </div>`).join("") : '<div class="lt-empty lt-empty-sm">Пусто</div>'}
     </section>
     <section class="lt-dl-block"><h3 class="lt-strip-title">Манифесты в depotcache</h3><div id="lt-manifests" class="lt-loading">Загружаю…</div></section>`;
   el.querySelector("#lt-dl-clear")?.addEventListener("click", () => { dlQueue.history = []; saveDlHistory(); renderDownloads(el); });
+  el.querySelectorAll("[data-dl-reveal]").forEach(b => b.addEventListener("click", () => revealInFolder(b.dataset.dlReveal).catch(e => toast(errMsg(e), "error"))));
+  el.querySelectorAll("[data-dl-copy]").forEach(b => b.addEventListener("click", () => {
+    navigator.clipboard.writeText(b.dataset.dlCopy).then(() => toast("AppID скопирован", "ok"), () => {});
+  }));
 
   try {
     const manifests = await invoke("lt_list_manifests");
@@ -2071,7 +2337,9 @@ async function renderSettings(el) {
   el.innerHTML = `<h2 class="lt-page-title">Настройки</h2>
     <div class="lt-section"><h3>Steam</h3>
     <div class="lt-settings-list">
-      <div class="lt-info-row"><strong>Путь:</strong> ${steamInfo?.path ? `<code>${esc(steamInfo.path)}</code>` : '<span class="lt-error">Не найден</span>'}</div>
+      <div class="lt-info-row"><strong>Путь:</strong> ${steamInfo?.path ? `<code>${esc(steamInfo.path)}</code>` : '<span class="lt-error">Не найден</span>'}
+        <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-steam-pick">Указать папку…</button>
+        ${cfg.steam_path_override ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-steam-reset">Авто</button>' : ""}</div>
       <div class="lt-info-row"><strong>stplug-in:</strong> ${steamInfo?.stplugin_dir ? `<code>${esc(steamInfo.stplugin_dir)}</code>` : '—'}</div>
       <div class="lt-info-row"><strong>depotcache:</strong> ${steamInfo?.depotcache_dir ? `<code>${esc(steamInfo.depotcache_dir)}</code>` : '—'}</div>
       <div class="lt-info-row"><strong>Steam запущен:</strong> ${steamInfo?.running ? '<span class="lt-ok">Да</span>' : '<span class="lt-muted">Нет</span>'}</div>
@@ -2088,6 +2356,8 @@ async function renderSettings(el) {
     <div class="lt-section"><h3>Общие</h3>
     <div class="lt-settings-list">
       <label class="lt-info-row"><input type="checkbox" id="lt-cfg-hardfilter" ${cfg.filter_hardware !== false ? 'checked' : ''}> Скрывать железо и софт Steam (Deck, Controller, Frame…) в поиске и подборках</label>
+      <div class="lt-row-gap"><label class="lt-info-row lt-grow"><input type="checkbox" id="lt-cfg-donate" ${cfg.donate_keys ? 'checked' : ''}> Делиться ключами депо из config.vdf с бэкендом манифестов (DonateKeys)</label>
+        <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-donate-now">Отправить сейчас</button></div>
     </div></div>
 
     <div class="lt-section"><h3>Источники</h3>
@@ -2154,9 +2424,34 @@ async function renderSettings(el) {
     try { await invoke("lt_config_set", { key, value: v }); ltConfig[key] = v; toast("Сохранено", "ok"); } catch (err) { toast(errMsg(err), "error"); }
   });
   saveOn("#lt-cfg-hardfilter", "filter_hardware");
+  saveOn("#lt-cfg-donate", "donate_keys");
   saveOn("#lt-src-hubcap", "src_hubcap");
   saveOn("#lt-src-kernelua", "src_kernelua");
   saveOn("#lt-cfg-doh", "use_doh");
+  el.querySelector("#lt-steam-pick")?.addEventListener("click", async () => {
+    const dir = await pickOutputDir().catch(() => null);
+    if (!dir) return;
+    try {
+      steamInfo = await invoke("lt_steam_path_set", { path: dir });
+      ltConfig.steam_path_override = dir;
+      toast("Папка Steam обновлена", "ok");
+      renderSettings(el);
+    } catch (e) { toast(errMsg(e), "error"); }
+  });
+  el.querySelector("#lt-steam-reset")?.addEventListener("click", async () => {
+    try {
+      steamInfo = await invoke("lt_steam_path_set", { path: null });
+      ltConfig.steam_path_override = null;
+      toast("Автоопределение Steam восстановлено", "ok");
+      renderSettings(el);
+    } catch (e) { toast(errMsg(e), "error"); }
+  });
+  el.querySelector("#lt-donate-now")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    try {
+      const n = await invoke("lt_donate_keys");
+      toast(n ? `Отправлено новых ключей: ${n}` : "Новых ключей для отправки нет", "ok");
+    } catch (err) { toast(errMsg(err), "error"); }
+  }));
   invoke("lt_steam_update_blocked").then(blocked => {
     const cb = el.querySelector("#lt-cfg-block-updates");
     if (cb) cb.checked = blocked;
@@ -2552,7 +2847,6 @@ async function doDownload(appId, source, gameName) {
   const key = `${appId}:${source}`;
   if (inflight.has(key)) { toast("Уже скачивается", "info"); return; }
   inflight.add(key);
-  if (!await confirmOverwrite(appId)) { inflight.delete(key); return; }
   const url = ltManifestDownloadUrl(appId, source, gameName);
   const item = queueAdd(`${gameName || appId} (${source})`, appId);
   item._url = url;
@@ -2563,9 +2857,12 @@ async function doDownload(appId, source, gameName) {
   toast("Скачиваю…", "info");
   try {
     const filePath = await cachedDownload(`man:${appId}:${cacheKeyPart(source)}`, url, `${gameName || appId} · ${source}`);
+    item._destPath = filePath;
+    const ov = await confirmOverwriteWithDiff(appId, filePath);
+    if (!ov.ok) { queueDone(item, false, "Отменено"); return; }
     queueStatus(item, "installing", 100);
     toast("Устанавливаю…", "info");
-    const result = await invoke("lt_install_file", { path: filePath, appId, autoUpdate: true });
+    const result = await invoke("lt_install_file", { path: filePath, appId, autoUpdate: true, keepPins: ov.keepPins });
     const parts = [];
     if (result.lua_installed) parts.push("lua");
     if (result.manifest_count) parts.push(`${result.manifest_count} манифестов`);
@@ -2584,7 +2881,7 @@ async function doDownload(appId, source, gameName) {
 async function ensureManifests(appId) {
   try {
     await ltEnsureFresh().catch(() => {});
-    const r = await invoke("lt_fetch_missing_manifests", { appId, token: ltSession()?.access_token || "" });
+    const r = await invoke("lt_fetch_missing_manifests", { appId, token: ltSession()?.access_token || "", cacheHeaders: clientHeaders() });
     if (r.fetched) toast(`Догружено манифестов: ${r.fetched}`, "ok");
     if (r.failed.length) toast(`Манифесты не найдены: ${r.failed.join(", ")}`, "warn");
   } catch { }
@@ -2613,7 +2910,6 @@ async function doAltDownload(appId, alt, gameName) {
   const key = `${appId}:${alt}`;
   if (inflight.has(key)) { toast("Уже скачивается", "info"); return; }
   inflight.add(key);
-  if (!await confirmOverwrite(appId)) { inflight.delete(key); return; }
   const item = queueAdd(`${gameName || appId} (${alt})`, appId);
   retryFns.set(item.id, () => doAltDownload(appId, alt, gameName));
   if (currentPage === "downloads") renderPage("downloads");
@@ -2631,8 +2927,11 @@ async function doAltDownload(appId, alt, gameName) {
       else throw new Error("Неизвестный источник");
       invoke("lt_cache_put", { key: `man:${appId}:${alt}`, label: `${gameName || appId} · ${alt === "hubcap" ? "Hubcap" : "KerneLua"}`, path: zipPath, headers: clientHeaders() }).catch(() => {});
     }
+    item._destPath = zipPath;
+    const ov = await confirmOverwriteWithDiff(appId, zipPath);
+    if (!ov.ok) { queueDone(item, false, "Отменено"); return; }
     queueStatus(item, "installing", 100);
-    const result = await invoke("lt_install_file", { path: zipPath, appId, autoUpdate: true });
+    const result = await invoke("lt_install_file", { path: zipPath, appId, autoUpdate: true, keepPins: ov.keepPins });
     queueDone(item, true);
     toast(`Установлено${result.manifest_count ? `: ${result.manifest_count} манифестов` : ""}`, "ok");
     installedList = await invoke("lt_list_installed");

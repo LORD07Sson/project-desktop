@@ -129,11 +129,20 @@ export function parseLua(text, appIdFromName) {
 }
 
 export function diffLua(oldLua, newLua) {
-  const oldIds = new Set(oldLua?.entries.map(e => e.id) ?? []);
+  const oldById = new Map((oldLua?.entries ?? []).map(e => [e.id, e]));
   const newIds = new Set(newLua.entries.map(e => e.id));
+  const changed = [];
+  for (const e of newLua.entries) {
+    const prev = oldById.get(e.id);
+    if (!prev) continue;
+    const oldMf = prev.manifestId || prev.commentedManifestId || "";
+    const newMf = e.manifestId || e.commentedManifestId || "";
+    if (oldMf !== newMf) changed.push({ id: e.id, comment: e.comment || prev.comment, oldMf, newMf });
+  }
   return {
-    added: newLua.entries.filter(e => !oldIds.has(e.id)),
-    removed: oldLua?.entries.filter(e => !newIds.has(e.id)) ?? [],
+    added: newLua.entries.filter(e => !oldById.has(e.id)),
+    removed: (oldLua?.entries ?? []).filter(e => !newIds.has(e.id)),
+    changed,
   };
 }
 

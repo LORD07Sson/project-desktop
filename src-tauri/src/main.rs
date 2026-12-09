@@ -1974,6 +1974,16 @@ fn main() {
             luatools::lt_load_profile,
             luatools::lt_delete_profile,
             luatools::lt_merge_profile,
+            luatools::lt_steam_path_set,
+            luatools::lt_download_cancel,
+            luatools::lt_read_lua_file,
+            luatools::lt_applied_fixes_list,
+            luatools::lt_game_stats_save,
+            luatools::lt_disk_free_space,
+            luatools::lt_depot_downloader_start,
+            luatools::lt_depot_downloader_cancel,
+            luatools::lt_donate_keys,
+            luatools::lt_launch_overrides_check,
         ])
         .setup(|app| {
             log::info!("Project Desktop {} запускается", app.package_info().version);

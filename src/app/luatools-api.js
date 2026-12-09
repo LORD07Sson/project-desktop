@@ -8,6 +8,7 @@ const DEFAULTS = {
 };
 
 import { invoke } from "./tauri.js";
+import { apiGet, apiPost } from "./api.js";
 
 async function ltFetch(url, { method = "GET", headers = {}, body } = {}) {
   const r = await invoke("lt_http", { method, url, headers, body: body ?? null });
@@ -173,8 +174,10 @@ export async function ltCheckSources(appId) {
     const res = await ltFetch(`${cfg("manifest_backend_url")}/check_apis?appid=${appId}`, {
       headers: { "User-Agent": cfg("manifest_backend_ua") },
     });
-    if (!res.ok) return {};
-    return await res.json();
+    if (res.ok) return await res.json();
+  } catch { }
+  try {
+    return await apiGet(`/lua-cache/meta?kind=check_apis&appid=${encodeURIComponent(appId)}`) || {};
   } catch { return {}; }
 }
 
@@ -244,39 +247,71 @@ export async function ltDlcInfo(appId, baseAppId) {
 }
 
 
+export async function ltSupporterStatus() {
+  if (!ltIsLoggedIn()) return null;
+  try {
+    const res = await ltApi("GET", "/api/me/supporter-status");
+    return await res.json();
+  } catch { return null; }
+}
+
+export async function ltCacheHasBatch(appIds) {
+  const ids = [...new Set((appIds || []).map(Number).filter(n => Number.isFinite(n) && n > 0))].slice(0, 200);
+  if (!ids.length) return {};
+  try {
+    const res = await apiPost("/lua-cache/has-batch", { appids: ids });
+    return res?.available || {};
+  } catch { return {}; }
+}
+
 export async function ltDenuvoListings() {
   try {
     const res = await ltFetch(`${cfg("api_base")}/api/denuvo/listings`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return Array.isArray(data) ? data : (data?.games || []);
+    if (res.ok) {
+      const data = await res.json();
+      return Array.isArray(data) ? data : (data?.games || []);
+    }
+  } catch { }
+  try {
+    const data = await apiGet("/lua-cache/meta?kind=denuvo_listings");
+    return Array.isArray(data) ? data : (data?.games || null);
   } catch { return null; }
 }
 
 export async function ltDenuvoFixes(appId) {
+  let data = null;
   try {
     const res = await ltFetch(`${cfg("api_base")}/api/denuvo/fixes?appid=${encodeURIComponent(appId)}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    const list = Array.isArray(data) ? data : (data?.fixes || []);
-    return list.map(f => ({
-      ...f,
-      has_manifest: f.has_manifest ?? f.hasManifest,
-      has_fix: f.has_fix ?? f.hasFix,
-      manifest_filename: f.manifest_filename ?? f.manifestFilename,
-      fix_filename: f.fix_filename ?? f.fixFilename,
-      created_at: f.created_at ?? f.createdAt,
-    }));
-  } catch { return null; }
+    if (res.ok) data = await res.json();
+  } catch { }
+  if (!data) {
+    try { data = await apiGet(`/lua-cache/meta?kind=denuvo_fixes&appid=${encodeURIComponent(appId)}`); } catch { }
+  }
+  if (!data) return null;
+  const list = Array.isArray(data) ? data : (data?.fixes || []);
+  return list.map(f => ({
+    ...f,
+    has_manifest: f.has_manifest ?? f.hasManifest,
+    has_fix: f.has_fix ?? f.hasFix,
+    manifest_filename: f.manifest_filename ?? f.manifestFilename,
+    fix_filename: f.fix_filename ?? f.fixFilename,
+    created_at: f.created_at ?? f.createdAt,
+  }));
 }
 
 const _depotInfoCache = new Map();
 export async function ltDepotInfo(appId) {
   if (_depotInfoCache.has(appId)) return _depotInfoCache.get(appId);
   const p = (async () => {
-    const res = await ltFetch(`https://api.steamcmd.net/v1/info/${encodeURIComponent(appId)}`);
-    if (!res.ok) return null;
-    const app = (await res.json())?.data?.[appId];
+    let raw = null;
+    try {
+      const res = await ltFetch(`https://api.steamcmd.net/v1/info/${encodeURIComponent(appId)}`);
+      if (res.ok) raw = await res.json();
+    } catch { }
+    if (!raw) {
+      try { raw = await apiGet(`/lua-cache/meta?kind=depot_info&appid=${encodeURIComponent(appId)}`); } catch { }
+    }
+    const app = raw?.data?.[appId];
     if (!app) return null;
     const depots = {};
     for (const [id, d] of Object.entries(app.depots || {})) {

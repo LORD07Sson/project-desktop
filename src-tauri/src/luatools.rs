@@ -5,21 +5,26 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
+static STEAM_PATH_CACHE: std::sync::Mutex<Option<(std::time::Instant, Option<String>)>> = std::sync::Mutex::new(None);
+
 fn steam_path_from_registry() -> Option<String> {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    static CACHE: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
-    if let Ok(g) = CACHE.lock() {
+    if let Ok(g) = STEAM_PATH_CACHE.lock() {
         if let Some((at, v)) = g.as_ref() {
-            if at.elapsed() < Duration::from_secs(30) { return v.clone(); }
+            if at.elapsed() < std::time::Duration::from_secs(30) { return v.clone(); }
         }
     }
     let v = steam_path_from_registry_uncached();
-    if let Ok(mut g) = CACHE.lock() { *g = Some((Instant::now(), v.clone())); }
+    if let Ok(mut g) = STEAM_PATH_CACHE.lock() { *g = Some((std::time::Instant::now(), v.clone())); }
     v
 }
 
 fn steam_path_from_registry_uncached() -> Option<String> {
+    if let Some(ov) = lt_config_get()["steam_path_override"].as_str() {
+        let normalized = ov.trim().replace('/', "\\");
+        if !normalized.is_empty() && PathBuf::from(&normalized).join("steam.exe").exists() {
+            return Some(normalized);
+        }
+    }
     #[cfg(windows)]
     {
         use windows::Win32::System::Registry::*;
@@ -86,6 +91,22 @@ fn is_small_hijack_dll(p: &Path) -> bool {
 
 fn depotcache_dir(steam: &str) -> PathBuf {
     PathBuf::from(steam).join("depotcache")
+}
+
+#[tauri::command]
+pub fn lt_steam_path_set(path: Option<String>) -> Result<SteamInfo, String> {
+    let val = match path.map(|s| s.trim().replace('/', "\\")).filter(|s| !s.is_empty()) {
+        Some(p) => {
+            if !PathBuf::from(&p).join("steam.exe").exists() {
+                return Err("В выбранной папке не найден steam.exe".into());
+            }
+            serde_json::Value::String(p)
+        }
+        None => serde_json::Value::Null,
+    };
+    lt_config_set("steam_path_override".into(), val)?;
+    if let Ok(mut g) = STEAM_PATH_CACHE.lock() { *g = None; }
+    Ok(lt_steam_info())
 }
 
 #[tauri::command]
@@ -173,8 +194,9 @@ pub struct InstallResult {
 }
 
 #[tauri::command]
-pub fn lt_install_file(path: String, app_id: u64, auto_update: bool) -> Result<InstallResult, String> {
+pub fn lt_install_file(path: String, app_id: u64, auto_update: bool, keep_pins: Option<bool>) -> Result<InstallResult, String> {
     let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let keep = keep_pins.unwrap_or(false);
     let ext = Path::new(&path)
         .extension()
         .and_then(|e| e.to_str())
@@ -183,10 +205,10 @@ pub fn lt_install_file(path: String, app_id: u64, auto_update: bool) -> Result<I
     match ext.as_str() {
         "lua" => {
             let id = if app_id != 0 { app_id } else { app_id_from_name(&path).ok_or("Не удалось определить AppID: назовите файл <AppID>.lua")? };
-            install_lua(&steam, &path, id, auto_update)
+            install_lua(&steam, &path, id, auto_update, keep)
         }
         "manifest" => install_manifest(&steam, &path),
-        "zip" => install_zip(&steam, &path, app_id, auto_update),
+        "zip" => install_zip(&steam, &path, app_id, auto_update, keep),
         _ => Err(format!("Неизвестный тип файла: .{ext}")),
     }
 }
@@ -222,13 +244,53 @@ fn comment_out_manifest_pins(lua: &str) -> String {
         .join("\n")
 }
 
-fn install_lua(steam: &str, src: &str, app_id: u64, auto_update: bool) -> Result<InstallResult, String> {
+fn apply_kept_pins(new_lua: &str, old_lua: &str) -> String {
+    let mut old_pins: std::collections::HashMap<u64, String> = std::collections::HashMap::new();
+    for line in old_lua.lines() {
+        let t = line.trim_start();
+        if t.starts_with("--") { continue; }
+        let low = t.to_lowercase();
+        let Some(pos) = low.find("setmanifestid(") else { continue };
+        let args = &t[pos + "setmanifestid(".len()..];
+        if let Some(depot) = args.split(',').next().and_then(|d| d.trim().parse::<u64>().ok()) {
+            old_pins.insert(depot, t.to_string());
+        }
+    }
+    if old_pins.is_empty() { return new_lua.to_string(); }
+    let mut seen = std::collections::HashSet::new();
+    let mut lines: Vec<String> = new_lua.lines().map(|line| {
+        let t = line.trim_start().trim_start_matches('-').trim_start();
+        let low = t.to_lowercase();
+        if let Some(pos) = low.find("setmanifestid(") {
+            let args = &t[pos + "setmanifestid(".len()..];
+            if let Some(depot) = args.split(',').next().and_then(|d| d.trim().parse::<u64>().ok()) {
+                if let Some(kept) = old_pins.get(&depot) {
+                    seen.insert(depot);
+                    return kept.clone();
+                }
+            }
+        }
+        line.to_string()
+    }).collect();
+    for (depot, kept) in old_pins {
+        if !seen.contains(&depot) {
+            lines.push(kept);
+        }
+    }
+    lines.join("\n")
+}
+
+fn install_lua(steam: &str, src: &str, app_id: u64, auto_update: bool, keep_pins: bool) -> Result<InstallResult, String> {
     let dir = stplugin_dir(steam);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dest = dir.join(format!("{app_id}.lua"));
+    let old_content = if keep_pins { std::fs::read_to_string(&dest).ok() } else { None };
     vault_capture(steam, app_id, "auto");
     let content = std::fs::read_to_string(src).map_err(|e| e.to_string())?;
-    let final_content = if auto_update { comment_out_manifest_pins(&content) } else { content };
+    let mut final_content = if auto_update { comment_out_manifest_pins(&content) } else { content };
+    if let Some(old) = old_content {
+        final_content = apply_kept_pins(&final_content, &old);
+    }
     std::fs::write(&dest, &final_content).map_err(|e| e.to_string())?;
     stamp_now(&dest);
     Ok(InstallResult { lua_installed: true, manifest_count: 0, failed: vec![] })
@@ -246,7 +308,7 @@ fn install_manifest(steam: &str, src: &str) -> Result<InstallResult, String> {
     Ok(InstallResult { lua_installed: false, manifest_count: 1, failed: vec![] })
 }
 
-fn install_zip(steam: &str, zip_path: &str, app_id: u64, auto_update: bool) -> Result<InstallResult, String> {
+fn install_zip(steam: &str, zip_path: &str, app_id: u64, auto_update: bool, keep_pins: bool) -> Result<InstallResult, String> {
     let file = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
 
@@ -273,7 +335,7 @@ fn install_zip(steam: &str, zip_path: &str, app_id: u64, auto_update: bool) -> R
             let tmp = std::env::temp_dir().join(format!("lt_{}.lua", lua_id));
             match extract_entry(&mut entry, &tmp) {
                 Ok(()) => {
-                    match install_lua(steam, &tmp.to_string_lossy(), lua_id, auto_update) {
+                    match install_lua(steam, &tmp.to_string_lossy(), lua_id, auto_update, keep_pins) {
                         Ok(_) => lua_installed = true,
                         Err(_) => failed.push(name),
                     }
@@ -1737,6 +1799,18 @@ struct ApiError {
     error: Option<String>,
 }
 
+static DL_CANCELS: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+pub fn lt_download_cancel(url: String) -> bool {
+    let guard = DL_CANCELS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(flag) = guard.as_ref().and_then(|m| m.get(&url)) {
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        return true;
+    }
+    false
+}
+
 #[tauri::command]
 pub async fn lt_download(
     app: tauri::AppHandle,
@@ -1744,13 +1818,32 @@ pub async fn lt_download(
     token: String,
     dest_dir: String,
 ) -> Result<String, String> {
+    let cancel_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let mut guard = DL_CANCELS.lock().unwrap_or_else(|e| e.into_inner());
+        guard.get_or_insert_with(std::collections::HashMap::new).insert(url.clone(), cancel_flag.clone());
+    }
+    let res = lt_download_inner(&app, &url, &token, &dest_dir, &cancel_flag).await;
+    if let Ok(mut guard) = DL_CANCELS.lock() {
+        if let Some(m) = guard.as_mut() { m.remove(&url); }
+    }
+    res
+}
+
+async fn lt_download_inner(
+    app: &tauri::AppHandle,
+    url: &str,
+    token: &str,
+    dest_dir: &str,
+    cancel_flag: &std::sync::atomic::AtomicBool,
+) -> Result<String, String> {
     let client = lt_client_builder()
         .timeout(std::time::Duration::from_secs(300))
         .build()
         .map_err(|e| e.to_string())?;
 
     let resp = client
-        .get(&url)
+        .get(url)
         .header("Authorization", format!("Bearer {token}"))
         .send()
         .await
@@ -1777,20 +1870,28 @@ pub async fn lt_download(
         });
 
     let total = resp.content_length().unwrap_or(0);
-    let dest = PathBuf::from(&dest_dir).join(&filename);
-    std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+    let dest = PathBuf::from(dest_dir).join(&filename);
+    std::fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
 
     let mut file = std::fs::File::create(&dest).map_err(|e| e.to_string())?;
     let mut downloaded: u64 = 0;
+    let started = std::time::Instant::now();
     let mut stream = resp.bytes_stream();
     use futures_util::StreamExt;
     while let Some(chunk) = stream.next().await {
+        if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            drop(file);
+            let _ = std::fs::remove_file(&dest);
+            return Err("Отменено".into());
+        }
         let chunk = chunk.map_err(|e| e.to_string())?;
         std::io::Write::write_all(&mut file, &chunk).map_err(|e| e.to_string())?;
         downloaded += chunk.len() as u64;
         let pct = if total > 0 { (downloaded * 100 / total).min(100) } else { 0 };
+        let secs = started.elapsed().as_secs_f64().max(0.05);
+        let speed = (downloaded as f64 / secs) as u64;
         let _ = app.emit("lt-download-progress", serde_json::json!({
-            "url": &url, "downloaded": downloaded, "total": total, "percent": pct
+            "url": url, "downloaded": downloaded, "total": total, "percent": pct, "speed": speed
         }));
     }
 
@@ -2051,7 +2152,7 @@ pub async fn lt_depot_downloader_run(app_id: u64, depot_id: u64) -> Result<Strin
     Ok(stdout)
 }
 
-const GH_MIRRORS: &[&str] = &["https://ghfast.top/", "https://ghproxy.net/", "https://gh.ddlc.top/"];
+const GH_MIRRORS: &[&str] = &["https://lua.tools/api/gh/", "https://ghfast.top/", "https://ghproxy.net/", "https://gh.ddlc.top/"];
 
 async fn gh_download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
     let is_gh = reqwest::Url::parse(url).ok()
@@ -2095,7 +2196,11 @@ fn manifest_pins(lua: &str) -> Vec<(u64, String)> {
 pub struct ManifestFetchResult { pub fetched: u32, pub present: u32, pub failed: Vec<String> }
 
 #[tauri::command]
-pub async fn lt_fetch_missing_manifests(app_id: u64, token: String) -> Result<ManifestFetchResult, String> {
+pub async fn lt_fetch_missing_manifests(
+    app_id: u64,
+    token: String,
+    cache_headers: Option<std::collections::HashMap<String, String>>,
+) -> Result<ManifestFetchResult, String> {
     let steam = steam_path_from_registry().ok_or("Steam не найден")?;
     let lua = std::fs::read_to_string(stplugin_dir(&steam).join(format!("{app_id}.lua"))).map_err(|_| "Lua не установлен".to_string())?;
     let dir = depotcache_dir(&steam);
@@ -2106,14 +2211,37 @@ pub async fn lt_fetch_missing_manifests(app_id: u64, token: String) -> Result<Ma
     for (depot, gid) in manifest_pins(&lua) {
         let dest = dir.join(format!("{depot}_{gid}.manifest"));
         if dest.exists() { res.present += 1; continue; }
+        let cache_key = format!("depot:{depot}:{gid}");
+        if let Some(ref hdrs) = cache_headers {
+            if let Ok(Some(hit_path)) = lt_cache_get(cache_key.clone(), hdrs.clone(), dir.to_string_lossy().into_owned()).await {
+                let hp = PathBuf::from(&hit_path);
+                if hp != dest {
+                    let _ = std::fs::rename(&hp, &dest);
+                }
+                if dest.exists() {
+                    res.fetched += 1;
+                    continue;
+                }
+            }
+        }
         let mut req = client.get(format!("{base}/api/givemethemanifestpunk/{depot}/{gid}")).header("User-Agent", "project-desktop");
         if !token.is_empty() { req = req.bearer_auth(&token); }
         match req.send().await {
             Ok(r) if r.status().is_success() => match r.bytes().await {
                 Ok(b) if !b.is_empty() && !b.starts_with(b"<") && !b.starts_with(b"{") => {
                     let tmp = dest.with_extension("part");
-                    if std::fs::write(&tmp, &b).and_then(|_| std::fs::rename(&tmp, &dest)).is_ok() { res.fetched += 1; }
-                    else { res.failed.push(format!("{depot}: запись не удалась")); }
+                    if std::fs::write(&tmp, &b).and_then(|_| std::fs::rename(&tmp, &dest)).is_ok() {
+                        res.fetched += 1;
+                        if let Some(ref hdrs) = cache_headers {
+                            let ck = cache_key.clone();
+                            let dp = dest.to_string_lossy().into_owned();
+                            let h = hdrs.clone();
+                            let lbl = format!("App {app_id} · Depot {depot}");
+                            tauri::async_runtime::spawn(async move {
+                                let _ = lt_cache_put(ck, lbl, dp, h).await;
+                            });
+                        }
+                    } else { res.failed.push(format!("{depot}: запись не удалась")); }
                 }
                 _ => res.failed.push(format!("{depot}: пустой ответ")),
             },
@@ -4081,4 +4209,431 @@ pub fn lt_merge_profile(name: String) -> Result<u32, String> {
         }
     }
     Ok(count)
+}
+
+#[tauri::command]
+pub fn lt_read_lua_file(path: String) -> Result<String, String> {
+    let p = Path::new(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if ext == "lua" {
+        return std::fs::read_to_string(p).map_err(|e| e.to_string());
+    }
+    if ext == "zip" {
+        let file = std::fs::File::open(p).map_err(|e| e.to_string())?;
+        let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+        for i in 0..archive.len() {
+            if let Ok(mut entry) = archive.by_index(i) {
+                if entry.name().to_lowercase().ends_with(".lua") {
+                    let mut buf = String::new();
+                    entry.read_to_string(&mut buf).map_err(|e| e.to_string())?;
+                    return Ok(buf);
+                }
+            }
+        }
+        return Err("В архиве нет .lua файла".into());
+    }
+    Err("Ожидается .lua или .zip".into())
+}
+
+#[tauri::command]
+pub fn lt_applied_fixes_list() -> Vec<u64> {
+    let Some(steam) = steam_path_from_registry() else { return vec![] };
+    let dummy = fix_backup_dir(&steam, 0);
+    let Some(parent) = dummy.parent() else { return vec![] };
+    let Ok(rd) = std::fs::read_dir(parent) else { return vec![] };
+    let mut out = Vec::new();
+    for entry in rd.flatten() {
+        if let Ok(id) = entry.file_name().to_string_lossy().parse::<u64>() {
+            if entry.path().join("_manifest.txt").exists() {
+                out.push(id);
+            }
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+#[derive(Deserialize)]
+pub struct AchEdit {
+    pub stat_id: String,
+    pub bit: u32,
+    pub got: bool,
+}
+
+#[derive(Deserialize)]
+pub struct StatEdit {
+    pub stat_id: String,
+    pub is_float: bool,
+    pub value: f64,
+}
+
+fn kv_write_cstr(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(s.as_bytes());
+    out.push(0);
+}
+
+fn kv_write_obj(out: &mut Vec<u8>, map: &serde_json::Map<String, serde_json::Value>) {
+    for (k, v) in map {
+        match v {
+            serde_json::Value::Object(sub) => {
+                out.push(0);
+                kv_write_cstr(out, k);
+                kv_write_obj(out, sub);
+                out.push(8);
+            }
+            serde_json::Value::String(s) => {
+                out.push(1);
+                kv_write_cstr(out, k);
+                kv_write_cstr(out, s);
+            }
+            serde_json::Value::Number(n) => {
+                if let Some(i) = n.as_i64() {
+                    if i >= i32::MIN as i64 && i <= i32::MAX as i64 {
+                        out.push(2);
+                        kv_write_cstr(out, k);
+                        out.extend_from_slice(&(i as i32).to_le_bytes());
+                    } else if i >= 0 {
+                        out.push(7);
+                        kv_write_cstr(out, k);
+                        out.extend_from_slice(&(i as u64).to_le_bytes());
+                    } else {
+                        out.push(10);
+                        kv_write_cstr(out, k);
+                        out.extend_from_slice(&i.to_le_bytes());
+                    }
+                } else if let Some(u) = n.as_u64() {
+                    if u <= u32::MAX as u64 {
+                        out.push(2);
+                        kv_write_cstr(out, k);
+                        out.extend_from_slice(&(u as i32).to_le_bytes());
+                    } else {
+                        out.push(7);
+                        kv_write_cstr(out, k);
+                        out.extend_from_slice(&u.to_le_bytes());
+                    }
+                } else if let Some(f) = n.as_f64() {
+                    out.push(3);
+                    kv_write_cstr(out, k);
+                    out.extend_from_slice(&(f as f32).to_le_bytes());
+                }
+            }
+            serde_json::Value::Bool(b) => {
+                out.push(2);
+                kv_write_cstr(out, k);
+                out.extend_from_slice(&(if *b { 1i32 } else { 0i32 }).to_le_bytes());
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tauri::command]
+pub fn lt_game_stats_save(app_id: u64, achievements: Vec<AchEdit>, stats: Vec<StatEdit>) -> Result<String, String> {
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let (account, _) = steam_user_dir(&steam).ok_or("Профиль Steam не найден")?;
+    let dir = PathBuf::from(&steam).join("appcache").join("stats");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("UserGameStats_{account}_{app_id}.bin"));
+    let mut root = kv_read_file(&path).unwrap_or_else(|| serde_json::json!({ "UserGameStats": { "Version": 1, "cache": {} } }));
+    let root_obj = root.as_object_mut().ok_or("Некорректный формат UserGameStats")?;
+    let container_key = if root_obj.contains_key("UserGameStats") {
+        "UserGameStats".to_string()
+    } else if root_obj.contains_key("cache") {
+        String::new()
+    } else {
+        root_obj.keys().next().cloned().unwrap_or_else(|| "UserGameStats".to_string())
+    };
+    let target = if container_key.is_empty() {
+        root_obj
+    } else {
+        root_obj.entry(container_key).or_insert_with(|| serde_json::json!({ "Version": 1, "cache": {} }))
+            .as_object_mut().ok_or("Некорректная секция UserGameStats")?
+    };
+    let cache = target.entry("cache").or_insert_with(|| serde_json::json!({}))
+        .as_object_mut().ok_or("Некорректная секция cache")?;
+    let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    for a in achievements {
+        if a.bit >= 32 { continue; }
+        let entry = cache.entry(a.stat_id).or_insert_with(|| serde_json::json!({ "data": 0 }))
+            .as_object_mut().ok_or("Некорректная запись достижения")?;
+        let cur = entry.get("data").and_then(|v| v.as_i64()).unwrap_or(0) as u32;
+        let bit_mask = 1u32 << a.bit;
+        let next = if a.got { cur | bit_mask } else { cur & !bit_mask };
+        entry.insert("data".into(), serde_json::json!(next as i32));
+        let times = entry.entry("AchievementTimes").or_insert_with(|| serde_json::json!({}))
+            .as_object_mut();
+        if let Some(tm) = times {
+            let bk = a.bit.to_string();
+            if a.got {
+                tm.entry(bk).or_insert_with(|| serde_json::json!(now_ts as i32));
+            } else {
+                tm.remove(&bk);
+            }
+        }
+    }
+    for s in stats {
+        let entry = cache.entry(s.stat_id).or_insert_with(|| serde_json::json!({ "data": 0 }))
+            .as_object_mut().ok_or("Некорректная запись статистики")?;
+        let raw_i32 = if s.is_float {
+            (s.value as f32).to_bits() as i32
+        } else {
+            s.value.round() as i32
+        };
+        entry.insert("data".into(), serde_json::json!(raw_i32));
+    }
+    let mut bytes = Vec::new();
+    if let Some(m) = root.as_object() {
+        kv_write_obj(&mut bytes, m);
+    }
+    bytes.push(8);
+    if path.exists() {
+        let bak = dir.join(format!("UserGameStats_{account}_{app_id}.bin.ltbak"));
+        if !bak.exists() { let _ = std::fs::copy(&path, &bak); }
+    }
+    let tmp = dir.join(format!("UserGameStats_{account}_{app_id}.bin.tmp"));
+    std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    Ok(if is_steam_running() { "saved_restart".into() } else { "saved".into() })
+}
+
+#[tauri::command]
+pub fn lt_disk_free_space(path: String) -> Result<u64, String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let mut cur = PathBuf::from(&path);
+        while !cur.exists() {
+            if !cur.pop() { break; }
+        }
+        let target = if cur.exists() { cur } else { PathBuf::from("C:\\") };
+        let wide: Vec<u16> = target.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+        let mut avail: u64 = 0;
+        unsafe {
+            GetDiskFreeSpaceExW(windows::core::PCWSTR(wide.as_ptr()), Some(&mut avail), None, None)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(avail)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Ok(0)
+    }
+}
+
+static DDM_PIDS: std::sync::Mutex<Option<std::collections::HashMap<u64, u32>>> = std::sync::Mutex::new(None);
+static DDM_CANCELS: std::sync::Mutex<Option<std::collections::HashSet<u64>>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+pub fn lt_depot_downloader_cancel(app_id: u64) -> bool {
+    if let Ok(mut c) = DDM_CANCELS.lock() {
+        c.get_or_insert_with(std::collections::HashSet::new).insert(app_id);
+    }
+    let pid = DDM_PIDS.lock().ok().and_then(|mut g| g.as_mut().and_then(|m| m.remove(&app_id)));
+    if let Some(pid) = pid {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(0x0800_0000)
+                .output();
+        }
+        return true;
+    }
+    false
+}
+
+fn parse_ddm_percent(line: &str) -> Option<u64> {
+    let idx = line.find('%')?;
+    let before = line[..idx].trim();
+    let token = before.rsplit(|c: char| !c.is_ascii_digit() && c != '.').next()?;
+    let v: f64 = token.parse().ok()?;
+    Some(v.clamp(0.0, 100.0).round() as u64)
+}
+
+#[tauri::command]
+pub async fn lt_depot_downloader_start(
+    app: tauri::AppHandle,
+    app_id: u64,
+    depots: Vec<u64>,
+    dest_dir: String,
+) -> Result<String, String> {
+    let exe = ddm_dir().join("DepotDownloaderMod.exe");
+    if !exe.exists() { return Err("DepotDownloaderMod не установлен".into()); }
+    if depots.is_empty() { return Err("Не выбраны депо".into()); }
+    std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+    if let Ok(mut c) = DDM_CANCELS.lock() {
+        if let Some(s) = c.as_mut() { s.remove(&app_id); }
+    }
+    let steam = steam_path_from_registry();
+    let total = depots.len();
+    let mut log_all = String::new();
+    for (idx, depot_id) in depots.into_iter().enumerate() {
+        let cancelled = DDM_CANCELS.lock().ok().and_then(|g| g.as_ref().map(|s| s.contains(&app_id))).unwrap_or(false);
+        if cancelled { return Err("Отменено".into()); }
+        let mut args = vec![
+            "-app".to_string(), app_id.to_string(),
+            "-depot".to_string(), depot_id.to_string(),
+            "-dir".to_string(), dest_dir.clone(),
+        ];
+        if let Some(ref st) = steam {
+            if let Ok(lua) = std::fs::read_to_string(stplugin_dir(st).join(format!("{app_id}.lua"))) {
+                if let Some(key) = depot_key_from_lua(&lua, depot_id) {
+                    let keys = ddm_dir().join(format!("keys_{depot_id}.txt"));
+                    if std::fs::write(&keys, format!("{depot_id};{key}\n")).is_ok() {
+                        args.push("-depotkeys".into());
+                        args.push(keys.to_string_lossy().into_owned());
+                    }
+                }
+            }
+            if let Ok(rd) = std::fs::read_dir(depotcache_dir(st)) {
+                let prefix = format!("{depot_id}_");
+                let newest = rd.flatten()
+                    .filter(|e| {
+                        let n = e.file_name().to_string_lossy().into_owned();
+                        n.starts_with(&prefix) && n.ends_with(".manifest")
+                    })
+                    .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok());
+                if let Some(m) = newest {
+                    let name = m.file_name().to_string_lossy().into_owned();
+                    if let Some(mid) = name.trim_end_matches(".manifest").split('_').nth(1) {
+                        args.push("-manifest".into());
+                        args.push(mid.to_string());
+                        args.push("-manifestfile".into());
+                        args.push(m.path().to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+        let exe_c = exe.clone();
+        let app_c = app.clone();
+        let res = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+            use std::io::BufRead;
+            let mut cmd = std::process::Command::new(&exe_c);
+            cmd.args(&args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+            let pid = child.id();
+            if let Ok(mut g) = DDM_PIDS.lock() {
+                g.get_or_insert_with(std::collections::HashMap::new).insert(app_id, pid);
+            }
+            let mut out_buf = String::new();
+            if let Some(stdout) = child.stdout.take() {
+                let reader = std::io::BufReader::new(stdout);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(pct) = parse_ddm_percent(&line) {
+                        let overall = ((idx as u64 * 100 + pct) / total as u64).min(100);
+                        let _ = app_c.emit("lt-ddm-progress", serde_json::json!({
+                            "app_id": app_id, "depot_id": depot_id, "percent": overall,
+                            "depot_percent": pct, "line": line, "index": idx + 1, "total": total
+                        }));
+                    }
+                    out_buf.push_str(&line);
+                    out_buf.push('\n');
+                }
+            }
+            let status = child.wait().map_err(|e| e.to_string())?;
+            if let Ok(mut g) = DDM_PIDS.lock() {
+                if let Some(m) = g.as_mut() { m.remove(&app_id); }
+            }
+            let was_cancelled = DDM_CANCELS.lock().ok().and_then(|g| g.as_ref().map(|s| s.contains(&app_id))).unwrap_or(false);
+            if was_cancelled { return Err("Отменено".into()); }
+            if !status.success() { return Err(out_buf); }
+            Ok(out_buf)
+        }).await.map_err(|e| e.to_string())??;
+        log_all.push_str(&res);
+    }
+    Ok(log_all)
+}
+
+#[tauri::command]
+pub async fn lt_donate_keys() -> Result<u32, String> {
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let vdf_path = PathBuf::from(&steam).join("config").join("config.vdf");
+    let text = std::fs::read_to_string(&vdf_path).map_err(|e| format!("config.vdf: {e}"))?;
+    let toks = vdf_tokens(&text);
+    let mut path: Vec<String> = Vec::new();
+    let mut found: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut i = 0;
+    while i < toks.len() {
+        match &toks[i] {
+            VdfTok::Str { text: key, .. } => match toks.get(i + 1) {
+                Some(VdfTok::Open(_)) => { path.push(key.clone()); i += 2; }
+                Some(VdfTok::Str { text: val, .. }) => {
+                    if key.eq_ignore_ascii_case("DecryptionKey") && path.len() >= 2
+                        && path[path.len() - 2].eq_ignore_ascii_case("depots")
+                    {
+                        let depot = &path[path.len() - 1];
+                        if depot.chars().all(|c| c.is_ascii_digit())
+                            && val.len() == 64 && val.chars().all(|c| c.is_ascii_hexdigit())
+                        {
+                            found.insert(depot.clone(), val.to_lowercase());
+                        }
+                    }
+                    i += 2;
+                }
+                _ => i += 1,
+            },
+            VdfTok::Open(_) => { path.push(String::new()); i += 1; }
+            VdfTok::Close => { path.pop(); i += 1; }
+        }
+    }
+    let cfg = lt_config_get();
+    let mut donated: std::collections::HashSet<String> = cfg["donated_depots"].as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let pending: std::collections::HashMap<String, String> = found.into_iter()
+        .filter(|(k, _)| !donated.contains(k))
+        .collect();
+    if pending.is_empty() { return Ok(0); }
+    let count = pending.len() as u32;
+    let client = lt_client_builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let base = cfg["manifest_backend_url"].as_str().unwrap_or("http://167.235.229.108").trim_end_matches('/');
+    let resp = client.post(format!("{base}/donatekeys/send"))
+        .header("User-Agent", "secretgoonpoon")
+        .json(&serde_json::json!({ "keys": pending }))
+        .send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    for k in pending.keys() { donated.insert(k.clone()); }
+    let mut list: Vec<String> = donated.into_iter().collect();
+    list.sort();
+    let _ = lt_config_set("donated_depots".into(), serde_json::json!(list));
+    Ok(count)
+}
+
+#[derive(Serialize)]
+pub struct LaunchOverrideStatus {
+    pub app_id: u64,
+    pub saved: String,
+    pub current: String,
+    pub drifted: bool,
+}
+
+#[tauri::command]
+pub fn lt_launch_overrides_check() -> Result<Vec<LaunchOverrideStatus>, String> {
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let cfg = lt_config_get();
+    let Some(map) = cfg["launch_saved"].as_object() else { return Ok(vec![]) };
+    if map.is_empty() { return Ok(vec![]); }
+    let text = std::fs::read_to_string(localconfig_path(&steam)?).map_err(|e| format!("localconfig.vdf: {e}"))?;
+    let mut out = Vec::new();
+    for (k, v) in map {
+        let Ok(app_id) = k.parse::<u64>() else { continue };
+        let saved = v.as_str().unwrap_or("").to_string();
+        if saved.is_empty() { continue; }
+        let current = vdf_find_app_block(&text, app_id)
+            .and_then(|b| b.launch_options.map(|(_, _, s)| s))
+            .unwrap_or_default();
+        let drifted = current != saved;
+        out.push(LaunchOverrideStatus { app_id, saved, current, drifted });
+    }
+    out.sort_by_key(|x| x.app_id);
+    Ok(out)
 }
