@@ -208,6 +208,20 @@ mod winmem {
             Ok(())
         }
 
+        pub fn can_read_memory(&self) -> bool {
+            let regions = self.rw_regions();
+            if regions.is_empty() {
+                return false;
+            }
+            let mut probe = [0u8; 4];
+            for (base, len) in regions.into_iter().take(24) {
+                if len >= 4 && self.read(base, &mut probe) {
+                    return true;
+                }
+            }
+            false
+        }
+
         pub fn rw_regions(&self) -> Vec<(u64, usize)> {
             let mut out = Vec::new();
             let mut cur: usize = 0x10000;
@@ -693,6 +707,8 @@ fn detect_anticheat_in_dir(dir: &Path, depth: u8) -> Option<String> {
         ("denuvo_anticheat", "Denuvo Anti-Cheat"),
         ("xigncode", "XIGNCODE3"),
         ("x3.xem", "XIGNCODE3"),
+        ("xhunter", "XIGNCODE3"),
+        ("wellbia", "XIGNCODE3"),
         ("anti-cheat-expert", "Anti-Cheat Expert (ACE)"),
         ("sguard64", "Anti-Cheat Expert (ACE)"),
         ("randgrid", "RICOCHET Anti-Cheat"),
@@ -825,6 +841,24 @@ pub fn lt_trainer_analyze(app_id: u64) -> TrainerAnalysis {
     let game_process = matched.first().map(|p| ProcEntry {
         pid: p.pid, name: p.name.clone(), exe: p.exe.clone(), matched_game: true,
     });
+    #[cfg(windows)]
+    let anticheat = if anticheat.is_none() {
+        if let Some(ref gp) = game_process {
+            let blocked = match winmem::ProcHandle::open(gp.pid) {
+                Ok(proc) => proc.is_alive() && !proc.can_read_memory(),
+                Err(_) => true,
+            };
+            if blocked {
+                Some("Защита памяти (античит / права процесса)".into())
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        anticheat
+    };
     let mut processes = matched;
     processes.extend(others);
 
@@ -873,15 +907,18 @@ pub async fn lt_trainer_scan_first(pid: u32, val_type: String, value: String) ->
             let proc = winmem::ProcHandle::open(pid)?;
             if !proc.is_alive() { return Err("Процесс уже завершён".into()); }
             let regions = proc.rw_regions();
+            let had_regions = !regions.is_empty();
             let sz = vt.size();
             let step = 4usize;
             let mut hits: Vec<(u64, [u8; 8])> = Vec::new();
             let mut buf = Vec::new();
+            let mut read_bytes = 0usize;
             const MAX_HITS: usize = 400_000;
             const CHUNK: usize = 8 * 1024 * 1024;
             for (base, len) in regions {
                 if hits.len() >= MAX_HITS { break; }
                 proc.scan_region(base, len, CHUNK, &mut buf, |slice_base, data| {
+                    read_bytes += data.len();
                     let mut off = 0usize;
                     while off + sz <= data.len() {
                         if vt.matches_exact(&data[off..off + sz], &target) {
@@ -894,6 +931,9 @@ pub async fn lt_trainer_scan_first(pid: u32, val_type: String, value: String) ->
                     }
                     true
                 });
+            }
+            if had_regions && read_bytes == 0 {
+                return Err("Доступ к памяти заблокирован (античит или права процесса: ReadProcessMemory → ACCESS_DENIED)".into());
             }
             let summary = summarize_hits(&hits, vt);
             if let Ok(mut g) = scan_state().lock() {
@@ -1823,8 +1863,10 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
             let proc = winmem::ProcHandle::open(pid)?;
             if !proc.is_alive() { return Err("Процесс уже завершён".into()); }
             let regions = proc.rw_regions();
+            let had_regions = !regions.is_empty();
             let mut cands: Vec<SmartCand> = Vec::new();
             let mut buf = Vec::new();
+            let mut read_bytes = 0usize;
             let mut truncated = false;
             const MAX_ADDRS: usize = 1_200_000;
             const CHUNK: usize = 8 * 1024 * 1024;
@@ -1832,6 +1874,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
             for (base, len) in regions {
                 if cands.len() >= MAX_ADDRS { truncated = true; break; }
                 proc.scan_region(base, len, CHUNK, &mut buf, |chunk_base, data| {
+                    read_bytes += data.len();
                     if let (Some(vt), Some(ref target)) = (single_vt, &single_bytes) {
                         let sz = vt.size();
                         let mut off = 0usize;
@@ -1912,6 +1955,10 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                     }
                     true
                 });
+            }
+
+            if had_regions && read_bytes == 0 {
+                return Err("Доступ к памяти заблокирован (античит или права процесса: ReadProcessMemory → ACCESS_DENIED)".into());
             }
 
             let mut pruned_noise = 0usize;
