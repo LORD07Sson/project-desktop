@@ -2477,7 +2477,7 @@ async function renderSettings(el) {
   el.querySelector("#lt-cfg-apibase-save")?.addEventListener("click", async () => {
     const v = el.querySelector("#lt-cfg-apibase").value.trim();
     try {
-      await invoke("lt_config_set", { key: "api_base", value: v || "" });
+      await invoke("lt_config_set", { key: "api_base", value: v || null });
       if (v) ltSetApiConfig({ api_base: v }); else ltSetApiConfig(null);
       toast("API-сервер обновлён", "ok");
     } catch (e) { toast(String(e), "error"); }

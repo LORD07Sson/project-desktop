@@ -2205,7 +2205,7 @@ pub async fn lt_fetch_missing_manifests(
     let lua = std::fs::read_to_string(stplugin_dir(&steam).join(format!("{app_id}.lua"))).map_err(|_| "Lua не установлен".to_string())?;
     let dir = depotcache_dir(&steam);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let base = lt_config_get()["api_base"].as_str().unwrap_or("https://lua.tools").trim_end_matches('/').to_string();
+    let base = lt_config_get()["api_base"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("https://lua.tools").trim_end_matches('/').to_string();
     let client = lt_client_builder().timeout(std::time::Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
     let mut res = ManifestFetchResult { fetched: 0, present: 0, failed: vec![] };
     for (depot, gid) in manifest_pins(&lua) {
@@ -4593,7 +4593,7 @@ pub async fn lt_donate_keys() -> Result<u32, String> {
     if pending.is_empty() { return Ok(0); }
     let count = pending.len() as u32;
     let client = lt_client_builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
-    let base = cfg["manifest_backend_url"].as_str().unwrap_or("http://167.235.229.108").trim_end_matches('/');
+    let base = cfg["manifest_backend_url"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("http://167.235.229.108").trim_end_matches('/');
     let resp = client.post(format!("{base}/donatekeys/send"))
         .header("User-Agent", "secretgoonpoon")
         .json(&serde_json::json!({ "keys": pending }))
