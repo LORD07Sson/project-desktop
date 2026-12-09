@@ -123,8 +123,9 @@ mod winmem {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
     use windows::Win32::System::Memory::{
-        VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_IMAGE, MEM_PRIVATE,
-        PAGE_EXECUTE_READWRITE, PAGE_GUARD, PAGE_NOACCESS, PAGE_READWRITE,
+        VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE,
+        PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, PAGE_NOACCESS, PAGE_READWRITE,
+        PAGE_WRITECOPY,
     };
     use windows::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION,
@@ -160,6 +161,35 @@ mod winmem {
             ok.is_ok() && got == buf.len()
         }
 
+        pub fn scan_region<F: FnMut(u64, &[u8]) -> bool>(&self, base: u64, len: usize, chunk_size: usize, buf: &mut Vec<u8>, mut f: F) -> bool {
+            let mut chunk_off = 0usize;
+            while chunk_off < len {
+                let to_read = chunk_size.min(len - chunk_off);
+                buf.resize(to_read, 0);
+                let chunk_addr = base + chunk_off as u64;
+                if self.read(chunk_addr, buf) {
+                    if !f(chunk_addr, buf) {
+                        return false;
+                    }
+                } else {
+                    const PAGE: usize = 4096;
+                    let mut p_off = 0usize;
+                    while p_off < to_read {
+                        let p_len = PAGE.min(to_read - p_off);
+                        let p_addr = chunk_addr + p_off as u64;
+                        if self.read(p_addr, &mut buf[..p_len]) {
+                            if !f(p_addr, &buf[..p_len]) {
+                                return false;
+                            }
+                        }
+                        p_off += p_len;
+                    }
+                }
+                chunk_off += to_read;
+            }
+            true
+        }
+
         pub fn write(&self, addr: u64, data: &[u8]) -> Result<(), String> {
             let mut written = 0usize;
             unsafe {
@@ -192,10 +222,17 @@ mod winmem {
                 let next = (mbi.BaseAddress as usize).saturating_add(mbi.RegionSize);
                 if next <= cur { break; }
                 let prot = mbi.Protect;
-                let writable = (prot == PAGE_READWRITE || prot == PAGE_EXECUTE_READWRITE)
+                let base_prot = prot.0 & 0xFF;
+                let writable = (base_prot == PAGE_READWRITE.0
+                    || base_prot == PAGE_EXECUTE_READWRITE.0
+                    || base_prot == PAGE_WRITECOPY.0
+                    || base_prot == PAGE_EXECUTE_WRITECOPY.0)
                     && (prot.0 & PAGE_GUARD.0) == 0
                     && (prot.0 & PAGE_NOACCESS.0) == 0;
-                if mbi.State == MEM_COMMIT && (mbi.Type == MEM_PRIVATE || mbi.Type == MEM_IMAGE) && writable {
+                if mbi.State == MEM_COMMIT
+                    && (mbi.Type == MEM_PRIVATE || mbi.Type == MEM_IMAGE || mbi.Type == MEM_MAPPED)
+                    && writable
+                {
                     out.push((mbi.BaseAddress as u64, mbi.RegionSize));
                 }
                 cur = next;
@@ -283,22 +320,30 @@ fn freeze_map() -> &'static Mutex<HashMap<(u32, u64), FreezeEntry>> {
 fn freeze_worker() {
     #[cfg(windows)]
     let mut prev_keys = [false; 9];
+    #[cfg(windows)]
+    let mut proc_cache: HashMap<u32, winmem::ProcHandle> = HashMap::new();
     let mut had_active = false;
+    let mut had_hotkeys = false;
+    #[cfg(windows)]
+    let my_pid = std::process::id();
     loop {
-        std::thread::sleep(std::time::Duration::from_millis(if had_active { 25 } else { 80 }));
+        let delay_ms = if had_active { 25 } else if had_hotkeys { 35 } else { 80 };
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
         #[cfg(windows)]
         {
             use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-            let mut toggled_slot: Option<u8> = None;
+            let mut toggled_slots: Vec<u8> = Vec::new();
             for i in 0..9usize {
                 let vk = 0x61i32 + i as i32;
-                let down = unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 };
-                if down && !prev_keys[i] {
-                    toggled_slot = Some((i + 1) as u8);
+                let state = unsafe { GetAsyncKeyState(vk) as u16 };
+                let down = (state & 0x8000) != 0;
+                let pressed_since = (state & 0x0001) != 0;
+                if (down && !prev_keys[i]) || (!down && !prev_keys[i] && pressed_since) {
+                    toggled_slots.push((i + 1) as u8);
                 }
                 prev_keys[i] = down;
             }
-            if let Some(slot) = toggled_slot {
+            if !toggled_slots.is_empty() {
                 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
                 let mut fg_pid: u32 = 0;
                 unsafe {
@@ -307,22 +352,28 @@ fn freeze_worker() {
                         GetWindowThreadProcessId(hwnd, Some(&mut fg_pid));
                     }
                 }
-                let mut toggled_info: Option<(u32, u64, bool, String)> = None;
+                let mut toggled_events: Vec<(u8, u32, u64, bool, String)> = Vec::new();
                 let mut refresh_targets: Vec<(u32, u64, ValType)> = Vec::new();
                 if fg_pid != 0 {
                     if let Ok(mut g) = freeze_map().lock() {
-                        let mut next_active: Option<bool> = None;
-                        for e in g.values_mut() {
-                            if e.hotkey_slot == slot && e.pid == fg_pid {
-                                let target = *next_active.get_or_insert(!e.active);
-                                e.active = target;
-                                e.fail_count = 0;
-                                if target && !matches!(e.mode, LockMode::Freeze) {
-                                    refresh_targets.push((e.pid, e.addr, e.val_type));
+                        for &slot in &toggled_slots {
+                            let mut next_active: Option<bool> = None;
+                            let mut first_info: Option<(u32, u64, bool, String)> = None;
+                            for e in g.values_mut() {
+                                if e.hotkey_slot == slot && (e.pid == fg_pid || fg_pid == my_pid) {
+                                    let target = *next_active.get_or_insert(!e.active);
+                                    e.active = target;
+                                    e.fail_count = 0;
+                                    if target && !matches!(e.mode, LockMode::Freeze) {
+                                        refresh_targets.push((e.pid, e.addr, e.val_type));
+                                    }
+                                    if first_info.is_none() {
+                                        first_info = Some((e.pid, e.addr, e.active, e.mode.as_str().to_string()));
+                                    }
                                 }
-                                if toggled_info.is_none() {
-                                    toggled_info = Some((e.pid, e.addr, e.active, e.mode.as_str().to_string()));
-                                }
+                            }
+                            if let Some((pid, addr, active, mode)) = first_info {
+                                toggled_events.push((slot, pid, addr, active, mode));
                             }
                         }
                     }
@@ -347,12 +398,14 @@ fn freeze_worker() {
                         }
                     }
                 }
-                if let Some((pid, addr, active, mode)) = toggled_info {
+                if !toggled_events.is_empty() {
                     if let Ok(h) = app_handle_store().lock() {
                         if let Some(app) = h.as_ref() {
-                            let _ = app.emit("lt-trainer-hotkey", serde_json::json!({
-                                "slot": slot, "pid": pid, "addr": addr, "active": active, "mode": mode
-                            }));
+                            for (slot, pid, addr, active, mode) in toggled_events {
+                                let _ = app.emit("lt-trainer-hotkey", serde_json::json!({
+                                    "slot": slot, "pid": pid, "addr": addr, "active": active, "mode": mode
+                                }));
+                            }
                         }
                     }
                 }
@@ -360,30 +413,53 @@ fn freeze_worker() {
         }
         let entries: Vec<FreezeEntry> = {
             let Ok(g) = freeze_map().lock() else { continue };
-            if g.is_empty() { had_active = false; continue; }
+            if g.is_empty() {
+                had_active = false;
+                had_hotkeys = false;
+                #[cfg(windows)]
+                proc_cache.clear();
+                continue;
+            }
+            had_hotkeys = g.values().any(|e| e.hotkey_slot > 0);
             g.values().filter(|e| e.active).cloned().collect()
         };
         had_active = !entries.is_empty();
-        if entries.is_empty() { continue; }
+        if entries.is_empty() {
+            #[cfg(windows)]
+            proc_cache.clear();
+            continue;
+        }
         #[cfg(windows)]
         {
             let mut by_pid: HashMap<u32, Vec<FreezeEntry>> = HashMap::new();
             for e in entries {
                 by_pid.entry(e.pid).or_default().push(e);
             }
+            proc_cache.retain(|pid, _| by_pid.contains_key(pid));
             let mut dead_pids = Vec::new();
             let mut updated_bytes: Vec<((u32, u64), Vec<u8>)> = Vec::new();
             let mut write_failed: Vec<(u32, u64)> = Vec::new();
             let mut write_ok: Vec<(u32, u64)> = Vec::new();
             for (pid, list) in by_pid {
-                let Ok(proc) = winmem::ProcHandle::open(pid) else {
-                    dead_pids.push(pid);
-                    continue;
-                };
-                if !proc.is_alive() {
+                if !proc_cache.contains_key(&pid) {
+                    match winmem::ProcHandle::open(pid) {
+                        Ok(h) => { proc_cache.insert(pid, h); }
+                        Err(_) => {
+                            dead_pids.push(pid);
+                            continue;
+                        }
+                    }
+                }
+                let alive = proc_cache.get(&pid).map(|p| p.is_alive()).unwrap_or(false);
+                if !alive {
+                    proc_cache.remove(&pid);
                     dead_pids.push(pid);
                     continue;
                 }
+                let Some(proc) = proc_cache.get(&pid) else {
+                    dead_pids.push(pid);
+                    continue;
+                };
                 for item in list {
                     let sz = item.val_type.size();
                     if item.bytes.len() < sz { continue; }
@@ -440,7 +516,6 @@ fn freeze_worker() {
                         LockMode::Multiply(mult) => {
                             let mut cur = vec![0u8; sz];
                             if proc.read(item.addr, &mut cur) {
-                                write_ok.push((pid, item.addr));
                                 if cur != item.bytes[..sz] {
                                     let boosted = match item.val_type {
                                         ValType::I32 => {
@@ -481,12 +556,16 @@ fn freeze_worker() {
                                     if let Some(b) = boosted {
                                         if proc.write(item.addr, &b).is_ok() {
                                             updated_bytes.push(((pid, item.addr), b));
+                                            write_ok.push((pid, item.addr));
                                         } else {
                                             write_failed.push((pid, item.addr));
                                         }
                                     } else {
                                         updated_bytes.push(((pid, item.addr), cur));
+                                        write_ok.push((pid, item.addr));
                                     }
+                                } else {
+                                    write_ok.push((pid, item.addr));
                                 }
                             } else {
                                 write_failed.push((pid, item.addr));
@@ -603,45 +682,91 @@ fn detect_engine(root: &Path) -> (String, String, Vec<String>) {
     ("Native / Custom".into(), "Обычный x64/x86 бинарник".into(), vec!["i32".into(), "f32".into(), "i64".into(), "f64".into()])
 }
 
-fn detect_anticheat(root: &Path) -> Option<String> {
-    let checks: &[(&str, &str)] = &[
-        ("EasyAntiCheat", "Easy Anti-Cheat"),
-        ("EasyAntiCheat_EOS", "Easy Anti-Cheat (EOS)"),
-        ("BattlEye", "BattlEye"),
-        ("GameGuard", "nProtect GameGuard"),
+fn detect_anticheat_in_dir(dir: &Path, depth: u8) -> Option<String> {
+    let patterns: &[(&str, &str)] = &[
+        ("easyanticheat_eos", "Easy Anti-Cheat (EOS)"),
+        ("easyanticheat", "Easy Anti-Cheat"),
+        ("battleye", "BattlEye"),
+        ("gameguard", "nProtect GameGuard"),
         ("vanguard", "Riot Vanguard"),
+        ("eaanticheat", "EA AntiCheat"),
+        ("denuvo_anticheat", "Denuvo Anti-Cheat"),
+        ("xigncode", "XIGNCODE3"),
+        ("x3.xem", "XIGNCODE3"),
+        ("anti-cheat-expert", "Anti-Cheat Expert (ACE)"),
+        ("sguard64", "Anti-Cheat Expert (ACE)"),
+        ("randgrid", "RICOCHET Anti-Cheat"),
+        ("mhyprot", "HoYoKProtect"),
+        ("hoyokprotect", "HoYoKProtect"),
     ];
-    for (needle, label) in checks {
-        if root.join(needle).exists() {
-            return Some((*label).into());
+    let Ok(rd) = std::fs::read_dir(dir) else { return None; };
+    let mut subdirs = Vec::new();
+    for e in rd.flatten() {
+        let low = e.file_name().to_string_lossy().to_lowercase();
+        for (needle, label) in patterns {
+            if low.contains(needle) {
+                return Some((*label).into());
+            }
+        }
+        if depth > 0 && e.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+            if !matches!(low.as_str(), "content" | "paks" | "movies" | "assets" | "audio" | "textures") {
+                subdirs.push(e.path());
+            }
         }
     }
-    if let Ok(rd) = std::fs::read_dir(root) {
-        for e in rd.flatten() {
-            let low = e.file_name().to_string_lossy().to_lowercase();
-            if low.contains("easyanticheat") { return Some("Easy Anti-Cheat".into()); }
-            if low.contains("battleye") { return Some("BattlEye".into()); }
+    if depth > 0 {
+        for sub in subdirs.into_iter().take(24) {
+            if let Some(found) = detect_anticheat_in_dir(&sub, depth - 1) {
+                return Some(found);
+            }
         }
     }
     None
 }
 
+fn detect_anticheat(root: &Path) -> Option<String> {
+    detect_anticheat_in_dir(root, 2)
+}
+
 fn detect_save_dirs(root: &Path) -> Vec<String> {
     let mut dirs = Vec::new();
     let folder_name = root.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let mut ue_project: Option<String> = None;
+    if root.join("Engine").is_dir() {
+        if let Ok(rd) = std::fs::read_dir(root) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() && p.join("Content").join("Paks").is_dir() {
+                    if let Some(name) = e.file_name().to_str() {
+                        ue_project = Some(name.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+    }
     let mut candidates = vec![
         root.join("Saved").join("SaveGames"),
         root.join("game").join("saves"),
         root.join("saves"),
     ];
+    let local_app = std::env::var("LOCALAPPDATA").ok();
+    let roaming_app = std::env::var("APPDATA").ok();
+    if let Some(ref proj) = ue_project {
+        candidates.push(root.join(proj).join("Saved").join("SaveGames"));
+        if let Some(ref local) = local_app {
+            candidates.push(PathBuf::from(local).join(proj).join("Saved").join("SaveGames"));
+            candidates.push(PathBuf::from(local).join(proj));
+        }
+    }
     if !folder_name.is_empty() {
         candidates.push(root.join(folder_name).join("Saved").join("SaveGames"));
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
-            candidates.push(PathBuf::from(&local).join(folder_name).join("Saved").join("SaveGames"));
-            candidates.push(PathBuf::from(&local).join(folder_name));
+        if let Some(ref local) = local_app {
+            candidates.push(PathBuf::from(local).join(folder_name).join("Saved").join("SaveGames"));
+            candidates.push(PathBuf::from(local).join(folder_name));
         }
-        if let Ok(roaming) = std::env::var("APPDATA") {
-            candidates.push(PathBuf::from(&roaming).join(folder_name));
+        if let Some(ref roaming) = roaming_app {
+            candidates.push(PathBuf::from(roaming).join(folder_name));
         }
     }
     for c in candidates {
@@ -756,24 +881,19 @@ pub async fn lt_trainer_scan_first(pid: u32, val_type: String, value: String) ->
             const CHUNK: usize = 8 * 1024 * 1024;
             for (base, len) in regions {
                 if hits.len() >= MAX_HITS { break; }
-                let mut chunk_off = 0usize;
-                while chunk_off < len && hits.len() < MAX_HITS {
-                    let to_read = CHUNK.min(len - chunk_off);
-                    buf.resize(to_read, 0);
-                    if proc.read(base + chunk_off as u64, &mut buf) {
-                        let mut off = 0usize;
-                        while off + sz <= buf.len() {
-                            if vt.matches_exact(&buf[off..off + sz], &target) {
-                                let mut snap = [0u8; 8];
-                                snap[..sz].copy_from_slice(&buf[off..off + sz]);
-                                hits.push((base + chunk_off as u64 + off as u64, snap));
-                                if hits.len() >= MAX_HITS { break; }
-                            }
-                            off += step;
+                proc.scan_region(base, len, CHUNK, &mut buf, |slice_base, data| {
+                    let mut off = 0usize;
+                    while off + sz <= data.len() {
+                        if vt.matches_exact(&data[off..off + sz], &target) {
+                            let mut snap = [0u8; 8];
+                            snap[..sz].copy_from_slice(&data[off..off + sz]);
+                            hits.push((slice_base + off as u64, snap));
+                            if hits.len() >= MAX_HITS { return false; }
                         }
+                        off += step;
                     }
-                    chunk_off += to_read;
-                }
+                    true
+                });
             }
             let summary = summarize_hits(&hits, vt);
             if let Ok(mut g) = scan_state().lock() {
@@ -998,12 +1118,10 @@ struct CandMeta {
 struct WatchRuntime {
     running: bool,
     pid: u32,
+    generation: u64,
     ticks: u32,
     candidates: HashMap<u64, CandMeta>,
     blacklist: std::collections::HashSet<u64>,
-    page_hashes: HashMap<u64, u64>,
-    hot_pages: HashMap<u64, Vec<u8>>,
-    noisy_pages: std::collections::HashSet<u64>,
 }
 
 fn watch_runtime() -> &'static Mutex<WatchRuntime> {
@@ -1013,12 +1131,10 @@ fn watch_runtime() -> &'static Mutex<WatchRuntime> {
         Mutex::new(WatchRuntime {
             running: false,
             pid: 0,
+            generation: 0,
             ticks: 0,
             candidates: HashMap::new(),
             blacklist: std::collections::HashSet::new(),
-            page_hashes: HashMap::new(),
-            hot_pages: HashMap::new(),
-            noisy_pages: std::collections::HashSet::new(),
         })
     })
 }
@@ -1155,90 +1271,106 @@ fn classify_candidate(c: &CandMeta, struct_neighbors: u32, current_tick: u32, mi
 }
 
 fn watch_worker() {
+    #[cfg(windows)]
+    let mut local_gen: u64 = 0;
+    #[cfg(windows)]
+    let mut page_hashes: HashMap<u64, u64> = HashMap::new();
+    #[cfg(windows)]
+    let mut hot_pages: HashMap<u64, Vec<u8>> = HashMap::new();
+    #[cfg(windows)]
+    let mut hot_order: std::collections::VecDeque<u64> = std::collections::VecDeque::new();
+    #[cfg(windows)]
+    let mut noisy_pages: std::collections::HashSet<u64> = std::collections::HashSet::new();
     loop {
         std::thread::sleep(std::time::Duration::from_millis(1400));
-        let pid = {
+        let (pid, generation) = {
             let Ok(g) = watch_runtime().lock() else { continue };
-            if !g.running || g.pid == 0 { continue; }
-            g.pid
+            if !g.running || g.pid == 0 {
+                #[cfg(windows)]
+                if !page_hashes.is_empty() || !hot_pages.is_empty() {
+                    page_hashes.clear();
+                    hot_pages.clear();
+                    hot_order.clear();
+                    noisy_pages.clear();
+                }
+                continue;
+            }
+            (g.pid, g.generation)
         };
         #[cfg(windows)]
         {
+            if local_gen != generation {
+                local_gen = generation;
+                page_hashes.clear();
+                hot_pages.clear();
+                hot_order.clear();
+                noisy_pages.clear();
+            }
             let Ok(proc) = winmem::ProcHandle::open(pid) else {
                 if let Ok(mut g) = watch_runtime().lock() {
                     g.running = false;
                     g.candidates.clear();
-                    g.page_hashes.clear();
-                    g.hot_pages.clear();
                 }
+                page_hashes.clear();
+                hot_pages.clear();
+                hot_order.clear();
+                noisy_pages.clear();
                 continue;
             };
             if !proc.is_alive() {
                 if let Ok(mut g) = watch_runtime().lock() {
                     g.running = false;
                     g.candidates.clear();
-                    g.page_hashes.clear();
-                    g.hot_pages.clear();
                 }
+                page_hashes.clear();
+                hot_pages.clear();
+                hot_order.clear();
+                noisy_pages.clear();
                 continue;
             }
             let regions = proc.rw_regions();
-            let mut changed_pages: Vec<(u64, Vec<u8>, u64)> = Vec::new();
-            let mut new_hashes: Vec<(u64, u64)> = Vec::new();
+            let mut changed_pages: Vec<(u64, Vec<u8>)> = Vec::new();
             let mut total_bytes = 0usize;
             const MAX_TOTAL: usize = 4096 * 1024 * 1024;
             let mut scratch = Vec::new();
-
-            let (prev_hashes, noisy_pages, has_baseline) = {
-                let Ok(rt) = watch_runtime().lock() else { continue };
-                if !rt.running || rt.pid != pid { continue; }
-                (rt.page_hashes.clone(), rt.noisy_pages.clone(), !rt.page_hashes.is_empty())
-            };
+            let has_baseline = !page_hashes.is_empty();
 
             const CHUNK: usize = 8 * 1024 * 1024;
             for (base, len) in regions {
                 if total_bytes >= MAX_TOTAL { break; }
-                let mut chunk_off = 0usize;
-                while chunk_off < len && total_bytes < MAX_TOTAL {
-                    let to_read = CHUNK.min(len - chunk_off).min(MAX_TOTAL - total_bytes);
-                    scratch.resize(to_read, 0);
-                    if proc.read(base + chunk_off as u64, &mut scratch) {
-                        total_bytes += to_read;
-                        let mut page_off = 0usize;
-                        while page_off < to_read {
-                            let page_end = (page_off + 4096).min(to_read);
-                            let page_addr = base + chunk_off as u64 + page_off as u64;
-                            if !noisy_pages.contains(&page_addr) {
-                                let slice = &scratch[page_off..page_end];
-                                let h = hash_page(slice);
-                                if !has_baseline {
-                                    new_hashes.push((page_addr, h));
-                                } else if let Some(&old_h) = prev_hashes.get(&page_addr) {
-                                    if old_h != h {
-                                        new_hashes.push((page_addr, h));
-                                        if changed_pages.len() < 1200 {
-                                            changed_pages.push((page_addr, slice.to_vec(), h));
-                                        }
+                let allowed_len = len.min(MAX_TOTAL - total_bytes);
+                proc.scan_region(base, allowed_len, CHUNK, &mut scratch, |slice_base, data| {
+                    total_bytes += data.len();
+                    let mut page_off = 0usize;
+                    while page_off < data.len() {
+                        let page_end = (page_off + 4096).min(data.len());
+                        let page_addr = slice_base + page_off as u64;
+                        if !noisy_pages.contains(&page_addr) {
+                            let slice = &data[page_off..page_end];
+                            let h = hash_page(slice);
+                            if !has_baseline {
+                                page_hashes.insert(page_addr, h);
+                            } else if let Some(&old_h) = page_hashes.get(&page_addr) {
+                                if old_h != h {
+                                    page_hashes.insert(page_addr, h);
+                                    if changed_pages.len() < 1200 {
+                                        changed_pages.push((page_addr, slice.to_vec()));
                                     }
-                                } else {
-                                    new_hashes.push((page_addr, h));
                                 }
+                            } else {
+                                page_hashes.insert(page_addr, h);
                             }
-                            page_off = page_end;
                         }
+                        page_off = page_end;
                     }
-                    chunk_off += to_read;
-                }
+                    total_bytes < MAX_TOTAL
+                });
             }
 
             let Ok(mut rt) = watch_runtime().lock() else { continue };
-            if !rt.running || rt.pid != pid { continue; }
+            if !rt.running || rt.pid != pid || rt.generation != generation { continue; }
             rt.ticks = rt.ticks.saturating_add(1);
             let tick = rt.ticks;
-
-            for (pa, h) in new_hashes {
-                rt.page_hashes.insert(pa, h);
-            }
 
             let mut newly_noisy = Vec::new();
             for (&addr, c) in rt.candidates.iter_mut() {
@@ -1255,9 +1387,9 @@ fn watch_worker() {
                     let diff = new_v - old_v;
                     let valid = match c.val_type {
                         ValType::I32 => plausible_i32(new_v as i32) && diff.abs() <= 500_000.0 && !is_bitflag_or_packed_i32(old_v as i32, new_v as i32),
+                        ValType::I64 => new_v >= 0.0 && new_v <= 1e12 && diff.abs() <= 5_000_000.0,
                         ValType::F32 => plausible_f32(new_v as f32) && diff.abs() >= 0.5 && diff.abs() <= 50_000.0,
                         ValType::F64 => plausible_f64(new_v) && diff.abs() >= 0.5 && diff.abs() <= 100_000.0,
-                        _ => false,
                     };
                     push_delta(c, diff);
                     if !valid || (c.changes >= 4 && c.max_stable == 0) || c.changes > 16 || is_timer_or_oscillation(c) {
@@ -1287,8 +1419,8 @@ fn watch_worker() {
                 }
             }
 
-            for (page_addr, new_buf, _) in changed_pages {
-                if let Some(old_buf) = rt.hot_pages.get(&page_addr).cloned() {
+            for (page_addr, new_buf) in changed_pages {
+                if let Some(old_buf) = hot_pages.get(&page_addr).cloned() {
                     let len = old_buf.len().min(new_buf.len());
                     let mut page_changes = 0usize;
                     let mut p = 0usize;
@@ -1300,9 +1432,9 @@ fn watch_worker() {
                         p += 4;
                     }
                     if page_changes > 24 {
-                        rt.hot_pages.remove(&page_addr);
-                        if rt.noisy_pages.len() < 200_000 {
-                            rt.noisy_pages.insert(page_addr);
+                        hot_pages.remove(&page_addr);
+                        if noisy_pages.len() < 200_000 {
+                            noisy_pages.insert(page_addr);
                         }
                         continue;
                     }
@@ -1393,11 +1525,23 @@ fn watch_worker() {
                             off += 4;
                         }
                     }
-                    rt.hot_pages.insert(page_addr, new_buf);
-                } else if rt.hot_pages.len() < 4096 {
-                    rt.hot_pages.insert(page_addr, new_buf);
+                    hot_pages.insert(page_addr, new_buf);
+                } else {
+                    while hot_pages.len() >= 4096 {
+                        if let Some(evicted) = hot_order.pop_front() {
+                            hot_pages.remove(&evicted);
+                        } else {
+                            break;
+                        }
+                    }
+                    hot_pages.insert(page_addr, new_buf);
+                    hot_order.push_back(page_addr);
                 }
             }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (pid, generation);
         }
     }
 }
@@ -1408,12 +1552,10 @@ pub fn lt_trainer_watch_start(pid: u32) -> Result<(), String> {
     let mut rt = watch_runtime().lock().map_err(|_| "Ошибка наблюдателя".to_string())?;
     rt.running = true;
     rt.pid = pid;
+    rt.generation = rt.generation.wrapping_add(1);
     rt.ticks = 0;
     rt.candidates.clear();
     rt.blacklist.clear();
-    rt.page_hashes.clear();
-    rt.hot_pages.clear();
-    rt.noisy_pages.clear();
     Ok(())
 }
 
@@ -1421,8 +1563,7 @@ pub fn lt_trainer_watch_start(pid: u32) -> Result<(), String> {
 pub fn lt_trainer_watch_stop() -> Result<(), String> {
     let mut rt = watch_runtime().lock().map_err(|_| "Ошибка наблюдателя".to_string())?;
     rt.running = false;
-    rt.page_hashes.clear();
-    rt.hot_pages.clear();
+    rt.generation = rt.generation.wrapping_add(1);
     Ok(())
 }
 
@@ -1538,6 +1679,7 @@ pub struct SmartHit {
 #[derive(Serialize)]
 pub struct SmartStartResult {
     pub count: usize,
+    pub pruned_noise: usize,
     pub truncated: bool,
 }
 
@@ -1590,10 +1732,10 @@ fn fmt_delta(vt: ValType, diff: f64) -> String {
 
 fn is_plausible_smart(vt: ValType, v: f64) -> bool {
     match vt {
-        ValType::I32 => v >= 0.0 && v <= 5_000_000.0 && (v.fract().abs() < 0.001),
-        ValType::I64 => v >= 0.0 && v <= 1e12,
-        ValType::F32 => plausible_f32(v as f32) && v >= 0.0,
-        ValType::F64 => plausible_f64(v) && v >= 0.0,
+        ValType::I32 => v >= -2_000_000_000.0 && v <= 2_000_000_000.0 && (v.fract().abs() < 0.001),
+        ValType::I64 => v >= -1e15 && v <= 1e15,
+        ValType::F32 => v.is_finite() && v.abs() <= 1e9,
+        ValType::F64 => v.is_finite() && v.abs() <= 1e12,
     }
 }
 
@@ -1665,9 +1807,9 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
     let is_auto = val_type.eq_ignore_ascii_case("auto");
     let single_vt = if is_auto { None } else { Some(ValType::parse(&val_type)?) };
     let is_int = parsed_f64.fract().abs() < 1e-6 && parsed_f64 >= i32::MIN as f64 && parsed_f64 <= i32::MAX as f64;
-    let is_big_i64 = !is_int && parsed_f64.fract().abs() < 1e-6 && parsed_f64 >= i64::MIN as f64 && parsed_f64 <= i64::MAX as f64;
+    let is_i64 = parsed_f64.fract().abs() < 1e-6 && parsed_f64 >= i64::MIN as f64 && parsed_f64 <= i64::MAX as f64;
     let target_i32 = if is_int { Some((parsed_f64.round() as i32).to_le_bytes()) } else { None };
-    let target_i64 = if is_big_i64 { Some((parsed_f64.round() as i64).to_le_bytes()) } else { None };
+    let target_i64 = if is_i64 { Some((parsed_f64.round() as i64).to_le_bytes()) } else { None };
     let target_f32 = (parsed_f64 as f32).to_le_bytes();
     let target_f64 = parsed_f64.to_le_bytes();
     let single_bytes = match single_vt {
@@ -1689,92 +1831,87 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
 
             for (base, len) in regions {
                 if cands.len() >= MAX_ADDRS { truncated = true; break; }
-                let mut chunk_off = 0usize;
-                while chunk_off < len && cands.len() < MAX_ADDRS {
-                    let to_read = CHUNK.min(len - chunk_off);
-                    buf.resize(to_read, 0);
-                    if proc.read(base + chunk_off as u64, &mut buf) {
-                        let chunk_base = base + chunk_off as u64;
-                        if let (Some(vt), Some(ref target)) = (single_vt, &single_bytes) {
-                            let sz = vt.size();
-                            let mut off = 0usize;
-                            while off + sz <= buf.len() {
-                                if vt.matches_exact(&buf[off..off + sz], target) {
-                                    cands.push(SmartCand {
-                                        addr: chunk_base + off as u64,
-                                        vt,
-                                        prev_val: parsed_f64,
-                                        cur_val: parsed_f64,
-                                        stable_ticks: 0,
-                                        changes: 0,
-                                        consecutive_churn: 0,
-                                    });
-                                    if cands.len() >= MAX_ADDRS { truncated = true; break; }
-                                }
-                                off += 4;
+                proc.scan_region(base, len, CHUNK, &mut buf, |chunk_base, data| {
+                    if let (Some(vt), Some(ref target)) = (single_vt, &single_bytes) {
+                        let sz = vt.size();
+                        let mut off = 0usize;
+                        while off + sz <= data.len() {
+                            if vt.matches_exact(&data[off..off + sz], target) {
+                                cands.push(SmartCand {
+                                    addr: chunk_base + off as u64,
+                                    vt,
+                                    prev_val: parsed_f64,
+                                    cur_val: parsed_f64,
+                                    stable_ticks: 0,
+                                    changes: 0,
+                                    consecutive_churn: 0,
+                                });
+                                if cands.len() >= MAX_ADDRS { truncated = true; return false; }
                             }
-                        } else {
-                            let mut off = 0usize;
-                            while off + 4 <= buf.len() {
-                                let slice4 = &buf[off..off + 4];
-                                if let Some(ref ti) = target_i32 {
-                                    if slice4 == ti.as_slice() {
-                                        cands.push(SmartCand {
-                                            addr: chunk_base + off as u64,
-                                            vt: ValType::I32,
-                                            prev_val: parsed_f64,
-                                            cur_val: parsed_f64,
-                                            stable_ticks: 0,
-                                            changes: 0,
-                                            consecutive_churn: 0,
-                                        });
-                                        if cands.len() >= MAX_ADDRS { truncated = true; break; }
-                                    }
-                                }
-                                if let Some(ref ti64) = target_i64 {
-                                    if (off % 8 == 0) && off + 8 <= buf.len() && &buf[off..off + 8] == ti64.as_slice() {
-                                        cands.push(SmartCand {
-                                            addr: chunk_base + off as u64,
-                                            vt: ValType::I64,
-                                            prev_val: parsed_f64,
-                                            cur_val: parsed_f64,
-                                            stable_ticks: 0,
-                                            changes: 0,
-                                            consecutive_churn: 0,
-                                        });
-                                        if cands.len() >= MAX_ADDRS { truncated = true; break; }
-                                    }
-                                }
-                                if ValType::F32.matches_exact(slice4, &target_f32) {
+                            off += 4;
+                        }
+                    } else {
+                        let mut off = 0usize;
+                        while off + 4 <= data.len() {
+                            let slice4 = &data[off..off + 4];
+                            let abs_addr = chunk_base + off as u64;
+                            if let Some(ref ti) = target_i32 {
+                                if slice4 == ti.as_slice() {
                                     cands.push(SmartCand {
-                                        addr: chunk_base + off as u64,
-                                        vt: ValType::F32,
+                                        addr: abs_addr,
+                                        vt: ValType::I32,
                                         prev_val: parsed_f64,
                                         cur_val: parsed_f64,
                                         stable_ticks: 0,
                                         changes: 0,
                                         consecutive_churn: 0,
                                     });
-                                    if cands.len() >= MAX_ADDRS { truncated = true; break; }
+                                    if cands.len() >= MAX_ADDRS { truncated = true; return false; }
                                 }
-                                if (off % 8 == 0) && off + 8 <= buf.len() && ValType::F64.matches_exact(&buf[off..off + 8], &target_f64) {
-                                    cands.push(SmartCand {
-                                        addr: chunk_base + off as u64,
-                                        vt: ValType::F64,
-                                        prev_val: parsed_f64,
-                                        cur_val: parsed_f64,
-                                        stable_ticks: 0,
-                                        changes: 0,
-                                        consecutive_churn: 0,
-                                    });
-                                    if cands.len() >= MAX_ADDRS { truncated = true; break; }
-                                }
-                                off += 4;
                             }
+                            if let Some(ref ti64) = target_i64 {
+                                if (abs_addr % 8 == 0) && off + 8 <= data.len() && &data[off..off + 8] == ti64.as_slice() {
+                                    cands.push(SmartCand {
+                                        addr: abs_addr,
+                                        vt: ValType::I64,
+                                        prev_val: parsed_f64,
+                                        cur_val: parsed_f64,
+                                        stable_ticks: 0,
+                                        changes: 0,
+                                        consecutive_churn: 0,
+                                    });
+                                    if cands.len() >= MAX_ADDRS { truncated = true; return false; }
+                                }
+                            }
+                            if ValType::F32.matches_exact(slice4, &target_f32) {
+                                cands.push(SmartCand {
+                                    addr: abs_addr,
+                                    vt: ValType::F32,
+                                    prev_val: parsed_f64,
+                                    cur_val: parsed_f64,
+                                    stable_ticks: 0,
+                                    changes: 0,
+                                    consecutive_churn: 0,
+                                });
+                                if cands.len() >= MAX_ADDRS { truncated = true; return false; }
+                            }
+                            if (abs_addr % 8 == 0) && off + 8 <= data.len() && ValType::F64.matches_exact(&data[off..off + 8], &target_f64) {
+                                cands.push(SmartCand {
+                                    addr: abs_addr,
+                                    vt: ValType::F64,
+                                    prev_val: parsed_f64,
+                                    cur_val: parsed_f64,
+                                    stable_ticks: 0,
+                                    changes: 0,
+                                    consecutive_churn: 0,
+                                });
+                                if cands.len() >= MAX_ADDRS { truncated = true; return false; }
+                            }
+                            off += 4;
                         }
                     }
-                    chunk_off += to_read;
-                }
+                    true
+                });
             }
 
             let mut pruned_noise = 0usize;
@@ -1804,7 +1941,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                     cands,
                 });
             }
-            Ok(SmartStartResult { count, truncated })
+            Ok(SmartStartResult { count, pruned_noise, truncated })
         }
         #[cfg(not(windows))]
         {
@@ -1860,74 +1997,55 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
                 let _ = lt_trainer_smart_track_stop();
                 return Err("Процесс игры завершён".into());
             }
+            let _ = init_val;
             const WARMUP_TOTAL: u8 = 2;
             let mut raw = [0u8; 8];
             let mut next_cands = Vec::with_capacity(cands.len());
 
-            if warmup_ticks < WARMUP_TOTAL {
-                warmup_ticks += 1;
-                for c in cands.drain(..) {
-                    let sz = c.vt.size();
-                    if !proc.read(c.addr, &mut raw[..sz]) {
-                        pruned_noise += 1;
-                        continue;
-                    }
-                    let nv = decode_f64(c.vt, &raw);
-                    if !nv.is_finite() || (nv - init_val).abs() >= 0.05 {
-                        pruned_noise += 1;
-                        continue;
+            for mut c in cands.drain(..) {
+                let sz = c.vt.size();
+                if !proc.read(c.addr, &mut raw[..sz]) {
+                    pruned_noise += 1;
+                    continue;
+                }
+                let nv = decode_f64(c.vt, &raw);
+                if !nv.is_finite() {
+                    pruned_noise += 1;
+                    continue;
+                }
+                if (nv - c.cur_val).abs() < 0.05 {
+                    c.consecutive_churn = 0;
+                    if c.changes > 0 {
+                        c.stable_ticks = c.stable_ticks.saturating_add(1);
                     }
                     next_cands.push(c);
-                }
-            } else {
-                for mut c in cands.drain(..) {
-                    let sz = c.vt.size();
-                    if !proc.read(c.addr, &mut raw[..sz]) {
-                        pruned_noise += 1;
-                        continue;
-                    }
-                    let nv = decode_f64(c.vt, &raw);
-                    if !nv.is_finite() {
-                        pruned_noise += 1;
-                        continue;
-                    }
-                    if (nv - c.cur_val).abs() < 0.05 {
-                        c.consecutive_churn = 0;
-                        if c.changes > 0 {
-                            c.stable_ticks = c.stable_ticks.saturating_add(1);
-                        }
-                        next_cands.push(c);
+                } else {
+                    if c.stable_ticks == 0 {
+                        c.consecutive_churn = c.consecutive_churn.saturating_add(1);
                     } else {
-                        if c.stable_ticks == 0 {
-                            c.consecutive_churn = c.consecutive_churn.saturating_add(1);
-                        } else {
-                            c.consecutive_churn = 1;
-                        }
-                        let diff = nv - c.cur_val;
-                        if c.consecutive_churn >= 6 || !is_plausible_smart(c.vt, nv) || diff.abs() > 500_000.0 {
-                            pruned_noise += 1;
-                            continue;
-                        }
-                        if c.changes == 0 {
-                            c.prev_val = c.cur_val;
-                        } else if c.stable_ticks >= 2 {
-                            c.prev_val = c.cur_val;
-                        }
-                        c.cur_val = nv;
-                        c.changes = c.changes.saturating_add(1);
-                        c.stable_ticks = 0;
-                        next_cands.push(c);
+                        c.consecutive_churn = 1;
                     }
+                    let diff = nv - c.cur_val;
+                    if c.consecutive_churn >= 6 || !is_plausible_smart(c.vt, nv) || diff.abs() > 500_000.0 {
+                        pruned_noise += 1;
+                        continue;
+                    }
+                    if c.changes == 0 {
+                        c.prev_val = c.cur_val;
+                    } else if c.stable_ticks >= 2 {
+                        c.prev_val = c.cur_val;
+                    }
+                    c.cur_val = nv;
+                    c.changes = c.changes.saturating_add(1);
+                    c.stable_ticks = 0;
+                    next_cands.push(c);
                 }
             }
 
             let total_candidates = next_cands.len();
-            let changed = if warmup_ticks >= WARMUP_TOTAL {
-                build_smart_hits(&next_cands, total_candidates, 2)
-            } else {
-                vec![]
-            };
-            let phase = if warmup_ticks < WARMUP_TOTAL { "warmup" } else { "ready" };
+            let changed = build_smart_hits(&next_cands, total_candidates, 2);
+            let phase = "ready";
+            warmup_ticks = WARMUP_TOTAL;
 
             if let Ok(mut g) = smart_track().lock() {
                 if let Some(st) = g.as_mut() {
@@ -1991,6 +2109,7 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: Option<String>, mode
                 let _ = lt_trainer_smart_track_stop();
                 return Err("Процесс игры завершён".into());
             }
+            let prev_total = cands.len();
             let mut raw = [0u8; 8];
             let mut matched = Vec::new();
             for mut c in cands {
@@ -2005,7 +2124,10 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: Option<String>, mode
                     continue;
                 }
                 let ok = match refine_mode.as_str() {
-                    "exact" => target_v.map(|tv| (nv - tv).abs() < 0.05).unwrap_or(false),
+                    "exact" => target_v.map(|tv| match c.vt {
+                        ValType::I32 | ValType::I64 => tv.fract().abs() < 1e-6 && (nv.round() as i64) == (tv.round() as i64),
+                        ValType::F32 | ValType::F64 => (nv - tv).abs() < 0.05,
+                    }).unwrap_or(false),
                     "increased" => is_plausible_smart(c.vt, nv) && nv > c.cur_val + 0.05 && (nv - c.cur_val) <= 500_000.0,
                     "decreased" => is_plausible_smart(c.vt, nv) && nv < c.cur_val - 0.05 && (c.cur_val - nv) <= 500_000.0,
                     "changed" => is_plausible_smart(c.vt, nv) && (nv - c.cur_val).abs() >= 0.05 && (nv - c.cur_val).abs() <= 500_000.0,
@@ -2022,7 +2144,7 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: Option<String>, mode
                     pruned_noise += 1;
                 }
             }
-            let total_candidates = matched.len();
+            let total_candidates = if matched.is_empty() { prev_total } else { matched.len() };
             let changed = build_smart_hits(&matched, total_candidates, 1);
             if let Ok(mut g) = smart_track().lock() {
                 if let Some(st) = g.as_mut() {
@@ -2036,7 +2158,7 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: Option<String>, mode
             }
             Ok(SmartTrackPoll {
                 active: true,
-                phase: "ready".into(),
+                phase: if total_candidates > 120_000 { "refine_needed".into() } else { "ready".into() },
                 warmup_done: 2,
                 warmup_total: 2,
                 total_candidates,
@@ -2055,38 +2177,8 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: Option<String>, mode
 }
 
 #[tauri::command]
-pub fn lt_trainer_detect_mirrors(pid: u32, addr: u64, val_type: String) -> Vec<u64> {
-    let Ok(vt) = ValType::parse(&val_type) else { return vec![addr]; };
-    #[cfg(windows)]
-    {
-        let Ok(proc) = winmem::ProcHandle::open(pid) else { return vec![addr]; };
-        if !proc.is_alive() { return vec![addr]; }
-        let sz = vt.size();
-        let mut base_raw = [0u8; 8];
-        if !proc.read(addr, &mut base_raw[..sz]) { return vec![addr]; }
-        let mut out = vec![addr];
-        let offsets: &[i64] = if sz == 4 { &[-8, -4, 4, 8] } else { &[-8, 8] };
-        let mut probe = [0u8; 8];
-        for &off in offsets {
-            let cand = if off < 0 {
-                addr.checked_sub((-off) as u64)
-            } else {
-                addr.checked_add(off as u64)
-            };
-            if let Some(a) = cand {
-                if proc.read(a, &mut probe[..sz]) && vt.matches_exact(&probe[..sz], &base_raw[..sz]) {
-                    out.push(a);
-                    if out.len() >= 4 { break; }
-                }
-            }
-        }
-        out
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (pid, vt);
-        vec![addr]
-    }
+pub fn lt_trainer_detect_mirrors(_pid: u32, addr: u64, _val_type: String) -> Vec<u64> {
+    vec![addr]
 }
 
 #[derive(Clone, Serialize)]

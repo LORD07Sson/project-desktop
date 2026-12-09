@@ -1689,7 +1689,7 @@ label.lt-info-row > input { flex-shrink: 0; }
 .lt-tr-stat-sel { height: 28px; font-size: .78rem; padding: 0 26px 0 8px; margin-top: 2px; background: rgba(0, 0, 0, .25); }
 .lt-tr-finder { border-color: rgba(var(--lt-accent-rgb), .2); }
 .lt-tr-searchbar { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.lt-tr-s-name { flex: 0 0 155px; }
+.lt-tr-s-name { flex: 1 1 210px; min-width: 185px; max-width: 260px; }
 .lt-tr-s-type { flex: 0 0 122px; }
 .lt-tr-s-val { flex: 1 1 200px; font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; font-size: .88rem; }
 .lt-tr-steps { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .75rem; color: var(--ink-dim); }
