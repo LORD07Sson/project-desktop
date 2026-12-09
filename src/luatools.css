@@ -1668,5 +1668,9 @@ label.lt-info-row > input { flex-shrink: 0; }
 .lt-tr-hits { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .lt-tr-watch { display: flex; flex-direction: column; gap: 8px; }
 .lt-tr-wrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: var(--radius-sm); background: rgba(255,255,255,.03); border: 1px solid var(--line); }
-.lt-tr-wname { width: 150px; height: 32px; font-size: .82rem; }
-.lt-tr-wval { width: 110px; height: 32px; font-size: .82rem; font-family: ui-monospace, Consolas, monospace; }
+.lt-tr-wrow.is-active { border-color: rgba(var(--lt-accent-rgb), .55); background: rgba(var(--lt-accent-rgb), .08); }
+.lt-tr-hk { min-width: 48px; text-align: center; padding: 3px 6px; border-radius: var(--radius-xs); font-size: .72rem; font-weight: 700; font-family: ui-monospace, Consolas, monospace; background: var(--surface-3); border: 1px solid var(--line); color: var(--lt-ember); }
+.lt-tr-hk.is-none { opacity: .4; }
+.lt-tr-wmode { height: 32px; font-size: .78rem; padding: 0 8px; }
+.lt-tr-wname { width: 165px; height: 32px; font-size: .82rem; }
+.lt-tr-wval { width: 100px; height: 32px; font-size: .82rem; font-family: ui-monospace, Consolas, monospace; }

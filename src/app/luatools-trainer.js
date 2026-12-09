@@ -1,9 +1,10 @@
-import { invoke, revealInFolder } from "./tauri.js";
+import { invoke, listen, revealInFolder } from "./tauri.js";
 import { toast } from "./api.js";
 import { errMsg, esc, withBusy, UI_ICONS, HOME_ICONS } from "./luatools-ui.js";
 
 const stateByApp = new Map();
 let pollTimer = null;
+let hotkeyUnlisten = null;
 
 function getState(appId) {
   if (!stateByApp.has(appId)) {
@@ -25,7 +26,30 @@ function getState(appId) {
 
 function stopPoll() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (hotkeyUnlisten) { try { hotkeyUnlisten(); } catch { } hotkeyUnlisten = null; }
 }
+
+function defaultModeFor(category) {
+  const s = String(category || "").toLowerCase();
+  if (s.includes("очки") || s.includes("награда")) return "x2";
+  return "no_decrease";
+}
+
+function nextHotkeySlot(watched) {
+  const used = new Set(watched.map(w => w.slot).filter(Boolean));
+  for (let i = 1; i <= 9; i++) {
+    if (!used.has(i)) return i;
+  }
+  return 0;
+}
+
+const MODES = [
+  ["no_decrease", "Не тратится"],
+  ["freeze", "Заморозить"],
+  ["x2", "Множитель ×2"],
+  ["x5", "Множитель ×5"],
+  ["x10", "Множитель ×10"],
+];
 
 export async function renderTrainerTab(body, appId) {
   stopPoll();
@@ -64,6 +88,37 @@ export async function renderTrainerTab(body, appId) {
     }
   } catch { }
 
+  const syncSlot = async w => {
+    if (!st.pid) return;
+    await invoke("lt_trainer_freeze_set", {
+      pid: st.pid,
+      addr: w.addr,
+      valType: w.valType || "i32",
+      value: String(w.value ?? "0"),
+      enabled: !!w.frozen,
+      mode: w.mode || "no_decrease",
+      hotkeySlot: w.slot || 0,
+    }).catch(() => {});
+  };
+
+  const addWatched = item => {
+    if (st.watched.some(w => w.addr === item.addr)) return false;
+    const slot = nextHotkeySlot(st.watched);
+    const entry = {
+      addr: item.addr,
+      hex: item.hex,
+      valType: item.valType || "i32",
+      value: item.value,
+      label: item.label,
+      mode: item.mode || "no_decrease",
+      slot,
+      frozen: false,
+    };
+    st.watched.push(entry);
+    if (slot) syncSlot(entry);
+    return true;
+  };
+
   const drawObserverBody = () => {
     const box = body.querySelector("#lt-tr-obs-body");
     if (!box) return;
@@ -77,8 +132,8 @@ export async function renderTrainerTab(body, appId) {
     const list = snap?.candidates || [];
     if (!list.length) {
       box.innerHTML = `<div class="lt-empty lt-empty-sm">${snap?.running
-        ? "Просто играйте (потратьте/получите монеты, сделайте ход или получите урон) — трейнер сам поймает изменившиеся игровые числа и отсеет таймеры."
-        : "Нажмите «Наблюдать», чтобы трейнер автоматически искал монеты, очки и счётчики во время игры."}</div>`;
+        ? "Просто играйте (потратьте/получите монеты, нанесите/получите урон, прокачайте навык) — трейнер сам поймает игровые числа и отсеет таймеры."
+        : "Нажмите «Наблюдать», чтобы трейнер автоматически искал монеты, урон, траты и очки навыков."}</div>`;
       return;
     }
     box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Категория</th><th>Изменение</th><th>Сейчас</th><th>Адрес</th><th></th></tr></thead><tbody>
@@ -96,17 +151,15 @@ export async function renderTrainerTab(body, appId) {
       }).join("")}
     </tbody></table></div>`;
     box.querySelectorAll("[data-obs-add]").forEach(b => b.addEventListener("click", () => {
-      const addr = Number(b.dataset.obsAdd);
-      if (st.watched.some(w => w.addr === addr)) return;
-      st.watched.push({
-        addr,
+      const added = addWatched({
+        addr: Number(b.dataset.obsAdd),
         hex: b.dataset.obsHex,
         valType: b.dataset.obsType || "i32",
         value: b.dataset.obsVal,
         label: b.dataset.obsCat || `Значение ${st.watched.length + 1}`,
-        frozen: false,
+        mode: defaultModeFor(b.dataset.obsCat),
       });
-      draw();
+      if (added) draw();
     }));
   };
 
@@ -151,20 +204,23 @@ export async function renderTrainerTab(body, appId) {
 
       <div class="lt-panel u-mt12">
         <div class="lt-row-gap">
-          <div class="lt-panel-title lt-grow">Активный трейнер (${st.watched.length})</div>
-          ${st.watched.some(w => w.frozen) ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tr-unfreeze">Снять все заморозки</button>' : ""}
+          <div class="lt-panel-title lt-grow">Активный трейнер (${st.watched.length}) <span class="lt-muted" style="font-weight:400;font-size:.76rem">· хоткеи Num 1–9 работают прямо в игре</span></div>
+          ${st.watched.some(w => w.frozen) ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tr-unfreeze">Выключить все</button>' : ""}
         </div>
         ${st.watched.length ? `<div class="lt-tr-watch u-mt8">${st.watched.map((w, idx) => `
-          <div class="lt-tr-wrow" data-w-idx="${idx}">
+          <div class="lt-tr-wrow ${w.frozen ? "is-active" : ""}" data-w-idx="${idx}">
+            ${w.slot ? `<span class="lt-tr-hk" title="Вкл/выкл прямо в игре">Num ${w.slot}</span>` : '<span class="lt-tr-hk is-none">—</span>'}
+            <button class="lt-switch ${w.frozen ? "is-on" : ""}" data-w-freeze="${idx}" aria-label="Вкл/выкл"></button>
             <input type="text" class="lt-input lt-tr-wname" value="${esc(w.label)}" placeholder="Название" data-w-name="${idx}">
-            <code class="lt-muted">${esc(w.hex)}</code>
+            <select class="lt-select lt-tr-wmode" data-w-mode="${idx}">
+              ${MODES.map(([id, lbl]) => `<option value="${id}" ${(w.mode || "no_decrease") === id ? "selected" : ""}>${lbl}</option>`).join("")}
+            </select>
             <input type="text" class="lt-input lt-tr-wval" value="${esc(w.value)}" data-w-val="${idx}">
             <button class="lt-btn lt-btn-sm lt-btn-primary" data-w-apply="${idx}">Записать</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:1000" title="+1000">+1k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:99999" title="Поставить 99999">99k</button>
-            <button class="lt-btn lt-btn-sm ${w.frozen ? "lt-btn-accent" : "lt-btn-ghost"}" data-w-freeze="${idx}" title="Держать значение замороженным">❄ ${w.frozen ? "Заморожен" : "Заморозить"}</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-del="${idx}" title="Убрать">✕</button>
-          </div>`).join("")}</div>` : '<div class="lt-empty lt-empty-sm">Уверенные значения из авто-наблюдателя появятся здесь автоматически (или добавьте вручную кнопкой «+ В трейнер»).</div>'}
+          </div>`).join("")}</div>` : '<div class="lt-empty lt-empty-sm">Монеты, урон, траты и очки навыков появятся здесь автоматически по мере игры (или добавьте кнопкой «+ В трейнер»).</div>'}
       </div>
 
       <details class="lt-panel u-mt12 lt-tr-manual" ${st.hasScan ? "open" : ""}>
@@ -272,14 +328,26 @@ export async function renderTrainerTab(body, appId) {
       } catch (err) { toast(errMsg(err), "error"); }
     })));
     body.querySelectorAll("[data-tr-watch]").forEach(b => b.addEventListener("click", () => {
-      const addr = Number(b.dataset.trWatch);
-      if (st.watched.some(w => w.addr === addr)) { toast("Уже в трейнере", "info"); return; }
-      st.watched.push({ addr, hex: b.dataset.trHex, valType: st.valType, value: b.dataset.trV, label: `Значение ${st.watched.length + 1}`, frozen: false });
+      const added = addWatched({
+        addr: Number(b.dataset.trWatch),
+        hex: b.dataset.trHex,
+        valType: st.valType,
+        value: b.dataset.trV,
+        label: `Значение ${st.watched.length + 1}`,
+        mode: "no_decrease",
+      });
+      if (!added) { toast("Уже в трейнере", "info"); return; }
       draw();
     }));
     body.querySelectorAll("[data-w-name]").forEach(inp => inp.addEventListener("input", () => {
       const w = st.watched[Number(inp.dataset.wName)];
       if (w) w.label = inp.value;
+    }));
+    body.querySelectorAll("[data-w-mode]").forEach(sel => sel.addEventListener("change", async () => {
+      const w = st.watched[Number(sel.dataset.wMode)];
+      if (!w) return;
+      w.mode = sel.value;
+      await syncSlot(w);
     }));
     const applyWrite = async (idx, nextVal) => {
       const w = st.watched[idx];
@@ -313,32 +381,44 @@ export async function renderTrainerTab(body, appId) {
       const w = st.watched[idx];
       if (!w || !st.pid) return;
       const inp = body.querySelector(`[data-w-val="${idx}"]`);
-      const v = inp ? inp.value.trim() : w.value;
-      try {
-        await invoke("lt_trainer_freeze_set", { pid: st.pid, addr: w.addr, valType: w.valType, value: v, enabled: !w.frozen });
-        w.frozen = !w.frozen;
-        w.value = v;
-        draw();
-      } catch (err) { toast(errMsg(err), "error"); }
+      w.value = inp ? inp.value.trim() : w.value;
+      w.frozen = !w.frozen;
+      await syncSlot(w);
+      draw();
     }));
     body.querySelectorAll("[data-w-del]").forEach(b => b.addEventListener("click", async () => {
       const idx = Number(b.dataset.wDel);
       const w = st.watched[idx];
-      if (w?.frozen && st.pid) {
-        invoke("lt_trainer_freeze_set", { pid: st.pid, addr: w.addr, valType: w.valType, value: w.value, enabled: false }).catch(() => {});
+      if (w && st.pid) {
+        invoke("lt_trainer_freeze_set", {
+          pid: st.pid, addr: w.addr, valType: w.valType || "i32", value: w.value,
+          enabled: false, mode: w.mode || "freeze", hotkeySlot: 0,
+        }).catch(() => {});
       }
       st.watched.splice(idx, 1);
       draw();
     }));
     body.querySelector("#lt-tr-unfreeze")?.addEventListener("click", async () => {
-      await invoke("lt_trainer_freeze_clear", { pid: st.pid || null }).catch(() => {});
-      st.watched.forEach(w => { w.frozen = false; });
-      toast("Все заморозки сняты", "ok");
+      for (const w of st.watched) {
+        w.frozen = false;
+        await syncSlot(w);
+      }
+      toast("Все опции выключены", "ok");
       draw();
     });
   };
 
   draw();
+  listen("lt-trainer-hotkey", ev => {
+    const p = ev.payload || {};
+    if (p.pid !== st.pid) return;
+    const hit = st.watched.find(w => w.addr === p.addr);
+    if (hit) {
+      hit.frozen = !!p.active;
+      if (body.isConnected) draw();
+    }
+  }).then(fn => { hotkeyUnlisten = fn; }).catch(() => {});
+
   pollTimer = setInterval(async () => {
     if (!body.isConnected || !st.pid) { if (!body.isConnected) stopPoll(); return; }
     try {
@@ -350,15 +430,15 @@ export async function renderTrainerTab(body, appId) {
           if (c.confidence < 3) continue;
           if (st.autoSeen.has(c.addr) || st.watched.some(w => w.addr === c.addr)) continue;
           st.autoSeen.add(c.addr);
-          st.watched.push({
+          const ok = addWatched({
             addr: c.addr,
             hex: c.hex,
             valType: c.val_type || "i32",
             value: c.value,
             label: `${c.category} (${c.value})`,
-            frozen: false,
+            mode: defaultModeFor(c.category),
           });
-          addedAny = true;
+          if (ok) addedAny = true;
           if (st.watched.length >= 15) break;
         }
       }

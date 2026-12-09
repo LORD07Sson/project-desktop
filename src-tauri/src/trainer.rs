@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use serde::Serialize;
+use tauri::Emitter;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ValType {
@@ -221,11 +222,50 @@ fn scan_state() -> &'static Mutex<Option<ScanState>> {
     STATE.get_or_init(|| Mutex::new(None))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LockMode {
+    Freeze,
+    NoDecrease,
+    Multiply(u32),
+}
+
+impl LockMode {
+    fn parse(s: &str) -> Self {
+        match s {
+            "no_decrease" => Self::NoDecrease,
+            "x2" => Self::Multiply(2),
+            "x5" => Self::Multiply(5),
+            "x10" => Self::Multiply(10),
+            _ => Self::Freeze,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Freeze => "freeze",
+            Self::NoDecrease => "no_decrease",
+            Self::Multiply(2) => "x2",
+            Self::Multiply(5) => "x5",
+            Self::Multiply(10) => "x10",
+            Self::Multiply(_) => "x2",
+        }
+    }
+}
+
 #[derive(Clone)]
 struct FreezeEntry {
     pid: u32,
     addr: u64,
+    val_type: ValType,
+    mode: LockMode,
     bytes: Vec<u8>,
+    hotkey_slot: u8,
+    active: bool,
+}
+
+fn app_handle_store() -> &'static Mutex<Option<tauri::AppHandle>> {
+    static HANDLE: OnceLock<Mutex<Option<tauri::AppHandle>>> = OnceLock::new();
+    HANDLE.get_or_init(|| Mutex::new(None))
 }
 
 fn freeze_map() -> &'static Mutex<HashMap<(u32, u64), FreezeEntry>> {
@@ -237,13 +277,50 @@ fn freeze_map() -> &'static Mutex<HashMap<(u32, u64), FreezeEntry>> {
 }
 
 fn freeze_worker() {
+    #[cfg(windows)]
+    let mut prev_keys = [false; 9];
     loop {
-        std::thread::sleep(std::time::Duration::from_millis(150));
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+            let mut toggled_slot: Option<u8> = None;
+            for i in 0..9usize {
+                let vk = 0x61i32 + i as i32;
+                let down = unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 };
+                if down && !prev_keys[i] {
+                    toggled_slot = Some((i + 1) as u8);
+                }
+                prev_keys[i] = down;
+            }
+            if let Some(slot) = toggled_slot {
+                let mut toggled_info: Option<(u32, u64, bool, String)> = None;
+                if let Ok(mut g) = freeze_map().lock() {
+                    for e in g.values_mut() {
+                        if e.hotkey_slot == slot {
+                            e.active = !e.active;
+                            toggled_info = Some((e.pid, e.addr, e.active, e.mode.as_str().to_string()));
+                            break;
+                        }
+                    }
+                }
+                if let Some((pid, addr, active, mode)) = toggled_info {
+                    if let Ok(h) = app_handle_store().lock() {
+                        if let Some(app) = h.as_ref() {
+                            let _ = app.emit("lt-trainer-hotkey", serde_json::json!({
+                                "slot": slot, "pid": pid, "addr": addr, "active": active, "mode": mode
+                            }));
+                        }
+                    }
+                }
+            }
+        }
         let entries: Vec<FreezeEntry> = {
             let Ok(g) = freeze_map().lock() else { continue };
             if g.is_empty() { continue; }
-            g.values().cloned().collect()
+            g.values().filter(|e| e.active).cloned().collect()
         };
+        if entries.is_empty() { continue; }
         #[cfg(windows)]
         {
             let mut by_pid: HashMap<u32, Vec<FreezeEntry>> = HashMap::new();
@@ -251,6 +328,7 @@ fn freeze_worker() {
                 by_pid.entry(e.pid).or_default().push(e);
             }
             let mut dead_pids = Vec::new();
+            let mut updated_bytes: Vec<((u32, u64), Vec<u8>)> = Vec::new();
             for (pid, list) in by_pid {
                 let Ok(proc) = winmem::ProcHandle::open(pid) else {
                     dead_pids.push(pid);
@@ -261,12 +339,72 @@ fn freeze_worker() {
                     continue;
                 }
                 for item in list {
-                    let _ = proc.write(item.addr, &item.bytes);
+                    let sz = item.val_type.size();
+                    if item.bytes.len() < sz { continue; }
+                    match item.mode {
+                        LockMode::Freeze => {
+                            let _ = proc.write(item.addr, &item.bytes[..sz]);
+                        }
+                        LockMode::NoDecrease => {
+                            let mut cur = vec![0u8; sz];
+                            if proc.read(item.addr, &mut cur) {
+                                match item.val_type.compare(&cur, &item.bytes[..sz]) {
+                                    Some(std::cmp::Ordering::Less) => {
+                                        let _ = proc.write(item.addr, &item.bytes[..sz]);
+                                    }
+                                    Some(std::cmp::Ordering::Greater) => {
+                                        updated_bytes.push(((pid, item.addr), cur));
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        LockMode::Multiply(mult) => {
+                            let mut cur = vec![0u8; sz];
+                            if proc.read(item.addr, &mut cur) {
+                                if cur != item.bytes[..sz] {
+                                    let boosted = match item.val_type {
+                                        ValType::I32 => {
+                                            let prev = i32::from_le_bytes([item.bytes[0], item.bytes[1], item.bytes[2], item.bytes[3]]) as i64;
+                                            let now = i32::from_le_bytes([cur[0], cur[1], cur[2], cur[3]]) as i64;
+                                            let diff = now - prev;
+                                            if diff > 0 && diff <= 500_000 {
+                                                let next = (prev + diff * mult as i64).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+                                                Some(next.to_le_bytes().to_vec())
+                                            } else { None }
+                                        }
+                                        ValType::F32 => {
+                                            let prev = f32::from_le_bytes([item.bytes[0], item.bytes[1], item.bytes[2], item.bytes[3]]);
+                                            let now = f32::from_le_bytes([cur[0], cur[1], cur[2], cur[3]]);
+                                            let diff = now - prev;
+                                            if prev.is_finite() && now.is_finite() && diff > 0.0 && diff <= 100_000.0 {
+                                                Some((prev + diff * mult as f32).to_le_bytes().to_vec())
+                                            } else { None }
+                                        }
+                                        _ => None,
+                                    };
+                                    if let Some(b) = boosted {
+                                        let _ = proc.write(item.addr, &b);
+                                        updated_bytes.push(((pid, item.addr), b));
+                                    } else {
+                                        updated_bytes.push(((pid, item.addr), cur));
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            if !dead_pids.is_empty() {
+            if !dead_pids.is_empty() || !updated_bytes.is_empty() {
                 if let Ok(mut g) = freeze_map().lock() {
-                    g.retain(|(pid, _), _| !dead_pids.contains(pid));
+                    if !dead_pids.is_empty() {
+                        g.retain(|(pid, _), _| !dead_pids.contains(pid));
+                    }
+                    for (k, b) in updated_bytes {
+                        if let Some(e) = g.get_mut(&k) {
+                            e.bytes = b;
+                        }
+                    }
                 }
             }
         }
@@ -615,15 +753,37 @@ pub fn lt_trainer_write(pid: u32, addr: u64, val_type: String, value: String) ->
 }
 
 #[tauri::command]
-pub fn lt_trainer_freeze_set(pid: u32, addr: u64, val_type: String, value: String, enabled: bool) -> Result<(), String> {
+pub fn lt_trainer_freeze_set(
+    app: tauri::AppHandle,
+    pid: u32,
+    addr: u64,
+    val_type: String,
+    value: String,
+    enabled: bool,
+    mode: Option<String>,
+    hotkey_slot: Option<u8>,
+) -> Result<(), String> {
+    if let Ok(mut h) = app_handle_store().lock() {
+        *h = Some(app);
+    }
     let vt = ValType::parse(&val_type)?;
     let mut g = freeze_map().lock().map_err(|_| "Ошибка блокировки".to_string())?;
-    if !enabled {
+    let slot = hotkey_slot.unwrap_or(0);
+    let lock_mode = LockMode::parse(mode.as_deref().unwrap_or("freeze"));
+    if !enabled && slot == 0 {
         g.remove(&(pid, addr));
         return Ok(());
     }
     let bytes = vt.encode(&value)?;
-    g.insert((pid, addr), FreezeEntry { pid, addr, bytes });
+    g.insert((pid, addr), FreezeEntry {
+        pid,
+        addr,
+        val_type: vt,
+        mode: lock_mode,
+        bytes,
+        hotkey_slot: slot,
+        active: enabled,
+    });
     Ok(())
 }
 
@@ -665,6 +825,8 @@ struct CandMeta {
     cur: [u8; 4],
     prev: [u8; 4],
     changes: u32,
+    inc_count: u32,
+    dec_count: u32,
     stable_ticks: u32,
     max_stable: u32,
     last_change_tick: u32,
@@ -710,12 +872,16 @@ fn classify_candidate(c: &CandMeta) -> (String, String, u8) {
             let prev = i32::from_le_bytes(c.prev);
             let d = cur as i64 - prev as i64;
             let delta = if d > 0 { format!("+{d}") } else { d.to_string() };
-            let cat = if d.abs() >= 5 || cur >= 100 {
-                "Валюта / Очки"
+            let cat = if c.dec_count > 0 && c.inc_count > 0 && (cur >= 50 || d.abs() >= 10) {
+                "Монеты / Валюта"
+            } else if d < 0 && d.abs() >= 5 && cur <= 5000 {
+                "Трата / Урон"
+            } else if d > 0 && d.abs() >= 5 {
+                "Очки / Награда"
             } else if cur <= 99 && d.abs() <= 4 {
-                "Счётчик / Ходы"
+                "Навыки / Ходы"
             } else {
-                "Игровое число"
+                "Ресурс / Счёт"
             };
             let mut conf: u8 = 1;
             if c.changes >= 2 && c.max_stable >= 1 { conf = 3; }
@@ -727,10 +893,11 @@ fn classify_candidate(c: &CandMeta) -> (String, String, u8) {
             let prev = f32::from_le_bytes(c.prev);
             let d = cur - prev;
             let delta = if d > 0.0 { format!("+{d:.1}") } else { format!("{d:.1}") };
+            let cat = if d < 0.0 { "Здоровье / Урон (f32)" } else { "Шкала / Сила (f32)" };
             let mut conf: u8 = 1;
             if c.changes >= 2 && c.max_stable >= 1 { conf = 3; }
             else if c.changes >= 1 && c.stable_ticks >= 2 { conf = 2; }
-            ("Шкала / HP (f32)".into(), delta, conf)
+            (cat.into(), delta, conf)
         }
         _ => ("Значение".into(), String::new(), 1),
     }
@@ -799,6 +966,11 @@ fn watch_worker() {
                         c.noisy = true;
                         newly_noisy.push(addr);
                     } else {
+                        match c.val_type.compare(&raw, &c.cur) {
+                            Some(std::cmp::Ordering::Greater) => c.inc_count += 1,
+                            Some(std::cmp::Ordering::Less) => c.dec_count += 1,
+                            _ => {}
+                        }
                         c.prev = c.cur;
                         c.cur = raw;
                         c.changes += 1;
@@ -840,6 +1012,8 @@ fn watch_worker() {
                                         cur: nb,
                                         prev: ob,
                                         changes: 1,
+                                        inc_count: u32::from(ni > oi),
+                                        dec_count: u32::from(ni < oi),
                                         stable_ticks: 0,
                                         max_stable: 0,
                                         last_change_tick: tick,
@@ -854,6 +1028,8 @@ fn watch_worker() {
                                             cur: nb,
                                             prev: ob,
                                             changes: 1,
+                                            inc_count: u32::from(nf > of),
+                                            dec_count: u32::from(nf < of),
                                             stable_ticks: 0,
                                             max_stable: 0,
                                             last_change_tick: tick,
