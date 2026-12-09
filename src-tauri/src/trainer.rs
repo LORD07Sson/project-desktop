@@ -1439,12 +1439,14 @@ fn build_smart_hits(cands: &[SmartCand], total_candidates: usize, min_stable: u8
     let group_count = by_key.len();
     let mut changed: Vec<SmartHit> = by_key.into_values().collect();
     for h in &mut changed {
-        h.confidence = if h.changes >= 2 {
+        h.confidence = if h.mirrors > 4 {
+            50
+        } else if h.changes >= 2 && total_candidates <= 4 {
             99
-        } else if group_count == 1 && total_candidates <= 1500 {
+        } else if group_count == 1 && total_candidates <= 4 {
+            98
+        } else if group_count == 1 && total_candidates <= 1500 && h.mirrors <= 4 {
             95
-        } else if group_count == 1 {
-            85
         } else {
             65
         };
@@ -1485,7 +1487,7 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
             let regions = proc.rw_regions();
             let mut cands: Vec<SmartCand> = Vec::new();
             let mut buf = Vec::new();
-            const MAX_ADDRS: usize = 250_000;
+            const MAX_ADDRS: usize = 1_200_000;
             const CHUNK: usize = 8 * 1024 * 1024;
 
             for (base, len) in regions {
@@ -1560,14 +1562,28 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                 }
             }
 
+            let mut pruned_noise = 0usize;
+            if cands.len() <= 60_000 && !cands.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(260));
+                let mut raw = [0u8; 8];
+                let before = cands.len();
+                cands.retain(|c| {
+                    let sz = c.vt.size();
+                    if !proc.read(c.addr, &mut raw[..sz]) { return false; }
+                    let nv = decode_f64(c.vt, &raw);
+                    nv.is_finite() && (nv - parsed_f64).abs() < 0.05
+                });
+                pruned_noise = before.saturating_sub(cands.len());
+            }
+
             let count = cands.len();
             if let Ok(mut g) = smart_track().lock() {
                 *g = Some(SmartTrackState {
                     pid,
                     initial_str: init_str,
                     initial_val: parsed_f64,
-                    warmup_ticks: 0,
-                    pruned_noise: 0,
+                    warmup_ticks: 2,
+                    pruned_noise,
                     cands,
                 });
             }
@@ -1609,6 +1625,18 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
         let (init_str, init_val, mut warmup_ticks, mut pruned_noise, mut cands) = taken;
         #[cfg(windows)]
         {
+            if cands.len() > 60_000 {
+                return Ok(SmartTrackPoll {
+                    active: true,
+                    phase: "refine_needed".into(),
+                    warmup_done: 2,
+                    warmup_total: 2,
+                    total_candidates: cands.len(),
+                    pruned_noise,
+                    initial_value: init_str,
+                    changed: vec![],
+                });
+            }
             let proc = winmem::ProcHandle::open(pid)?;
             if !proc.is_alive() {
                 let _ = lt_trainer_smart_track_stop();
