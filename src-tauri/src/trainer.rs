@@ -853,7 +853,9 @@ struct WatchRuntime {
     ticks: u32,
     candidates: HashMap<u64, CandMeta>,
     blacklist: std::collections::HashSet<u64>,
-    last_snapshot: Vec<(u64, Vec<u8>)>,
+    page_hashes: HashMap<u64, u64>,
+    hot_pages: HashMap<u64, Vec<u8>>,
+    noisy_pages: std::collections::HashSet<u64>,
 }
 
 fn watch_runtime() -> &'static Mutex<WatchRuntime> {
@@ -866,9 +868,25 @@ fn watch_runtime() -> &'static Mutex<WatchRuntime> {
             ticks: 0,
             candidates: HashMap::new(),
             blacklist: std::collections::HashSet::new(),
-            last_snapshot: Vec::new(),
+            page_hashes: HashMap::new(),
+            hot_pages: HashMap::new(),
+            noisy_pages: std::collections::HashSet::new(),
         })
     })
+}
+
+fn hash_page(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut i = 0usize;
+    while i + 8 <= bytes.len() {
+        let w = u64::from_le_bytes([
+            bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3],
+            bytes[i + 4], bytes[i + 5], bytes[i + 6], bytes[i + 7],
+        ]);
+        h = (h ^ w).wrapping_mul(0x1000_0000_01b3);
+        i += 8;
+    }
+    h
 }
 
 fn plausible_i32(v: i32) -> bool {
@@ -982,23 +1000,55 @@ fn watch_worker() {
                 continue;
             }
             let regions = proc.rw_regions();
-            let mut snap: Vec<(u64, Vec<u8>)> = Vec::new();
+            let mut changed_pages: Vec<(u64, Vec<u8>, u64)> = Vec::new();
+            let mut new_hashes: Vec<(u64, u64)> = Vec::new();
             let mut total_bytes = 0usize;
-            const MAX_TOTAL: usize = 160 * 1024 * 1024;
+            const MAX_TOTAL: usize = 4096 * 1024 * 1024;
+            let mut scratch = Vec::new();
+
+            let (prev_hashes, noisy_pages, has_baseline) = {
+                let Ok(rt) = watch_runtime().lock() else { continue };
+                if !rt.running || rt.pid != pid { continue; }
+                (rt.page_hashes.clone(), rt.noisy_pages.clone(), !rt.page_hashes.is_empty())
+            };
+
             for (base, len) in regions {
-                if len > 24 * 1024 * 1024 || total_bytes + len > MAX_TOTAL { continue; }
-                let mut buf = vec![0u8; len];
-                if proc.read(base, &mut buf) {
-                    total_bytes += len;
-                    snap.push((base, buf));
+                if len > 64 * 1024 * 1024 || total_bytes + len > MAX_TOTAL { continue; }
+                scratch.resize(len, 0);
+                if !proc.read(base, &mut scratch) { continue; }
+                total_bytes += len;
+                let mut page_off = 0usize;
+                while page_off < len {
+                    let page_end = (page_off + 4096).min(len);
+                    let page_addr = base + page_off as u64;
+                    if !noisy_pages.contains(&page_addr) {
+                        let slice = &scratch[page_off..page_end];
+                        let h = hash_page(slice);
+                        if !has_baseline {
+                            new_hashes.push((page_addr, h));
+                        } else if let Some(&old_h) = prev_hashes.get(&page_addr) {
+                            if old_h != h {
+                                new_hashes.push((page_addr, h));
+                                if changed_pages.len() < 1200 {
+                                    changed_pages.push((page_addr, slice.to_vec(), h));
+                                }
+                            }
+                        } else {
+                            new_hashes.push((page_addr, h));
+                        }
+                    }
+                    page_off = page_end;
                 }
             }
+
             let Ok(mut rt) = watch_runtime().lock() else { continue };
             if !rt.running || rt.pid != pid { continue; }
             rt.ticks = rt.ticks.saturating_add(1);
             let tick = rt.ticks;
 
-            let snap_map: HashMap<u64, &[u8]> = snap.iter().map(|(b, v)| (*b, v.as_slice())).collect();
+            for (pa, h) in new_hashes {
+                rt.page_hashes.insert(pa, h);
+            }
 
             let mut newly_noisy = Vec::new();
             for (&addr, c) in rt.candidates.iter_mut() {
@@ -1047,48 +1097,72 @@ fn watch_worker() {
                 }
             }
 
-            if !rt.last_snapshot.is_empty() && rt.candidates.len() < 15_000 {
-                let prev_snap = std::mem::take(&mut rt.last_snapshot);
-                for (base, old_buf) in &prev_snap {
-                    let Some(new_buf) = snap_map.get(base) else { continue };
+            for (page_addr, new_buf, _) in changed_pages {
+                if let Some(old_buf) = rt.hot_pages.get(&page_addr).cloned() {
                     let len = old_buf.len().min(new_buf.len());
-                    let mut page_off = 0usize;
-                    while page_off < len {
-                        let page_end = (page_off + 4096).min(len);
-                        let mut page_changes = 0usize;
-                        let mut p = page_off;
-                        while p + 4 <= page_end {
-                            if old_buf[p..p + 4] != new_buf[p..p + 4] {
-                                page_changes += 1;
-                                if page_changes > 24 { break; }
-                            }
-                            p += 4;
+                    let mut page_changes = 0usize;
+                    let mut p = 0usize;
+                    while p + 4 <= len {
+                        if old_buf[p..p + 4] != new_buf[p..p + 4] {
+                            page_changes += 1;
+                            if page_changes > 24 { break; }
                         }
-                        if page_changes > 0 && page_changes <= 24 {
-                            let mut off = page_off;
-                            while off + 4 <= page_end {
-                                if old_buf[off..off + 4] != new_buf[off..off + 4] {
-                                    let addr = base + off as u64;
-                                    if !rt.blacklist.contains(&addr) && !rt.candidates.contains_key(&addr) {
-                                        let mut ob = [0u8; 8];
-                                        let mut nb = [0u8; 8];
-                                        ob[..4].copy_from_slice(&old_buf[off..off + 4]);
-                                        nb[..4].copy_from_slice(&new_buf[off..off + 4]);
-                                        let oi = i32::from_le_bytes([ob[0], ob[1], ob[2], ob[3]]);
-                                        let ni = i32::from_le_bytes([nb[0], nb[1], nb[2], nb[3]]);
-                                        let diff_i = (ni as i64 - oi as i64).abs();
-                                        let mut inserted = false;
-                                        if plausible_i32(oi) && plausible_i32(ni) && diff_i >= 1 && diff_i <= 100_000 && !(oi == 0 && ni == 1) {
-                                            let d = (ni as f64) - (oi as f64);
+                        p += 4;
+                    }
+                    if page_changes > 24 {
+                        rt.hot_pages.remove(&page_addr);
+                        if rt.noisy_pages.len() < 200_000 {
+                            rt.noisy_pages.insert(page_addr);
+                        }
+                        continue;
+                    }
+                    if page_changes > 0 && rt.candidates.len() < 15_000 {
+                        let mut off = 0usize;
+                        while off + 4 <= len {
+                            if old_buf[off..off + 4] != new_buf[off..off + 4] {
+                                let addr = page_addr + off as u64;
+                                if !rt.blacklist.contains(&addr) && !rt.candidates.contains_key(&addr) {
+                                    let mut ob = [0u8; 8];
+                                    let mut nb = [0u8; 8];
+                                    ob[..4].copy_from_slice(&old_buf[off..off + 4]);
+                                    nb[..4].copy_from_slice(&new_buf[off..off + 4]);
+                                    let oi = i32::from_le_bytes([ob[0], ob[1], ob[2], ob[3]]);
+                                    let ni = i32::from_le_bytes([nb[0], nb[1], nb[2], nb[3]]);
+                                    let diff_i = (ni as i64 - oi as i64).abs();
+                                    let mut inserted = false;
+                                    if plausible_i32(oi) && plausible_i32(ni) && diff_i >= 1 && diff_i <= 100_000 && !(oi == 0 && ni == 1) {
+                                        let d = (ni as f64) - (oi as f64);
+                                        rt.candidates.insert(addr, CandMeta {
+                                            val_type: ValType::I32,
+                                            cur: nb,
+                                            prev: ob,
+                                            min_val: (oi.min(ni)) as f64,
+                                            max_val: (oi.max(ni)) as f64,
+                                            changes: 1,
+                                            inc_count: u32::from(ni > oi),
+                                            dec_count: u32::from(ni < oi),
+                                            deltas: [d, 0.0, 0.0, 0.0],
+                                            delta_len: 1,
+                                            stable_ticks: 0,
+                                            max_stable: 0,
+                                            last_change_tick: tick,
+                                            noisy: false,
+                                        });
+                                        inserted = true;
+                                    } else {
+                                        let of = f32::from_le_bytes([ob[0], ob[1], ob[2], ob[3]]);
+                                        let nf = f32::from_le_bytes([nb[0], nb[1], nb[2], nb[3]]);
+                                        if plausible_f32(of) && plausible_f32(nf) && (nf - of).abs() >= 1.0 && (nf - of).abs() <= 10_000.0 {
+                                            let d = (nf - of) as f64;
                                             rt.candidates.insert(addr, CandMeta {
-                                                val_type: ValType::I32,
+                                                val_type: ValType::F32,
                                                 cur: nb,
                                                 prev: ob,
-                                                min_val: (oi.min(ni)) as f64,
-                                                max_val: (oi.max(ni)) as f64,
+                                                min_val: (of.min(nf)) as f64,
+                                                max_val: (of.max(nf)) as f64,
                                                 changes: 1,
-                                                inc_count: u32::from(ni > oi),
-                                                dec_count: u32::from(ni < oi),
+                                                inc_count: u32::from(nf > of),
+                                                dec_count: u32::from(nf < of),
                                                 deltas: [d, 0.0, 0.0, 0.0],
                                                 delta_len: 1,
                                                 stable_ticks: 0,
@@ -1097,67 +1171,43 @@ fn watch_worker() {
                                                 noisy: false,
                                             });
                                             inserted = true;
-                                        } else {
-                                            let of = f32::from_le_bytes([ob[0], ob[1], ob[2], ob[3]]);
-                                            let nf = f32::from_le_bytes([nb[0], nb[1], nb[2], nb[3]]);
-                                            if plausible_f32(of) && plausible_f32(nf) && (nf - of).abs() >= 1.0 && (nf - of).abs() <= 10_000.0 {
-                                                let d = (nf - of) as f64;
-                                                rt.candidates.insert(addr, CandMeta {
-                                                    val_type: ValType::F32,
-                                                    cur: nb,
-                                                    prev: ob,
-                                                    min_val: (of.min(nf)) as f64,
-                                                    max_val: (of.max(nf)) as f64,
-                                                    changes: 1,
-                                                    inc_count: u32::from(nf > of),
-                                                    dec_count: u32::from(nf < of),
-                                                    deltas: [d, 0.0, 0.0, 0.0],
-                                                    delta_len: 1,
-                                                    stable_ticks: 0,
-                                                    max_stable: 0,
-                                                    last_change_tick: tick,
-                                                    noisy: false,
-                                                });
-                                                inserted = true;
-                                            }
                                         }
-                                        if !inserted && (off % 8 == 0) && off + 8 <= page_end {
-                                            ob.copy_from_slice(&old_buf[off..off + 8]);
-                                            nb.copy_from_slice(&new_buf[off..off + 8]);
-                                            let od = f64::from_le_bytes(ob);
-                                            let nd = f64::from_le_bytes(nb);
-                                            if plausible_f64(od) && plausible_f64(nd) && (nd - od).abs() >= 1.0 && (nd - od).abs() <= 50_000.0 {
-                                                rt.candidates.insert(addr, CandMeta {
-                                                    val_type: ValType::F64,
-                                                    cur: nb,
-                                                    prev: ob,
-                                                    min_val: od.min(nd),
-                                                    max_val: od.max(nd),
-                                                    changes: 1,
-                                                    inc_count: u32::from(nd > od),
-                                                    dec_count: u32::from(nd < od),
-                                                    deltas: [nd - od, 0.0, 0.0, 0.0],
-                                                    delta_len: 1,
-                                                    stable_ticks: 0,
-                                                    max_stable: 0,
-                                                    last_change_tick: tick,
-                                                    noisy: false,
-                                                });
-                                            }
-                                        }
-                                        if rt.candidates.len() >= 15_000 { break; }
                                     }
+                                    if !inserted && (off % 8 == 0) && off + 8 <= len {
+                                        ob.copy_from_slice(&old_buf[off..off + 8]);
+                                        nb.copy_from_slice(&new_buf[off..off + 8]);
+                                        let od = f64::from_le_bytes(ob);
+                                        let nd = f64::from_le_bytes(nb);
+                                        if plausible_f64(od) && plausible_f64(nd) && (nd - od).abs() >= 1.0 && (nd - od).abs() <= 50_000.0 {
+                                            rt.candidates.insert(addr, CandMeta {
+                                                val_type: ValType::F64,
+                                                cur: nb,
+                                                prev: ob,
+                                                min_val: od.min(nd),
+                                                max_val: od.max(nd),
+                                                changes: 1,
+                                                inc_count: u32::from(nd > od),
+                                                dec_count: u32::from(nd < od),
+                                                deltas: [nd - od, 0.0, 0.0, 0.0],
+                                                delta_len: 1,
+                                                stable_ticks: 0,
+                                                max_stable: 0,
+                                                last_change_tick: tick,
+                                                noisy: false,
+                                            });
+                                        }
+                                    }
+                                    if rt.candidates.len() >= 15_000 { break; }
                                 }
-                                off += 4;
                             }
+                            off += 4;
                         }
-                        page_off = page_end;
-                        if rt.candidates.len() >= 15_000 { break; }
                     }
-                    if rt.candidates.len() >= 15_000 { break; }
+                    rt.hot_pages.insert(page_addr, new_buf);
+                } else if rt.hot_pages.len() < 4096 {
+                    rt.hot_pages.insert(page_addr, new_buf);
                 }
             }
-            rt.last_snapshot = snap;
         }
     }
 }
@@ -1171,7 +1221,9 @@ pub fn lt_trainer_watch_start(pid: u32) -> Result<(), String> {
     rt.ticks = 0;
     rt.candidates.clear();
     rt.blacklist.clear();
-    rt.last_snapshot.clear();
+    rt.page_hashes.clear();
+    rt.hot_pages.clear();
+    rt.noisy_pages.clear();
     Ok(())
 }
 
@@ -1179,7 +1231,8 @@ pub fn lt_trainer_watch_start(pid: u32) -> Result<(), String> {
 pub fn lt_trainer_watch_stop() -> Result<(), String> {
     let mut rt = watch_runtime().lock().map_err(|_| "Ошибка наблюдателя".to_string())?;
     rt.running = false;
-    rt.last_snapshot.clear();
+    rt.page_hashes.clear();
+    rt.hot_pages.clear();
     Ok(())
 }
 
