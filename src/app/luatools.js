@@ -13,6 +13,7 @@ import { parseLua, diffLua, setDepotLocked, setDepotEnabled, setDepotManifest } 
 import { errMsg, esc, md, fmtSize, fmtDate, withBusy, shortHash, confirmAction, promptName, HOME_ICONS, UI_ICONS, DRAWER_ICONS } from "./luatools-ui.js";
 import { renpyTlProgress, renpyTlListeners, renderRenpyTlCard, renderRenpyHints } from "./luatools-renpy.js";
 import { renderUtilities, launchTool } from "./luatools-utilities.js";
+import { renderTrainerTab } from "./luatools-trainer.js";
 import { agoText, humanDlError, tomlProblems } from "./luatools-diag.js";
 
 
@@ -1180,6 +1181,7 @@ async function renderTools(el) {
         <button class="lt-tab ${toolsState.tab === "playtime" ? "is-active" : ""}" data-tab="playtime">Время в игре</button>
         <button class="lt-tab ${toolsState.tab === "dlcunlock" ? "is-active" : ""}" data-tab="dlcunlock">DLC-анлокер</button>
         <button class="lt-tab ${toolsState.tab === "saves" ? "is-active" : ""}" data-tab="saves">Сохранения</button>
+        <button class="lt-tab ${toolsState.tab === "trainer" ? "is-active" : ""}" data-tab="trainer">Трейнер</button>
       </nav>
       <div id="lt-tr-body"></div>`;
     right.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => { toolsState.tab = b.dataset.tab; drawRight(); }));
@@ -1462,6 +1464,11 @@ async function renderTools(el) {
         try { await invoke("lt_save_backup_restore", { appId, timestamp: parseInt(btn.dataset.restore, 10) }); toast("Сохранения восстановлены", "ok"); }
         catch (err) { toast(errMsg(err), "error"); }
       })));
+      return;
+    }
+
+    if (toolsState.tab === "trainer") {
+      await renderTrainerTab(body, appId);
       return;
     }
 

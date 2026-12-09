@@ -1,0 +1,638 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use serde::Serialize;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ValType {
+    I32,
+    I64,
+    F32,
+    F64,
+}
+
+impl ValType {
+    fn parse(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "i32" | "int32" | "int" => Ok(Self::I32),
+            "i64" | "int64" => Ok(Self::I64),
+            "f32" | "float" => Ok(Self::F32),
+            "f64" | "double" => Ok(Self::F64),
+            _ => Err("Неподдерживаемый тип значения".into()),
+        }
+    }
+
+    fn size(self) -> usize {
+        match self {
+            Self::I32 | Self::F32 => 4,
+            Self::I64 | Self::F64 => 8,
+        }
+    }
+
+    fn encode(self, s: &str) -> Result<Vec<u8>, String> {
+        let t = s.trim().replace(',', ".");
+        match self {
+            Self::I32 => {
+                let v: i32 = t.parse().map_err(|_| "Введите целое число (i32)".to_string())?;
+                Ok(v.to_le_bytes().to_vec())
+            }
+            Self::I64 => {
+                let v: i64 = t.parse().map_err(|_| "Введите целое число (i64)".to_string())?;
+                Ok(v.to_le_bytes().to_vec())
+            }
+            Self::F32 => {
+                let v: f32 = t.parse().map_err(|_| "Введите число (f32)".to_string())?;
+                if !v.is_finite() { return Err("Недопустимое число".into()); }
+                Ok(v.to_le_bytes().to_vec())
+            }
+            Self::F64 => {
+                let v: f64 = t.parse().map_err(|_| "Введите число (f64)".to_string())?;
+                if !v.is_finite() { return Err("Недопустимое число".into()); }
+                Ok(v.to_le_bytes().to_vec())
+            }
+        }
+    }
+
+    fn decode_str(self, b: &[u8]) -> String {
+        if b.len() < self.size() { return String::new(); }
+        match self {
+            Self::I32 => i32::from_le_bytes([b[0], b[1], b[2], b[3]]).to_string(),
+            Self::I64 => i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]).to_string(),
+            Self::F32 => {
+                let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                if v.is_finite() { format!("{v:.3}").trim_end_matches('0').trim_end_matches('.').to_string() } else { "NaN".into() }
+            }
+            Self::F64 => {
+                let v = f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+                if v.is_finite() { format!("{v:.3}").trim_end_matches('0').trim_end_matches('.').to_string() } else { "NaN".into() }
+            }
+        }
+    }
+
+    fn matches_exact(self, cur: &[u8], target: &[u8]) -> bool {
+        if cur.len() < self.size() || target.len() < self.size() { return false; }
+        match self {
+            Self::I32 | Self::I64 => cur[..self.size()] == target[..self.size()],
+            Self::F32 => {
+                let a = f32::from_le_bytes([cur[0], cur[1], cur[2], cur[3]]);
+                let b = f32::from_le_bytes([target[0], target[1], target[2], target[3]]);
+                a.is_finite() && b.is_finite() && (a - b).abs() < 0.05
+            }
+            Self::F64 => {
+                let a = f64::from_le_bytes([cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7]]);
+                let b = f64::from_le_bytes([target[0], target[1], target[2], target[3], target[4], target[5], target[6], target[7]]);
+                a.is_finite() && b.is_finite() && (a - b).abs() < 0.05
+            }
+        }
+    }
+
+    fn compare(self, cur: &[u8], prev: &[u8]) -> Option<std::cmp::Ordering> {
+        if cur.len() < self.size() || prev.len() < self.size() { return None; }
+        match self {
+            Self::I32 => {
+                let a = i32::from_le_bytes([cur[0], cur[1], cur[2], cur[3]]);
+                let b = i32::from_le_bytes([prev[0], prev[1], prev[2], prev[3]]);
+                Some(a.cmp(&b))
+            }
+            Self::I64 => {
+                let a = i64::from_le_bytes([cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7]]);
+                let b = i64::from_le_bytes([prev[0], prev[1], prev[2], prev[3], prev[4], prev[5], prev[6], prev[7]]);
+                Some(a.cmp(&b))
+            }
+            Self::F32 => {
+                let a = f32::from_le_bytes([cur[0], cur[1], cur[2], cur[3]]);
+                let b = f32::from_le_bytes([prev[0], prev[1], prev[2], prev[3]]);
+                if !a.is_finite() || !b.is_finite() { return None; }
+                a.partial_cmp(&b)
+            }
+            Self::F64 => {
+                let a = f64::from_le_bytes([cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7]]);
+                let b = f64::from_le_bytes([prev[0], prev[1], prev[2], prev[3], prev[4], prev[5], prev[6], prev[7]]);
+                if !a.is_finite() || !b.is_finite() { return None; }
+                a.partial_cmp(&b)
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+mod winmem {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
+    use windows::Win32::System::Memory::{
+        VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_PRIVATE,
+        PAGE_EXECUTE_READWRITE, PAGE_GUARD, PAGE_NOACCESS, PAGE_READWRITE,
+    };
+    use windows::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION,
+        PROCESS_VM_READ, PROCESS_VM_WRITE,
+    };
+
+    pub struct ProcHandle(HANDLE);
+
+    impl ProcHandle {
+        pub fn open(pid: u32) -> Result<Self, String> {
+            let access = PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION;
+            let h = unsafe { OpenProcess(access, false, pid) }
+                .map_err(|e| format!("Не удалось открыть процесс {pid}: {e}"))?;
+            Ok(Self(h))
+        }
+
+        pub fn is_alive(&self) -> bool {
+            let mut code = 0u32;
+            unsafe { GetExitCodeProcess(self.0, &mut code).is_ok() && code == 259 }
+        }
+
+        pub fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
+            let mut got = 0usize;
+            let ok = unsafe {
+                ReadProcessMemory(
+                    self.0,
+                    addr as *const c_void,
+                    buf.as_mut_ptr() as *mut c_void,
+                    buf.len(),
+                    Some(&mut got),
+                )
+            };
+            ok.is_ok() && got == buf.len()
+        }
+
+        pub fn write(&self, addr: u64, data: &[u8]) -> Result<(), String> {
+            let mut written = 0usize;
+            unsafe {
+                WriteProcessMemory(
+                    self.0,
+                    addr as *const c_void,
+                    data.as_ptr() as *const c_void,
+                    data.len(),
+                    Some(&mut written),
+                )
+            }
+            .map_err(|e| format!("Запись по 0x{addr:X} не удалась: {e}"))?;
+            if written != data.len() {
+                return Err(format!("Частичная запись по 0x{addr:X}"));
+            }
+            Ok(())
+        }
+
+        pub fn rw_regions(&self) -> Vec<(u64, usize)> {
+            let mut out = Vec::new();
+            let mut cur: usize = 0x10000;
+            let max_addr: usize = 0x7FFF_FFFF_0000;
+            let mut mbi = MEMORY_BASIC_INFORMATION::default();
+            let mbi_size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
+            let mut guard = 0usize;
+            while cur < max_addr && guard < 200_000 {
+                guard += 1;
+                let res = unsafe { VirtualQueryEx(self.0, Some(cur as *const c_void), &mut mbi, mbi_size) };
+                if res == 0 || mbi.RegionSize == 0 { break; }
+                let next = (mbi.BaseAddress as usize).saturating_add(mbi.RegionSize);
+                if next <= cur { break; }
+                let prot = mbi.Protect;
+                let writable = (prot == PAGE_READWRITE || prot == PAGE_EXECUTE_READWRITE)
+                    && (prot.0 & PAGE_GUARD.0) == 0
+                    && (prot.0 & PAGE_NOACCESS.0) == 0;
+                if mbi.State == MEM_COMMIT && mbi.Type == MEM_PRIVATE && writable && mbi.RegionSize <= 64 * 1024 * 1024 {
+                    out.push((mbi.BaseAddress as u64, mbi.RegionSize));
+                }
+                cur = next;
+            }
+            out
+        }
+    }
+
+    impl Drop for ProcHandle {
+        fn drop(&mut self) {
+            unsafe { let _ = CloseHandle(self.0); }
+        }
+    }
+}
+
+struct ScanState {
+    pid: u32,
+    val_type: ValType,
+    hits: Vec<(u64, [u8; 8])>,
+}
+
+fn scan_state() -> &'static Mutex<Option<ScanState>> {
+    static STATE: OnceLock<Mutex<Option<ScanState>>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(None))
+}
+
+#[derive(Clone)]
+struct FreezeEntry {
+    pid: u32,
+    addr: u64,
+    bytes: Vec<u8>,
+}
+
+fn freeze_map() -> &'static Mutex<HashMap<(u32, u64), FreezeEntry>> {
+    static MAP: OnceLock<Mutex<HashMap<(u32, u64), FreezeEntry>>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        std::thread::spawn(freeze_worker);
+        Mutex::new(HashMap::new())
+    })
+}
+
+fn freeze_worker() {
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let entries: Vec<FreezeEntry> = {
+            let Ok(g) = freeze_map().lock() else { continue };
+            if g.is_empty() { continue; }
+            g.values().cloned().collect()
+        };
+        #[cfg(windows)]
+        {
+            let mut by_pid: HashMap<u32, Vec<FreezeEntry>> = HashMap::new();
+            for e in entries {
+                by_pid.entry(e.pid).or_default().push(e);
+            }
+            let mut dead_pids = Vec::new();
+            for (pid, list) in by_pid {
+                let Ok(proc) = winmem::ProcHandle::open(pid) else {
+                    dead_pids.push(pid);
+                    continue;
+                };
+                if !proc.is_alive() {
+                    dead_pids.push(pid);
+                    continue;
+                }
+                for item in list {
+                    let _ = proc.write(item.addr, &item.bytes);
+                }
+            }
+            if !dead_pids.is_empty() {
+                if let Ok(mut g) = freeze_map().lock() {
+                    g.retain(|(pid, _), _| !dead_pids.contains(pid));
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = entries;
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ProcEntry {
+    pub pid: u32,
+    pub name: String,
+    pub exe: String,
+    pub matched_game: bool,
+}
+
+#[derive(Serialize)]
+pub struct TrainerAnalysis {
+    pub installed: bool,
+    pub install_path: Option<String>,
+    pub engine: String,
+    pub engine_detail: String,
+    pub anticheat: Option<String>,
+    pub recommended_types: Vec<String>,
+    pub game_process: Option<ProcEntry>,
+    pub processes: Vec<ProcEntry>,
+    pub save_dirs: Vec<String>,
+}
+
+fn detect_engine(root: &Path) -> (String, String, Vec<String>) {
+    if root.join("Engine").is_dir() {
+        let mut detail = String::from("UE4/UE5");
+        if let Ok(rd) = std::fs::read_dir(root) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() && p.join("Content").join("Paks").is_dir() {
+                    let paks = p.join("Content").join("Paks");
+                    let has_iostore = std::fs::read_dir(&paks)
+                        .ok()
+                        .map(|r| r.flatten().any(|f| f.file_name().to_string_lossy().ends_with(".utoc")))
+                        .unwrap_or(false);
+                    detail = if has_iostore { "Unreal Engine 5 (IoStore .utoc/.ucas)".into() } else { "Unreal Engine (.pak)".into() };
+                    break;
+                }
+            }
+        }
+        return ("Unreal Engine".into(), detail, vec!["i32".into(), "f64".into(), "f32".into(), "i64".into()]);
+    }
+    if root.join("GameAssembly.dll").exists() {
+        return ("Unity (IL2CPP)".into(), "GameAssembly.dll + metadata".into(), vec!["i32".into(), "f32".into(), "i64".into(), "f64".into()]);
+    }
+    if root.join("UnityPlayer.dll").exists() {
+        return ("Unity (Mono)".into(), "UnityPlayer.dll + Managed".into(), vec!["i32".into(), "f32".into(), "i64".into(), "f64".into()]);
+    }
+    if root.join("renpy").is_dir() && root.join("game").is_dir() {
+        return ("Ren'Py".into(), "Python / .rpy".into(), vec!["i64".into(), "i32".into(), "f64".into()]);
+    }
+    let has_pck = std::fs::read_dir(root)
+        .ok()
+        .map(|r| r.flatten().any(|f| f.file_name().to_string_lossy().to_lowercase().ends_with(".pck")))
+        .unwrap_or(false);
+    if has_pck {
+        return ("Godot".into(), "Godot .pck".into(), vec!["i64".into(), "f64".into(), "i32".into()]);
+    }
+    if root.join("www").join("js").is_dir() || root.join("resources").join("app.asar").exists() {
+        return ("NW.js / RPG Maker".into(), "JS / Electron".into(), vec!["f64".into(), "i32".into()]);
+    }
+    ("Native / Custom".into(), "Обычный x64/x86 бинарник".into(), vec!["i32".into(), "f32".into(), "i64".into(), "f64".into()])
+}
+
+fn detect_anticheat(root: &Path) -> Option<String> {
+    let checks: &[(&str, &str)] = &[
+        ("EasyAntiCheat", "Easy Anti-Cheat"),
+        ("EasyAntiCheat_EOS", "Easy Anti-Cheat (EOS)"),
+        ("BattlEye", "BattlEye"),
+        ("GameGuard", "nProtect GameGuard"),
+        ("vanguard", "Riot Vanguard"),
+    ];
+    for (needle, label) in checks {
+        if root.join(needle).exists() {
+            return Some((*label).into());
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let low = e.file_name().to_string_lossy().to_lowercase();
+            if low.contains("easyanticheat") { return Some("Easy Anti-Cheat".into()); }
+            if low.contains("battleye") { return Some("BattlEye".into()); }
+        }
+    }
+    None
+}
+
+fn detect_save_dirs(root: &Path) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let folder_name = root.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let mut candidates = vec![
+        root.join("Saved").join("SaveGames"),
+        root.join("game").join("saves"),
+        root.join("saves"),
+    ];
+    if !folder_name.is_empty() {
+        candidates.push(root.join(folder_name).join("Saved").join("SaveGames"));
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(&local).join(folder_name).join("Saved").join("SaveGames"));
+            candidates.push(PathBuf::from(&local).join(folder_name));
+        }
+        if let Ok(roaming) = std::env::var("APPDATA") {
+            candidates.push(PathBuf::from(&roaming).join(folder_name));
+        }
+    }
+    for c in candidates {
+        if c.is_dir() {
+            let s = c.to_string_lossy().into_owned();
+            if !dirs.iter().any(|x: &String| x.eq_ignore_ascii_case(&s)) {
+                dirs.push(s);
+            }
+        }
+    }
+    dirs
+}
+
+#[tauri::command]
+pub fn lt_trainer_analyze(app_id: u64) -> TrainerAnalysis {
+    let info = crate::luatools::lt_game_install_path(app_id);
+    let install_path = info.path.clone();
+    let (engine, engine_detail, recommended_types, anticheat, save_dirs) = match install_path.as_deref() {
+        Some(p) => {
+            let root = Path::new(p);
+            let (e, d, r) = detect_engine(root);
+            (e, d, r, detect_anticheat(root), detect_save_dirs(root))
+        }
+        None => ("Не установлена".into(), "Игра не найдена на диске".into(), vec!["i32".into(), "f32".into(), "i64".into(), "f64".into()], None, vec![]),
+    };
+
+    let mut matched = Vec::new();
+    let mut others = Vec::new();
+    let norm_root = install_path.as_deref().map(|s| s.to_lowercase().replace('/', "\\"));
+    if let Ok(mut sys) = sysinfo::System::new() {
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        let me = std::process::id();
+        for (pid, p) in sys.processes() {
+            let pid_u = pid.as_u32();
+            if pid_u == me { continue; }
+            let name = p.name().to_string_lossy().to_string();
+            let exe = p.exe().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+            let exe_low = exe.to_lowercase().replace('/', "\\");
+            let is_game = norm_root.as_deref().map(|r| !exe_low.is_empty() && exe_low.starts_with(r)).unwrap_or(false);
+            if is_game {
+                matched.push(ProcEntry { pid: pid_u, name, exe, matched_game: true });
+            } else if !exe.is_empty() && !exe_low.starts_with("c:\\windows\\") && name.to_lowercase().ends_with(".exe") {
+                others.push(ProcEntry { pid: pid_u, name, exe, matched_game: false });
+            }
+        }
+    }
+    matched.sort_by_key(|p| {
+        let low = p.name.to_lowercase();
+        let shipping = low.contains("shipping") || low.contains("win64");
+        let sz = std::fs::metadata(&p.exe).map(|m| m.len()).unwrap_or(0);
+        (!shipping, std::cmp::Reverse(sz))
+    });
+    others.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    others.truncate(80);
+
+    let game_process = matched.first().map(|p| ProcEntry {
+        pid: p.pid, name: p.name.clone(), exe: p.exe.clone(), matched_game: true,
+    });
+    let mut processes = matched;
+    processes.extend(others);
+
+    TrainerAnalysis {
+        installed: info.installed,
+        install_path,
+        engine,
+        engine_detail,
+        anticheat,
+        recommended_types,
+        game_process,
+        processes,
+        save_dirs,
+    }
+}
+
+#[derive(Serialize)]
+pub struct AddrValue {
+    pub addr: u64,
+    pub hex: String,
+    pub value: String,
+}
+
+#[derive(Serialize)]
+pub struct ScanSummary {
+    pub total: usize,
+    pub shown: Vec<AddrValue>,
+}
+
+fn summarize_hits(hits: &[(u64, [u8; 8])], vt: ValType) -> ScanSummary {
+    let shown = hits.iter().take(100).map(|(addr, bytes)| AddrValue {
+        addr: *addr,
+        hex: format!("0x{addr:X}"),
+        value: vt.decode_str(bytes),
+    }).collect();
+    ScanSummary { total: hits.len(), shown }
+}
+
+#[tauri::command]
+pub async fn lt_trainer_scan_first(pid: u32, val_type: String, value: String) -> Result<ScanSummary, String> {
+    let vt = ValType::parse(&val_type)?;
+    let target = vt.encode(&value)?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<ScanSummary, String> {
+        #[cfg(windows)]
+        {
+            let proc = winmem::ProcHandle::open(pid)?;
+            if !proc.is_alive() { return Err("Процесс уже завершён".into()); }
+            let regions = proc.rw_regions();
+            let sz = vt.size();
+            let step = 4usize;
+            let mut hits: Vec<(u64, [u8; 8])> = Vec::new();
+            let mut buf = Vec::new();
+            const MAX_HITS: usize = 400_000;
+            for (base, len) in regions {
+                if hits.len() >= MAX_HITS { break; }
+                buf.resize(len, 0);
+                if !proc.read(base, &mut buf) { continue; }
+                let mut off = 0usize;
+                while off + sz <= buf.len() {
+                    if vt.matches_exact(&buf[off..off + sz], &target) {
+                        let mut snap = [0u8; 8];
+                        snap[..sz].copy_from_slice(&buf[off..off + sz]);
+                        hits.push((base + off as u64, snap));
+                        if hits.len() >= MAX_HITS { break; }
+                    }
+                    off += step;
+                }
+            }
+            let summary = summarize_hits(&hits, vt);
+            if let Ok(mut g) = scan_state().lock() {
+                *g = Some(ScanState { pid, val_type: vt, hits });
+            }
+            Ok(summary)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (pid, vt, target);
+            Err("Поддерживается только Windows".into())
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn lt_trainer_scan_next(pid: u32, mode: String, value: Option<String>) -> Result<ScanSummary, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<ScanSummary, String> {
+        #[cfg(windows)]
+        {
+            let (vt, prev_hits) = {
+                let g = scan_state().lock().map_err(|_| "Ошибка состояния сканера".to_string())?;
+                let st = g.as_ref().ok_or("Сначала выполните первый скан")?;
+                if st.pid != pid { return Err("Процесс изменился — начните новый скан".into()); }
+                (st.val_type, st.hits.clone())
+            };
+            let target = if mode == "exact" {
+                Some(vt.encode(value.as_deref().unwrap_or(""))?)
+            } else {
+                None
+            };
+            let proc = winmem::ProcHandle::open(pid)?;
+            if !proc.is_alive() { return Err("Процесс уже завершён".into()); }
+            let sz = vt.size();
+            let mut next_hits = Vec::new();
+            let mut raw = [0u8; 8];
+            for (addr, prev) in prev_hits {
+                if !proc.read(addr, &mut raw[..sz]) { continue; }
+                let keep = match mode.as_str() {
+                    "exact" => target.as_ref().map(|t| vt.matches_exact(&raw[..sz], t)).unwrap_or(false),
+                    "increased" => vt.compare(&raw[..sz], &prev[..sz]) == Some(std::cmp::Ordering::Greater),
+                    "decreased" => vt.compare(&raw[..sz], &prev[..sz]) == Some(std::cmp::Ordering::Less),
+                    "changed" => raw[..sz] != prev[..sz],
+                    "unchanged" => raw[..sz] == prev[..sz],
+                    _ => return Err("Неизвестный режим отсева".into()),
+                };
+                if keep {
+                    next_hits.push((addr, raw));
+                }
+            }
+            let summary = summarize_hits(&next_hits, vt);
+            if let Ok(mut g) = scan_state().lock() {
+                *g = Some(ScanState { pid, val_type: vt, hits: next_hits });
+            }
+            Ok(summary)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (pid, mode, value);
+            Err("Поддерживается только Windows".into())
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn lt_trainer_read(pid: u32, addrs: Vec<u64>, val_type: String) -> Result<Vec<AddrValue>, String> {
+    let vt = ValType::parse(&val_type)?;
+    #[cfg(windows)]
+    {
+        let proc = winmem::ProcHandle::open(pid)?;
+        if !proc.is_alive() { return Err("Процесс уже завершён".into()); }
+        let sz = vt.size();
+        let mut out = Vec::with_capacity(addrs.len().min(200));
+        let mut raw = [0u8; 8];
+        for addr in addrs.into_iter().take(200) {
+            if proc.read(addr, &mut raw[..sz]) {
+                out.push(AddrValue { addr, hex: format!("0x{addr:X}"), value: vt.decode_str(&raw[..sz]) });
+            }
+        }
+        Ok(out)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pid, addrs, vt);
+        Err("Поддерживается только Windows".into())
+    }
+}
+
+#[tauri::command]
+pub fn lt_trainer_write(pid: u32, addr: u64, val_type: String, value: String) -> Result<(), String> {
+    let vt = ValType::parse(&val_type)?;
+    let bytes = vt.encode(&value)?;
+    #[cfg(windows)]
+    {
+        let proc = winmem::ProcHandle::open(pid)?;
+        if !proc.is_alive() { return Err("Процесс уже завершён".into()); }
+        proc.write(addr, &bytes)?;
+        if let Ok(mut g) = freeze_map().lock() {
+            if let Some(entry) = g.get_mut(&(pid, addr)) {
+                entry.bytes = bytes;
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pid, addr, bytes);
+        Err("Поддерживается только Windows".into())
+    }
+}
+
+#[tauri::command]
+pub fn lt_trainer_freeze_set(pid: u32, addr: u64, val_type: String, value: String, enabled: bool) -> Result<(), String> {
+    let vt = ValType::parse(&val_type)?;
+    let mut g = freeze_map().lock().map_err(|_| "Ошибка блокировки".to_string())?;
+    if !enabled {
+        g.remove(&(pid, addr));
+        return Ok(());
+    }
+    let bytes = vt.encode(&value)?;
+    g.insert((pid, addr), FreezeEntry { pid, addr, bytes });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_trainer_freeze_clear(pid: Option<u32>) -> Result<(), String> {
+    let mut g = freeze_map().lock().map_err(|_| "Ошибка блокировки".to_string())?;
+    match pid {
+        Some(p) => g.retain(|(kpid, _), _| *kpid != p),
+        None => g.clear(),
+    }
+    Ok(())
+}

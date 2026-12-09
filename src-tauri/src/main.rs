@@ -18,6 +18,7 @@ mod media_tools;
 mod token_store;
 mod upscale;
 mod luatools;
+mod trainer;
 mod renpy_translate;
 mod game_translate_engines;
 
@@ -2157,6 +2158,13 @@ fn main() {
             luatools::lt_depot_downloader_start,
             luatools::lt_depot_downloader_cancel,
             luatools::lt_launch_overrides_check,
+            trainer::lt_trainer_analyze,
+            trainer::lt_trainer_scan_first,
+            trainer::lt_trainer_scan_next,
+            trainer::lt_trainer_read,
+            trainer::lt_trainer_write,
+            trainer::lt_trainer_freeze_set,
+            trainer::lt_trainer_freeze_clear,
         ])
         .setup(|app| {
             log::info!("Project Desktop {} запускается", app.package_info().version);

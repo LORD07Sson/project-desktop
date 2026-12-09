@@ -1664,3 +1664,9 @@ label.lt-info-row > input { flex-shrink: 0; }
 .lt-ov-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .lt-ov-row { padding: 6px 10px; border-radius: var(--radius-xs); background: rgba(255,255,255,.03); font-size: .82rem; }
 .lt-gc-tag.is-warn { background: rgba(var(--amber-rgb), .16); color: var(--amber); }
+.lt-tr-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lt-tr-hits { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.lt-tr-watch { display: flex; flex-direction: column; gap: 8px; }
+.lt-tr-wrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: var(--radius-sm); background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+.lt-tr-wname { width: 150px; height: 32px; font-size: .82rem; }
+.lt-tr-wval { width: 110px; height: 32px; font-size: .82rem; font-family: ui-monospace, Consolas, monospace; }
