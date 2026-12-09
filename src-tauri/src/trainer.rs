@@ -1242,7 +1242,13 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
         return WatchSnapshot { running: false, pid: 0, ticks: 0, tracked: 0, candidates: vec![] };
     };
     let active_addrs: Vec<u64> = rt.candidates.iter()
-        .filter(|(_, c)| !c.noisy && c.stable_ticks >= 1)
+        .filter(|(_, c)| {
+            if c.noisy || c.stable_ticks < 2 { return false; }
+            let cur = decode_f64(c.val_type, &c.cur);
+            let prev = decode_f64(c.val_type, &c.prev);
+            if cur == 0.0 || (cur == 1.0 && prev == 0.0) || (cur == 0.0 && prev == 1.0) { return false; }
+            true
+        })
         .map(|(&a, _)| a)
         .collect();
     let mut dedup: HashMap<(u8, [u8; 8], [u8; 8], u32), (u8, u32, u32, WatchedCandidate)> = HashMap::new();
@@ -1251,7 +1257,7 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
         let neighbors = active_addrs.iter()
             .filter(|&&other| other != addr && other.abs_diff(addr) <= 0x200)
             .count() as u32;
-        let (category, delta, confidence, score) = classify_candidate(c, neighbors);
+        let (_cat, delta, confidence, score) = classify_candidate(c, neighbors);
         let vt_code: u8 = match c.val_type { ValType::I32 => 1, ValType::F32 => 2, ValType::F64 => 3, ValType::I64 => 4 };
         let vt_str = match c.val_type { ValType::I32 => "i32", ValType::F32 => "f32", ValType::F64 => "f64", ValType::I64 => "i64" };
         let key = (vt_code, c.cur, c.prev, c.changes);
@@ -1278,7 +1284,7 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
                     delta,
                     changes: c.changes,
                     stable_ticks: c.stable_ticks,
-                    category,
+                    category: vt_str.to_uppercase(),
                     confidence,
                     score,
                     mirrors: 1,
@@ -1295,5 +1301,170 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
         ticks: rt.ticks,
         tracked: rt.candidates.len(),
         candidates,
+    }
+}
+
+struct SmartTrackState {
+    pid: u32,
+    val_type: ValType,
+    initial_str: String,
+    initial_bytes: Vec<u8>,
+    addrs: Vec<u64>,
+}
+
+fn smart_track() -> &'static Mutex<Option<SmartTrackState>> {
+    static ST: OnceLock<Mutex<Option<SmartTrackState>>> = OnceLock::new();
+    ST.get_or_init(|| Mutex::new(None))
+}
+
+#[derive(Serialize)]
+pub struct SmartHit {
+    pub addr: u64,
+    pub hex: String,
+    pub val_type: String,
+    pub prev_value: String,
+    pub value: String,
+    pub delta: String,
+    pub mirrors: u32,
+}
+
+#[derive(Serialize)]
+pub struct SmartTrackPoll {
+    pub active: bool,
+    pub total_candidates: usize,
+    pub initial_value: String,
+    pub changed: Vec<SmartHit>,
+}
+
+#[tauri::command]
+pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: String) -> Result<usize, String> {
+    let vt = ValType::parse(&val_type)?;
+    let target = vt.encode(&value)?;
+    let init_str = value.trim().to_string();
+    tauri::async_runtime::spawn_blocking(move || -> Result<usize, String> {
+        #[cfg(windows)]
+        {
+            let proc = winmem::ProcHandle::open(pid)?;
+            if !proc.is_alive() { return Err("Процесс уже завершён".into()); }
+            let regions = proc.rw_regions();
+            let sz = vt.size();
+            let mut addrs = Vec::new();
+            let mut buf = Vec::new();
+            const MAX_ADDRS: usize = 300_000;
+            for (base, len) in regions {
+                if addrs.len() >= MAX_ADDRS { break; }
+                buf.resize(len, 0);
+                if !proc.read(base, &mut buf) { continue; }
+                let mut off = 0usize;
+                while off + sz <= buf.len() {
+                    if vt.matches_exact(&buf[off..off + sz], &target) {
+                        addrs.push(base + off as u64);
+                        if addrs.len() >= MAX_ADDRS { break; }
+                    }
+                    off += 4;
+                }
+            }
+            let count = addrs.len();
+            if let Ok(mut g) = smart_track().lock() {
+                *g = Some(SmartTrackState {
+                    pid,
+                    val_type: vt,
+                    initial_str: init_str,
+                    initial_bytes: target,
+                    addrs,
+                });
+            }
+            Ok(count)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (pid, vt, target, init_str);
+            Err("Поддерживается только Windows".into())
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn lt_trainer_smart_track_stop() -> Result<(), String> {
+    if let Ok(mut g) = smart_track().lock() { *g = None; }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, String> {
+    let snapshot = {
+        let g = smart_track().lock().map_err(|_| "Ошибка трекера".to_string())?;
+        let Some(st) = g.as_ref() else {
+            return Ok(SmartTrackPoll { active: false, total_candidates: 0, initial_value: String::new(), changed: vec![] });
+        };
+        if st.pid != pid {
+            return Ok(SmartTrackPoll { active: false, total_candidates: 0, initial_value: String::new(), changed: vec![] });
+        }
+        (st.val_type, st.initial_str.clone(), st.initial_bytes.clone(), st.addrs.clone())
+    };
+    let (vt, init_str, init_bytes, addrs) = snapshot;
+    #[cfg(windows)]
+    {
+        let proc = winmem::ProcHandle::open(pid)?;
+        if !proc.is_alive() {
+            let _ = lt_trainer_smart_track_stop();
+            return Err("Процесс игры завершён".into());
+        }
+        let sz = vt.size();
+        let mut init8 = [0u8; 8];
+        init8[..sz].copy_from_slice(&init_bytes[..sz]);
+        let init_v = decode_f64(vt, &init8);
+        let vt_str = match vt { ValType::I32 => "i32", ValType::F32 => "f32", ValType::F64 => "f64", ValType::I64 => "i64" };
+        let mut raw = [0u8; 8];
+        let mut by_val: HashMap<String, SmartHit> = HashMap::new();
+        for addr in addrs.iter().copied() {
+            if !proc.read(addr, &mut raw[..sz]) { continue; }
+            if vt.matches_exact(&raw[..sz], &init_bytes) { continue; }
+            let cur_v = decode_f64(vt, &raw);
+            let plausible = match vt {
+                ValType::I32 => plausible_i32(cur_v as i32),
+                ValType::I64 => cur_v >= 0.0 && cur_v <= 1e12,
+                ValType::F32 => plausible_f32(cur_v as f32),
+                ValType::F64 => plausible_f64(cur_v),
+            };
+            if !plausible { continue; }
+            let diff = cur_v - init_v;
+            if diff.abs() < 0.01 || diff.abs() > 500_000.0 { continue; }
+            let val_s = vt.decode_str(&raw[..sz]);
+            let delta = match vt {
+                ValType::I32 | ValType::I64 => {
+                    let di = diff.round() as i64;
+                    if di > 0 { format!("+{di}") } else { di.to_string() }
+                }
+                _ => if diff > 0.0 { format!("+{diff:.1}") } else { format!("{diff:.1}") },
+            };
+            if let Some(hit) = by_val.get_mut(&val_s) {
+                hit.mirrors += 1;
+            } else {
+                by_val.insert(val_s.clone(), SmartHit {
+                    addr,
+                    hex: format!("0x{addr:X}"),
+                    val_type: vt_str.into(),
+                    prev_value: init_str.clone(),
+                    value: val_s,
+                    delta,
+                    mirrors: 1,
+                });
+            }
+        }
+        let mut changed: Vec<SmartHit> = by_val.into_values().collect();
+        changed.sort_by(|a, b| b.mirrors.cmp(&a.mirrors).then(a.addr.cmp(&b.addr)));
+        changed.truncate(20);
+        Ok(SmartTrackPoll {
+            active: true,
+            total_candidates: addrs.len(),
+            initial_value: init_str,
+            changed,
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (vt, init_str, init_bytes, addrs);
+        Err("Поддерживается только Windows".into())
     }
 }

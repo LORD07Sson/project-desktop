@@ -11,13 +11,18 @@ function getState(appId) {
     stateByApp.set(appId, {
       pid: 0,
       valType: "i32",
+      smartLabel: "Монеты",
+      smartMode: "no_decrease",
+      smartVal: "",
+      smartTracking: false,
+      smartTotal: 0,
+      smartInit: "",
+      smartHits: [],
       query: "",
       hasScan: false,
       total: 0,
       hits: [],
       watched: [],
-      autoAdd: true,
-      autoSeen: new Set(),
       watchSnap: null,
     });
   }
@@ -29,12 +34,6 @@ function stopPoll() {
   if (hotkeyUnlisten) { try { hotkeyUnlisten(); } catch { } hotkeyUnlisten = null; }
 }
 
-function defaultModeFor(category) {
-  const s = String(category || "").toLowerCase();
-  if (s.includes("очки") || s.includes("награда")) return "x2";
-  return "no_decrease";
-}
-
 function nextHotkeySlot(watched) {
   const used = new Set(watched.map(w => w.slot).filter(Boolean));
   for (let i = 1; i <= 9; i++) {
@@ -42,6 +41,15 @@ function nextHotkeySlot(watched) {
   }
   return 0;
 }
+
+const PRESETS = [
+  ["Монеты", "no_decrease"],
+  ["Очки", "x2"],
+  ["Здоровье", "no_decrease"],
+  ["Траты", "freeze"],
+  ["Навыки", "no_decrease"],
+  ["Патроны", "no_decrease"],
+];
 
 const MODES = [
   ["no_decrease", "Не тратится"],
@@ -64,7 +72,7 @@ export async function renderTrainerTab(body, appId) {
   if (!body.isConnected) return;
 
   const st = getState(appId);
-  if (info.recommended_types?.length && !st.hasScan) {
+  if (info.recommended_types?.length && !st.hasScan && !st.smartTracking) {
     st.valType = info.recommended_types[0];
   }
   if (info.game_process && (!st.pid || !info.processes.some(p => p.pid === st.pid))) {
@@ -72,20 +80,19 @@ export async function renderTrainerTab(body, appId) {
     st.hasScan = false;
     st.hits = [];
     st.total = 0;
+    st.smartTracking = false;
+    st.smartHits = [];
   } else if (st.pid && !info.processes.some(p => p.pid === st.pid)) {
     st.pid = 0;
     st.hasScan = false;
     st.hits = [];
     st.total = 0;
+    st.smartTracking = false;
+    st.smartHits = [];
   }
 
   try {
-    const cur = await invoke("lt_trainer_watch_status");
-    st.watchSnap = cur;
-    if (st.pid && !info.anticheat && (!cur.running || cur.pid !== st.pid)) {
-      await invoke("lt_trainer_watch_start", { pid: st.pid });
-      st.watchSnap = await invoke("lt_trainer_watch_status");
-    }
+    st.watchSnap = await invoke("lt_trainer_watch_status");
   } catch { }
 
   const syncSlot = async w => {
@@ -119,6 +126,49 @@ export async function renderTrainerTab(body, appId) {
     return true;
   };
 
+  const drawSmartBody = () => {
+    const box = body.querySelector("#lt-tr-smart-body");
+    if (!box) return;
+    if (!st.smartTracking) {
+      box.innerHTML = '<p class="lt-muted u-mt8" style="font-size:.78rem">Выберите название (например, «Монеты»), введите текущее число с экрана (например, <code>802</code>) и нажмите <strong>«Найти и отследить»</strong>. Затем просто потратьте или получите его в игре — точный адрес поймается сам без ручного отсева.</p>';
+      return;
+    }
+    if (!st.smartHits.length) {
+      box.innerHTML = `<div class="lt-empty lt-empty-sm"><span class="lt-ok">● Отслеживаю ${st.smartTotal.toLocaleString()} адресов</span> со значением <strong>${esc(st.smartInit)}</strong>. Теперь измените «${esc(st.smartLabel)}» в игре (потратьте/получите) — точный адрес появится здесь сам.</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="lt-tr-hits u-mt8"><table class="lt-table"><thead><tr><th>Было → Стало</th><th>Адрес</th><th>Копий</th><th></th></tr></thead><tbody>
+      ${st.smartHits.map(h => {
+        const added = st.watched.some(w => w.addr === h.addr);
+        return `<tr>
+          <td><span class="lt-muted">${esc(h.prev_value)}</span> → <strong>${esc(h.value)}</strong> <span class="${String(h.delta).startsWith("-") ? "lt-warn" : "lt-ok"}">(${esc(h.delta)})</span></td>
+          <td><code>${esc(h.hex)}</code></td>
+          <td><span class="lt-muted">×${h.mirrors}</span></td>
+          <td class="lt-td-actions">
+            ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm lt-btn-primary" data-smart-add="${h.addr}" data-smart-hex="${esc(h.hex)}" data-smart-type="${esc(h.val_type)}" data-smart-val="${esc(h.value)}">+ Добавить «${esc(st.smartLabel)}»</button>`}
+          </td>
+        </tr>`;
+      }).join("")}
+    </tbody></table></div>`;
+    box.querySelectorAll("[data-smart-add]").forEach(b => b.addEventListener("click", async () => {
+      const added = addWatched({
+        addr: Number(b.dataset.smartAdd),
+        hex: b.dataset.smartHex,
+        valType: b.dataset.smartType || st.valType,
+        value: b.dataset.smartVal,
+        label: st.smartLabel || "Значение",
+        mode: st.smartMode || "no_decrease",
+      });
+      if (added) {
+        st.smartTracking = false;
+        st.smartHits = [];
+        await invoke("lt_trainer_smart_track_stop").catch(() => {});
+        toast(`Добавлено: ${st.smartLabel}`, "ok");
+        draw();
+      }
+    }));
+  };
+
   const drawObserverBody = () => {
     const box = body.querySelector("#lt-tr-obs-body");
     if (!box) return;
@@ -126,27 +176,25 @@ export async function renderTrainerTab(body, appId) {
     const statusEl = body.querySelector("#lt-tr-obs-stat");
     if (statusEl) {
       statusEl.innerHTML = snap?.running
-        ? `<span class="lt-ok">● Наблюдаю</span> · тик ${snap.ticks || 0} · отслежено ${snap.tracked || 0}`
-        : '<span class="lt-muted">Остановлен</span>';
+        ? `<span class="lt-ok">● Наблюдаю</span> · тик ${snap.ticks || 0}`
+        : '<span class="lt-muted">Выключен</span>';
     }
     const list = snap?.candidates || [];
     if (!list.length) {
-      box.innerHTML = `<div class="lt-empty lt-empty-sm">${snap?.running
-        ? "Просто играйте (потратьте/получите монеты, нанесите/получите урон, прокачайте навык) — трейнер сам поймает игровые числа и отсеет таймеры."
-        : "Нажмите «Наблюдать», чтобы трейнер автоматически искал монеты, урон, траты и очки навыков."}</div>`;
+      box.innerHTML = `<div class="lt-empty lt-empty-sm">${snap?.running ? "Жду дискретных изменений в памяти (нули и UI-анимации отсеиваются)…" : "Нажмите «Наблюдать», если нужно искать неизвестные значения без ввода числа."}</div>`;
       return;
     }
-    box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Категория</th><th>Точность</th><th>Изменение</th><th>Адрес</th><th></th></tr></thead><tbody>
+    box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Тип</th><th>Точность</th><th>Изменение</th><th>Адрес</th><th></th></tr></thead><tbody>
       ${list.map(c => {
         const added = st.watched.some(w => w.addr === c.addr);
-        const score = c.score ?? (c.confidence >= 3 ? 85 : 50);
+        const score = c.score ?? 50;
         return `<tr>
-          <td><span class="lt-chip ${score >= 70 ? "lt-chip-game" : "lt-chip-depot"}">${esc(c.category)}</span>${c.mirrors > 1 ? ` <span class="lt-muted" style="font-size:.7rem" title="Схлопнуто дубликатов">×${c.mirrors}</span>` : ""}</td>
+          <td><span class="lt-chip lt-chip-depot">${esc(c.category)}</span>${c.mirrors > 1 ? ` <span class="lt-muted" style="font-size:.7rem">×${c.mirrors}</span>` : ""}</td>
           <td><strong class="${score >= 70 ? "lt-ok" : "lt-muted"}">${score}%</strong></td>
           <td><span class="lt-muted">${esc(c.prev_value)}</span> → <strong>${esc(c.value)}</strong> <span class="${String(c.delta).startsWith("-") ? "lt-warn" : "lt-ok"}">(${esc(c.delta)})</span></td>
           <td><code>${esc(c.hex)}</code></td>
           <td class="lt-td-actions">
-            ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm" data-obs-add="${c.addr}" data-obs-hex="${esc(c.hex)}" data-obs-type="${esc(c.val_type)}" data-obs-val="${esc(c.value)}" data-obs-cat="${esc(c.category)}">+ В трейнер</button>`}
+            ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm" data-obs-add="${c.addr}" data-obs-hex="${esc(c.hex)}" data-obs-type="${esc(c.val_type)}" data-obs-val="${esc(c.value)}">+ В трейнер</button>`}
           </td>
         </tr>`;
       }).join("")}
@@ -157,8 +205,8 @@ export async function renderTrainerTab(body, appId) {
         hex: b.dataset.obsHex,
         valType: b.dataset.obsType || "i32",
         value: b.dataset.obsVal,
-        label: b.dataset.obsCat || `Значение ${st.watched.length + 1}`,
-        mode: defaultModeFor(b.dataset.obsCat),
+        label: `Значение ${st.watched.length + 1}`,
+        mode: "no_decrease",
       });
       if (added) draw();
     }));
@@ -194,19 +242,28 @@ export async function renderTrainerTab(body, appId) {
       </div>
 
       <div class="lt-panel u-mt12">
-        <div class="lt-row-gap">
-          <div class="lt-panel-title">Авто-наблюдатель</div>
-          <span id="lt-tr-obs-stat" class="lt-muted lt-grow" style="font-size:.78rem"></span>
-          <label class="lt-info-row" style="font-size:.78rem"><input type="checkbox" id="lt-tr-autoadd" ${st.autoAdd ? "checked" : ""}> Авто-добавлять в трейнер</label>
-          <button class="lt-btn lt-btn-sm ${watching ? "lt-btn-ghost" : "lt-btn-primary"}" id="lt-tr-obs-toggle" ${ready ? "" : "disabled"}>${watching ? "Остановить" : "Наблюдать"}</button>
+        <div class="lt-panel-title">Умный поиск в 1 шаг</div>
+        <div class="lt-chips u-mt8" style="margin-bottom:8px">
+          ${PRESETS.map(([name, mode]) => `<button class="lt-chip2 ${st.smartLabel === name ? "is-active" : ""}" data-smart-preset="${esc(name)}" data-smart-pmode="${mode}">${esc(name)}</button>`).join("")}
         </div>
-        <div id="lt-tr-obs-body" class="u-mt8"></div>
+        <div class="lt-row-gap">
+          <input type="text" class="lt-input" id="lt-smart-label" style="width:140px" placeholder="Название" value="${esc(st.smartLabel)}" ${ready ? "" : "disabled"}>
+          <select class="lt-select" id="lt-tr-type">
+            ${["i32", "f32", "f64", "i64"].map(t => `<option value="${t}" ${st.valType === t ? "selected" : ""}>${t}</option>`).join("")}
+          </select>
+          <input type="text" class="lt-input lt-grow" id="lt-smart-val" placeholder="Текущее число в игре (например: 802)" value="${esc(st.smartVal)}" ${ready ? "" : "disabled"}>
+          ${st.smartTracking
+            ? '<button class="lt-btn lt-btn-ghost" id="lt-smart-stop">Отмена</button>'
+            : `<button class="lt-btn lt-btn-primary" id="lt-smart-go" ${ready ? "" : "disabled"}>Найти и отследить</button>`}
+        </div>
+        <div id="lt-tr-smart-body"></div>
       </div>
 
       <div class="lt-panel u-mt12">
         <div class="lt-row-gap">
           <div class="lt-panel-title lt-grow">Активный трейнер (${st.watched.length}) <span class="lt-muted" style="font-weight:400;font-size:.76rem">· хоткеи Num 1–9 работают прямо в игре</span></div>
           ${st.watched.some(w => w.frozen) ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-tr-unfreeze">Выключить все</button>' : ""}
+          ${st.watched.length ? '<button class="lt-btn lt-btn-sm lt-btn-ghost lt-btn-dangertext" id="lt-tr-clear">Очистить всё</button>' : ""}
         </div>
         ${st.watched.length ? `<div class="lt-tr-watch u-mt8">${st.watched.map((w, idx) => `
           <div class="lt-tr-wrow ${w.frozen ? "is-active" : ""}" data-w-idx="${idx}">
@@ -221,16 +278,22 @@ export async function renderTrainerTab(body, appId) {
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:1000" title="+1000">+1k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:99999" title="Поставить 99999">99k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-del="${idx}" title="Убрать">✕</button>
-          </div>`).join("")}</div>` : '<div class="lt-empty lt-empty-sm">Монеты, урон, траты и очки навыков появятся здесь автоматически по мере игры (или добавьте кнопкой «+ В трейнер»).</div>'}
+          </div>`).join("")}</div>` : '<div class="lt-empty lt-empty-sm">Пока пусто. Найдите монеты, здоровье или очки через «Умный поиск в 1 шаг» выше.</div>'}
       </div>
+
+      <details class="lt-panel u-mt12 lt-tr-manual" ${watching ? "open" : ""}>
+        <summary class="lt-panel-title" style="cursor:pointer">Фоновый наблюдатель (поиск без ввода числа)</summary>
+        <div class="lt-row-gap u-mt10">
+          <span id="lt-tr-obs-stat" class="lt-muted lt-grow" style="font-size:.78rem"></span>
+          <button class="lt-btn lt-btn-sm ${watching ? "lt-btn-ghost" : "lt-btn-primary"}" id="lt-tr-obs-toggle" ${ready ? "" : "disabled"}>${watching ? "Остановить" : "Наблюдать"}</button>
+        </div>
+        <div id="lt-tr-obs-body" class="u-mt8"></div>
+      </details>
 
       <details class="lt-panel u-mt12 lt-tr-manual" ${st.hasScan ? "open" : ""}>
         <summary class="lt-panel-title" style="cursor:pointer">Ручной сканнер памяти</summary>
         <div class="lt-row-gap u-mt10">
-          <select class="lt-select" id="lt-tr-type">
-            ${["i32", "i64", "f32", "f64"].map(t => `<option value="${t}" ${st.valType === t ? "selected" : ""}>${t}${info.recommended_types?.[0] === t ? " (рек.)" : ""}</option>`).join("")}
-          </select>
-          <input type="text" class="lt-input lt-grow" id="lt-tr-val" placeholder="Значение из игры (например: 724)" value="${esc(st.query)}" ${ready ? "" : "disabled"}>
+          <input type="text" class="lt-input lt-grow" id="lt-tr-val" placeholder="Значение" value="${esc(st.query)}" ${ready ? "" : "disabled"}>
           <button class="lt-btn lt-btn-primary" id="lt-tr-first" ${ready ? "" : "disabled"}>Первый скан</button>
           ${st.hasScan ? '<button class="lt-btn lt-btn-ghost" id="lt-tr-reset">Сброс</button>' : ""}
         </div>
@@ -251,6 +314,7 @@ export async function renderTrainerTab(body, appId) {
         </tbody></table></div>` : ""}
       </details>`;
 
+    drawSmartBody();
     drawObserverBody();
 
     body.querySelector("#lt-tr-reanalyze")?.addEventListener("click", () => renderTrainerTab(body, appId));
@@ -264,24 +328,50 @@ export async function renderTrainerTab(body, appId) {
     }));
     body.querySelector("#lt-tr-proc")?.addEventListener("change", async e => {
       st.pid = Number(e.target.value) || 0;
-      st.hasScan = false; st.hits = []; st.total = 0; st.autoSeen.clear();
-      if (st.pid && !info.anticheat) {
-        await invoke("lt_trainer_watch_start", { pid: st.pid }).catch(() => {});
-        st.watchSnap = await invoke("lt_trainer_watch_status").catch(() => null);
-      } else {
-        await invoke("lt_trainer_watch_stop").catch(() => {});
-        st.watchSnap = null;
-      }
+      st.hasScan = false; st.hits = []; st.total = 0;
+      st.smartTracking = false; st.smartHits = [];
+      await invoke("lt_trainer_smart_track_stop").catch(() => {});
       draw();
     });
-    body.querySelector("#lt-tr-autoadd")?.addEventListener("change", e => { st.autoAdd = e.target.checked; });
+    body.querySelectorAll("[data-smart-preset]").forEach(b => b.addEventListener("click", () => {
+      st.smartLabel = b.dataset.smartPreset;
+      st.smartMode = b.dataset.smartPmode || "no_decrease";
+      draw();
+      body.querySelector("#lt-smart-val")?.focus();
+    }));
+    body.querySelector("#lt-smart-label")?.addEventListener("input", e => { st.smartLabel = e.target.value; });
+    const smartValInput = body.querySelector("#lt-smart-val");
+    smartValInput?.addEventListener("input", e => { st.smartVal = e.target.value; });
+    smartValInput?.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !st.smartTracking) { e.preventDefault(); body.querySelector("#lt-smart-go")?.click(); }
+    });
+    body.querySelector("#lt-smart-go")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      const v = smartValInput.value.trim();
+      if (!v) { toast("Введите текущее число из игры", "warn"); return; }
+      st.smartVal = v;
+      try {
+        const count = await invoke("lt_trainer_smart_track_start", { pid: st.pid, valType: st.valType, value: v });
+        if (!count) { toast(`Значение ${v} (${st.valType}) не найдено — попробуйте другой тип (f32 / f64)`, "warn"); return; }
+        st.smartTracking = true;
+        st.smartTotal = count;
+        st.smartInit = v;
+        st.smartHits = [];
+        toast(`Найдено ${count.toLocaleString()} адресов — теперь измените «${st.smartLabel}» в игре`, "ok");
+        draw();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    body.querySelector("#lt-smart-stop")?.addEventListener("click", async () => {
+      st.smartTracking = false; st.smartHits = [];
+      await invoke("lt_trainer_smart_track_stop").catch(() => {});
+      draw();
+    });
+
     body.querySelector("#lt-tr-obs-toggle")?.addEventListener("click", async () => {
       try {
         if (watching) {
           await invoke("lt_trainer_watch_stop");
           toast("Наблюдатель остановлен", "info");
         } else {
-          st.autoSeen.clear();
           await invoke("lt_trainer_watch_start", { pid: st.pid });
           toast("Наблюдаю за игрой…", "ok");
         }
@@ -296,12 +386,6 @@ export async function renderTrainerTab(body, appId) {
     });
     const valInput = body.querySelector("#lt-tr-val");
     valInput?.addEventListener("input", e => { st.query = e.target.value; });
-    valInput?.addEventListener("keydown", e => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        (st.hasScan ? body.querySelector('[data-tr-next="exact"]') : body.querySelector("#lt-tr-first"))?.click();
-      }
-    });
     body.querySelector("#lt-tr-first")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       const v = valInput.value.trim();
       if (!v) { toast("Введите значение для поиска", "warn"); return; }
@@ -334,7 +418,7 @@ export async function renderTrainerTab(body, appId) {
         hex: b.dataset.trHex,
         valType: st.valType,
         value: b.dataset.trV,
-        label: `Значение ${st.watched.length + 1}`,
+        label: st.smartLabel || `Значение ${st.watched.length + 1}`,
         mode: "no_decrease",
       });
       if (!added) { toast("Уже в трейнере", "info"); return; }
@@ -407,6 +491,12 @@ export async function renderTrainerTab(body, appId) {
       toast("Все опции выключены", "ok");
       draw();
     });
+    body.querySelector("#lt-tr-clear")?.addEventListener("click", async () => {
+      await invoke("lt_trainer_freeze_clear", { pid: st.pid || null }).catch(() => {});
+      st.watched = [];
+      toast("Трейнер очищен", "ok");
+      draw();
+    });
   };
 
   draw();
@@ -422,34 +512,43 @@ export async function renderTrainerTab(body, appId) {
 
   pollTimer = setInterval(async () => {
     if (!body.isConnected || !st.pid) { if (!body.isConnected) stopPoll(); return; }
-    try {
-      const snap = await invoke("lt_trainer_watch_status");
-      st.watchSnap = snap;
-      let addedAny = false;
-      if (st.autoAdd && snap?.candidates?.length && st.watched.length < 15) {
-        for (const c of snap.candidates) {
-          if ((c.score ?? 0) < 70 && c.confidence < 3) continue;
-          if (st.autoSeen.has(c.addr) || st.watched.some(w => w.addr === c.addr)) continue;
-          st.autoSeen.add(c.addr);
-          const ok = addWatched({
-            addr: c.addr,
-            hex: c.hex,
-            valType: c.val_type || "i32",
-            value: c.value,
-            label: `${c.category} (${c.value})`,
-            mode: defaultModeFor(c.category),
-          });
-          if (ok) addedAny = true;
-          if (st.watched.length >= 15) break;
+
+    if (st.smartTracking) {
+      try {
+        const res = await invoke("lt_trainer_smart_track_poll", { pid: st.pid });
+        if (!res.active) {
+          st.smartTracking = false;
+          drawSmartBody();
+        } else {
+          st.smartHits = res.changed || [];
+          if (st.smartHits.length === 1) {
+            const h = st.smartHits[0];
+            addWatched({
+              addr: h.addr,
+              hex: h.hex,
+              valType: h.val_type || st.valType,
+              value: h.value,
+              label: st.smartLabel || "Значение",
+              mode: st.smartMode || "no_decrease",
+            });
+            st.smartTracking = false;
+            st.smartHits = [];
+            await invoke("lt_trainer_smart_track_stop").catch(() => {});
+            toast(`Найдено точно: ${st.smartLabel} (${h.prev_value} → ${h.value})`, "ok");
+            draw();
+            return;
+          }
+          drawSmartBody();
         }
-      }
-      if (addedAny) {
-        toast("Авто-наблюдатель добавил найденные значения в трейнер", "ok");
-        draw();
-        return;
-      }
-      drawObserverBody();
-    } catch { }
+      } catch { }
+    }
+
+    if (st.watchSnap?.running) {
+      try {
+        st.watchSnap = await invoke("lt_trainer_watch_status");
+        drawObserverBody();
+      } catch { }
+    }
 
     const byType = new Map();
     for (const h of st.hits.slice(0, 30)) {
@@ -483,5 +582,5 @@ export async function renderTrainerTab(body, appId) {
         });
       } catch { }
     }
-  }, 1400);
+  }, 650);
 }

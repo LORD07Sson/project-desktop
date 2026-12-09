@@ -2168,6 +2168,9 @@ fn main() {
             trainer::lt_trainer_watch_start,
             trainer::lt_trainer_watch_stop,
             trainer::lt_trainer_watch_status,
+            trainer::lt_trainer_smart_track_start,
+            trainer::lt_trainer_smart_track_poll,
+            trainer::lt_trainer_smart_track_stop,
         ])
         .setup(|app| {
             log::info!("Project Desktop {} запускается", app.package_info().version);
