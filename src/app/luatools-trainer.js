@@ -49,6 +49,7 @@ function nextHotkeySlot(watched) {
 
 const MODES = [
   ["no_decrease", "Не тратится (не падает)"],
+  ["no_increase", "Не растёт (не прибавляется)"],
   ["freeze", "Заморозить (держит число)"],
   ["x2", "Множитель ×2 (к приросту)"],
   ["x5", "Множитель ×5 (к приросту)"],
@@ -382,7 +383,9 @@ export async function renderTrainerTab(body, appId) {
             </select>
             <input type="text" class="lt-input lt-tr-wval" value="${esc(w.dirty ? w.draft : w.value)}" data-w-val="${idx}">
             <button class="lt-btn lt-btn-sm lt-btn-primary" data-w-apply="${idx}">Записать</button>
-            <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:1000" title="+1000">+1k</button>
+            <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:0" title="Сбросить в 0">0</button>
+            <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:-10" title="Отнять 10">-10</button>
+            <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-add="${idx}:1000" title="Прибавить 1000">+1k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:99999" title="Поставить 99999">99k</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-del="${idx}" title="Убрать">✕</button>
           </div>`).join("")}</div>` : `<div class="lt-tr-empty">
@@ -610,7 +613,8 @@ export async function renderTrainerTab(body, appId) {
       if (!w) return;
       const base = w.dirty ? w.draft : w.value;
       const cur = Number(String(base).replace(",", ".")) || 0;
-      applyWrite(idx, cur + delta);
+      const next = delta < 0 ? Math.max(0, cur + delta) : cur + delta;
+      applyWrite(idx, next);
     }));
     body.querySelectorAll("[data-w-set]").forEach(b => b.addEventListener("click", () => {
       const [idx, val] = b.dataset.wSet.split(":");
@@ -664,7 +668,7 @@ export async function renderTrainerTab(body, appId) {
   listen("lt-trainer-hotkey", ev => {
     const p = ev.payload || {};
     if (p.pid !== st.pid) return;
-    const hit = st.watched.find(w => w.addr === p.addr);
+    const hit = st.watched.find(w => (p.slot && w.slot === p.slot) || w.addr === p.addr || (w.mirrors && w.mirrors.includes(p.addr)));
     if (hit) {
       hit.frozen = !!p.active;
       if (body.isConnected) draw();

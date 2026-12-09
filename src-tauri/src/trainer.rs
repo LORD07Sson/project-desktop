@@ -226,6 +226,7 @@ fn scan_state() -> &'static Mutex<Option<ScanState>> {
 enum LockMode {
     Freeze,
     NoDecrease,
+    NoIncrease,
     Multiply(u32),
 }
 
@@ -233,6 +234,7 @@ impl LockMode {
     fn parse(s: &str) -> Self {
         match s {
             "no_decrease" => Self::NoDecrease,
+            "no_increase" => Self::NoIncrease,
             "x2" => Self::Multiply(2),
             "x5" => Self::Multiply(5),
             "x10" => Self::Multiply(10),
@@ -244,6 +246,7 @@ impl LockMode {
         match self {
             Self::Freeze => "freeze",
             Self::NoDecrease => "no_decrease",
+            Self::NoIncrease => "no_increase",
             Self::Multiply(2) => "x2",
             Self::Multiply(5) => "x5",
             Self::Multiply(10) => "x10",
@@ -279,8 +282,9 @@ fn freeze_map() -> &'static Mutex<HashMap<(u32, u64), FreezeEntry>> {
 fn freeze_worker() {
     #[cfg(windows)]
     let mut prev_keys = [false; 9];
+    let mut had_active = false;
     loop {
-        std::thread::sleep(std::time::Duration::from_millis(80));
+        std::thread::sleep(std::time::Duration::from_millis(if had_active { 25 } else { 80 }));
         #[cfg(windows)]
         {
             use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -295,14 +299,38 @@ fn freeze_worker() {
             }
             if let Some(slot) = toggled_slot {
                 let mut toggled_info: Option<(u32, u64, bool, String)> = None;
+                let mut refresh_targets: Vec<(u32, u64, ValType)> = Vec::new();
                 if let Ok(mut g) = freeze_map().lock() {
                     let mut next_active: Option<bool> = None;
                     for e in g.values_mut() {
                         if e.hotkey_slot == slot {
                             let target = *next_active.get_or_insert(!e.active);
                             e.active = target;
+                            if target && !matches!(e.mode, LockMode::Freeze) {
+                                refresh_targets.push((e.pid, e.addr, e.val_type));
+                            }
                             if toggled_info.is_none() {
                                 toggled_info = Some((e.pid, e.addr, e.active, e.mode.as_str().to_string()));
+                            }
+                        }
+                    }
+                }
+                if !refresh_targets.is_empty() {
+                    let mut snapped: Vec<((u32, u64), Vec<u8>)> = Vec::new();
+                    for (pid, addr, vt) in refresh_targets {
+                        if let Ok(proc) = winmem::ProcHandle::open(pid) {
+                            let mut cur = vec![0u8; vt.size()];
+                            if proc.is_alive() && proc.read(addr, &mut cur) {
+                                snapped.push(((pid, addr), cur));
+                            }
+                        }
+                    }
+                    if !snapped.is_empty() {
+                        if let Ok(mut g) = freeze_map().lock() {
+                            for (k, b) in snapped {
+                                if let Some(e) = g.get_mut(&k) {
+                                    e.bytes = b;
+                                }
                             }
                         }
                     }
@@ -320,9 +348,10 @@ fn freeze_worker() {
         }
         let entries: Vec<FreezeEntry> = {
             let Ok(g) = freeze_map().lock() else { continue };
-            if g.is_empty() { continue; }
+            if g.is_empty() { had_active = false; continue; }
             g.values().filter(|e| e.active).cloned().collect()
         };
+        had_active = !entries.is_empty();
         if entries.is_empty() { continue; }
         #[cfg(windows)]
         {
@@ -362,6 +391,20 @@ fn freeze_worker() {
                                 }
                             }
                         }
+                        LockMode::NoIncrease => {
+                            let mut cur = vec![0u8; sz];
+                            if proc.read(item.addr, &mut cur) {
+                                match item.val_type.compare(&cur, &item.bytes[..sz]) {
+                                    Some(std::cmp::Ordering::Greater) => {
+                                        let _ = proc.write(item.addr, &item.bytes[..sz]);
+                                    }
+                                    Some(std::cmp::Ordering::Less) => {
+                                        updated_bytes.push(((pid, item.addr), cur));
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
                         LockMode::Multiply(mult) => {
                             let mut cur = vec![0u8; sz];
                             if proc.read(item.addr, &mut cur) {
@@ -373,6 +416,15 @@ fn freeze_worker() {
                                             let diff = now - prev;
                                             if diff > 0 && diff <= 500_000 {
                                                 let next = (prev + diff * mult as i64).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+                                                Some(next.to_le_bytes().to_vec())
+                                            } else { None }
+                                        }
+                                        ValType::I64 => {
+                                            let prev = i64::from_le_bytes([item.bytes[0], item.bytes[1], item.bytes[2], item.bytes[3], item.bytes[4], item.bytes[5], item.bytes[6], item.bytes[7]]);
+                                            let now = i64::from_le_bytes([cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7]]);
+                                            let diff = now.saturating_sub(prev);
+                                            if diff > 0 && diff <= 5_000_000 {
+                                                let next = prev.saturating_add(diff.saturating_mul(mult as i64));
                                                 Some(next.to_le_bytes().to_vec())
                                             } else { None }
                                         }
@@ -392,7 +444,6 @@ fn freeze_worker() {
                                                 Some((prev + diff * mult as f64).to_le_bytes().to_vec())
                                             } else { None }
                                         }
-                                        _ => None,
                                     };
                                     if let Some(b) = boosted {
                                         let _ = proc.write(item.addr, &b);
@@ -1428,10 +1479,10 @@ fn fmt_delta(vt: ValType, diff: f64) -> String {
 
 fn is_plausible_smart(vt: ValType, v: f64) -> bool {
     match vt {
-        ValType::I32 => v >= 1.0 && v <= 5_000_000.0 && (v.fract().abs() < 0.001),
-        ValType::I64 => v >= 1.0 && v <= 1e12,
-        ValType::F32 => plausible_f32(v as f32) && v >= 0.01,
-        ValType::F64 => plausible_f64(v) && v >= 0.01,
+        ValType::I32 => v >= 0.0 && v <= 5_000_000.0 && (v.fract().abs() < 0.001),
+        ValType::I64 => v >= 0.0 && v <= 1e12,
+        ValType::F32 => plausible_f32(v as f32) && v >= 0.0,
+        ValType::F64 => plausible_f64(v) && v >= 0.0,
     }
 }
 
@@ -1707,7 +1758,7 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
                         }
                         next_cands.push(c);
                     } else {
-                        let reverted = c.changes > 0 && (nv - init_val).abs() < 0.05;
+                        let reverted = c.changes > 0 && c.stable_ticks < 2 && (nv - init_val).abs() < 0.05;
                         let unstable_churn = c.changes > 0 && c.stable_ticks == 0;
                         let diff = nv - c.cur_val;
                         if reverted || unstable_churn || !is_plausible_smart(c.vt, nv) || diff.abs() > 500_000.0 || c.changes >= 8 {
