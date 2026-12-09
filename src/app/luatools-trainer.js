@@ -313,10 +313,10 @@ export async function renderTrainerTab(body, appId) {
     box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Тип</th><th>Оценка</th><th>Изменение</th><th>Адрес</th><th></th></tr></thead><tbody>
       ${list.map(c => {
         const added = st.watched.some(w => w.addr === c.addr);
-        const score = Math.min(75, c.score ?? 50);
+        const score = c.score ?? 50;
         return `<tr>
           <td><span class="lt-chip lt-chip-depot">${esc(c.category)}</span>${c.mirrors > 1 ? ` <span class="lt-muted" style="font-size:.7rem">×${c.mirrors}</span>` : ""}</td>
-          <td><strong class="${score >= 65 ? "lt-ok" : "lt-muted"}">~${score}%</strong></td>
+          <td><strong class="${score >= 80 ? "lt-ok" : "lt-muted"}">${score}%</strong></td>
           <td><span class="lt-muted">${esc(c.prev_value)}</span> → <strong>${esc(c.value)}</strong> <span class="${String(c.delta).startsWith("-") ? "lt-warn" : "lt-ok"}">(${esc(c.delta)})</span></td>
           <td><code>${esc(c.hex)}</code></td>
           <td class="lt-td-actions">
@@ -430,7 +430,7 @@ export async function renderTrainerTab(body, appId) {
       <details class="lt-panel lt-tr-details u-mt12" ${watching ? "open" : ""}>
         <summary>Фоновый наблюдатель (поиск без ввода числа)</summary>
         <div class="lt-tr-details-body">
-          <div class="lt-row-gap">
+          <div class="lt-tr-obs-bar">
             <span id="lt-tr-obs-stat" class="lt-muted lt-grow" style="font-size:.78rem"></span>
             <button class="lt-btn lt-btn-sm ${watching ? "lt-btn-ghost" : "lt-btn-primary"}" id="lt-tr-obs-toggle" ${ready ? "" : "disabled"}>${watching ? "Остановить" : "Наблюдать"}</button>
           </div>

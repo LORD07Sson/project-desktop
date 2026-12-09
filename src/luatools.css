@@ -1702,7 +1702,11 @@ label.lt-info-row > input { flex-shrink: 0; }
 .lt-tr-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 22px 16px; margin-top: 10px; border-radius: var(--radius-sm); border: 1px dashed var(--line); background: rgba(255, 255, 255, .015); text-align: center; }
 .lt-tr-empty-t { font-size: .84rem; font-weight: 600; color: var(--ink); }
 .lt-tr-empty-s { font-size: .76rem; color: var(--ink-dim); max-width: 460px; }
-.lt-tr-hits { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.lt-tr-hits { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: rgba(0, 0, 0, .14); }
+.lt-tr-hits .lt-table thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; opacity: .7; }
+.lt-tr-hits .lt-table tbody tr:last-child td { border-bottom: 0; }
+.lt-tr-hits .lt-td-actions { justify-content: flex-end; }
+.lt-tr-obs-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .lt-tr-watch { display: flex; flex-direction: column; gap: 8px; }
 .lt-tr-wrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 9px 11px; border-radius: var(--radius-sm); background: rgba(255, 255, 255, .028); border: 1px solid var(--line); transition: border-color .16s ease, background .16s ease, box-shadow .16s ease; }
 .lt-tr-wrow:hover { border-color: rgba(var(--lt-accent-rgb), .32); }

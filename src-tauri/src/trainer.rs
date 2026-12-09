@@ -1100,7 +1100,7 @@ fn push_delta(c: &mut CandMeta, d: f64) {
     }
 }
 
-fn classify_candidate(c: &CandMeta, struct_neighbors: u32) -> (String, String, u8, u8) {
+fn classify_candidate(c: &CandMeta, struct_neighbors: u32, current_tick: u32, mirrors: u32) -> (String, String, u8, u8) {
     let cur = decode_f64(c.val_type, &c.cur);
     let prev = decode_f64(c.val_type, &c.prev);
     let d = cur - prev;
@@ -1132,17 +1132,25 @@ fn classify_candidate(c: &CandMeta, struct_neighbors: u32) -> (String, String, u
         ValType::I64 => "Ресурс (i64)",
     };
 
-    let mut score: u32 = 15;
-    if c.stable_ticks >= 2 { score += 16; } else if c.stable_ticks >= 1 { score += 8; }
-    if c.changes >= 2 && c.max_stable >= 1 { score += 20; }
-    if c.inc_count > 0 && c.dec_count > 0 { score += 14; }
+    let mut score: i32 = 14;
+    let age = current_tick.saturating_sub(c.last_change_tick);
+    if age <= 12 { score += 18; } else if age <= 30 { score += 8; } else { score -= 12; }
+    if c.stable_ticks >= 2 && c.max_stable >= 2 { score += 14; } else if c.stable_ticks >= 1 { score += 6; }
+    if (2..=12).contains(&c.changes) && c.max_stable >= 2 { score += 12; }
+    if c.inc_count > 0 && c.dec_count > 0 { score += 20; }
+    if (2..=4).contains(&mirrors) { score += 16; } else if mirrors > 6 { score -= 15; }
     let da = d.abs().round() as i64;
     let pow2_mult = da >= 256 && (da % 256 == 0);
-    let clean_step = !pow2_mult && (da % 5 == 0 || (d.abs() >= 1.0 && d.abs() <= 10.0));
-    if clean_step { score += 5; }
-    if (1..=6).contains(&struct_neighbors) { score += 5; }
-    let score = score.min(75) as u8;
-    let conf = if score >= 60 { 3 } else if score >= 40 { 2 } else { 1 };
+    let clean_step = !pow2_mult && (da % 5 == 0 || (d.abs() >= 1.0 && d.abs() <= 50.0));
+    if clean_step { score += 8; }
+    if (1.0..=20_000.0).contains(&cur) { score += 8; }
+    if (1..=4).contains(&struct_neighbors) { score += 6; }
+    let mono_plus_one = c.dec_count == 0 && c.inc_count >= 2 && (d - 1.0).abs() < 0.01;
+    if mono_plus_one { score -= 28; }
+    let huge_unrounded = cur > 50_000.0 && (da % 5 != 0);
+    if huge_unrounded { score -= 26; }
+    let score = score.clamp(15, 96) as u8;
+    let conf = if score >= 80 { 3 } else if score >= 55 { 2 } else { 1 };
     (cat.into(), delta, conf, score)
 }
 
@@ -1426,6 +1434,7 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
     let active_addrs: Vec<u64> = rt.candidates.iter()
         .filter(|(_, c)| {
             if c.noisy || c.stable_ticks < 2 { return false; }
+            if rt.ticks.saturating_sub(c.last_change_tick) > 90 { return false; }
             let cur = decode_f64(c.val_type, &c.cur);
             let prev = decode_f64(c.val_type, &c.prev);
             if cur == 0.0 || (cur == 1.0 && prev == 0.0) || (cur == 0.0 && prev == 1.0) { return false; }
@@ -1434,48 +1443,46 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
         })
         .map(|(&a, _)| a)
         .collect();
-    let mut dedup: HashMap<(u8, [u8; 8], [u8; 8], u32), (u8, u32, u32, WatchedCandidate)> = HashMap::new();
+    let mut grouped: HashMap<(u8, [u8; 8], [u8; 8], u32), Vec<u64>> = HashMap::new();
     for &addr in &active_addrs {
         let Some(c) = rt.candidates.get(&addr) else { continue };
-        let neighbors = active_addrs.iter()
-            .filter(|&&other| other != addr && other.abs_diff(addr) <= 0x200)
-            .count() as u32;
-        let (_cat, delta, confidence, score) = classify_candidate(c, neighbors);
         let vt_code: u8 = match c.val_type { ValType::I32 => 1, ValType::F32 => 2, ValType::F64 => 3, ValType::I64 => 4 };
-        let vt_str = match c.val_type { ValType::I32 => "i32", ValType::F32 => "f32", ValType::F64 => "f64", ValType::I64 => "i64" };
-        let key = (vt_code, c.cur, c.prev, c.changes);
-        if let Some(existing) = dedup.get_mut(&key) {
-            existing.3.mirrors += 1;
-            if score > existing.0 {
-                existing.0 = score;
-                existing.3.addr = addr;
-                existing.3.hex = format!("0x{addr:X}");
-                existing.3.score = score;
-                existing.3.confidence = confidence;
-            }
-        } else {
-            dedup.insert(key, (
+        grouped.entry((vt_code, c.cur, c.prev, c.changes)).or_default().push(addr);
+    }
+    let mut list: Vec<(u8, u32, u32, WatchedCandidate)> = Vec::new();
+    for addrs in grouped.into_values() {
+        let mirrors = addrs.len() as u32;
+        let mut best: Option<(u8, u32, u32, WatchedCandidate)> = None;
+        for &addr in &addrs {
+            let Some(c) = rt.candidates.get(&addr) else { continue };
+            let neighbors = active_addrs.iter()
+                .filter(|&&other| other != addr && other.abs_diff(addr) <= 0x200)
+                .count() as u32;
+            let (_cat, delta, confidence, score) = classify_candidate(c, neighbors, rt.ticks, mirrors);
+            if score < 40 { continue; }
+            let vt_str = match c.val_type { ValType::I32 => "i32", ValType::F32 => "f32", ValType::F64 => "f64", ValType::I64 => "i64" };
+            let cand = WatchedCandidate {
+                addr,
+                hex: format!("0x{addr:X}"),
+                val_type: vt_str.into(),
+                value: c.val_type.decode_str(&c.cur),
+                prev_value: c.val_type.decode_str(&c.prev),
+                delta,
+                changes: c.changes,
+                stable_ticks: c.stable_ticks,
+                category: vt_str.to_uppercase(),
+                confidence,
                 score,
-                c.changes,
-                c.last_change_tick,
-                WatchedCandidate {
-                    addr,
-                    hex: format!("0x{addr:X}"),
-                    val_type: vt_str.into(),
-                    value: c.val_type.decode_str(&c.cur),
-                    prev_value: c.val_type.decode_str(&c.prev),
-                    delta,
-                    changes: c.changes,
-                    stable_ticks: c.stable_ticks,
-                    category: vt_str.to_uppercase(),
-                    confidence,
-                    score,
-                    mirrors: 1,
-                },
-            ));
+                mirrors,
+            };
+            if best.as_ref().map(|b| score > b.0).unwrap_or(true) {
+                best = Some((score, c.last_change_tick, c.changes, cand));
+            }
+        }
+        if let Some(b) = best {
+            list.push(b);
         }
     }
-    let mut list: Vec<(u8, u32, u32, WatchedCandidate)> = dedup.into_values().collect();
     list.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
     let candidates = list.into_iter().take(25).map(|x| x.3).collect();
     WatchSnapshot {
@@ -1627,8 +1634,12 @@ fn build_smart_hits(cands: &[SmartCand], total_candidates: usize, min_stable: u8
             99
         } else if group_count == 1 && total_candidates <= 4 {
             98
-        } else if group_count == 1 && total_candidates <= 1500 && h.mirrors <= 4 {
-            95
+        } else if group_count == 1 && total_candidates <= 2000 && h.mirrors <= 4 {
+            96
+        } else if h.changes >= 2 && h.mirrors <= 4 {
+            92
+        } else if (2..=4).contains(&h.mirrors) && group_count <= 3 {
+            86
         } else {
             65
         };
