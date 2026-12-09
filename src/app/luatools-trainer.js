@@ -15,6 +15,9 @@ function getState(appId) {
       total: 0,
       hits: [],
       watched: [],
+      autoAdd: true,
+      autoSeen: new Set(),
+      watchSnap: null,
     });
   }
   return stateByApp.get(appId);
@@ -52,9 +55,65 @@ export async function renderTrainerTab(body, appId) {
     st.total = 0;
   }
 
+  try {
+    const cur = await invoke("lt_trainer_watch_status");
+    st.watchSnap = cur;
+    if (st.pid && !info.anticheat && (!cur.running || cur.pid !== st.pid)) {
+      await invoke("lt_trainer_watch_start", { pid: st.pid });
+      st.watchSnap = await invoke("lt_trainer_watch_status");
+    }
+  } catch { }
+
+  const drawObserverBody = () => {
+    const box = body.querySelector("#lt-tr-obs-body");
+    if (!box) return;
+    const snap = st.watchSnap;
+    const statusEl = body.querySelector("#lt-tr-obs-stat");
+    if (statusEl) {
+      statusEl.innerHTML = snap?.running
+        ? `<span class="lt-ok">● Наблюдаю</span> · тик ${snap.ticks || 0} · отслежено ${snap.tracked || 0}`
+        : '<span class="lt-muted">Остановлен</span>';
+    }
+    const list = snap?.candidates || [];
+    if (!list.length) {
+      box.innerHTML = `<div class="lt-empty lt-empty-sm">${snap?.running
+        ? "Просто играйте (потратьте/получите монеты, сделайте ход или получите урон) — трейнер сам поймает изменившиеся игровые числа и отсеет таймеры."
+        : "Нажмите «Наблюдать», чтобы трейнер автоматически искал монеты, очки и счётчики во время игры."}</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Категория</th><th>Изменение</th><th>Сейчас</th><th>Адрес</th><th></th></tr></thead><tbody>
+      ${list.map(c => {
+        const added = st.watched.some(w => w.addr === c.addr);
+        return `<tr>
+          <td><span class="lt-chip ${c.confidence >= 3 ? "lt-chip-game" : "lt-chip-depot"}">${esc(c.category)}</span></td>
+          <td><span class="lt-muted">${esc(c.prev_value)}</span> → <strong>${esc(c.value)}</strong> <span class="${String(c.delta).startsWith("-") ? "lt-warn" : "lt-ok"}">(${esc(c.delta)})</span></td>
+          <td><strong>${esc(c.value)}</strong></td>
+          <td><code>${esc(c.hex)}</code></td>
+          <td class="lt-td-actions">
+            ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm" data-obs-add="${c.addr}" data-obs-hex="${esc(c.hex)}" data-obs-type="${esc(c.val_type)}" data-obs-val="${esc(c.value)}" data-obs-cat="${esc(c.category)}">+ В трейнер</button>`}
+          </td>
+        </tr>`;
+      }).join("")}
+    </tbody></table></div>`;
+    box.querySelectorAll("[data-obs-add]").forEach(b => b.addEventListener("click", () => {
+      const addr = Number(b.dataset.obsAdd);
+      if (st.watched.some(w => w.addr === addr)) return;
+      st.watched.push({
+        addr,
+        hex: b.dataset.obsHex,
+        valType: b.dataset.obsType || "i32",
+        value: b.dataset.obsVal,
+        label: b.dataset.obsCat || `Значение ${st.watched.length + 1}`,
+        frozen: false,
+      });
+      draw();
+    }));
+  };
+
   const draw = () => {
     const activeProc = info.processes.find(p => p.pid === st.pid) || null;
     const ready = !!activeProc && !info.anticheat;
+    const watching = !!st.watchSnap?.running && st.watchSnap.pid === st.pid;
     body.innerHTML = `
       <div class="lt-panel lt-tr-card">
         <div class="lt-row-gap">
@@ -81,30 +140,13 @@ export async function renderTrainerTab(body, appId) {
       </div>
 
       <div class="lt-panel u-mt12">
-        <div class="lt-panel-title">Сканнер памяти</div>
-        <div class="lt-row-gap u-mt8">
-          <select class="lt-select" id="lt-tr-type">
-            ${["i32", "i64", "f32", "f64"].map(t => `<option value="${t}" ${st.valType === t ? "selected" : ""}>${t}${info.recommended_types?.[0] === t ? " (рек.)" : ""}</option>`).join("")}
-          </select>
-          <input type="text" class="lt-input lt-grow" id="lt-tr-val" placeholder="Значение из игры (например: 724)" value="${esc(st.query)}" ${ready ? "" : "disabled"}>
-          <button class="lt-btn lt-btn-primary" id="lt-tr-first" ${ready ? "" : "disabled"}>Первый скан</button>
-          ${st.hasScan ? '<button class="lt-btn lt-btn-ghost" id="lt-tr-reset">Сброс</button>' : ""}
+        <div class="lt-row-gap">
+          <div class="lt-panel-title">Авто-наблюдатель</div>
+          <span id="lt-tr-obs-stat" class="lt-muted lt-grow" style="font-size:.78rem"></span>
+          <label class="lt-info-row" style="font-size:.78rem"><input type="checkbox" id="lt-tr-autoadd" ${st.autoAdd ? "checked" : ""}> Авто-добавлять в трейнер</label>
+          <button class="lt-btn lt-btn-sm ${watching ? "lt-btn-ghost" : "lt-btn-primary"}" id="lt-tr-obs-toggle" ${ready ? "" : "disabled"}>${watching ? "Остановить" : "Наблюдать"}</button>
         </div>
-        ${st.hasScan ? `<div class="lt-row-gap u-mt8">
-          <button class="lt-btn lt-btn-sm lt-btn-accent" data-tr-next="exact">Отсеять (=)</button>
-          <button class="lt-btn lt-btn-sm" data-tr-next="increased">Выросло (↑)</button>
-          <button class="lt-btn lt-btn-sm" data-tr-next="decreased">Уменьшилось (↓)</button>
-          <button class="lt-btn lt-btn-sm" data-tr-next="changed">Изменилось</button>
-          <button class="lt-btn lt-btn-sm" data-tr-next="unchanged">Не изменилось</button>
-          <span class="lt-muted u-mla">Найдено: <strong>${st.total.toLocaleString()}</strong>${st.total > st.hits.length ? ` (показано ${st.hits.length})` : ""}</span>
-        </div>` : '<p class="lt-muted u-mt8" style="font-size:.78rem">Введите текущее число из игры (монеты, очки, цена) → «Первый скан», затем измените число в игре и нажмите «Отсеять (=)» — через 1–2 шага останется нужный адрес.</p>'}
-        ${st.hits.length ? `<div class="lt-tr-hits u-mt10"><table class="lt-table"><thead><tr><th>Адрес</th><th>Значение</th><th></th></tr></thead><tbody>
-          ${st.hits.map(h => `<tr>
-            <td><code>${esc(h.hex)}</code></td>
-            <td data-hit-val="${h.addr}"><strong>${esc(h.value)}</strong></td>
-            <td class="lt-td-actions"><button class="lt-btn lt-btn-sm" data-tr-watch="${h.addr}" data-tr-hex="${esc(h.hex)}" data-tr-v="${esc(h.value)}">+ В трейнер</button></td>
-          </tr>`).join("")}
-        </tbody></table></div>` : ""}
+        <div id="lt-tr-obs-body" class="u-mt8"></div>
       </div>
 
       <div class="lt-panel u-mt12">
@@ -122,8 +164,37 @@ export async function renderTrainerTab(body, appId) {
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-set="${idx}:99999" title="Поставить 99999">99k</button>
             <button class="lt-btn lt-btn-sm ${w.frozen ? "lt-btn-accent" : "lt-btn-ghost"}" data-w-freeze="${idx}" title="Держать значение замороженным">❄ ${w.frozen ? "Заморожен" : "Заморозить"}</button>
             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-w-del="${idx}" title="Убрать">✕</button>
-          </div>`).join("")}</div>` : '<div class="lt-empty lt-empty-sm">Добавьте найденный адрес кнопкой «+ В трейнер», чтобы менять и замораживать значение на лету.</div>'}
-      </div>`;
+          </div>`).join("")}</div>` : '<div class="lt-empty lt-empty-sm">Уверенные значения из авто-наблюдателя появятся здесь автоматически (или добавьте вручную кнопкой «+ В трейнер»).</div>'}
+      </div>
+
+      <details class="lt-panel u-mt12 lt-tr-manual" ${st.hasScan ? "open" : ""}>
+        <summary class="lt-panel-title" style="cursor:pointer">Ручной сканнер памяти</summary>
+        <div class="lt-row-gap u-mt10">
+          <select class="lt-select" id="lt-tr-type">
+            ${["i32", "i64", "f32", "f64"].map(t => `<option value="${t}" ${st.valType === t ? "selected" : ""}>${t}${info.recommended_types?.[0] === t ? " (рек.)" : ""}</option>`).join("")}
+          </select>
+          <input type="text" class="lt-input lt-grow" id="lt-tr-val" placeholder="Значение из игры (например: 724)" value="${esc(st.query)}" ${ready ? "" : "disabled"}>
+          <button class="lt-btn lt-btn-primary" id="lt-tr-first" ${ready ? "" : "disabled"}>Первый скан</button>
+          ${st.hasScan ? '<button class="lt-btn lt-btn-ghost" id="lt-tr-reset">Сброс</button>' : ""}
+        </div>
+        ${st.hasScan ? `<div class="lt-row-gap u-mt8">
+          <button class="lt-btn lt-btn-sm lt-btn-accent" data-tr-next="exact">Отсеять (=)</button>
+          <button class="lt-btn lt-btn-sm" data-tr-next="increased">Выросло (↑)</button>
+          <button class="lt-btn lt-btn-sm" data-tr-next="decreased">Уменьшилось (↓)</button>
+          <button class="lt-btn lt-btn-sm" data-tr-next="changed">Изменилось</button>
+          <button class="lt-btn lt-btn-sm" data-tr-next="unchanged">Не изменилось</button>
+          <span class="lt-muted u-mla">Найдено: <strong>${st.total.toLocaleString()}</strong>${st.total > st.hits.length ? ` (показано ${st.hits.length})` : ""}</span>
+        </div>` : ""}
+        ${st.hits.length ? `<div class="lt-tr-hits u-mt10"><table class="lt-table"><thead><tr><th>Адрес</th><th>Значение</th><th></th></tr></thead><tbody>
+          ${st.hits.map(h => `<tr>
+            <td><code>${esc(h.hex)}</code></td>
+            <td data-hit-val="${h.addr}"><strong>${esc(h.value)}</strong></td>
+            <td class="lt-td-actions"><button class="lt-btn lt-btn-sm" data-tr-watch="${h.addr}" data-tr-hex="${esc(h.hex)}" data-tr-v="${esc(h.value)}">+ В трейнер</button></td>
+          </tr>`).join("")}
+        </tbody></table></div>` : ""}
+      </details>`;
+
+    drawObserverBody();
 
     body.querySelector("#lt-tr-reanalyze")?.addEventListener("click", () => renderTrainerTab(body, appId));
     body.querySelector("#lt-tr-launch")?.addEventListener("click", async () => {
@@ -134,10 +205,32 @@ export async function renderTrainerTab(body, appId) {
       const dir = info.save_dirs[Number(b.dataset.trSavedir)];
       if (dir) revealInFolder(dir).catch(e => toast(errMsg(e), "error"));
     }));
-    body.querySelector("#lt-tr-proc")?.addEventListener("change", e => {
+    body.querySelector("#lt-tr-proc")?.addEventListener("change", async e => {
       st.pid = Number(e.target.value) || 0;
-      st.hasScan = false; st.hits = []; st.total = 0;
+      st.hasScan = false; st.hits = []; st.total = 0; st.autoSeen.clear();
+      if (st.pid && !info.anticheat) {
+        await invoke("lt_trainer_watch_start", { pid: st.pid }).catch(() => {});
+        st.watchSnap = await invoke("lt_trainer_watch_status").catch(() => null);
+      } else {
+        await invoke("lt_trainer_watch_stop").catch(() => {});
+        st.watchSnap = null;
+      }
       draw();
+    });
+    body.querySelector("#lt-tr-autoadd")?.addEventListener("change", e => { st.autoAdd = e.target.checked; });
+    body.querySelector("#lt-tr-obs-toggle")?.addEventListener("click", async () => {
+      try {
+        if (watching) {
+          await invoke("lt_trainer_watch_stop");
+          toast("Наблюдатель остановлен", "info");
+        } else {
+          st.autoSeen.clear();
+          await invoke("lt_trainer_watch_start", { pid: st.pid });
+          toast("Наблюдаю за игрой…", "ok");
+        }
+        st.watchSnap = await invoke("lt_trainer_watch_status");
+        draw();
+      } catch (err) { toast(errMsg(err), "error"); }
     });
     body.querySelector("#lt-tr-type")?.addEventListener("change", e => {
       st.valType = e.target.value;
@@ -248,23 +341,66 @@ export async function renderTrainerTab(body, appId) {
   draw();
   pollTimer = setInterval(async () => {
     if (!body.isConnected || !st.pid) { if (!body.isConnected) stopPoll(); return; }
-    const addrs = [...new Set([...st.hits.slice(0, 30).map(h => h.addr), ...st.watched.map(w => w.addr)])];
-    if (!addrs.length) return;
     try {
-      const live = await invoke("lt_trainer_read", { pid: st.pid, addrs, valType: st.valType });
-      const byAddr = new Map(live.map(x => [x.addr, x.value]));
-      for (const h of st.hits) {
-        if (!byAddr.has(h.addr)) continue;
-        h.value = byAddr.get(h.addr);
-        const td = body.querySelector(`[data-hit-val="${h.addr}"]`);
-        if (td) td.innerHTML = `<strong>${esc(h.value)}</strong>`;
+      const snap = await invoke("lt_trainer_watch_status");
+      st.watchSnap = snap;
+      let addedAny = false;
+      if (st.autoAdd && snap?.candidates?.length && st.watched.length < 15) {
+        for (const c of snap.candidates) {
+          if (c.confidence < 3) continue;
+          if (st.autoSeen.has(c.addr) || st.watched.some(w => w.addr === c.addr)) continue;
+          st.autoSeen.add(c.addr);
+          st.watched.push({
+            addr: c.addr,
+            hex: c.hex,
+            valType: c.val_type || "i32",
+            value: c.value,
+            label: `${c.category} (${c.value})`,
+            frozen: false,
+          });
+          addedAny = true;
+          if (st.watched.length >= 15) break;
+        }
       }
-      st.watched.forEach((w, idx) => {
-        if (!byAddr.has(w.addr)) return;
-        w.value = byAddr.get(w.addr);
-        const inp = body.querySelector(`[data-w-val="${idx}"]`);
-        if (inp && document.activeElement !== inp) inp.value = w.value;
-      });
+      if (addedAny) {
+        toast("Авто-наблюдатель добавил найденные значения в трейнер", "ok");
+        draw();
+        return;
+      }
+      drawObserverBody();
     } catch { }
-  }, 1200);
+
+    const byType = new Map();
+    for (const h of st.hits.slice(0, 30)) {
+      if (!byType.has(st.valType)) byType.set(st.valType, []);
+      byType.get(st.valType).push(h.addr);
+    }
+    for (const w of st.watched) {
+      const t = w.valType || "i32";
+      if (!byType.has(t)) byType.set(t, []);
+      byType.get(t).push(w.addr);
+    }
+    for (const [vt, list] of byType) {
+      const addrs = [...new Set(list)];
+      if (!addrs.length) continue;
+      try {
+        const live = await invoke("lt_trainer_read", { pid: st.pid, addrs, valType: vt });
+        const byAddr = new Map(live.map(x => [x.addr, x.value]));
+        if (vt === st.valType) {
+          for (const h of st.hits) {
+            if (!byAddr.has(h.addr)) continue;
+            h.value = byAddr.get(h.addr);
+            const td = body.querySelector(`[data-hit-val="${h.addr}"]`);
+            if (td) td.innerHTML = `<strong>${esc(h.value)}</strong>`;
+          }
+        }
+        st.watched.forEach((w, idx) => {
+          if ((w.valType || "i32") !== vt || !byAddr.has(w.addr)) return;
+          w.value = byAddr.get(w.addr);
+          const inp = body.querySelector(`[data-w-val="${idx}"]`);
+          if (inp && document.activeElement !== inp) inp.value = w.value;
+        });
+      } catch { }
+    }
+  }, 1400);
 }

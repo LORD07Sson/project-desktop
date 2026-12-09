@@ -636,3 +636,301 @@ pub fn lt_trainer_freeze_clear(pid: Option<u32>) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[derive(Clone, Serialize)]
+pub struct WatchedCandidate {
+    pub addr: u64,
+    pub hex: String,
+    pub val_type: String,
+    pub value: String,
+    pub prev_value: String,
+    pub delta: String,
+    pub changes: u32,
+    pub stable_ticks: u32,
+    pub category: String,
+    pub confidence: u8,
+}
+
+#[derive(Clone, Serialize)]
+pub struct WatchSnapshot {
+    pub running: bool,
+    pub pid: u32,
+    pub ticks: u32,
+    pub tracked: usize,
+    pub candidates: Vec<WatchedCandidate>,
+}
+
+struct CandMeta {
+    val_type: ValType,
+    cur: [u8; 4],
+    prev: [u8; 4],
+    changes: u32,
+    stable_ticks: u32,
+    max_stable: u32,
+    last_change_tick: u32,
+    noisy: bool,
+}
+
+struct WatchRuntime {
+    running: bool,
+    pid: u32,
+    ticks: u32,
+    candidates: HashMap<u64, CandMeta>,
+    blacklist: std::collections::HashSet<u64>,
+    last_snapshot: Vec<(u64, Vec<u8>)>,
+}
+
+fn watch_runtime() -> &'static Mutex<WatchRuntime> {
+    static RT: OnceLock<Mutex<WatchRuntime>> = OnceLock::new();
+    RT.get_or_init(|| {
+        std::thread::spawn(watch_worker);
+        Mutex::new(WatchRuntime {
+            running: false,
+            pid: 0,
+            ticks: 0,
+            candidates: HashMap::new(),
+            blacklist: std::collections::HashSet::new(),
+            last_snapshot: Vec::new(),
+        })
+    })
+}
+
+fn plausible_i32(v: i32) -> bool {
+    (0..=5_000_000).contains(&v)
+}
+
+fn plausible_f32(v: f32) -> bool {
+    v.is_finite() && (0.0..=100_000.0).contains(&v) && (v == 0.0 || v >= 0.01) && (v * 100.0).fract().abs() < 0.02
+}
+
+fn classify_candidate(c: &CandMeta) -> (String, String, u8) {
+    match c.val_type {
+        ValType::I32 => {
+            let cur = i32::from_le_bytes(c.cur);
+            let prev = i32::from_le_bytes(c.prev);
+            let d = cur as i64 - prev as i64;
+            let delta = if d > 0 { format!("+{d}") } else { d.to_string() };
+            let cat = if d.abs() >= 5 || cur >= 100 {
+                "Валюта / Очки"
+            } else if cur <= 99 && d.abs() <= 4 {
+                "Счётчик / Ходы"
+            } else {
+                "Игровое число"
+            };
+            let mut conf: u8 = 1;
+            if c.changes >= 2 && c.max_stable >= 1 { conf = 3; }
+            else if c.changes >= 1 && c.stable_ticks >= 2 { conf = 2; }
+            (cat.into(), delta, conf)
+        }
+        ValType::F32 => {
+            let cur = f32::from_le_bytes(c.cur);
+            let prev = f32::from_le_bytes(c.prev);
+            let d = cur - prev;
+            let delta = if d > 0.0 { format!("+{d:.1}") } else { format!("{d:.1}") };
+            let mut conf: u8 = 1;
+            if c.changes >= 2 && c.max_stable >= 1 { conf = 3; }
+            else if c.changes >= 1 && c.stable_ticks >= 2 { conf = 2; }
+            ("Шкала / HP (f32)".into(), delta, conf)
+        }
+        _ => ("Значение".into(), String::new(), 1),
+    }
+}
+
+fn watch_worker() {
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(1400));
+        let pid = {
+            let Ok(g) = watch_runtime().lock() else { continue };
+            if !g.running || g.pid == 0 { continue; }
+            g.pid
+        };
+        #[cfg(windows)]
+        {
+            let Ok(proc) = winmem::ProcHandle::open(pid) else {
+                if let Ok(mut g) = watch_runtime().lock() { g.running = false; }
+                continue;
+            };
+            if !proc.is_alive() {
+                if let Ok(mut g) = watch_runtime().lock() { g.running = false; }
+                continue;
+            }
+            let regions = proc.rw_regions();
+            let mut snap: Vec<(u64, Vec<u8>)> = Vec::new();
+            let mut total_bytes = 0usize;
+            const MAX_TOTAL: usize = 160 * 1024 * 1024;
+            for (base, len) in regions {
+                if len > 24 * 1024 * 1024 || total_bytes + len > MAX_TOTAL { continue; }
+                let mut buf = vec![0u8; len];
+                if proc.read(base, &mut buf) {
+                    total_bytes += len;
+                    snap.push((base, buf));
+                }
+            }
+            let Ok(mut rt) = watch_runtime().lock() else { continue };
+            if !rt.running || rt.pid != pid { continue; }
+            rt.ticks = rt.ticks.saturating_add(1);
+            let tick = rt.ticks;
+
+            let snap_map: HashMap<u64, &[u8]> = snap.iter().map(|(b, v)| (*b, v.as_slice())).collect();
+
+            let mut newly_noisy = Vec::new();
+            for (&addr, c) in rt.candidates.iter_mut() {
+                let mut raw = [0u8; 4];
+                if !proc.read(addr, &mut raw) {
+                    c.noisy = true;
+                    newly_noisy.push(addr);
+                    continue;
+                }
+                if raw != c.cur {
+                    let valid = match c.val_type {
+                        ValType::I32 => {
+                            let v = i32::from_le_bytes(raw);
+                            let old = i32::from_le_bytes(c.cur);
+                            plausible_i32(v) && (v as i64 - old as i64).abs() <= 500_000
+                        }
+                        ValType::F32 => {
+                            let v = f32::from_le_bytes(raw);
+                            let old = f32::from_le_bytes(c.cur);
+                            plausible_f32(v) && (v - old).abs() >= 0.5 && (v - old).abs() <= 50_000.0
+                        }
+                        _ => false,
+                    };
+                    if !valid || (c.changes >= 4 && c.max_stable == 0) || c.changes > 12 {
+                        c.noisy = true;
+                        newly_noisy.push(addr);
+                    } else {
+                        c.prev = c.cur;
+                        c.cur = raw;
+                        c.changes += 1;
+                        c.stable_ticks = 0;
+                        c.last_change_tick = tick;
+                    }
+                } else {
+                    c.stable_ticks = c.stable_ticks.saturating_add(1);
+                    if c.stable_ticks > c.max_stable {
+                        c.max_stable = c.stable_ticks;
+                    }
+                }
+            }
+            for addr in newly_noisy {
+                rt.candidates.remove(&addr);
+                if rt.blacklist.len() < 120_000 {
+                    rt.blacklist.insert(addr);
+                }
+            }
+
+            if !rt.last_snapshot.is_empty() && rt.candidates.len() < 15_000 {
+                let prev_snap = std::mem::take(&mut rt.last_snapshot);
+                for (base, old_buf) in &prev_snap {
+                    let Some(new_buf) = snap_map.get(base) else { continue };
+                    let len = old_buf.len().min(new_buf.len());
+                    let mut off = 0usize;
+                    while off + 4 <= len {
+                        if old_buf[off..off + 4] != new_buf[off..off + 4] {
+                            let addr = base + off as u64;
+                            if !rt.blacklist.contains(&addr) && !rt.candidates.contains_key(&addr) {
+                                let ob = [old_buf[off], old_buf[off + 1], old_buf[off + 2], old_buf[off + 3]];
+                                let nb = [new_buf[off], new_buf[off + 1], new_buf[off + 2], new_buf[off + 3]];
+                                let oi = i32::from_le_bytes(ob);
+                                let ni = i32::from_le_bytes(nb);
+                                let diff_i = (ni as i64 - oi as i64).abs();
+                                if plausible_i32(oi) && plausible_i32(ni) && diff_i >= 1 && diff_i <= 100_000 && !(oi == 0 && ni == 1) {
+                                    rt.candidates.insert(addr, CandMeta {
+                                        val_type: ValType::I32,
+                                        cur: nb,
+                                        prev: ob,
+                                        changes: 1,
+                                        stable_ticks: 0,
+                                        max_stable: 0,
+                                        last_change_tick: tick,
+                                        noisy: false,
+                                    });
+                                } else {
+                                    let of = f32::from_le_bytes(ob);
+                                    let nf = f32::from_le_bytes(nb);
+                                    if plausible_f32(of) && plausible_f32(nf) && (nf - of).abs() >= 1.0 && (nf - of).abs() <= 10_000.0 {
+                                        rt.candidates.insert(addr, CandMeta {
+                                            val_type: ValType::F32,
+                                            cur: nb,
+                                            prev: ob,
+                                            changes: 1,
+                                            stable_ticks: 0,
+                                            max_stable: 0,
+                                            last_change_tick: tick,
+                                            noisy: false,
+                                        });
+                                    }
+                                }
+                                if rt.candidates.len() >= 15_000 { break; }
+                            }
+                        }
+                        off += 4;
+                    }
+                    if rt.candidates.len() >= 15_000 { break; }
+                }
+            }
+            rt.last_snapshot = snap;
+        }
+    }
+}
+
+#[tauri::command]
+pub fn lt_trainer_watch_start(pid: u32) -> Result<(), String> {
+    if pid == 0 { return Err("Выберите процесс игры".into()); }
+    let mut rt = watch_runtime().lock().map_err(|_| "Ошибка наблюдателя".to_string())?;
+    rt.running = true;
+    rt.pid = pid;
+    rt.ticks = 0;
+    rt.candidates.clear();
+    rt.blacklist.clear();
+    rt.last_snapshot.clear();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_trainer_watch_stop() -> Result<(), String> {
+    let mut rt = watch_runtime().lock().map_err(|_| "Ошибка наблюдателя".to_string())?;
+    rt.running = false;
+    rt.last_snapshot.clear();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_trainer_watch_status() -> WatchSnapshot {
+    let Ok(rt) = watch_runtime().lock() else {
+        return WatchSnapshot { running: false, pid: 0, ticks: 0, tracked: 0, candidates: vec![] };
+    };
+    let mut list: Vec<(u8, u32, u32, WatchedCandidate)> = rt.candidates.iter()
+        .filter(|(_, c)| !c.noisy && c.stable_ticks >= 1)
+        .map(|(&addr, c)| {
+            let (category, delta, confidence) = classify_candidate(c);
+            let vt_str = if c.val_type == ValType::F32 { "f32" } else { "i32" };
+            (
+                confidence,
+                c.changes,
+                c.last_change_tick,
+                WatchedCandidate {
+                    addr,
+                    hex: format!("0x{addr:X}"),
+                    val_type: vt_str.into(),
+                    value: c.val_type.decode_str(&c.cur),
+                    prev_value: c.val_type.decode_str(&c.prev),
+                    delta,
+                    changes: c.changes,
+                    stable_ticks: c.stable_ticks,
+                    category,
+                    confidence,
+                },
+            )
+        })
+        .collect();
+    list.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
+    let candidates = list.into_iter().take(25).map(|x| x.3).collect();
+    WatchSnapshot {
+        running: rt.running,
+        pid: rt.pid,
+        ticks: rt.ticks,
+        tracked: rt.candidates.len(),
+        candidates,
+    }
+}

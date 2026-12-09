@@ -2165,6 +2165,9 @@ fn main() {
             trainer::lt_trainer_write,
             trainer::lt_trainer_freeze_set,
             trainer::lt_trainer_freeze_clear,
+            trainer::lt_trainer_watch_start,
+            trainer::lt_trainer_watch_stop,
+            trainer::lt_trainer_watch_status,
         ])
         .setup(|app| {
             log::info!("Project Desktop {} запускается", app.package_info().version);
