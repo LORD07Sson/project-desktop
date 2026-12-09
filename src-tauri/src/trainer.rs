@@ -1778,3 +1778,156 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: String) -> Result<Sm
         }
     }).await.map_err(|e| e.to_string())?
 }
+
+#[derive(Clone, Serialize)]
+pub struct GameTerm {
+    pub label: String,
+    pub mode: String,
+    pub desc: String,
+    pub hits: u32,
+}
+
+struct TermRule {
+    label: &'static str,
+    mode: &'static str,
+    desc: &'static str,
+    needles: &'static [&'static str],
+}
+
+const GAME_TERM_RULES: &[TermRule] = &[
+    TermRule { label: "Монеты", mode: "no_decrease", desc: "Монеты не уменьшаются при тратах и покупках", needles: &["монет", "coins", "coin"] },
+    TermRule { label: "Золото", mode: "no_decrease", desc: "Золото не тратится при покупках", needles: &["золот", "gold"] },
+    TermRule { label: "Деньги", mode: "no_decrease", desc: "Деньги не уменьшаются при тратах", needles: &["деньг", "денег", "money", "cash"] },
+    TermRule { label: "Кредиты", mode: "no_decrease", desc: "Кредиты не расходуются", needles: &["кредит", "credits"] },
+    TermRule { label: "Фишки", mode: "no_decrease", desc: "Фишки не тратятся при ставках", needles: &["фишк", "chips"] },
+    TermRule { label: "Души", mode: "no_decrease", desc: "Души не уменьшаются при тратах", needles: &["душ", "souls"] },
+    TermRule { label: "Кристаллы", mode: "no_decrease", desc: "Кристаллы / самоцветы не тратятся", needles: &["кристал", "crystals", "gems"] },
+    TermRule { label: "Замена (цена)", mode: "freeze", desc: "Фиксирует цену замены (можно поставить 0)", needles: &["замен", "reroll"] },
+    TermRule { label: "Базовые очки", mode: "x2", desc: "Увеличивает или умножает базовые очки", needles: &["базовые очки", "base score"] },
+    TermRule { label: "Очки", mode: "x2", desc: "Умножает получаемые очки (×2 / ×5 / ×10)", needles: &["очки", "очков", "score", "points"] },
+    TermRule { label: "Бонус", mode: "x2", desc: "Усиливает бонусную награду", needles: &["бонус", "bonus"] },
+    TermRule { label: "Трюки", mode: "no_decrease", desc: "Трюки / способности не расходуются", needles: &["трюк", "trick"] },
+    TermRule { label: "Напиток", mode: "no_decrease", desc: "Бонус или запас напитка не уменьшается", needles: &["напит", "алкогол", "drink"] },
+    TermRule { label: "Здоровье (HP)", mode: "no_decrease", desc: "Здоровье не падает ниже текущего значения", needles: &["здоров", "health", "жизн"] },
+    TermRule { label: "Броня / Щит", mode: "no_decrease", desc: "Броня и щит не уменьшаются от урона", needles: &["брон", "щит", "armor", "shield"] },
+    TermRule { label: "Выносливость", mode: "no_decrease", desc: "Выносливость не расходуется", needles: &["выносл", "стамин", "stamina"] },
+    TermRule { label: "Мана / Энергия", mode: "no_decrease", desc: "Мана или энергия не тратится", needles: &["мана", "энерг", "mana", "energy"] },
+    TermRule { label: "Патроны", mode: "no_decrease", desc: "Патроны не уменьшаются при стрельбе", needles: &["патрон", "боезап", "ammo"] },
+    TermRule { label: "Очки навыков", mode: "no_decrease", desc: "Очки навыков не тратятся при прокачке", needles: &["навык", "талант", "skill point"] },
+    TermRule { label: "Опыт (XP)", mode: "x2", desc: "Умножает получаемый опыт", needles: &["опыт", "experience"] },
+    TermRule { label: "Урон", mode: "freeze", desc: "Фиксирует или повышает урон", needles: &["урон", "damage"] },
+    TermRule { label: "Ходы", mode: "no_decrease", desc: "Оставшиеся ходы не уменьшаются", needles: &["ходов", "хода", "turns"] },
+];
+
+fn utf16le_bytes(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len() * 2);
+    for u in s.encode_utf16() {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out
+}
+
+fn count_subslice(hay: &[u8], needle: &[u8], cap: u32) -> u32 {
+    if needle.is_empty() || hay.len() < needle.len() { return 0; }
+    let first = needle[0];
+    let nlen = needle.len();
+    let mut i = 0usize;
+    let mut cnt = 0u32;
+    while i + nlen <= hay.len() {
+        if hay[i] == first && &hay[i..i + nlen] == needle {
+            cnt += 1;
+            if cnt >= cap { break; }
+            i += nlen;
+        } else {
+            i += 1;
+        }
+    }
+    cnt
+}
+
+#[tauri::command]
+pub async fn lt_trainer_game_terms(pid: u32) -> Result<Vec<GameTerm>, String> {
+    if pid == 0 { return Ok(vec![]); }
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<GameTerm>, String> {
+        #[cfg(windows)]
+        {
+            let proc = winmem::ProcHandle::open(pid)?;
+            if !proc.is_alive() { return Ok(vec![]); }
+            let regions = proc.rw_regions();
+            let compiled: Vec<(usize, Vec<Vec<u8>>)> = GAME_TERM_RULES.iter().enumerate().map(|(idx, r)| {
+                let mut pats = Vec::new();
+                for &n in r.needles {
+                    let cap_first = {
+                        let mut chs = n.chars();
+                        match chs.next() {
+                            Some(c) => c.to_uppercase().collect::<String>() + chs.as_str(),
+                            None => String::new(),
+                        }
+                    };
+                    pats.push(utf16le_bytes(n));
+                    if cap_first != n {
+                        pats.push(utf16le_bytes(&cap_first));
+                    }
+                    pats.push(n.as_bytes().to_vec());
+                    if cap_first != n {
+                        pats.push(cap_first.into_bytes());
+                    }
+                }
+                (idx, pats)
+            }).collect();
+
+            let mut scores = vec![0u32; GAME_TERM_RULES.len()];
+            let mut buf = Vec::new();
+            let mut scanned_bytes = 0usize;
+            const MAX_SCAN: usize = 512 * 1024 * 1024;
+            const CHUNK: usize = 4 * 1024 * 1024;
+
+            for (base, len) in regions {
+                if scanned_bytes >= MAX_SCAN { break; }
+                let mut off = 0usize;
+                while off < len && scanned_bytes < MAX_SCAN {
+                    let to_read = CHUNK.min(len - off);
+                    buf.resize(to_read, 0);
+                    if proc.read(base + off as u64, &mut buf) {
+                        scanned_bytes += to_read;
+                        for (idx, pats) in &compiled {
+                            if scores[*idx] >= 12 { continue; }
+                            for p in pats {
+                                let c = count_subslice(&buf, p, 4);
+                                if c > 0 {
+                                    scores[*idx] = scores[*idx].saturating_add(c);
+                                    if scores[*idx] >= 12 { break; }
+                                }
+                            }
+                        }
+                    }
+                    off += to_read;
+                }
+            }
+
+            let mut out: Vec<GameTerm> = GAME_TERM_RULES.iter().enumerate()
+                .filter_map(|(i, r)| {
+                    let h = scores[i];
+                    if h >= 2 {
+                        Some(GameTerm {
+                            label: r.label.into(),
+                            mode: r.mode.into(),
+                            desc: r.desc.into(),
+                            hits: h,
+                        })
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            out.sort_by(|a, b| b.hits.cmp(&a.hits).then(a.label.cmp(&b.label)));
+            out.truncate(8);
+            Ok(out)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = pid;
+            Ok(vec![])
+        }
+    }).await.map_err(|e| e.to_string())?
+}
