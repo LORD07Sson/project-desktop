@@ -136,13 +136,14 @@ export async function renderTrainerTab(body, appId) {
         : "Нажмите «Наблюдать», чтобы трейнер автоматически искал монеты, урон, траты и очки навыков."}</div>`;
       return;
     }
-    box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Категория</th><th>Изменение</th><th>Сейчас</th><th>Адрес</th><th></th></tr></thead><tbody>
+    box.innerHTML = `<div class="lt-tr-hits"><table class="lt-table"><thead><tr><th>Категория</th><th>Точность</th><th>Изменение</th><th>Адрес</th><th></th></tr></thead><tbody>
       ${list.map(c => {
         const added = st.watched.some(w => w.addr === c.addr);
+        const score = c.score ?? (c.confidence >= 3 ? 85 : 50);
         return `<tr>
-          <td><span class="lt-chip ${c.confidence >= 3 ? "lt-chip-game" : "lt-chip-depot"}">${esc(c.category)}</span></td>
+          <td><span class="lt-chip ${score >= 70 ? "lt-chip-game" : "lt-chip-depot"}">${esc(c.category)}</span>${c.mirrors > 1 ? ` <span class="lt-muted" style="font-size:.7rem" title="Схлопнуто дубликатов">×${c.mirrors}</span>` : ""}</td>
+          <td><strong class="${score >= 70 ? "lt-ok" : "lt-muted"}">${score}%</strong></td>
           <td><span class="lt-muted">${esc(c.prev_value)}</span> → <strong>${esc(c.value)}</strong> <span class="${String(c.delta).startsWith("-") ? "lt-warn" : "lt-ok"}">(${esc(c.delta)})</span></td>
-          <td><strong>${esc(c.value)}</strong></td>
           <td><code>${esc(c.hex)}</code></td>
           <td class="lt-td-actions">
             ${added ? '<span class="lt-ok" style="font-size:.75rem">В трейнере</span>' : `<button class="lt-btn lt-btn-sm" data-obs-add="${c.addr}" data-obs-hex="${esc(c.hex)}" data-obs-type="${esc(c.val_type)}" data-obs-val="${esc(c.value)}" data-obs-cat="${esc(c.category)}">+ В трейнер</button>`}
@@ -427,7 +428,7 @@ export async function renderTrainerTab(body, appId) {
       let addedAny = false;
       if (st.autoAdd && snap?.candidates?.length && st.watched.length < 15) {
         for (const c of snap.candidates) {
-          if (c.confidence < 3) continue;
+          if ((c.score ?? 0) < 70 && c.confidence < 3) continue;
           if (st.autoSeen.has(c.addr) || st.watched.some(w => w.addr === c.addr)) continue;
           st.autoSeen.add(c.addr);
           const ok = addWatched({

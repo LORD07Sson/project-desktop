@@ -381,6 +381,14 @@ fn freeze_worker() {
                                                 Some((prev + diff * mult as f32).to_le_bytes().to_vec())
                                             } else { None }
                                         }
+                                        ValType::F64 => {
+                                            let prev = f64::from_le_bytes([item.bytes[0], item.bytes[1], item.bytes[2], item.bytes[3], item.bytes[4], item.bytes[5], item.bytes[6], item.bytes[7]]);
+                                            let now = f64::from_le_bytes([cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7]]);
+                                            let diff = now - prev;
+                                            if prev.is_finite() && now.is_finite() && diff > 0.0 && diff <= 100_000.0 {
+                                                Some((prev + diff * mult as f64).to_le_bytes().to_vec())
+                                            } else { None }
+                                        }
                                         _ => None,
                                     };
                                     if let Some(b) = boosted {
@@ -809,6 +817,8 @@ pub struct WatchedCandidate {
     pub stable_ticks: u32,
     pub category: String,
     pub confidence: u8,
+    pub score: u8,
+    pub mirrors: u32,
 }
 
 #[derive(Clone, Serialize)]
@@ -822,11 +832,15 @@ pub struct WatchSnapshot {
 
 struct CandMeta {
     val_type: ValType,
-    cur: [u8; 4],
-    prev: [u8; 4],
+    cur: [u8; 8],
+    prev: [u8; 8],
+    min_val: f64,
+    max_val: f64,
     changes: u32,
     inc_count: u32,
     dec_count: u32,
+    deltas: [f64; 4],
+    delta_len: usize,
     stable_ticks: u32,
     max_stable: u32,
     last_change_tick: u32,
@@ -865,42 +879,88 @@ fn plausible_f32(v: f32) -> bool {
     v.is_finite() && (0.0..=100_000.0).contains(&v) && (v == 0.0 || v >= 0.01) && (v * 100.0).fract().abs() < 0.02
 }
 
-fn classify_candidate(c: &CandMeta) -> (String, String, u8) {
-    match c.val_type {
+fn plausible_f64(v: f64) -> bool {
+    v.is_finite() && (0.0..=1_000_000.0).contains(&v) && (v == 0.0 || v >= 0.01) && (v * 100.0).fract().abs() < 0.02
+}
+
+fn decode_f64(vt: ValType, b: &[u8; 8]) -> f64 {
+    match vt {
+        ValType::I32 => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64,
+        ValType::F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64,
+        ValType::F64 => f64::from_le_bytes(*b),
+        ValType::I64 => i64::from_le_bytes(*b) as f64,
+    }
+}
+
+fn is_timer_or_oscillation(c: &CandMeta) -> bool {
+    if c.delta_len >= 3 {
+        let d0 = c.deltas[0];
+        let d1 = c.deltas[1];
+        let d2 = c.deltas[2];
+        if (d0 - d1).abs() < 0.01 && (d1 - d2).abs() < 0.01 && c.max_stable <= 1 {
+            return true;
+        }
+        if (d0 + d1).abs() < 0.01 && (d1 + d2).abs() < 0.01 {
+            return true;
+        }
+    }
+    false
+}
+
+fn push_delta(c: &mut CandMeta, d: f64) {
+    if c.delta_len < 4 {
+        c.deltas[c.delta_len] = d;
+        c.delta_len += 1;
+    } else {
+        c.deltas[0] = c.deltas[1];
+        c.deltas[1] = c.deltas[2];
+        c.deltas[2] = c.deltas[3];
+        c.deltas[3] = d;
+    }
+}
+
+fn classify_candidate(c: &CandMeta, struct_neighbors: u32) -> (String, String, u8, u8) {
+    let cur = decode_f64(c.val_type, &c.cur);
+    let prev = decode_f64(c.val_type, &c.prev);
+    let d = cur - prev;
+    let delta = match c.val_type {
+        ValType::I32 | ValType::I64 => {
+            let di = d.round() as i64;
+            if di > 0 { format!("+{di}") } else { di.to_string() }
+        }
+        _ => {
+            if d > 0.0 { format!("+{d:.1}") } else { format!("{d:.1}") }
+        }
+    };
+    let cat = match c.val_type {
         ValType::I32 => {
-            let cur = i32::from_le_bytes(c.cur);
-            let prev = i32::from_le_bytes(c.prev);
-            let d = cur as i64 - prev as i64;
-            let delta = if d > 0 { format!("+{d}") } else { d.to_string() };
-            let cat = if c.dec_count > 0 && c.inc_count > 0 && (cur >= 50 || d.abs() >= 10) {
+            if c.dec_count > 0 && c.inc_count > 0 && (cur >= 50.0 || d.abs() >= 10.0) {
                 "Монеты / Валюта"
-            } else if d < 0 && d.abs() >= 5 && cur <= 5000 {
+            } else if d < 0.0 && d.abs() >= 5.0 && c.max_val <= 5000.0 {
                 "Трата / Урон"
-            } else if d > 0 && d.abs() >= 5 {
+            } else if d > 0.0 && d.abs() >= 5.0 {
                 "Очки / Награда"
-            } else if cur <= 99 && d.abs() <= 4 {
+            } else if c.max_val <= 99.0 && d.abs() <= 4.0 {
                 "Навыки / Ходы"
             } else {
                 "Ресурс / Счёт"
-            };
-            let mut conf: u8 = 1;
-            if c.changes >= 2 && c.max_stable >= 1 { conf = 3; }
-            else if c.changes >= 1 && c.stable_ticks >= 2 { conf = 2; }
-            (cat.into(), delta, conf)
+            }
         }
-        ValType::F32 => {
-            let cur = f32::from_le_bytes(c.cur);
-            let prev = f32::from_le_bytes(c.prev);
-            let d = cur - prev;
-            let delta = if d > 0.0 { format!("+{d:.1}") } else { format!("{d:.1}") };
-            let cat = if d < 0.0 { "Здоровье / Урон (f32)" } else { "Шкала / Сила (f32)" };
-            let mut conf: u8 = 1;
-            if c.changes >= 2 && c.max_stable >= 1 { conf = 3; }
-            else if c.changes >= 1 && c.stable_ticks >= 2 { conf = 2; }
-            (cat.into(), delta, conf)
-        }
-        _ => ("Значение".into(), String::new(), 1),
-    }
+        ValType::F32 => if d < 0.0 { "Здоровье / Урон (f32)" } else { "Шкала / Сила (f32)" },
+        ValType::F64 => if d < 0.0 { "Здоровье / Урон (f64)" } else { "Параметр UE5 (f64)" },
+        ValType::I64 => "Ресурс (i64)",
+    };
+
+    let mut score: u32 = 20;
+    if c.stable_ticks >= 2 { score += 20; } else if c.stable_ticks >= 1 { score += 10; }
+    if c.changes >= 2 && c.max_stable >= 1 { score += 25; }
+    if c.inc_count > 0 && c.dec_count > 0 { score += 18; }
+    let clean_step = (d.abs().round() as i64) % 5 == 0 || (d.abs() >= 1.0 && d.abs() <= 10.0);
+    if clean_step { score += 7; }
+    if (1..=6).contains(&struct_neighbors) { score += 12; }
+    let score = score.min(99) as u8;
+    let conf = if score >= 70 { 3 } else if score >= 45 { 2 } else { 1 };
+    (cat.into(), delta, conf, score)
 }
 
 fn watch_worker() {
@@ -942,35 +1002,31 @@ fn watch_worker() {
 
             let mut newly_noisy = Vec::new();
             for (&addr, c) in rt.candidates.iter_mut() {
-                let mut raw = [0u8; 4];
-                if !proc.read(addr, &mut raw) {
+                let sz = c.val_type.size();
+                let mut raw = [0u8; 8];
+                if !proc.read(addr, &mut raw[..sz]) {
                     c.noisy = true;
                     newly_noisy.push(addr);
                     continue;
                 }
-                if raw != c.cur {
+                if raw[..sz] != c.cur[..sz] {
+                    let old_v = decode_f64(c.val_type, &c.cur);
+                    let new_v = decode_f64(c.val_type, &raw);
+                    let diff = new_v - old_v;
                     let valid = match c.val_type {
-                        ValType::I32 => {
-                            let v = i32::from_le_bytes(raw);
-                            let old = i32::from_le_bytes(c.cur);
-                            plausible_i32(v) && (v as i64 - old as i64).abs() <= 500_000
-                        }
-                        ValType::F32 => {
-                            let v = f32::from_le_bytes(raw);
-                            let old = f32::from_le_bytes(c.cur);
-                            plausible_f32(v) && (v - old).abs() >= 0.5 && (v - old).abs() <= 50_000.0
-                        }
+                        ValType::I32 => plausible_i32(new_v as i32) && diff.abs() <= 500_000.0,
+                        ValType::F32 => plausible_f32(new_v as f32) && diff.abs() >= 0.5 && diff.abs() <= 50_000.0,
+                        ValType::F64 => plausible_f64(new_v) && diff.abs() >= 0.5 && diff.abs() <= 100_000.0,
                         _ => false,
                     };
-                    if !valid || (c.changes >= 4 && c.max_stable == 0) || c.changes > 12 {
+                    push_delta(c, diff);
+                    if !valid || (c.changes >= 4 && c.max_stable == 0) || c.changes > 16 || is_timer_or_oscillation(c) {
                         c.noisy = true;
                         newly_noisy.push(addr);
                     } else {
-                        match c.val_type.compare(&raw, &c.cur) {
-                            Some(std::cmp::Ordering::Greater) => c.inc_count += 1,
-                            Some(std::cmp::Ordering::Less) => c.dec_count += 1,
-                            _ => {}
-                        }
+                        if diff > 0.0 { c.inc_count += 1; } else if diff < 0.0 { c.dec_count += 1; }
+                        if new_v < c.min_val { c.min_val = new_v; }
+                        if new_v > c.max_val { c.max_val = new_v; }
                         c.prev = c.cur;
                         c.cur = raw;
                         c.changes += 1;
@@ -986,7 +1042,7 @@ fn watch_worker() {
             }
             for addr in newly_noisy {
                 rt.candidates.remove(&addr);
-                if rt.blacklist.len() < 120_000 {
+                if rt.blacklist.len() < 160_000 {
                     rt.blacklist.insert(addr);
                 }
             }
@@ -996,51 +1052,107 @@ fn watch_worker() {
                 for (base, old_buf) in &prev_snap {
                     let Some(new_buf) = snap_map.get(base) else { continue };
                     let len = old_buf.len().min(new_buf.len());
-                    let mut off = 0usize;
-                    while off + 4 <= len {
-                        if old_buf[off..off + 4] != new_buf[off..off + 4] {
-                            let addr = base + off as u64;
-                            if !rt.blacklist.contains(&addr) && !rt.candidates.contains_key(&addr) {
-                                let ob = [old_buf[off], old_buf[off + 1], old_buf[off + 2], old_buf[off + 3]];
-                                let nb = [new_buf[off], new_buf[off + 1], new_buf[off + 2], new_buf[off + 3]];
-                                let oi = i32::from_le_bytes(ob);
-                                let ni = i32::from_le_bytes(nb);
-                                let diff_i = (ni as i64 - oi as i64).abs();
-                                if plausible_i32(oi) && plausible_i32(ni) && diff_i >= 1 && diff_i <= 100_000 && !(oi == 0 && ni == 1) {
-                                    rt.candidates.insert(addr, CandMeta {
-                                        val_type: ValType::I32,
-                                        cur: nb,
-                                        prev: ob,
-                                        changes: 1,
-                                        inc_count: u32::from(ni > oi),
-                                        dec_count: u32::from(ni < oi),
-                                        stable_ticks: 0,
-                                        max_stable: 0,
-                                        last_change_tick: tick,
-                                        noisy: false,
-                                    });
-                                } else {
-                                    let of = f32::from_le_bytes(ob);
-                                    let nf = f32::from_le_bytes(nb);
-                                    if plausible_f32(of) && plausible_f32(nf) && (nf - of).abs() >= 1.0 && (nf - of).abs() <= 10_000.0 {
-                                        rt.candidates.insert(addr, CandMeta {
-                                            val_type: ValType::F32,
-                                            cur: nb,
-                                            prev: ob,
-                                            changes: 1,
-                                            inc_count: u32::from(nf > of),
-                                            dec_count: u32::from(nf < of),
-                                            stable_ticks: 0,
-                                            max_stable: 0,
-                                            last_change_tick: tick,
-                                            noisy: false,
-                                        });
+                    let mut page_off = 0usize;
+                    while page_off < len {
+                        let page_end = (page_off + 4096).min(len);
+                        let mut page_changes = 0usize;
+                        let mut p = page_off;
+                        while p + 4 <= page_end {
+                            if old_buf[p..p + 4] != new_buf[p..p + 4] {
+                                page_changes += 1;
+                                if page_changes > 24 { break; }
+                            }
+                            p += 4;
+                        }
+                        if page_changes > 0 && page_changes <= 24 {
+                            let mut off = page_off;
+                            while off + 4 <= page_end {
+                                if old_buf[off..off + 4] != new_buf[off..off + 4] {
+                                    let addr = base + off as u64;
+                                    if !rt.blacklist.contains(&addr) && !rt.candidates.contains_key(&addr) {
+                                        let mut ob = [0u8; 8];
+                                        let mut nb = [0u8; 8];
+                                        ob[..4].copy_from_slice(&old_buf[off..off + 4]);
+                                        nb[..4].copy_from_slice(&new_buf[off..off + 4]);
+                                        let oi = i32::from_le_bytes([ob[0], ob[1], ob[2], ob[3]]);
+                                        let ni = i32::from_le_bytes([nb[0], nb[1], nb[2], nb[3]]);
+                                        let diff_i = (ni as i64 - oi as i64).abs();
+                                        let mut inserted = false;
+                                        if plausible_i32(oi) && plausible_i32(ni) && diff_i >= 1 && diff_i <= 100_000 && !(oi == 0 && ni == 1) {
+                                            let d = (ni as f64) - (oi as f64);
+                                            rt.candidates.insert(addr, CandMeta {
+                                                val_type: ValType::I32,
+                                                cur: nb,
+                                                prev: ob,
+                                                min_val: (oi.min(ni)) as f64,
+                                                max_val: (oi.max(ni)) as f64,
+                                                changes: 1,
+                                                inc_count: u32::from(ni > oi),
+                                                dec_count: u32::from(ni < oi),
+                                                deltas: [d, 0.0, 0.0, 0.0],
+                                                delta_len: 1,
+                                                stable_ticks: 0,
+                                                max_stable: 0,
+                                                last_change_tick: tick,
+                                                noisy: false,
+                                            });
+                                            inserted = true;
+                                        } else {
+                                            let of = f32::from_le_bytes([ob[0], ob[1], ob[2], ob[3]]);
+                                            let nf = f32::from_le_bytes([nb[0], nb[1], nb[2], nb[3]]);
+                                            if plausible_f32(of) && plausible_f32(nf) && (nf - of).abs() >= 1.0 && (nf - of).abs() <= 10_000.0 {
+                                                let d = (nf - of) as f64;
+                                                rt.candidates.insert(addr, CandMeta {
+                                                    val_type: ValType::F32,
+                                                    cur: nb,
+                                                    prev: ob,
+                                                    min_val: (of.min(nf)) as f64,
+                                                    max_val: (of.max(nf)) as f64,
+                                                    changes: 1,
+                                                    inc_count: u32::from(nf > of),
+                                                    dec_count: u32::from(nf < of),
+                                                    deltas: [d, 0.0, 0.0, 0.0],
+                                                    delta_len: 1,
+                                                    stable_ticks: 0,
+                                                    max_stable: 0,
+                                                    last_change_tick: tick,
+                                                    noisy: false,
+                                                });
+                                                inserted = true;
+                                            }
+                                        }
+                                        if !inserted && (off % 8 == 0) && off + 8 <= page_end {
+                                            ob.copy_from_slice(&old_buf[off..off + 8]);
+                                            nb.copy_from_slice(&new_buf[off..off + 8]);
+                                            let od = f64::from_le_bytes(ob);
+                                            let nd = f64::from_le_bytes(nb);
+                                            if plausible_f64(od) && plausible_f64(nd) && (nd - od).abs() >= 1.0 && (nd - od).abs() <= 50_000.0 {
+                                                rt.candidates.insert(addr, CandMeta {
+                                                    val_type: ValType::F64,
+                                                    cur: nb,
+                                                    prev: ob,
+                                                    min_val: od.min(nd),
+                                                    max_val: od.max(nd),
+                                                    changes: 1,
+                                                    inc_count: u32::from(nd > od),
+                                                    dec_count: u32::from(nd < od),
+                                                    deltas: [nd - od, 0.0, 0.0, 0.0],
+                                                    delta_len: 1,
+                                                    stable_ticks: 0,
+                                                    max_stable: 0,
+                                                    last_change_tick: tick,
+                                                    noisy: false,
+                                                });
+                                            }
+                                        }
+                                        if rt.candidates.len() >= 15_000 { break; }
                                     }
                                 }
-                                if rt.candidates.len() >= 15_000 { break; }
+                                off += 4;
                             }
                         }
-                        off += 4;
+                        page_off = page_end;
+                        if rt.candidates.len() >= 15_000 { break; }
                     }
                     if rt.candidates.len() >= 15_000 { break; }
                 }
@@ -1076,13 +1188,32 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
     let Ok(rt) = watch_runtime().lock() else {
         return WatchSnapshot { running: false, pid: 0, ticks: 0, tracked: 0, candidates: vec![] };
     };
-    let mut list: Vec<(u8, u32, u32, WatchedCandidate)> = rt.candidates.iter()
+    let active_addrs: Vec<u64> = rt.candidates.iter()
         .filter(|(_, c)| !c.noisy && c.stable_ticks >= 1)
-        .map(|(&addr, c)| {
-            let (category, delta, confidence) = classify_candidate(c);
-            let vt_str = if c.val_type == ValType::F32 { "f32" } else { "i32" };
-            (
-                confidence,
+        .map(|(&a, _)| a)
+        .collect();
+    let mut dedup: HashMap<(u8, [u8; 8], [u8; 8], u32), (u8, u32, u32, WatchedCandidate)> = HashMap::new();
+    for &addr in &active_addrs {
+        let Some(c) = rt.candidates.get(&addr) else { continue };
+        let neighbors = active_addrs.iter()
+            .filter(|&&other| other != addr && other.abs_diff(addr) <= 0x200)
+            .count() as u32;
+        let (category, delta, confidence, score) = classify_candidate(c, neighbors);
+        let vt_code: u8 = match c.val_type { ValType::I32 => 1, ValType::F32 => 2, ValType::F64 => 3, ValType::I64 => 4 };
+        let vt_str = match c.val_type { ValType::I32 => "i32", ValType::F32 => "f32", ValType::F64 => "f64", ValType::I64 => "i64" };
+        let key = (vt_code, c.cur, c.prev, c.changes);
+        if let Some(existing) = dedup.get_mut(&key) {
+            existing.3.mirrors += 1;
+            if score > existing.0 {
+                existing.0 = score;
+                existing.3.addr = addr;
+                existing.3.hex = format!("0x{addr:X}");
+                existing.3.score = score;
+                existing.3.confidence = confidence;
+            }
+        } else {
+            dedup.insert(key, (
+                score,
                 c.changes,
                 c.last_change_tick,
                 WatchedCandidate {
@@ -1096,10 +1227,13 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
                     stable_ticks: c.stable_ticks,
                     category,
                     confidence,
+                    score,
+                    mirrors: 1,
                 },
-            )
-        })
-        .collect();
+            ));
+        }
+    }
+    let mut list: Vec<(u8, u32, u32, WatchedCandidate)> = dedup.into_values().collect();
     list.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
     let candidates = list.into_iter().take(25).map(|x| x.3).collect();
     WatchSnapshot {
