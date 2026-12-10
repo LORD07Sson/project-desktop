@@ -619,6 +619,31 @@ fn full_path_address_and_voice_regressions() {
         "say", LineMood::Neutral, 'F', 'F', "Valda", AddressRegister::Ty, Some(&rude), &gg, &terms, true,
     );
     assert_eq!(who_really, "Кто ты на самом деле, Саша?");
+
+    let burn = polish_cached_line(
+        "Find the Condict and burn him when you get there.",
+        "Найдите Кондикта и сожгите его, когда доберешься.",
+        "say", LineMood::Neutral, 'F', 'M', &gg, true,
+    );
+    assert_eq!(burn, "Найди Кондикта и сожги его, когда доберешься.");
+
+    let focus = polish_cached_line(
+        "Just focus on where you go.",
+        "Просто сосредоточьтесь на том, куда бы ты ни пошёл.",
+        "say", LineMood::Neutral, 'F', 'M', &gg, true,
+    );
+    assert_eq!(focus, "Просто сосредоточься на том, куда бы ты ни пошёл.");
+
+    let go_for_you = polish_cached_line(
+        "Go because {i}YOU{/i} want to have fun. Go for {i}YOU{/i}.",
+        "Иди, потому что {i}ВЫ{/i} хотите повеселиться. Выберите {i}ТЫ{/i}.",
+        "say", LineMood::Neutral, 'F', 'M', &gg, true,
+    );
+    assert_eq!(go_for_you, "Иди, потому что {i}ТЫ{/i} хочешь повеселиться. Выбери {i}ТЫ{/i}.");
+
+    assert!(has_direct_plural_address_en("Clone...? Oh, you magic users are so fucking annoying!"));
+    assert!(has_direct_plural_address_en("You bastards won't get away with this!"));
+    assert!(has_direct_plural_address_en("You people never learn."));
 }
 
 #[test]

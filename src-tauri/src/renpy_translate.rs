@@ -2585,6 +2585,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
         if tokens[i].1 && matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ" | "ты" | "Ты" | "ТЫ") {
             let mut back = i;
             let mut bsteps = 0usize;
+            let mut saw_particle = false;
             while back > 0 && bsteps < 3 {
                 back -= 1;
                 if !tokens[back].1 {
@@ -2595,13 +2596,18 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                 }
                 let blw = tokens[back].0.to_lowercase();
                 if matches!(blw.as_str(), "бы" | "ли" | "же" | "не") {
+                    if matches!(blw.as_str(), "бы" | "ли") {
+                        saw_particle = true;
+                    }
                     bsteps += 1;
                     continue;
                 }
-                if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[back].0, fem) {
-                    tokens[back].0 = sg;
-                    if matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ") {
-                        tokens[i].0 = match_case(&tokens[i].0, "ты");
+                if saw_particle {
+                    if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[back].0, fem) {
+                        tokens[back].0 = sg;
+                        if matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ") {
+                            tokens[i].0 = match_case(&tokens[i].0, "ты");
+                        }
                     }
                 }
                 break;
@@ -3240,14 +3246,23 @@ fn singularize_mixed_imperatives_ru(text: &str, force_ty: bool, replace_vash: bo
         "скажите", "помогите", "подождите", "возьмите", "идите", "пойдите",
         "приходите", "уходите", "заходите", "выходите", "позвоните", "напишите",
         "покажите", "расскажите", "держите", "живите", "говорите",
+        "найдите", "сожгите", "подойдите", "выберите", "заберите", "подберите",
+        "соберите", "примите", "снимите", "поднимите", "обнимите", "принесите",
+        "отнесите", "положите", "позовите", "отпустите", "пустите", "пропустите",
+        "запомните", "вспомните", "напомните", "подожгите", "запишите", "прочтите",
     ];
-    const TES_SOFT: &[&str] = &["готовьтесь", "избавьтесь", "расслабьтесь", "подвиньтесь"];
+    const TES_SOFT: &[&str] = &["готовьтесь", "избавьтесь", "расслабьтесь", "подвиньтесь", "сосредоточьтесь", "приготовьтесь"];
     const TES_I: &[&str] = &[
         "остановитесь", "садитесь", "ложитесь", "повернитесь", "улыбнитесь",
         "присоединитесь", "оглянитесь", "отвернитесь",
     ];
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.char_indices().peekable();
+    let pre_converted = if force_ty {
+        convert_vy_clauses_to_ty(text, true, listener)
+    } else {
+        text.to_string()
+    };
+    let mut out = String::with_capacity(pre_converted.len());
+    let mut chars = pre_converted.char_indices().peekable();
     while let Some((start, c)) = chars.next() {
         if is_cyrillic_char(c) {
             let mut end = start + c.len_utf8();
@@ -3259,7 +3274,7 @@ fn singularize_mixed_imperatives_ru(text: &str, force_ty: bool, replace_vash: bo
                     break;
                 }
             }
-            let w = &text[start..end];
+            let w = &pre_converted[start..end];
             let lw = w.to_lowercase();
             let clen = lw.chars().count();
             if !NOUN_STOP.contains(&lw.as_str())
@@ -8795,6 +8810,10 @@ fn has_direct_plural_address_en(orig: &str) -> bool {
         "you two", "you both", "you three", "you guys", "all of you",
         "both of you", "either of you", "neither of you", "any of you",
         "some of you", "most of you", "none of you", "y'all", "ya'll",
+        "you people", "you magic users", "you bastards", "you idiots",
+        "you fools", "you freaks", "you cowards", "you monsters",
+        "you assholes", "you motherfuckers", "you bitches", "you sluts",
+        "you losers", "you kids", "you girls", "you boys", "you humans", "you mortals",
     ] {
         if low.contains(ph) {
             return true;
