@@ -783,7 +783,55 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
     Some(format!("{cased}{punct_end}"))
 }
 
+fn adjust_short_pred_gender_ru(word: &str, female: bool) -> Option<String> {
+    let low = word.to_lowercase();
+    const SHORT_PRED: &[(&str, &str)] = &[
+        ("готов", "готова"), ("рад", "рада"), ("должен", "должна"),
+        ("уверен", "уверена"), ("согласен", "согласна"), ("виноват", "виновата"),
+        ("прав", "права"), ("свободен", "свободна"), ("занят", "занята"),
+        ("счастлив", "счастлива"), ("голоден", "голодна"), ("болен", "больна"),
+        ("жив", "жива"), ("зол", "зла"), ("сыт", "сыта"),
+        ("удивлён", "удивлена"), ("удивлен", "удивлена"),
+        ("смущён", "смущена"), ("смущен", "смущена"),
+        ("влюблён", "влюблена"), ("влюблен", "влюблена"),
+        ("возбуждён", "возбуждена"), ("возбужден", "возбуждена"),
+        ("разозлён", "разозлена"), ("разозлен", "разозлена"),
+        ("взбешён", "взбешена"), ("взбешен", "взбешена"),
+        ("расстроен", "расстроена"),
+        ("оскорблён", "оскорблена"), ("оскорблен", "оскорблена"),
+        ("поражён", "поражена"), ("поражен", "поражена"),
+        ("потрясён", "потрясена"), ("потрясен", "потрясена"),
+        ("напряжён", "напряжена"), ("напряжен", "напряжена"),
+        ("испуган", "испугана"), ("напуган", "напугана"),
+        ("взволнован", "взволнована"), ("растерян", "растеряна"),
+        ("озадачен", "озадачена"), ("обеспокоен", "обеспокоена"),
+        ("утомлён", "утомлена"), ("утомлен", "утомлена"),
+        ("измотан", "измотана"), ("пьян", "пьяна"),
+        ("обижен", "обижена"), ("разочарован", "разочарована"),
+        ("заинтересован", "заинтересована"), ("благодарен", "благодарна"),
+        ("серьёзен", "серьёзна"), ("серьезен", "серьёзна"),
+        ("красив", "красива"), ("спокоен", "спокойна"),
+        ("одинок", "одинока"), ("доволен", "довольна"), ("недоволен", "недовольна"),
+        ("нужен", "нужна"), ("похож", "похожа"),
+        ("склонен", "склонна"), ("способен", "способна"), ("достоин", "достойна"),
+        ("знаком", "знакома"), ("незнаком", "незнакома"),
+        ("связан", "связана"), ("одет", "одета"), ("раздет", "раздета"),
+    ];
+    for &(m, f) in SHORT_PRED {
+        if female && low == m {
+            return Some(match_case(word, f));
+        }
+        if !female && low == f {
+            return Some(match_case(word, m));
+        }
+    }
+    None
+}
+
 fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<String> {
+    if let Some(hit) = adjust_short_pred_gender_ru(word, female) {
+        return Some(hit);
+    }
     let low = word.to_lowercase();
     const IRREG: &[(&str, &str)] = &[
         ("был", "была"), ("дал", "дала"), ("сел", "села"), ("жил", "жила"),
@@ -819,11 +867,6 @@ fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<String> {
         ("симпил", "симпила"), ("заскамил", "заскамила"),
         ("слился", "слилась"), ("сгорел", "сгорела"),
         ("блядский", "блядская"),
-        ("готов", "готова"), ("рад", "рада"), ("должен", "должна"),
-        ("уверен", "уверена"), ("согласен", "согласна"), ("виноват", "виновата"),
-        ("прав", "права"), ("свободен", "свободна"), ("занят", "занята"),
-        ("счастлив", "счастлива"), ("голоден", "голодна"), ("болен", "больна"),
-        ("жив", "жива"), ("зол", "зла"), ("сыт", "сыта"),
     ];
     for &(m, f) in IRREG {
         if female && low == m {
@@ -893,6 +936,23 @@ fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<String> {
     None
 }
 
+fn has_clause_break_punct(s: &str) -> bool {
+    let chars: Vec<char> = s.chars().collect();
+    for (idx, &c) in chars.iter().enumerate() {
+        if matches!(c, ',' | '!' | '?' | ';' | ':' | '—' | '\n') {
+            return true;
+        }
+        if c == '.' {
+            let prev_dot = idx > 0 && chars[idx - 1] == '.';
+            let next_dot = idx + 1 < chars.len() && chars[idx + 1] == '.';
+            if !prev_dot && !next_dot {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String {
     const BRIDGE: &[&str] = &[
         "бы", "же", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так",
@@ -900,6 +960,27 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
         "тебе", "меня", "мне", "его", "её", "ее", "их", "ему", "ей", "им", "тут",
         "здесь", "там", "почти", "чуть", "прямо", "реально", "правда", "точно",
         "лично", "сразу", "давно", "опять", "снова",
+        "вдруг", "внезапно", "действительно", "серьёзно", "серьезно", "буквально",
+        "совсем", "совершенно", "абсолютно", "полностью", "целиком",
+        "очень", "сильно", "слабо", "немного", "немножко", "чуток", "слегка", "едва", "еле",
+        "слишком", "довольно", "весьма", "крайне", "жутко", "ужасно", "страшно",
+        "безумно", "дико", "чертовски", "чёртовски",
+        "явно", "очевидно", "наверняка", "наверное", "наверно", "видимо", "вроде",
+        "будто", "словно", "якобы",
+        "быстро", "медленно", "тихо", "громко", "резко", "долго", "недавно", "наконец", "впервые",
+        "постоянно", "часто", "редко", "обычно", "иногда", "раньше", "потом", "теперь",
+        "сейчас", "сегодня", "вчера", "утром", "днём", "днем", "вечером", "ночью",
+        "случайно", "нарочно", "специально", "спокойно", "уверенно", "честно",
+        "откровенно", "искренне", "напрасно", "зря",
+        "вообще", "вовсе", "ничуть", "отнюдь", "именно", "лишь", "хоть", "уж", "разве", "неужели",
+        "туда", "сюда", "домой", "дома", "назад", "вперёд", "вперед", "вниз", "вверх",
+        "внутрь", "наружу", "вокруг", "рядом", "вместе",
+        "почему", "зачем", "куда", "откуда", "где", "когда", "как", "что", "чего",
+        "то", "нибудь", "либо", "таки", "ли", "ль",
+        "больше", "меньше", "лучше", "хуже", "скорее", "позже",
+        "нам", "нас", "вам", "вас", "собой", "мной", "тобой", "ним", "ней", "ними",
+        "это", "этого", "этому", "этим", "того", "тому", "тем",
+        "всего", "всему", "всем", "ничего", "ничему", "ничем",
     ];
     let mut tokens: Vec<(String, bool)> = Vec::new();
     let mut cur = String::new();
@@ -926,9 +1007,9 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
         if tokens[i].1 && pronouns.contains(&tokens[i].0.as_str()) {
             let mut j = i + 1;
             let mut steps = 0usize;
-            while j < n && steps < 5 {
+            while j < n && steps < 8 {
                 if !tokens[j].1 {
-                    if tokens[j].0.chars().any(|c| matches!(c, ',' | '.' | '!' | '?' | ';' | ':' | '—' | '\n')) {
+                    if has_clause_break_punct(&tokens[j].0) {
                         break;
                     }
                     j += 1;
@@ -948,12 +1029,50 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                     continue;
                 }
                 if lw == "сам" || lw == "сама" || BRIDGE.contains(&lw.as_str()) {
-                    steps += 1;
+                    if !matches!(lw.as_str(), "то" | "нибудь" | "либо" | "таки") {
+                        steps += 1;
+                    }
                     j += 1;
                     continue;
                 }
                 if let Some(adj) = adjust_past_verb_gender_ru(&tokens[j].0, female) {
                     tokens[j].0 = adj;
+                    if matches!(lw.as_str(), "был" | "была" | "стал" | "стала" | "оказался" | "оказалась") {
+                        let mut k = j + 1;
+                        let mut psteps = 0usize;
+                        while k < n && psteps < 4 {
+                            if !tokens[k].1 {
+                                if has_clause_break_punct(&tokens[k].0) {
+                                    break;
+                                }
+                                k += 1;
+                                continue;
+                            }
+                            let plw = tokens[k].0.to_lowercase();
+                            if BRIDGE.contains(&plw.as_str()) {
+                                psteps += 1;
+                                k += 1;
+                                continue;
+                            }
+                            if let Some(padj) = adjust_short_pred_gender_ru(&tokens[k].0, female) {
+                                tokens[k].0 = padj;
+                            }
+                            break;
+                        }
+                    }
+                    let mut k = j + 1;
+                    while k < n && !tokens[k].1 {
+                        if has_clause_break_punct(&tokens[k].0) {
+                            k = n;
+                            break;
+                        }
+                        k += 1;
+                    }
+                    if k < n && tokens[k].1 && tokens[k].0.to_lowercase() == "и" {
+                        j = k + 1;
+                        steps = steps.min(4);
+                        continue;
+                    }
                 }
                 break;
             }
@@ -990,6 +1109,7 @@ fn apply_second_person_gender(text: &str, female: bool) -> String {
     });
     const GAP: &[&str] = &[
         "себя", "бы", "же", "ведь", "уже", "ещё", "тоже", "даже", "просто", "так", "всё", "никогда",
+        "вдруг", "действительно", "совсем", "очень", "реально", "серьёзно", "правда",
     ];
     let mut owned: Vec<(String, String)> = Vec::new();
     for (m, f) in pairs {
@@ -5375,14 +5495,27 @@ fn ctx_has_sfw_reset(ctx: &str) -> bool {
 }
 
 fn is_vocative_name(text: &str, name: &str) -> bool {
+    const LEAD_INS: &[&str] = &[
+        "hey", "hi", "yo", "oh", "ah", "uh", "um", "wait", "well", "listen",
+        "look", "sorry", "thanks", "please", "ok", "okay", "bye", "hello",
+    ];
     let mut start = 0;
     while let Some(p) = text[start..].find(name) {
         let pos = start + p;
         let end = pos + name.len();
         let before = text[..pos].trim_end_matches(' ');
-        let prev_ok = before.is_empty() || before.ends_with([',', '.', '!', '?']);
+        let prev_word = before.rsplit(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("");
+        let before_lead = !prev_word.is_empty()
+            && LEAD_INS.iter().any(|w| prev_word.eq_ignore_ascii_case(w))
+            && {
+                let prefix = before[..before.len() - prev_word.len()].trim_end_matches(' ');
+                prefix.is_empty() || prefix.ends_with([',', '.', '!', '?', '…', '—', '-', '"'])
+            };
+        let prev_ok = before.is_empty()
+            || before.ends_with([',', '.', '!', '?', '…', '—', '-', '"'])
+            || before_lead;
         let after = text[end..].trim_start_matches(' ');
-        let next_punct = after.starts_with([',', '.', '!', '?', '…']);
+        let next_punct = after.starts_with([',', '.', '!', '?', '…', '—', '-']);
         let comma_tail = before.ends_with(',') && after.is_empty();
         if (prev_ok && next_punct) || comma_tail {
             return true;
