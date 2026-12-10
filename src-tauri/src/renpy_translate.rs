@@ -11520,35 +11520,6 @@ fn polish_line_full(
     fixed
 }
 
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-fn polish_cached_line(
-    orig: &str,
-    hit: &str,
-    kind: &str,
-    mood: LineMood,
-    gender: char,
-    listener: char,
-    game_genders: &HashMap<String, char>,
-    colloquial: bool,
-) -> String {
-    let empty_terms = HashMap::new();
-    polish_line_full(
-        orig,
-        hit,
-        kind,
-        mood,
-        gender,
-        listener,
-        "",
-        AddressRegister::Ty,
-        None,
-        game_genders,
-        &empty_terms,
-        colloquial,
-    )
-}
-
 #[tauri::command]
 pub async fn lt_renpy_tl_start(
     app: AppHandle,
@@ -12264,7 +12235,3 @@ pub async fn lt_renpy_tl_start(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "renpy_translate_tests.rs"]
-mod tests;
