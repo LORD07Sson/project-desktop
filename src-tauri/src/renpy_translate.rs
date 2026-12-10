@@ -2359,6 +2359,77 @@ fn drop_space_before_closing_punct(s: &str) -> String {
     out
 }
 
+fn naturalize_tag_question_ru(orig: &str, text: &str) -> String {
+    if !text.contains("не так ли") && !text.contains("Не так ли")
+        && !text.contains("не правда ли") && !text.contains("Не правда ли")
+    {
+        return text.to_string();
+    }
+    let low_all = text.to_lowercase();
+    let en_low = orig.to_ascii_lowercase();
+    let is_teasing = [
+        "снова", "опять", "серьёзно", "серьезно", "шутишь", "прикалываешься",
+        "издеваешься", "напился", "напилась", "забыл", "забыла", "спятил", "спятила",
+        "врёшь", "врешь", "боишься", "ревнуешь", "подглядывал", "подглядывала",
+        "подслушивал", "подслушивала", "прогулял", "прогуляла", "опоздал", "опоздала",
+    ]
+    .iter()
+    .any(|w| low_all.contains(w))
+        || ["again", "kidding", "joking", "drunk", "forgot", "crazy", "jealous", "lying"]
+            .iter()
+            .any(|w| en_low.contains(w));
+
+    let mut pool: Vec<&str> = Vec::new();
+    if is_teasing && !low_all.contains("что ли") {
+        pool.push("что ли");
+        pool.push("что ли");
+    }
+    if !low_all.starts_with("да,") && !low_all.contains(" да,") {
+        pool.push("да");
+    }
+    if !low_all.contains("ведь") {
+        pool.push("так ведь");
+    }
+    if !low_all.contains("правда") {
+        pool.push("правда");
+    }
+    if !low_all.contains("верно") {
+        pool.push("верно");
+    }
+    if !is_teasing && !low_all.contains("что ли") {
+        pool.push("что ли");
+    }
+    if pool.is_empty() {
+        pool.push("да");
+    }
+
+    let mut hash: usize = 5381;
+    for b in orig.as_bytes().iter().chain(text.as_bytes().iter()) {
+        hash = hash.wrapping_mul(33).wrapping_add(*b as usize);
+    }
+
+    let mut out = text.to_string();
+    let mut pick_idx = hash;
+    for pat in [", не так ли?", ", не правда ли?", " — не так ли?", " — не правда ли?"] {
+        while let Some(pos) = out.find(pat) {
+            let choice = pool[pick_idx % pool.len()];
+            pick_idx = pick_idx.wrapping_add(1);
+            let prefix = if pat.starts_with(" —") { " — " } else { ", " };
+            let repl = format!("{prefix}{choice}?");
+            out.replace_range(pos..pos + pat.len(), &repl);
+        }
+    }
+    for pat in ["Не так ли?", "Не правда ли?"] {
+        while let Some(pos) = out.find(pat) {
+            let standalone = ["Так ведь?", "Правда ведь?", "Разве нет?"];
+            let repl = standalone[pick_idx % standalone.len()];
+            pick_idx = pick_idx.wrapping_add(1);
+            out.replace_range(pos..pos + pat.len(), repl);
+        }
+    }
+    out
+}
+
 fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
     let mut s = tr.trim().to_string();
     if s.is_empty() {
@@ -2865,6 +2936,7 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
                 s = replace_ru_word(&s, from, to);
             }
         }
+        s = naturalize_tag_question_ru(orig, &s);
     }
 
     for &(bad, good) in &[
