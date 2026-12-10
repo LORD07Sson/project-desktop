@@ -9,7 +9,7 @@ ARTEMIS	menu	U	U	0	(You take the lead.)	(Вы берете на себя ини�
 ARTEMIS	menu	U	U	0	{i}*sigh*{/i}...I know...	{i}*вздыхает*{/i}...Я знаю...	{i}*вздыхает*{/i}...Я знаю...
 ARTEMIS	menu	U	U	0	a favorite...	любимый...	любимый...
 ARTEMIS	menu	U	U	0	Be cordial	Будьте сердечны	Будьте сердечны
-ARTEMIS	menu	U	U	0	Call Paige	Позвони Пейдж	Позвони Пейдж
+ARTEMIS	menu	U	U	0	Call Paige	Позвони Пейдж	Позвонить Пейдж
 ARTEMIS	menu	U	U	0	Carry her back to the sorority	Отнеси её обратно в женский клуб	Отнеси её обратно в женский клуб
 ARTEMIS	menu	U	U	0	enviousD?	завистливыйD?	завистливыйD?
 ARTEMIS	menu	U	U	0	Extra chili	Экстра чили	Экстра чили
@@ -21,7 +21,7 @@ ARTEMIS	menu	U	U	0	I'll try a green one.	Попробую зелёный.	Поп
 ARTEMIS	menu	U	U	0	Let Kindra handle it.	Пусть Киндра разберётся с этим.	Пусть Киндра разберётся с этим.
 ARTEMIS	menu	U	U	0	Look closer.	Посмотрите поближе.	Посмотреть поближе.
 ARTEMIS	menu	U	U	0	Reciprocate (Sweet)	Ответить взаимностью (Сладко)	Ответить взаимностью (Сладко)
-ARTEMIS	menu	U	U	0	Say something funny	Скажи что-нибудь смешное	Скажи что-нибудь смешное
+ARTEMIS	menu	U	U	0	Say something funny	Скажи что-нибудь смешное	Сказать что-нибудь смешное
 ARTEMIS	menu	U	U	0	She's bluffing	Она блефует	Она блефует
 ARTEMIS	menu	U	U	0	Street Kombat	Стрит Комбат	Стрит Комбат
 ARTEMIS	menu	U	U	0	Take the bottle from her.	Возьмите у неё бутылку.	Взять у неё бутылку.
@@ -194,19 +194,19 @@ ARTEMIS	say	U	U	6	F-fuck...	Е-ебать...	Б-блядь...
 CX	menu	U	U	0	Can we just stay like this for now?	Можем ли мы пока остаться в таком состоянии?	Можем ли мы пока остаться в таком состоянии?
 CX	menu	U	U	0	Don't kiss her	Не целуй её	Не целуй её
 CX	menu	U	U	0	Execute Protocol	Выполнить протокол	Выполнить протокол
-CX	menu	U	U	0	Go with her	Иди с ней	Иди с ней
+CX	menu	U	U	0	Go with her	Иди с ней	Пойти с ней
 CX	menu	U	U	0	Grant His Request	Исполни его просьбу	Исполни его просьбу
 CX	menu	U	U	0	Hang out with her	Потусуйся с ней	Потусуйся с ней
 CX	menu	U	U	0	Have sex with her	Займись с ней сексом	Займись с ней сексом
 CX	menu	U	U	0	I want to get to know you better	Я хочу узнать тебя получше	Я хочу узнать тебя получше
-CX	menu	U	U	0	Kiss her	Поцелуй её	Поцелуй её
+CX	menu	U	U	0	Kiss her	Поцелуй её	Поцеловать её
 CX	menu	U	U	0	Make plans with everyone	Стройте планы со всеми	Стройте планы со всеми
 CX	menu	U	U	0	Maybe... I'd like that.	Может быть... Мне бы этого хотелось.	Может быть... Мне бы этого хотелось.
 CX	menu	U	U	0	No, I'm not saying that.	Нет, я не это говорю.	Нет, я не это говорю.
 CX	menu	U	U	0	Refuse His Request	Отклонить его просьбу	Отклонить его просьбу
-CX	menu	U	U	0	Show mercy	Прояви милосердие	Прояви милосердие
+CX	menu	U	U	0	Show mercy	Прояви милосердие	Проявить милосердие
 CX	menu	U	U	0	Stop Before It Goes Further	Остановитесь, прежде чем дело пойдёт дальше	Остановиться, прежде чем дело пойдёт дальше
-CX	menu	U	U	0	Take her hand and stop her	Возьми её за руку и останови её	Возьми её за руку и останови её
+CX	menu	U	U	0	Take her hand and stop her	Возьми её за руку и останови её	Взять её за руку и останови её
 CX	menu	U	U	0	Take It Further	Возьмите это дальше	Взять это дальше
 CX	menu	U	U	0	Thanks for making me see the truth.	Спасибо, что заставили меня увидеть правду.	Спасибо, что заставили меня увидеть правду.
 CX	menu	U	U	0	Turn her down	Откажись от неё	Откажись от неё

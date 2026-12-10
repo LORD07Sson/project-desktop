@@ -2981,29 +2981,59 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
     }
     const LEADS: &[(&str, &str)] = &[
         ("Поговорите ", "Поговорить "),
+        ("Поговори ", "Поговорить "),
         ("Поцелуйте ", "Поцеловать "),
+        ("Поцелуй ", "Поцеловать "),
         ("Посмотрите ", "Посмотреть "),
+        ("Посмотри ", "Посмотреть "),
         ("Спросите ", "Спросить "),
+        ("Спроси ", "Спросить "),
         ("Скажите ", "Сказать "),
+        ("Скажи ", "Сказать "),
         ("Возьмите ", "Взять "),
+        ("Возьми ", "Взять "),
         ("Откройте ", "Открыть "),
+        ("Открой ", "Открыть "),
         ("Закройте ", "Закрыть "),
+        ("Закрой ", "Закрыть "),
         ("Подойдите ", "Подойти "),
+        ("Подойди ", "Подойти "),
         ("Уйдите ", "Уйти "),
+        ("Уйди ", "Уйти "),
         ("Останьтесь ", "Остаться "),
+        ("Останься ", "Остаться "),
         ("Попробуйте ", "Попробовать "),
+        ("Попробуй ", "Попробовать "),
         ("Помогите ", "Помочь "),
+        ("Помоги ", "Помочь "),
         ("Расскажите ", "Рассказать "),
+        ("Расскажи ", "Рассказать "),
         ("Покажите ", "Показать "),
+        ("Покажи ", "Показать "),
         ("Дайте ", "Дать "),
+        ("Дай ", "Дать "),
         ("Идите ", "Пойти "),
+        ("Иди ", "Пойти "),
         ("Следуйте ", "Проследовать "),
         ("Проверьте ", "Проверить "),
+        ("Проверь ", "Проверить "),
         ("Выберите ", "Выбрать "),
+        ("Выбери ", "Выбрать "),
         ("Остановитесь", "Остановиться"),
         ("Согласитесь", "Согласиться"),
         ("Откажитесь", "Отказаться"),
         ("Обнимите ", "Обнять "),
+        ("Обними ", "Обнять "),
+        ("Обнимаю ", "Обнять "),
+        ("Позвоните ", "Позвонить "),
+        ("Позвони ", "Позвонить "),
+        ("Оставьте ", "Оставить "),
+        ("Оставь ", "Оставить "),
+        ("Проявите ", "Проявить "),
+        ("Прояви ", "Проявить "),
+        ("Будь ", "Быть "),
+        ("Заплатите ", "Заплатить "),
+        ("Заплати ", "Заплатить "),
         ("Прикоснитесь ", "Прикоснуться "),
         ("Снимите ", "Снять "),
         ("Вставьте ", "Вставить "),
@@ -5039,7 +5069,6 @@ fn uppercase_cyrillic_outside_tags(s: &str) -> String {
 
 fn fix_intonation_ru(orig: &str, text: &str) -> String {
     let mut s = text.to_string();
-    let en_low = en_lower(orig);
 
     for &(bad, good) in &[
         ("*Приглушить*", "*Приглушённо*"),
@@ -5346,8 +5375,90 @@ fn fix_terms_ru(orig: &str, text: &str) -> String {
     if orig.contains("Used to?") && s.contains("Привыкший?") {
         s = s.replace("Привыкший?", "Был?");
     }
+    s = fix_coverage_ru(orig, &s);
     s = fix_idioms_ru(&en_low, &s);
     s
+}
+
+fn collapse_intraword_wait_tags(s: &str) -> String {
+    if !s.contains("{w") {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    while i < n {
+        if chars[i] == '{' && i + 1 < n && chars[i + 1] == 'w' {
+            let mut j = i + 2;
+            while j < n && chars[j] != '}' {
+                j += 1;
+            }
+            if j < n && chars[j] == '}' {
+                let prev_alpha = out.chars().last().map(|c| c.is_ascii_alphabetic()).unwrap_or(false);
+                let next_alpha = j + 1 < n && chars[j + 1].is_ascii_alphabetic();
+                if prev_alpha && next_alpha {
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn fix_coverage_ru(orig: &str, text: &str) -> String {
+    let mut s = text.to_string();
+    let collapsed = collapse_intraword_wait_tags(orig);
+    let clow = collapsed.trim().to_ascii_lowercase();
+    if !s.chars().any(is_cyrillic_char) {
+        if clow == "que pasa, prima." {
+            return "Как дела, кузина.".to_string();
+        }
+        if clow == "¡dios mío!" || clow == "dios mio!" {
+            return "Боже мой!".to_string();
+        }
+        if clow.contains("snooore") || clow == "*snore*" || clow == "{i}*snore*{/i}" {
+            return "{i}*Хр-р-р*{/i}".to_string();
+        }
+        if clow.starts_with("heee") && clow.ends_with("y!") {
+            return "Э-э-эй!".to_string();
+        }
+        for &(en_snd, ru_snd) in &[
+            ("bzzzt", "Бззт"),
+            ("thud", "Бух"),
+            ("slurp", "Хлюп"),
+            ("mmmph", "Мм-мф"),
+            ("kawaii", "Каваи"),
+            ("senpai", "Сэмпай"),
+        ] {
+            if clow.trim_matches(|c: char| !c.is_ascii_alphabetic()) == en_snd {
+                return ru_snd.to_string();
+            }
+        }
+    }
+    if s.contains("{w=") && s.contains("R{w=") && s.contains("G{w=") {
+        s = s.replace("{w=0.1}R{w=0.1}R{w=0.1}R{w=0.1}G{w=0.1}H", "РРРГХ");
+    }
+    s
+}
+
+fn fix_title_case_ui_ru(text: &str) -> String {
+    const COMMON_LOWER: &[&str] = &[
+        "Страница", "Конец", "Вечеринка", "Меню", "Настройки", "Галерея",
+        "День", "Ночь", "Утро", "Вечер", "Глава", "Сцена", "Комната", "Дом",
+    ];
+    let mut out = text.to_string();
+    for &w in COMMON_LOWER {
+        let needle = format!(" {w}");
+        if out.contains(&needle) {
+            let low = format!(" {}", w.to_lowercase());
+            out = out.replace(&needle, &low);
+        }
+    }
+    out
 }
 
 fn idioms_ru_table() -> &'static Vec<(String, String, String)> {
@@ -10718,6 +10829,9 @@ fn polish_cached_line(
     fixed = fix_named_third_person_gender(&fixed, game_genders);
     if kind == "menu" {
         fixed = fix_menu_choice(orig, &fixed);
+    }
+    if kind == "ui" || kind == "menu" {
+        fixed = fix_title_case_ui_ru(&fixed);
     }
     fixed
 }

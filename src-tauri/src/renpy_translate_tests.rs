@@ -321,6 +321,40 @@ fn intonation_invariants() {
 }
 
 #[test]
+fn ui_menu_and_coverage_rules() {
+    let gg = HashMap::new();
+    assert_eq!(
+        polish_cached_line("Kiss her", "Поцелуй её", "menu", LineMood::Neutral, 'U', 'U', &gg, true),
+        "Поцеловать её"
+    );
+    assert_eq!(
+        polish_cached_line("Call Katy", "Позвони Кэти", "menu", LineMood::Neutral, 'U', 'U', &gg, true),
+        "Позвонить Кэти"
+    );
+    assert_eq!(
+        polish_cached_line("Gallery Page 1", "Галерея Страница 1", "ui", LineMood::Neutral, 'U', 'U', &gg, true),
+        "Галерея страница 1"
+    );
+    assert_eq!(
+        polish_cached_line("Que pasa, prima.", "Que pasa, prima.", "say", LineMood::Neutral, 'F', 'M', &gg, true),
+        "Как дела, кузина."
+    );
+    assert_eq!(
+        polish_cached_line(
+            "H{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}y!",
+            "H{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}y!",
+            "say",
+            LineMood::Neutral,
+            'F',
+            'M',
+            &gg,
+            true
+        ),
+        "Э-э-эй!"
+    );
+}
+
+#[test]
 #[ignore = "поиск частых калек по ru.json реальных игр"]
 fn find_calques() {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("не задана переменная {k}"));
