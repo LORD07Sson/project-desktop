@@ -257,3 +257,570 @@ fn build_regression_fixture() {
     .unwrap();
     std::fs::write(out_dir.join("renpy_regressions_mismatch.txt"), mismatch).unwrap();
 }
+
+struct MetricBucket {
+    count: usize,
+    examples: Vec<(String, String)>,
+}
+
+impl MetricBucket {
+    fn new() -> Self {
+        Self { count: 0, examples: Vec::new() }
+    }
+
+    fn record(&mut self, orig: &str, ru: &str) {
+        self.count += 1;
+        if self.examples.len() < 5 {
+            self.examples.push((orig.to_string(), ru.to_string()));
+        }
+    }
+}
+
+fn score_from_rate(per_1k: f64) -> u8 {
+    if per_1k == 0.0 {
+        10
+    } else if per_1k <= 1.0 {
+        9
+    } else if per_1k <= 3.0 {
+        8
+    } else if per_1k <= 6.0 {
+        7
+    } else if per_1k <= 10.0 {
+        6
+    } else {
+        5
+    }
+}
+
+fn strip_renpy_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_curly = false;
+    let mut in_sq = false;
+    for ch in s.chars() {
+        if ch == '{' {
+            in_curly = true;
+            continue;
+        }
+        if in_curly {
+            if ch == '}' {
+                in_curly = false;
+            }
+            continue;
+        }
+        if ch == '[' {
+            in_sq = true;
+            continue;
+        }
+        if in_sq {
+            if ch == ']' {
+                in_sq = false;
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn has_ru_word(text: &str, words: &[&str]) -> bool {
+    text.split(|c: char| !is_cyrillic_char(c))
+        .filter(|w| !w.is_empty())
+        .any(|w| {
+            let lw = w.to_lowercase();
+            words.contains(&lw.as_str())
+        })
+}
+
+fn line_ty_vy_register(text: &str) -> u8 {
+    const TY: &[&str] = &["ты", "тебя", "тебе", "тобой", "тобою", "твой", "твоя", "твоё", "твое", "твои", "твоего", "твоей", "твоему", "твою", "твоим", "твоих", "твоими"];
+    const VY: &[&str] = &["вы", "вас", "вам", "вами", "ваш", "ваша", "ваше", "ваши", "вашего", "вашей", "вашему", "вашу", "вашим", "ваших", "вашими"];
+    let mut mask = 0u8;
+    if has_ru_word(text, TY) {
+        mask |= 1;
+    }
+    if has_ru_word(text, VY) {
+        mask |= 2;
+    }
+    mask
+}
+
+fn has_wrong_first_person_gender(text: &str, speaker_gender: char) -> bool {
+    if speaker_gender != 'F' && speaker_gender != 'M' {
+        return false;
+    }
+    let clean = strip_renpy_tags(text);
+    let words: Vec<String> = clean
+        .split(|c: char| !is_cyrillic_char(c))
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_lowercase())
+        .collect();
+    const MASC_PRED: &[&str] = &["рад", "готов", "должен", "уверен", "занят", "один", "сам", "виноват", "согласен", "голоден", "был", "сделал", "сказал", "хотел", "видел", "знал", "думал", "понял", "пошёл", "пошел", "пришёл", "пришел", "мог", "решил", "стал", "остался", "чувствовал", "пытался"];
+    const FEM_PRED: &[&str] = &["рада", "готова", "должна", "уверена", "занята", "одна", "сама", "виновата", "согласна", "голодна", "была", "сделала", "сказала", "хотела", "видела", "знала", "думала", "поняла", "пошла", "пришла", "могла", "решила", "стала", "осталась", "чувствовала", "пыталась"];
+    const GAP: &[&str] = &["не", "уже", "ещё", "еще", "просто", "так", "бы", "же", "тоже", "даже", "всегда", "никогда", "сначала", "тогда", "правда", "реально", "действительно", "совсем", "очень"];
+    let target = if speaker_gender == 'F' { MASC_PRED } else { FEM_PRED };
+    for i in 0..words.len() {
+        if words[i] == "я" {
+            let mut j = i + 1;
+            let mut steps = 0usize;
+            while j < words.len() && steps < 4 {
+                if GAP.contains(&words[j].as_str()) {
+                    j += 1;
+                    steps += 1;
+                    continue;
+                }
+                if target.contains(&words[j].as_str()) {
+                    return true;
+                }
+                break;
+            }
+        }
+    }
+    false
+}
+
+fn find_stray_en_word(ru: &str, allow_en: &HashSet<String>) -> bool {
+    let clean = strip_renpy_tags(ru);
+    for w in clean.split(|c: char| !c.is_ascii_alphabetic()) {
+        if w.len() >= 4 {
+            let lw = w.to_ascii_lowercase();
+            if !allow_en.contains(&lw) && !names_dict().contains_key(w) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn has_title_case_ru(ru: &str) -> bool {
+    let clean = strip_renpy_tags(ru);
+    let mut consec = 0usize;
+    for tok in clean.split_whitespace() {
+        let letters: Vec<char> = tok.chars().filter(|c| is_cyrillic_char(*c)).collect();
+        if letters.len() >= 3
+            && letters[0].is_uppercase()
+            && letters[1..].iter().any(|c| c.is_lowercase())
+        {
+            consec += 1;
+            if consec >= 2 {
+                return true;
+            }
+        } else {
+            consec = 0;
+        }
+    }
+    false
+}
+
+fn has_en_stutter(orig: &str) -> bool {
+    let clean = strip_renpy_tags(orig);
+    for tok in clean.split(|c: char| !c.is_ascii_alphabetic() && c != '-') {
+        let b = tok.as_bytes();
+        if b.len() >= 4 && b[0].is_ascii_alphabetic() && b[1] == b'-' && b[2].eq_ignore_ascii_case(&b[0]) && b[3].is_ascii_alphabetic() {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_ru_stutter(ru: &str) -> bool {
+    let clean = strip_renpy_tags(ru);
+    for tok in clean.split(|c: char| !is_cyrillic_char(c) && c != '-') {
+        let chs: Vec<char> = tok.chars().collect();
+        if chs.len() >= 4 && is_cyrillic_char(chs[0]) && chs[1] == '-' && chs[2].to_lowercase().next() == chs[0].to_lowercase().next() {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_intonation_violation(orig: &str, ru: &str) -> bool {
+    let o = strip_renpy_tags(orig);
+    let r = strip_renpy_tags(ru);
+    let ot = o.trim_end();
+    let rt = r.trim_end();
+    if ot.ends_with('~') && !rt.ends_with('~') {
+        return true;
+    }
+    if ot.ends_with("?!") && !rt.ends_with("?!") && !rt.ends_with("!?") {
+        return true;
+    }
+    if ot.ends_with('?') && !ot.ends_with("?!") && !rt.ends_with('?') && !rt.ends_with("?\"") && !rt.ends_with("?»") {
+        return true;
+    }
+    if ot.ends_with('!') && !ot.ends_with("!?") && !rt.ends_with('!') && !rt.ends_with("!\"") && !rt.ends_with("!»") {
+        return true;
+    }
+    if has_en_stutter(orig) && !has_ru_stutter(ru) {
+        return true;
+    }
+    let o_alpha: Vec<char> = ot.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+    let r_alpha: Vec<char> = rt.chars().filter(|c| is_cyrillic_char(*c)).collect();
+    if o_alpha.len() >= 6 && o_alpha.iter().all(|c| c.is_uppercase()) && r_alpha.len() >= 4 && !r_alpha.iter().all(|c| c.is_uppercase()) {
+        return true;
+    }
+    false
+}
+
+fn extract_leading_ru_word(s: &str) -> String {
+    let clean = strip_renpy_tags(s);
+    clean
+        .trim_start_matches(|c: char| !is_cyrillic_char(c))
+        .chars()
+        .take_while(|c| is_cyrillic_char(*c))
+        .collect::<String>()
+        .to_lowercase()
+}
+
+#[test]
+#[ignore = "отчёт качества перевода по реальным играм"]
+fn quality_report() {
+    let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("не задана переменная {k}"));
+    let tm = read_json_map(Path::new(&env("PD_TM")));
+    let out_dir = PathBuf::from(env("PD_OUT"));
+    let mut games: Vec<(String, PathBuf)> = env("PD_GAMES")
+        .split(';')
+        .filter_map(|p| p.split_once('=').map(|(g, d)| (g.trim().to_string(), PathBuf::from(d.trim()))))
+        .collect();
+    games.sort();
+
+    const KNOWN_CALQUES: &[&str] = &[
+        "хороший звонок", "вырви страницу из моей книги", "возьми страницу из моей книги",
+        "похоронить это глубже", "кусок работы", "не большое дело", "сделать смысл",
+        "мой плохой", "что вверху", "нет пути", "достаточно справедливо", "вне моей лиги",
+        "нести хуйня", "конечно, вещь", "ад да", "урод из", "большое время", "привыкший?",
+        "кусок торта", "тянешь меня за ногу", "пролей бобы", "на одной странице",
+        "назвать это днём", "ударить по дороге", "сломай ногу", "слезь с моей спины",
+        "оставайся на низком уровне", "оставайтесь на низком уровне",
+    ];
+    const COLLOQ_MARKERS: &[&str] = &["чё", "щас", "короче", "типа", "ваще", "сорян", "звиняй"];
+    const BUREAU_MARKERS: &[&str] = &["однако", "обстоятельство", "осуществить", "подразделение"];
+    const MENU_IMP: &[&str] = &["поговорите", "посмотри", "посмотрите", "возьми", "возьмите", "позвони", "позвоните", "открой", "откройте", "скажи", "скажите", "иди", "идите", "спроси", "спросите", "поцелуй", "поцелуйте", "уйди", "уйдите"];
+    const SAY_INF_IMP: &[&str] = &["видеть?", "видеть?!", "смотреть!", "слушать!", "ждать!", "остановиться!", "бежать!"];
+
+    let mut md = String::from("# Отчёт качества перевода Ren'Py\n\n");
+    let mut json_games = serde_json::Map::new();
+
+    for (game, dir) in games {
+        let items = load_extracted_items(&dir);
+        let gg = load_game_genders(&dir);
+        let moods = infer_dynamic_moods(&items);
+        let listeners = infer_listener_genders(&items, &gg);
+        let shipped = read_json_map(&dir.join(RENPY_TL_RU));
+
+        let mut allow_en: HashSet<String> = [
+            "core", "breaker", "uber", "radar", "rank", "division", "sisvalda",
+            "titan", "hunter", "artemis", "kindra", "paige", "twrr", "kombat",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        for k in gg.keys() {
+            for part in k.split(|c: char| !c.is_ascii_alphabetic()) {
+                if part.len() >= 4 {
+                    allow_en.insert(part.to_ascii_lowercase());
+                }
+            }
+        }
+
+        let mut total = 0usize;
+        let mut say_total = 0usize;
+        let mut ui_menu_total = 0usize;
+
+        let mut untranslated = MetricBucket::new();
+        let mut mixed_ty_vy = MetricBucket::new();
+        let mut register_flip = MetricBucket::new();
+        let mut fem_masc_1p = MetricBucket::new();
+        let mut masc_fem_1p = MetricBucket::new();
+        let mut say_inf_imp = MetricBucket::new();
+        let mut menu_imp = MetricBucket::new();
+        let mut calques = MetricBucket::new();
+        let mut stray_en = MetricBucket::new();
+        let mut formal_colloq = MetricBucket::new();
+        let mut casual_bureau = MetricBucket::new();
+        let mut intonation = MetricBucket::new();
+        let mut title_case = MetricBucket::new();
+        let mut ui_overflow = MetricBucket::new();
+
+        let mut marker_map: HashMap<(String, &'static str), HashSet<String>> = HashMap::new();
+        let mut term_variants_map: HashMap<&'static str, HashSet<String>> = HashMap::new();
+        let mut last_reg: HashMap<(String, String, char), u8> = HashMap::new();
+
+        for (idx, it) in items.iter().enumerate() {
+            if !is_translatable_line(&it.t) {
+                continue;
+            }
+            total += 1;
+            let kind = if it.k.is_empty() { "say" } else { it.k.as_str() };
+            if kind == "say" {
+                say_total += 1;
+            } else {
+                ui_menu_total += 1;
+            }
+            let gender = resolve_speaker_gender(&it.w, &gg);
+            let mood = moods[idx];
+            let listener = listeners[idx];
+
+            let ru = if kind == "ui" {
+                if let Some(u) = builtin_ui_lookup(&it.t) {
+                    u.to_string()
+                } else if let Some(hit) = tm_lookup(&tm, &it.t) {
+                    polish_cached_line(&it.t, hit, kind, mood, gender, listener, &gg, true)
+                } else if let Some(sh) = shipped.get(&it.t) {
+                    sh.clone()
+                } else {
+                    it.t.clone()
+                }
+            } else if let Some(hit) = tm_lookup(&tm, &it.t) {
+                polish_cached_line(&it.t, hit, kind, mood, gender, listener, &gg, true)
+            } else if let Some(sh) = shipped.get(&it.t) {
+                sh.clone()
+            } else {
+                it.t.clone()
+            };
+
+            let ru_clean = strip_renpy_tags(&ru);
+            let en_clean = strip_renpy_tags(&it.t);
+            let en_low = en_lower(&it.t);
+            let ru_low = ru_clean.to_lowercase();
+
+            let has_cyr = ru_clean.chars().any(is_cyrillic_char);
+            if !has_cyr || ru_clean.trim() == en_clean.trim() {
+                untranslated.record(&it.t, &ru);
+            } else if find_stray_en_word(&ru, &allow_en) {
+                stray_en.record(&it.t, &ru);
+            }
+
+            if kind == "say" {
+                let reg = line_ty_vy_register(&ru_clean);
+                if reg == 3 && !has_plural_or_formal_en(&it.t) {
+                    mixed_ty_vy.record(&it.t, &ru);
+                }
+                if (reg == 1 || reg == 2) && !it.w.trim().is_empty() && !has_plural_or_formal_en(&it.t) && !en_low.contains("call me") {
+                    let scene = it.c.split_whitespace().last().unwrap_or("").to_string();
+                    let key = (scene, it.w.trim().to_lowercase(), listener);
+                    if let Some(&prev) = last_reg.get(&key) {
+                        if prev != reg {
+                            register_flip.record(&it.t, &ru);
+                        }
+                    }
+                    last_reg.insert(key, reg);
+                }
+
+                if gender == 'F' && has_wrong_first_person_gender(&ru, 'F') {
+                    fem_masc_1p.record(&it.t, &ru);
+                } else if gender == 'M' && has_wrong_first_person_gender(&ru, 'M') {
+                    masc_fem_1p.record(&it.t, &ru);
+                }
+
+                if SAY_INF_IMP.iter().any(|p| ru_low.contains(p)) {
+                    say_inf_imp.record(&it.t, &ru);
+                }
+
+                if mood == LineMood::Formal && has_ru_word(&ru_clean, COLLOQ_MARKERS) {
+                    formal_colloq.record(&it.t, &ru);
+                }
+                if mood != LineMood::Formal && has_ru_word(&ru_clean, BUREAU_MARKERS) {
+                    casual_bureau.record(&it.t, &ru);
+                }
+
+                let spk = it.w.trim().to_lowercase();
+                if !spk.is_empty() {
+                    let first_ru = extract_leading_ru_word(&ru);
+                    if !first_ru.is_empty() {
+                        for &(m_key, m_pref) in &[("Okay", "okay"), ("Anyway", "anyway"), ("Yeah", "yeah")] {
+                            if en_low.starts_with(m_pref) {
+                                let after = &en_low[m_pref.len()..];
+                                if after.is_empty() || after.starts_with([',', '.', '!', '?', ' ']) {
+                                    marker_map.entry((spk.clone(), m_key)).or_default().insert(first_ru.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if has_intonation_violation(&it.t, &ru) {
+                    intonation.record(&it.t, &ru);
+                }
+            } else if kind == "menu" {
+                let ot = en_clean.trim();
+                if !ot.starts_with('"') && !ot.starts_with('\'') && !ot.ends_with('?') {
+                    let first_ru = extract_leading_ru_word(&ru);
+                    if MENU_IMP.contains(&first_ru.as_str()) {
+                        menu_imp.record(&it.t, &ru);
+                    }
+                }
+            }
+
+            if KNOWN_CALQUES.iter().any(|c| ru_low.contains(c)) {
+                calques.record(&it.t, &ru);
+            }
+
+            if kind != "say" {
+                if has_title_case_ru(&ru) {
+                    title_case.record(&it.t, &ru);
+                }
+                let elen = en_clean.trim().chars().count();
+                let rlen = ru_clean.trim().chars().count();
+                if elen >= 6 && (rlen as f64) > (elen as f64) * 1.6 {
+                    ui_overflow.record(&it.t, &ru);
+                }
+            }
+
+            if contains_en_word(&en_low, "valda") {
+                for cand in ["вальда", "валда"] {
+                    if ru_low.contains(cand) {
+                        term_variants_map.entry("Valda").or_default().insert(cand.to_string());
+                    }
+                }
+            }
+            if it.t.contains("C.X.") {
+                for cand in ["c.x.", "с.х.", "сиси", "си-си"] {
+                    if ru_low.contains(cand) {
+                        term_variants_map.entry("C.X.").or_default().insert(cand.to_string());
+                    }
+                }
+            }
+            if it.t.contains("C.P.I.") {
+                for cand in ["c.p.i.", "ипц"] {
+                    if ru_low.contains(cand) {
+                        term_variants_map.entry("C.P.I.").or_default().insert(cand.to_string());
+                    }
+                }
+            }
+            if contains_en_word(&en_low, "condict") || contains_en_word(&en_low, "condicts") {
+                for cand in ["кондикт", "condict", "преступник", "осуждён", "осужден", "осуждает"] {
+                    if ru_low.contains(cand) {
+                        term_variants_map.entry("Condict").or_default().insert(cand.to_string());
+                    }
+                }
+            }
+            if en_low.contains("core breaker") {
+                for cand in ["разрушитель ядра", "core breaker", "кернер"] {
+                    if ru_low.contains(cand) {
+                        term_variants_map.entry("Core Breaker").or_default().insert(cand.to_string());
+                    }
+                }
+            }
+            if contains_en_word(&en_low, "rookie") {
+                for cand in ["салага", "новичок"] {
+                    if ru_low.contains(cand) {
+                        term_variants_map.entry("rookie").or_default().insert(cand.to_string());
+                    }
+                }
+            }
+        }
+
+        let marker_inconsist = marker_map.values().filter(|s| s.len() > 2).count();
+        let term_multi: Vec<(&str, Vec<String>)> = term_variants_map
+            .iter()
+            .filter(|(_, v)| v.len() > 1)
+            .map(|(k, v)| {
+                let mut sorted: Vec<String> = v.iter().cloned().collect();
+                sorted.sort();
+                (*k, sorted)
+            })
+            .collect();
+
+        let denom = (total.max(1) as f64) / 1000.0;
+        let rate = |n: usize| (n as f64) / denom;
+
+        let cov_err = untranslated.count;
+        let gram_err = mixed_ty_vy.count + register_flip.count + fem_masc_1p.count + masc_fem_1p.count + say_inf_imp.count + menu_imp.count;
+        let sense_err = calques.count + stray_en.count;
+        let voice_err = formal_colloq.count + casual_bureau.count + marker_inconsist;
+        let inton_err = intonation.count;
+        let term_err = term_multi.len();
+        let ui_err = title_case.count + menu_imp.count + ui_overflow.count;
+
+        md.push_str(&format!("## {game} (всего строк: {total}, say: {say_total}, ui/menu: {ui_menu_total})\n\n"));
+        md.push_str("| Категория | Ошибок | На 1000 | Оценка |\n|---|---:|---:|---:|\n");
+        for (cat, err) in [
+            ("Охват", cov_err),
+            ("Грамматика", gram_err),
+            ("Смысл", sense_err),
+            ("Голос", voice_err),
+            ("Интонация", inton_err),
+            ("Термины (multi-stem)", term_err),
+            ("Интерфейс", ui_err),
+        ] {
+            let r = rate(err);
+            md.push_str(&format!("| {cat} | {err} | {r:.2} | {}/10 |\n", score_from_rate(r)));
+        }
+        md.push('\n');
+
+        let buckets: &[(&str, &MetricBucket)] = &[
+            ("Охват: непереведённые", &untranslated),
+            ("Грамматика: ты+вы в одной реплике", &mixed_ty_vy),
+            ("Грамматика: смена ты/вы в сцене", &register_flip),
+            ("Грамматика: F говорящий + м.р. 1л", &fem_masc_1p),
+            ("Грамматика: M говорящий + ж.р. 1л", &masc_fem_1p),
+            ("Грамматика: инфинитив вместо повел. в say", &say_inf_imp),
+            ("Грамматика/UI: повел. в menu", &menu_imp),
+            ("Смысл: известные кальки", &calques),
+            ("Смысл: лишние англ. слова", &stray_en),
+            ("Голос: разговорность в Formal", &formal_colloq),
+            ("Голос: канцелярит в say", &casual_bureau),
+            ("Интонация: ?/!/~/КАПС/заикание", &intonation),
+            ("Интерфейс: Title Case", &title_case),
+            ("Интерфейс: длина > 1.6x", &ui_overflow),
+        ];
+
+        for &(label, b) in buckets {
+            md.push_str(&format!("### {label}: {} ({:.2}/1000)\n", b.count, rate(b.count)));
+            for (en, ru) in &b.examples {
+                md.push_str(&format!("- EN: `{}`\n  RU: `{}`\n", en.replace('`', "'"), ru.replace('`', "'")));
+            }
+            md.push('\n');
+        }
+        md.push_str(&format!("### Голос: маркеры (Okay/Anyway/Yeah) с >2 вариантами у одного говорящего: {marker_inconsist}\n\n"));
+        md.push_str(&format!("### Термины с >1 основой: {}\n", term_multi.len()));
+        for (term, vars) in &term_multi {
+            md.push_str(&format!("- `{term}`: {}\n", vars.join(", ")));
+        }
+        md.push('\n');
+
+        json_games.insert(
+            game,
+            serde_json::json!({
+                "total": total,
+                "say_total": say_total,
+                "ui_menu_total": ui_menu_total,
+                "scores": {
+                    "coverage": score_from_rate(rate(cov_err)),
+                    "grammar": score_from_rate(rate(gram_err)),
+                    "sense": score_from_rate(rate(sense_err)),
+                    "voice": score_from_rate(rate(voice_err)),
+                    "intonation": score_from_rate(rate(inton_err)),
+                    "terms": score_from_rate(rate(term_err)),
+                    "ui": score_from_rate(rate(ui_err)),
+                },
+                "counts": {
+                    "untranslated": untranslated.count,
+                    "mixed_ty_vy": mixed_ty_vy.count,
+                    "register_flip": register_flip.count,
+                    "fem_masc_1p": fem_masc_1p.count,
+                    "masc_fem_1p": masc_fem_1p.count,
+                    "say_inf_imp": say_inf_imp.count,
+                    "menu_imp": menu_imp.count,
+                    "calques": calques.count,
+                    "stray_en": stray_en.count,
+                    "formal_colloq": formal_colloq.count,
+                    "casual_bureau": casual_bureau.count,
+                    "marker_inconsist": marker_inconsist,
+                    "intonation": intonation.count,
+                    "term_multi": term_multi.len(),
+                    "title_case": title_case.count,
+                    "ui_overflow": ui_overflow.count,
+                }
+            }),
+        );
+    }
+
+    std::fs::create_dir_all(&out_dir).unwrap();
+    std::fs::write(out_dir.join("report.md"), md).unwrap();
+    std::fs::write(
+        out_dir.join("report.json"),
+        serde_json::to_string_pretty(&serde_json::Value::Object(json_games)).unwrap(),
+    )
+    .unwrap();
+}
