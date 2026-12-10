@@ -320,6 +320,29 @@ fn intonation_invariants() {
     );
 }
 
+fn extract_renpy_tags_seq(s: &str) -> Vec<String> {
+    let mut tags = Vec::new();
+    let chars: Vec<char> = s.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    while i < n {
+        if chars[i] == '{' || chars[i] == '[' {
+            let close = if chars[i] == '{' { '}' } else { ']' };
+            let mut j = i + 1;
+            while j < n && chars[j] != close {
+                j += 1;
+            }
+            if j < n && chars[j] == close {
+                tags.push(chars[i..=j].iter().collect());
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    tags
+}
+
 #[test]
 fn ui_menu_and_coverage_rules() {
     let gg = HashMap::new();
@@ -339,19 +362,29 @@ fn ui_menu_and_coverage_rules() {
         polish_cached_line("Que pasa, prima.", "Que pasa, prima.", "say", LineMood::Neutral, 'F', 'M', &gg, true),
         "Как дела, кузина."
     );
-    assert_eq!(
-        polish_cached_line(
-            "H{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}y!",
-            "H{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}y!",
-            "say",
-            LineMood::Neutral,
-            'F',
-            'M',
-            &gg,
-            true
-        ),
-        "Э-э-эй!"
-    );
+    let en_hey = "H{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}e{w=0.05}y!";
+    let ru_hey = polish_cached_line(en_hey, en_hey, "say", LineMood::Neutral, 'F', 'M', &gg, true);
+    assert_eq!(ru_hey, "Э{w=0.05}э{w=0.05}э{w=0.05}э{w=0.05}э{w=0.05}й!");
+    assert_eq!(extract_renpy_tags_seq(en_hey), extract_renpy_tags_seq(&ru_hey));
+
+    let en_snore = "{i}*S{w=0.1}n{w=0.1}o{w=0.1}o{w=0.1}o{w=0.1}o{w=0.1}o{w=0.1}o{w=0.1}r{w=0.1}e*{/i}";
+    let ru_snore = polish_cached_line(en_snore, en_snore, "say", LineMood::Neutral, 'M', 'U', &gg, true);
+    assert_eq!(extract_renpy_tags_seq(en_snore), extract_renpy_tags_seq(&ru_snore));
+    assert!(ru_snore.contains('Х'));
+
+    let en_argh = "AAAAA{w=0.1}R{w=0.1}R{w=0.1}R{w=0.1}G{w=0.1}H{i}-... *Muffle*{/i}{nw}";
+    let in_argh = "ААААА{w=0.1}R{w=0.1}R{w=0.1}R{w=0.1}G{w=0.1}H{i}-... *Приглушить*{/i}{nw}";
+    let ru_argh = polish_cached_line(en_argh, in_argh, "say", LineMood::Neutral, 'M', 'U', &gg, true);
+    assert_eq!(extract_renpy_tags_seq(en_argh), extract_renpy_tags_seq(&ru_argh));
+    assert!(ru_argh.contains("{w=0.1}Р{w=0.1}Р{w=0.1}Р{w=0.1}Г{w=0.1}Х"));
+
+    let gl = vec![
+        GlossaryEntry { src: "Call Paige".into(), dst: "позвони Пейдж".into(), auto: true },
+        GlossaryEntry { src: "Custom Term".into(), dst: "Ручной термин".into(), auto: false },
+    ];
+    assert_eq!(glossary_exact_match("Call Paige", &gl), None);
+    assert_eq!(glossary_exact_match("Custom Term", &gl), Some("Ручной термин"));
+    assert_eq!(glossary_exact_match_filtered("Call Paige", &gl, true), Some("позвони Пейдж"));
 }
 
 #[test]

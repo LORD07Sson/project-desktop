@@ -5704,10 +5704,67 @@ fn collapse_intraword_wait_tags(s: &str) -> String {
     out
 }
 
+fn extract_intraword_wait_tags(s: &str) -> Vec<String> {
+    let mut tags = Vec::new();
+    let chars: Vec<char> = s.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    while i < n {
+        if chars[i] == '{' && i + 1 < n && chars[i + 1] == 'w' {
+            let mut j = i + 2;
+            while j < n && chars[j] != '}' {
+                j += 1;
+            }
+            if j < n && chars[j] == '}' {
+                let prev_alpha = i > 0 && chars[i - 1].is_ascii_alphabetic();
+                let next_alpha = j + 1 < n && chars[j + 1].is_ascii_alphabetic();
+                if prev_alpha && next_alpha {
+                    tags.push(chars[i..=j].iter().collect());
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    tags
+}
+
+fn distribute_wait_tags_ru(base: &str, tags: &[String]) -> String {
+    if tags.is_empty() {
+        return base.to_string();
+    }
+    let letters: Vec<char> = base.chars().take_while(|c| is_cyrillic_char(*c)).collect();
+    let suffix: String = base.chars().skip(letters.len()).collect();
+    if letters.is_empty() {
+        return format!("{}{}", base, tags.concat());
+    }
+    let mut expanded = letters.clone();
+    let target_letters = tags.len() + 1;
+    if expanded.len() < target_letters {
+        let extra = target_letters - expanded.len();
+        let insert_pos = if expanded.len() >= 2 { expanded.len() - 1 } else { 1 };
+        let repeat_ch = expanded[insert_pos - 1].to_lowercase().next().unwrap_or(expanded[0]);
+        for _ in 0..extra {
+            expanded.insert(insert_pos, repeat_ch);
+        }
+    }
+    let mut out = String::with_capacity(base.len() + tags.len() * 10);
+    for (idx, ch) in expanded.iter().enumerate() {
+        out.push(*ch);
+        if idx < tags.len() {
+            out.push_str(&tags[idx]);
+        }
+    }
+    out.push_str(&suffix);
+    out
+}
+
 fn fix_coverage_ru(orig: &str, text: &str) -> String {
     let mut s = text.to_string();
     let collapsed = collapse_intraword_wait_tags(orig);
     let clow = collapsed.trim().to_ascii_lowercase();
+    let wait_tags = extract_intraword_wait_tags(orig);
     if !s.chars().any(is_cyrillic_char) {
         if clow == "que pasa, prima." {
             return "Как дела, кузина.".to_string();
@@ -5715,11 +5772,15 @@ fn fix_coverage_ru(orig: &str, text: &str) -> String {
         if clow == "¡dios mío!" || clow == "dios mio!" {
             return "Боже мой!".to_string();
         }
-        if clow.contains("snooore") || clow == "*snore*" || clow == "{i}*snore*{/i}" {
-            return "{i}*Хр-р-р*{/i}".to_string();
+        if (clow.contains("snoo") && clow.contains("re")) || clow == "*snore*" || clow == "{i}*snore*{/i}" {
+            let word = distribute_wait_tags_ru("Хрр", &wait_tags);
+            if orig.contains("{i}") && orig.contains("{/i}") {
+                return format!("{{i}}*{word}*{{/i}}");
+            }
+            return format!("*{word}*");
         }
         if clow.starts_with("heee") && clow.ends_with("y!") {
-            return "Э-э-эй!".to_string();
+            return distribute_wait_tags_ru("Ээй!", &wait_tags);
         }
         for &(en_snd, ru_snd) in &[
             ("bzzzt", "Бззт"),
@@ -5730,12 +5791,12 @@ fn fix_coverage_ru(orig: &str, text: &str) -> String {
             ("senpai", "Сэмпай"),
         ] {
             if clow.trim_matches(|c: char| !c.is_ascii_alphabetic()) == en_snd {
-                return ru_snd.to_string();
+                return distribute_wait_tags_ru(ru_snd, &wait_tags);
             }
         }
     }
     if s.contains("{w=") && s.contains("R{w=") && s.contains("G{w=") {
-        s = s.replace("{w=0.1}R{w=0.1}R{w=0.1}R{w=0.1}G{w=0.1}H", "РРРГХ");
+        s = s.replace("{w=0.1}R{w=0.1}R{w=0.1}R{w=0.1}G{w=0.1}H", "{w=0.1}Р{w=0.1}Р{w=0.1}Р{w=0.1}Г{w=0.1}Х");
     }
     s
 }
@@ -6980,18 +7041,25 @@ fn en_lower(s: &str) -> String {
     s.to_ascii_lowercase().replace(['’', '‘'], "'")
 }
 
-fn glossary_exact_match<'a>(s: &str, glossary: &'a [GlossaryEntry]) -> Option<&'a str> {
+fn glossary_exact_match_filtered<'a>(s: &str, glossary: &'a [GlossaryEntry], want_auto: bool) -> Option<&'a str> {
     let trimmed = s.trim();
     for e in glossary {
-        if e.src.eq_ignore_ascii_case(trimmed) {
+        if e.auto == want_auto && e.src.eq_ignore_ascii_case(trimmed) {
             return Some(&e.dst);
         }
     }
     if trimmed.contains(['’', '‘']) {
         let key = en_lower(trimmed);
-        return glossary.iter().find(|e| en_lower(e.src.trim()) == key).map(|e| e.dst.as_str());
+        return glossary
+            .iter()
+            .find(|e| e.auto == want_auto && en_lower(e.src.trim()) == key)
+            .map(|e| e.dst.as_str());
     }
     None
+}
+
+fn glossary_exact_match<'a>(s: &str, glossary: &'a [GlossaryEntry]) -> Option<&'a str> {
+    glossary_exact_match_filtered(s, glossary, false)
 }
 
 fn tm_lookup<'a>(tm: &'a HashMap<String, String>, s: &str) -> Option<&'a String> {
@@ -11793,6 +11861,24 @@ pub async fn lt_renpy_tl_start(
                         let fixed = polish_line_full(
                             s,
                             hit,
+                            &item.k,
+                            mood,
+                            gender,
+                            listener,
+                            &item.w,
+                            address_regs[item_idx],
+                            spk_prof,
+                            &game_genders,
+                            &game_terms,
+                            cfg.colloquial,
+                        );
+                        ru_map.insert(s.clone(), fixed);
+                        cached_count += 1;
+                    } else if let Some(auto_gl) = glossary_exact_match_filtered(s, &glossary, true) {
+                        let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
+                        let fixed = polish_line_full(
+                            s,
+                            auto_gl,
                             &item.k,
                             mood,
                             gender,
