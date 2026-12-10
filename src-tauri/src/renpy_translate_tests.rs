@@ -258,6 +258,73 @@ fn address_register_and_gender_rules() {
     assert_eq!(got_fem, "{i}*тяжело дышит*{/i} Я. Пришла тоже.");
 }
 
+#[test]
+fn idioms_tsv_integrity_and_rules() {
+    let table = idioms_ru_table();
+    assert!(table.len() >= 50);
+    let gg = HashMap::new();
+    assert_eq!(
+        polish_cached_line("Haha... fair enough.", "Ха-ха... достаточно справедливо.", "say", LineMood::Playful, 'F', 'M', &gg, true),
+        "Ха-ха... резонно."
+    );
+    assert_eq!(
+        polish_cached_line("Like... big time...", "Типа... большое время...", "say", LineMood::Neutral, 'F', 'M', &gg, true),
+        "Типа... по-крупному..."
+    );
+    assert_eq!(
+        polish_cached_line("You're a piece of work.", "Ты кусок работы.", "say", LineMood::Neutral, 'F', 'M', &gg, true),
+        "Ты тот ещё фрукт."
+    );
+}
+
+#[test]
+#[ignore = "поиск частых калек по ru.json реальных игр"]
+fn find_calques() {
+    let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("не задана переменная {k}"));
+    let out_dir = PathBuf::from(env("PD_OUT"));
+    let mut games: Vec<(String, PathBuf)> = env("PD_GAMES")
+        .split(';')
+        .filter_map(|p| p.split_once('=').map(|(g, d)| (g.trim().to_string(), PathBuf::from(d.trim()))))
+        .collect();
+    games.sort();
+    const SUSPECT: &[&str] = &[
+        "звонок", "страницу из", "похоронить", "справедливо", "большое время",
+        "кусок работы", "сделать смысл", "мой плохой", "что вверху", "нет пути",
+        "вне моей лиги", "конечно, вещь", "ад да", "урод из", "на одной странице",
+        "назвать это дн", "ударить по дороге", "сломай ногу", "слезь с моей спины",
+        "на низком уровне", "скамейке запасных", "присматривать за детьми", "впустую",
+    ];
+    let mut md = String::from("# Потенциальные кальки\n\n");
+    for (game, dir) in games {
+        let shipped = read_json_map(&dir.join(RENPY_TL_RU));
+        let mut hits: HashMap<&str, Vec<(String, String)>> = HashMap::new();
+        for (en, ru) in &shipped {
+            let rl = ru.to_lowercase();
+            for &needle in SUSPECT {
+                if rl.contains(needle) {
+                    let v = hits.entry(needle).or_default();
+                    if v.len() < 5 {
+                        v.push((en.clone(), ru.clone()));
+                    }
+                }
+            }
+        }
+        md.push_str(&format!("## {game}\n\n"));
+        let mut keys: Vec<&&str> = hits.keys().collect();
+        keys.sort();
+        for k in keys {
+            let v = &hits[*k];
+            md.push_str(&format!("- `{k}` ({} примеров)\n", v.len()));
+            for (en, ru) in v {
+                md.push_str(&format!("  - EN: `{}` | RU: `{}`\n", en.replace('`', "'"), ru.replace('`', "'")));
+            }
+        }
+        md.push('\n');
+    }
+    std::fs::create_dir_all(&out_dir).unwrap();
+    std::fs::write(out_dir.join("calques.md"), md).unwrap();
+}
+
 /// Пересобирает `test-data/renpy_regressions.tsv` из реальных игр.
 ///
 /// Переменные окружения:

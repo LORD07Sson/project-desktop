@@ -4895,8 +4895,34 @@ fn fix_terms_ru(orig: &str, text: &str) -> String {
     s
 }
 
+fn idioms_ru_table() -> &'static Vec<(String, String, String)> {
+    static TABLE: OnceLock<Vec<(String, String, String)>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        const RAW: &str = include_str!("renpy_idioms_ru.tsv");
+        let mut out = Vec::new();
+        for line in RAW.lines() {
+            let l = line.trim_end_matches('\r');
+            if l.is_empty() || l.starts_with('#') {
+                continue;
+            }
+            let mut cols = l.split('\t');
+            if let (Some(en), Some(bad), Some(good)) = (cols.next(), cols.next(), cols.next()) {
+                if !en.is_empty() && !bad.is_empty() && !good.is_empty() {
+                    out.push((en.to_ascii_lowercase(), bad.to_string(), good.to_string()));
+                }
+            }
+        }
+        out
+    })
+}
+
 fn fix_idioms_ru(en_low: &str, text: &str) -> String {
     let mut s = text.to_string();
+    for (en_needle, bad_ru, good_ru) in idioms_ru_table() {
+        if en_low.contains(en_needle.as_str()) && s.contains(bad_ru.as_str()) {
+            s = s.replace(bad_ru.as_str(), good_ru.as_str());
+        }
+    }
     if en_low.contains("good call") {
         for &(from, to) in &[
             ("Хороший звонок", "Дельно"),
