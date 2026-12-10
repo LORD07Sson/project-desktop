@@ -11304,6 +11304,7 @@ pub async fn lt_renpy_tl_auto_glossary(
                         total: list.len(),
                         strings: list.clone(),
                         items: Vec::new(),
+                        script: Vec::new(),
                     };
                     let _ = write_json_atomic(&g.join(RENPY_TL_STRINGS), &file_data);
                 }
