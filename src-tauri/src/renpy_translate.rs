@@ -2380,24 +2380,31 @@ fn naturalize_tag_question_ru(orig: &str, text: &str) -> String {
             .any(|w| en_low.contains(w));
 
     let mut pool: Vec<&str> = Vec::new();
-    if is_teasing && !low_all.contains("что ли") {
-        pool.push("что ли");
-        pool.push("что ли");
-    }
-    if !low_all.starts_with("да,") && !low_all.contains(" да,") {
-        pool.push("да");
-    }
-    if !low_all.contains("ведь") {
-        pool.push("так ведь");
-    }
-    if !low_all.contains("правда") {
-        pool.push("правда");
-    }
-    if !low_all.contains("верно") {
-        pool.push("верно");
-    }
-    if !is_teasing && !low_all.contains("что ли") {
-        pool.push("что ли");
+    if is_teasing {
+        if !low_all.contains("что ли") {
+            pool.push("что ли");
+            pool.push("что ли");
+            pool.push("что ли");
+        }
+        if !low_all.starts_with("да,") && !low_all.contains(" да,") {
+            pool.push("да");
+        }
+    } else {
+        if !low_all.starts_with("да,") && !low_all.contains(" да,") {
+            pool.push("да");
+        }
+        if !low_all.contains("ведь") {
+            pool.push("так ведь");
+        }
+        if !low_all.contains("правда") {
+            pool.push("правда");
+        }
+        if !low_all.contains("верно") {
+            pool.push("верно");
+        }
+        if !low_all.contains("что ли") {
+            pool.push("что ли");
+        }
     }
     if pool.is_empty() {
         pool.push("да");
