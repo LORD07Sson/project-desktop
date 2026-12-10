@@ -6110,6 +6110,8 @@ fn ensure_mod_installed(game: &Path) -> Result<(), String> {
     for (dst_name, candidates) in [
         (RENPY_TL_FONT, &["segoeui.ttf", "calibri.ttf", "tahoma.ttf", "arial.ttf"][..]),
         ("zz_pd_translate.font.bold.ttf", &["segoeuib.ttf", "calibrib.ttf", "arialbd.ttf"][..]),
+        ("zz_pd_translate.font.bolditalic.ttf", &["candaraz.ttf", "segoeuiz.ttf", "calibriz.ttf"][..]),
+        ("zz_pd_translate.font.italic.ttf", &["segoeuii.ttf", "candarai.ttf", "calibrii.ttf"][..]),
         ("zz_pd_translate.font.soft.ttf", &["candara.ttf", "corbel.ttf"][..]),
         ("zz_pd_translate.font.comic.ttf", &["comic.ttf", "candara.ttf"][..]),
         ("zz_pd_translate.font.serif.ttf", &["georgia.ttf", "times.ttf"][..]),

@@ -667,6 +667,7 @@ init 998 python hide:
         weight = 400
         fam_cls = 0
         is_fixed = False
+        is_italic = False
         avg_ratio = None
         try:
             import struct
@@ -702,12 +703,14 @@ init 998 python hide:
                 avg_w = None
                 if head_off is not None and head_off + 20 <= len(data):
                     upm = struct.unpack(">H", data[head_off + 18 : head_off + 20])[0]
-                if os2_off is not None and os2_off + 42 <= len(data):
+                if os2_off is not None and os2_off + 64 <= len(data):
                     avg_w = struct.unpack(">h", data[os2_off + 2 : os2_off + 4])[0]
                     weight = struct.unpack(">H", data[os2_off + 4 : os2_off + 6])[0]
                     fam_cls = struct.unpack(">H", data[os2_off + 30 : os2_off + 32])[0] >> 8
                     if data[os2_off + 35] == 9 or data[os2_off + 35] == b"\x09":
                         is_fixed = True
+                    if (struct.unpack(">H", data[os2_off + 62 : os2_off + 64])[0] & 1) != 0:
+                        is_italic = True
                 if upm and avg_w and upm > 0 and avg_w > 0:
                     avg_ratio = float(avg_w) / float(upm)
                 if post_off is not None and post_off + 16 <= len(data):
@@ -771,15 +774,21 @@ init 998 python hide:
                                 break
         except Exception:
             pass
+        want_italic = is_italic or any(w in low for w in ("italic", "oblique", "slant"))
+        want_bold = weight >= 600 or any(w in low for w in ("bold", "heavy", "black", "extra", "thick", "display", "title"))
         if is_fixed or any(w in low for w in ("mono", "code", "console", "courier", "pixel", "8bit", "retro", "term")):
             kind = "mono"
         elif any(w in low for w in ("comic", "hand", "script", "brush", "cursive", "marker", "crayon", "bubble", "cartoon", "anime")):
             kind = "comic"
         elif fam_cls in (1, 2, 3, 4, 5, 7) or any(w in low for w in ("serif", "times", "garamond", "georgia", "playfair", "merriweather", "lora", "crimson", "cinzel", "baskerville", "palatino", "book", "roman")):
             kind = "serif"
+        elif want_bold and want_italic:
+            kind = "bolditalic"
+        elif want_italic:
+            kind = "italic"
         elif fam_cls == 10 or any(w in low for w in ("round", "fredoka", "quicksand", "nunito", "comfortaa", "varela", "baloo", "rubik", "poppins", "cute", "soft", "sweet")):
             kind = "soft"
-        elif weight >= 600 or any(w in low for w in ("bold", "heavy", "black", "extra", "thick", "display", "title")):
+        elif want_bold:
             kind = "bold"
         CYR_FONT_CACHE[key] = (has_cyr, kind, avg_ratio)
         return (has_cyr, kind, avg_ratio)
