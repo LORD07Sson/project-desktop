@@ -9,7 +9,7 @@ Adrian	Адриан	M
 Adriana	Адриана	F
 Agatha	Агата	F
 Aiden	Эйден	M
-Akira	Акира	M
+Akira	Акира	U
 Alan	Алан	M
 Alana	Алана	F
 Albert	Альберт	M
@@ -34,7 +34,7 @@ Amelia	Амелия	F
 Amy	Эми	F
 Ana	Ана	F
 Anastasia	Анастасия	F
-Andrea	Андреа	M
+Andrea	Андреа	F
 Andrew	Эндрю	M
 Andy	Энди	M
 Angela	Анджела	F
@@ -43,12 +43,12 @@ Angelina	Анджелина	F
 Angie	Энджи	F
 Anita	Анита	F
 Anna	Анна	F
-Annabelle	Аннабель	M
+Annabelle	Аннабель	F
 Anne	Энн	F
 Annie	Энни	F
 Anthony	Энтони	M
 Antonio	Антонио	M
-Aoi	Аой	M
+Aoi	Аой	U
 April	Эйприл	F
 Aria	Ария	F
 Ariana	Ариана	F
@@ -57,7 +57,7 @@ Arieth	Ариет	F
 Arnold	Арнольд	M
 Artemis	Артемида	F
 Arthur	Артур	M
-Ash	Эш	M
+Ash	Эш	U
 Ashley	Эшли	F
 Ashton	Эштон	M
 Astrid	Астрид	F
@@ -133,7 +133,7 @@ Cara	Кара	F
 Carl	Карл	M
 Carla	Карла	F
 Carlos	Карлос	M
-Carmen	Кармен	M
+Carmen	Кармен	F
 Carol	Кэрол	F
 Caroline	Кэролайн	F
 Carolyn	Кэролин	F
@@ -209,7 +209,7 @@ Dan	Дэн	M
 Dana	Дана	U
 Daniel	Дэниел	M
 Daniela	Даниэла	F
-Danielle	Даниэль	M
+Danielle	Даниэль	F
 Danny	Дэнни	M
 Dany	Дэни	F
 Daphne	Дафна	F
@@ -268,7 +268,7 @@ Ed	Эд	M
 Eddie	Эдди	M
 Eden	Иден	U
 Edgar	Эдгар	M
-Edith	Эдит	M
+Edith	Эдит	F
 Edmund	Эдмунд	M
 Eduardo	Эдуардо	M
 Edward	Эдвард	M
@@ -279,7 +279,7 @@ Eleanor	Элеонора	F
 Elena	Елена	F
 Eli	Илай	M
 Elias	Элиас	M
-Elijah	Элайджа	F
+Elijah	Элайджа	M
 Elisa	Элиза	F
 Elise	Элиз	F
 Eliza	Элиза	F
@@ -347,7 +347,7 @@ Gabe	Гейб	M
 Gabriel	Габриэль	M
 Gabriela	Габриэла	F
 Gabriella	Габриэлла	F
-Gabrielle	Габриэль	M
+Gabrielle	Габриэль	F
 Gail	Гейл	F
 Gareth	Гарет	M
 Garreth	Гаррет	M
@@ -443,7 +443,7 @@ Isaac	Айзек	M
 Isabel	Изабель	F
 Isabella	Изабелла	F
 Isabelle	Изабель	F
-Isaiah	Исайя	F
+Isaiah	Исайя	M
 Isla	Айла	F
 Isobella	Изобелла	F
 Ivan	Иван	M
@@ -494,7 +494,7 @@ Jenna	Дженна	F
 Jennifer	Дженнифер	F
 Jenny	Дженни	F
 Jensen	Дженсен	M
-Jeremiah	Джеремайя	F
+Jeremiah	Джеремайя	M
 Jeremy	Джереми	M
 Jerome	Джером	M
 Jerry	Джерри	M
@@ -507,7 +507,7 @@ Jillian	Джиллиан	F
 Jillybean	Джиллибин	F
 Jim	Джим	M
 Jimmy	Джимми	M
-Jo	Джо	M
+Jo	Джо	U
 Joan	Джоан	F
 Joanna	Джоанна	F
 Joanne	Джоанн	F
@@ -535,7 +535,7 @@ Joseph	Джозеф	M
 Josephine	Жозефина	F
 Josh	Джош	M
 Joshua	Джошуа	M
-Josiah	Джосайя	F
+Josiah	Джосайя	M
 Josie	Джози	F
 Josy	Джози	F
 Joy	Джой	F
@@ -550,7 +550,7 @@ Julia	Джулия	F
 Julian	Джулиан	M
 Juliana	Джулиана	F
 Julianna	Джулианна	F
-Julianne	Джулианн	M
+Julianne	Джулианн	F
 Julie	Джули	F
 Juliet	Джульетта	F
 Juliette	Джульетт	F
@@ -607,7 +607,7 @@ Ken	Кен	M
 Kendall	Кендалл	U
 Kendra	Кендра	F
 Kenji	Кендзи	M
-Kennedy	Кеннеди	M
+Kennedy	Кеннеди	U
 Kenneth	Кеннет	M
 Kenny	Кенни	M
 Kent	Кент	M
@@ -652,7 +652,7 @@ Lara	Лара	F
 Larissa	Лариса	F
 Larry	Ларри	M
 Laura	Лора	F
-Laurel	Лорел	M
+Laurel	Лорел	F
 Lauren	Лорен	F
 Laurie	Лори	F
 Lawrence	Лоуренс	M
@@ -673,7 +673,7 @@ Leon	Леон	M
 Leona	Леона	F
 Leonard	Леонард	M
 Leonardo	Леонардо	M
-Leonie	Леони	M
+Leonie	Леони	F
 Leroy	Лерой	M
 Les	Лес	M
 Lesley	Лесли	U
@@ -682,8 +682,8 @@ Lester	Лестер	M
 Levenson	Левенсон	M
 Levi	Леви	M
 Lewis	Льюис	M
-Lexi	Лекси	M
-Lexie	Лекси	M
+Lexi	Лекси	F
+Lexie	Лекси	F
 Liam	Лиам	M
 Liana	Лиана	F
 Libby	Либби	F
@@ -716,7 +716,7 @@ Lois	Лоис	F
 Lola	Лола	F
 London	Лондон	U
 Lora	Лора	F
-Loren	Лорен	M
+Loren	Лорен	U
 Lorena	Лорена	F
 Lorenzo	Лоренцо	M
 Loretta	Лоретта	F
@@ -745,9 +745,9 @@ Luther	Лютер	M
 Lydia	Лидия	F
 Lyle	Лайл	M
 Lynda	Линда	F
-Lynette	Линетт	M
+Lynette	Линетт	F
 Lynn	Линн	U
-Lynne	Линн	M
+Lynne	Линн	F
 Lyric	Лирик	F
 Mabel	Мейбл	F
 Mac	Мак	M
@@ -844,13 +844,13 @@ Maya	Майя	F
 Mayra	Майра	F
 McCreed	Маккрид	M
 Mckenna	Маккенна	F
-Mckenzie	Маккензи	M
-Meagan	Меган	M
+Mckenzie	Маккензи	F
+Meagan	Меган	F
 Meg	Мэг	F
 Megan	Меган	F
 Meghan	Меган	F
 Mei	Мэй	F
-Mel	Мел	M
+Mel	Мел	U
 Melanie	Мелани	F
 Melinda	Мелинда	F
 Melissa	Мелисса	F
@@ -917,7 +917,7 @@ Mya	Майя	F
 Myles	Майлз	M
 Myra	Майра	F
 Nadia	Надя	F
-Nadine	Надин	M
+Nadine	Надин	F
 Nancy	Нэнси	F
 Naomi	Наоми	F
 Nash	Нэш	M
@@ -931,7 +931,7 @@ Nathaniel	Натаниэль	M
 Natsuki	Нацуки	F
 Neal	Нил	M
 Ned	Нед	M
-Nehemiah	Неемия	F
+Nehemiah	Неемия	M
 Neil	Нил	M
 Nell	Нелл	F
 Nellie	Нелли	F
@@ -942,9 +942,9 @@ Nia	Ниа	F
 Nic	Ник	M
 Nicholas	Николас	M
 Nick	Ник	M
-Nicki	Никки	M
+Nicki	Никки	F
 Nickolas	Николас	M
-Nicky	Никки	M
+Nicky	Никки	U
 Nico	Нико	M
 Nicolas	Николас	M
 Nicole	Николь	F
@@ -975,7 +975,7 @@ Oliver	Оливер	M
 Olivia	Оливия	F
 Ollie	Олли	M
 Omar	Омар	M
-Opal	Опал	M
+Opal	Опал	F
 Ophelia	Офелия	F
 Orion	Орион	M
 Orlando	Орландо	M
@@ -1042,7 +1042,7 @@ Rachael	Рэйчел	F
 Rachel	Рэйчел	F
 Rachelle	Рейчел	F
 Rae	Рэй	F
-Raegan	Рейган	M
+Raegan	Рейган	F
 Rafael	Рафаэль	M
 Ralph	Ральф	M
 Ramon	Рамон	M
@@ -1053,7 +1053,7 @@ Raphael	Рафаэль	M
 Raquel	Ракель	F
 Rashad	Рашад	M
 Raul	Рауль	M
-Raven	Рейвен	M
+Raven	Рейвен	F
 Ray	Рэй	U
 Raymond	Рэймонд	M
 Rayna	Рейна	F
@@ -1072,7 +1072,7 @@ Reina	Рейна	F
 Remi	Реми	U
 Remington	Ремингтон	M
 Remy	Реми	U
-Ren	Рен	M
+Ren	Рен	U
 Renata	Рената	F
 Rene	Рене	U
 Renee	Рене	F
@@ -1105,7 +1105,7 @@ Robert	Роберт	M
 Roberta	Роберта	F
 Roberto	Роберто	M
 Robin	Робин	U
-Robyn	Робин	U
+Robyn	Робин	F
 Rocco	Рокко	M
 Rochelle	Рошель	F
 Rocky	Рокки	M
@@ -1182,7 +1182,7 @@ Santiago	Сантьяго	M
 Santos	Сантос	M
 Sara	Сара	F
 Sarah	Сара	F
-Sarai	Сарай	M
+Sarai	Сарай	F
 Sasha	Саша	U
 Satoshi	Сатоши	M
 Saul	Сол	M
@@ -1203,7 +1203,7 @@ Seth	Сет	M
 Shane	Шейн	M
 Shania	Шанайя	F
 Shannon	Шеннон	U
-Shari	Шэри	M
+Shari	Шэри	F
 Sharon	Шэрон	F
 Shaun	Шон	M
 Shauna	Шона	F
@@ -1248,7 +1248,7 @@ Spencer	Спенсер	M
 Stacey	Стейси	F
 Staci	Стейси	F
 Stacie	Стейси	F
-Stacy	Стейси	U
+Stacy	Стейси	F
 Stan	Стэн	M
 Stanley	Стэнли	M
 Stefan	Стефан	M
@@ -1279,7 +1279,7 @@ Suzi	Сьюзи	F
 Suzie	Сьюзи	F
 Suzy	Сьюзи	F
 Sybil	Сибилла	F
-Sydney	Сидни	U
+Sydney	Сидни	F
 Sylvester	Сильвестр	M
 Sylvia	Сильвия	F
 Sylvie	Сильви	F
@@ -1304,17 +1304,17 @@ Tate	Тейт	M
 Tatiana	Татьяна	F
 Tatum	Тейтум	U
 Taylor	Тейлор	U
-Teagan	Тиган	M
+Teagan	Тиган	F
 Ted	Тед	M
 Teddy	Тедди	M
 Terence	Теренс	M
 Teresa	Тереза	F
-Teri	Тери	M
+Teri	Тери	F
 Terra	Терра	F
 Terrance	Терранс	M
 Terrell	Террелл	M
 Terrence	Терренс	M
-Terri	Терри	M
+Terri	Терри	F
 Terry	Терри	U
 Tess	Тесс	F
 Tessa	Тесса	F
@@ -1348,12 +1348,12 @@ Tommie	Томми	M
 Tommy	Томми	M
 Toni	Тони	U
 Tonia	Тоня	F
-Tony	Тони	U
+Tony	Тони	M
 Tonya	Тоня	F
-Tori	Тори	M
+Tori	Тори	F
 Torrey	Торри	M
 Trace	Трейс	M
-Tracey	Трейси	M
+Tracey	Трейси	F
 Traci	Трейси	F
 Tracie	Трейси	F
 Tracy	Трейси	U
@@ -1383,7 +1383,7 @@ Tyson	Тайсон	M
 Ulises	Улисс	M
 Ulysses	Улисс	M
 Uma	Ума	F
-Uriah	Урия	F
+Uriah	Урия	M
 Ursula	Урсула	F
 Val	Вэл	U
 Valda	Вальда	F
@@ -1471,7 +1471,7 @@ Yvette	Иветт	F
 Yvonne	Ивонн	F
 Zac	Зак	M
 Zach	Зак	M
-Zachariah	Закария	F
+Zachariah	Закария	M
 Zachary	Закари	M
 Zachery	Закари	M
 Zack	Зак	M
