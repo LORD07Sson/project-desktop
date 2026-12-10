@@ -574,6 +574,51 @@ fn full_path_address_and_voice_regressions() {
         true,
     );
     assert_eq!(anyway_alright, "В общем, пойдём, ладно?");
+
+    let warm = SpeakerProfile { register: VoiceRegister::Neutral, profanity: 0, warm: true, ..Default::default() };
+    let predp = polish_line_full(
+        "I suppose, we can try.",
+        "Я предполагаю, мы можем попробовать.",
+        "say", LineMood::Neutral, 'F', 'M', "Jen", AddressRegister::Ty, Some(&warm), &gg, &terms, true,
+    );
+    assert!(predp.contains("предполагаю,"), "got: {predp}");
+    assert!(!predp.contains("преддумаю"), "got: {predp}");
+
+    assert_eq!(convert_vy_clauses_to_ty("Прошло две недели, ты готов?", true, 'M'), "Прошло две недели, ты готов?");
+    assert_eq!(convert_vy_clauses_to_ty("Твои родители тебя ждут.", true, 'M'), "Твои родители тебя ждут.");
+    assert_eq!(
+        convert_vy_clauses_to_ty("Помнишь, когда меня выселили из квартиры?", true, 'M'),
+        "Помнишь, когда меня выселили из квартиры?"
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Твои родители знали, когда создавали это.", true, 'M'),
+        "Твои родители знали, когда создавали это."
+    );
+    for noun_phrase in [
+        "Ты в полёте.",
+        "Ты на самолёте.",
+        "У тебя на счёте ноль.",
+        "Ты в расчёте.",
+        "Ты на учёте.",
+        "Ты в зачёте.",
+    ] {
+        assert_eq!(convert_vy_clauses_to_ty(noun_phrase, true, 'M'), noun_phrase);
+    }
+
+    let tsun = SpeakerProfile { register: VoiceRegister::Casual, profanity: 1, tsundere: true, ..Default::default() };
+    let third_idiot = polish_line_full(
+        "He's not dead yet, fucking idiot!",
+        "Он ещё не умер, чёртов идиот!",
+        "say", LineMood::Angry, 'M', 'M', "Colt", AddressRegister::Ty, Some(&tsun), &gg, &terms, true,
+    );
+    assert!(third_idiot.contains("идиот"), "got: {third_idiot}");
+
+    let who_really = polish_line_full(
+        "Who are you really, Sasha?",
+        "Кто ты на самом деле, Саша?",
+        "say", LineMood::Neutral, 'F', 'F', "Valda", AddressRegister::Ty, Some(&rude), &gg, &terms, true,
+    );
+    assert_eq!(who_really, "Кто ты на самом деле, Саша?");
 }
 
 #[test]
@@ -995,6 +1040,14 @@ fn quality_report() {
 
     let mut md = String::from("# Отчёт качества перевода Ren'Py\n\n");
     let mut json_games = serde_json::Map::new();
+    let mut tm_vocab: HashSet<String> = HashSet::new();
+    for v in tm.values() {
+        for w in strip_renpy_tags(v).split(|c: char| !is_cyrillic_char(c)) {
+            if w.chars().count() >= 4 {
+                tm_vocab.insert(w.to_lowercase());
+            }
+        }
+    }
 
     for (game, dir) in games {
         let items = load_extracted_items(&dir);
@@ -1043,6 +1096,7 @@ fn quality_report() {
         let mut title_case = MetricBucket::new();
         let mut ui_overflow = MetricBucket::new();
         let mut ty_to_vy_converted: Vec<(String, String, String)> = Vec::new();
+        let mut invented_words: HashMap<String, (String, String)> = HashMap::new();
 
         let mut marker_map: HashMap<(String, &'static str), HashSet<String>> = HashMap::new();
         let mut term_variants_map: HashMap<&'static str, HashSet<String>> = HashMap::new();
@@ -1080,6 +1134,15 @@ fn quality_report() {
                 let out = polish_line_full(&it.t, hit, kind, mood, gender, listener, &it.w, addr_reg, spk_prof, &gg, &game_terms, true);
                 if kind == "say" && before_reg == 1 && line_ty_vy_register(&out) == 2 {
                     ty_to_vy_converted.push((it.w.clone(), it.t.clone(), out.clone()));
+                }
+                let hit_clean = strip_renpy_tags(hit).to_lowercase();
+                for w in strip_renpy_tags(&out).split(|c: char| !is_cyrillic_char(c)) {
+                    if w.chars().count() >= 5 {
+                        let lw = w.to_lowercase();
+                        if !hit_clean.contains(&lw) && !tm_vocab.contains(&lw) && invented_words.len() < 50 {
+                            invented_words.entry(lw).or_insert_with(|| (hit.to_string(), out.clone()));
+                        }
+                    }
                 }
                 out
             } else if let Some(sh) = shipped.get(&it.t) {
@@ -1287,6 +1350,14 @@ fn quality_report() {
             md.push_str(&format!("- [{spk}] EN: `{}`\n  RU: `{}`\n", en.replace('`', "'"), ru.replace('`', "'")));
         }
         md.push('\n');
+        md.push_str(&format!("### Слова, отсутствующие во входе и словаре TM: {}\n", invented_words.len()));
+        let mut inv_keys: Vec<&String> = invented_words.keys().collect();
+        inv_keys.sort();
+        for w in inv_keys.iter().take(30) {
+            let (hit_ex, out_ex) = &invented_words[*w];
+            md.push_str(&format!("- `{w}`: `{}` → `{}`\n", hit_ex.replace('`', "'"), out_ex.replace('`', "'")));
+        }
+        md.push('\n');
         md.push_str(&format!("### Голос: маркеры (Okay/Anyway/Yeah) с >2 вариантами у одного говорящего: {marker_inconsist}\n\n"));
         md.push_str(&format!("### Термины с >1 основой: {}\n", term_multi.len()));
         for (term, vars) in &term_multi {
@@ -1327,6 +1398,7 @@ fn quality_report() {
                     "title_case": title_case.count,
                     "ui_overflow": ui_overflow.count,
                     "ty_to_vy_converted": ty_to_vy_converted.len(),
+                    "invented_words": invented_words.len(),
                 }
             }),
         );

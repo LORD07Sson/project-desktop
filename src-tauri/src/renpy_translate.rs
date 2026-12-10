@@ -346,6 +346,7 @@ fn infer_speaker_profiles(
     let mut total_say = 0usize;
     let mut global_sfw_lines = 0usize;
     let mut global_sfw_prof = 0usize;
+    let mut global_warm_hits = 0usize;
     for (idx, it) in items.iter().enumerate() {
         if it.k != "say" && !it.k.is_empty() {
             continue;
@@ -355,11 +356,17 @@ fn infer_speaker_profiles(
             continue;
         }
         total_say += 1;
+        let low_all = en_lower(&it.t);
+        if ["glad", "happy", "worry", "alright", "careful", "sweet", "thank", "please", "sorry", "hope"]
+            .iter()
+            .any(|p| low_all.contains(p))
+        {
+            global_warm_hits += 1;
+        }
         let is_nsfw = scene_nsfw.get(idx).copied().unwrap_or(false);
         if !is_nsfw {
             global_sfw_lines += 1;
-            let low = en_lower(&it.t);
-            if PROFANE.iter().any(|w| contains_en_word(&low, w)) {
+            if PROFANE.iter().any(|w| contains_en_word(&low_all, w)) {
                 global_sfw_prof += 1;
             }
         }
@@ -374,6 +381,7 @@ fn infer_speaker_profiles(
         }
     }
     let game_avg_prof = global_sfw_prof as f32 / global_sfw_lines.max(1) as f32;
+    let game_avg_warm = global_warm_hits as f32 / total_say.max(1) as f32;
     let mut out = HashMap::new();
     for (spk, lines) in per_spk {
         let n = lines.len().max(1) as f32;
@@ -392,10 +400,7 @@ fn infer_speaker_profiles(
         for &(idx, line) in &lines {
             let low = en_lower(line);
             len_sum += line.chars().count();
-            if ["hmph", "shut up", "dumbdumb", "dummy", "idiot", "wrong idea", "not like i", "b-but", "w-what"]
-                .iter()
-                .any(|p| low.contains(p))
-            {
+            if contains_en_word(&low, "hmph") {
                 tsun_c += 1;
             }
             if ["glad", "happy", "worry", "alright", "careful", "sweet", "thank", "please", "sorry", "hope"]
@@ -477,10 +482,9 @@ fn infer_speaker_profiles(
         }
         tics.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         let avg_len = len_sum as f32 / n;
-        let tsun_r = tsun_c as f32 / n;
         let warm_r = warm_c as f32 / n;
-        let tsundere = tsun_c >= 3 && (tsun_r >= 0.04 || (stut_c as f32 / n >= 0.03 && tsun_c >= 2));
-        let warm = !tsundere && profanity <= 1 && warm_r >= 0.06;
+        let tsundere = tsun_c >= 3;
+        let warm = !tsundere && profanity <= 1 && warm_r >= (game_avg_warm * 1.4).max(0.12);
         let mut prof = SpeakerProfile {
             register,
             profanity,
@@ -508,6 +512,30 @@ fn infer_speaker_profiles(
         }
         out.insert(spk, prof);
     }
+    out
+}
+
+fn replace_ru_phrase(text: &str, from: &str, to: &str) -> String {
+    if from.is_empty() || !text.contains(from) {
+        return text.to_string();
+    }
+    let from_starts_cyr = from.chars().next().map(is_cyrillic_char).unwrap_or(false);
+    let from_ends_cyr = from.chars().last().map(is_cyrillic_char).unwrap_or(false);
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut rest = text;
+    while let Some(idx) = rest.find(from) {
+        let left_ok = !from_starts_cyr || !prev_is_letter(&out, &rest[..idx]);
+        let after = &rest[idx + from.len()..];
+        let right_ok = !from_ends_cyr || !after.chars().next().map(is_cyrillic_char).unwrap_or(false);
+        if left_ok && right_ok {
+            out.push_str(&rest[..idx]);
+            out.push_str(to);
+        } else {
+            out.push_str(&rest[..idx + from.len()]);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
     out
 }
 
@@ -595,11 +623,16 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             ("полагаю,", "пожалуй,"),
             ("Что угодно.", "Да плевать."),
         ] {
-            if s.contains(from) {
-                s = s.replace(from, to);
-            }
+            s = replace_ru_phrase(&s, from, to);
         }
-        if contains_en_word(&en_low, "idiot") || contains_en_word(&en_low, "dummy") || contains_en_word(&en_low, "dumbdumb") {
+        let talking_about_third = ["he's", "she's", "that idiot", "this idiot", "fucking idiot"]
+            .iter()
+            .any(|p| en_low.contains(p))
+            || (contains_en_word(&en_low, "he") || contains_en_word(&en_low, "she") || contains_en_word(&en_low, "him"))
+                && !contains_en_word(&en_low, "you");
+        if !talking_about_third
+            && (contains_en_word(&en_low, "idiot") || contains_en_word(&en_low, "dummy") || contains_en_word(&en_low, "dumbdumb"))
+        {
             s = replace_ru_word(&s, "идиот", "балда");
             s = replace_ru_word(&s, "дурак", "балда");
         }
@@ -610,15 +643,24 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             ("В любом случае ", "Короче, "),
             ("Тем не менее, ", "Всё равно "),
             ("На самом деле, ", "Реально, "),
-            ("на самом деле", "реально"),
             ("Что ты делаешь", "Чё творишь"),
             ("что ты делаешь", "чё творишь"),
             ("Послушай,", "Слышь,"),
             ("послушай,", "слышь,"),
         ] {
-            if s.contains(from) {
-                s = s.replace(from, to);
-            }
+            s = replace_ru_phrase(&s, from, to);
+        }
+        for &(from, to) in &[
+            ("на самом деле не ", "реально не "),
+            ("на самом деле нажал", "реально нажал"),
+            ("на самом деле хочешь", "реально хочешь"),
+            ("на самом деле думаешь", "реально думаешь"),
+            ("на самом деле знаешь", "реально знаешь"),
+            ("на самом деле сделал", "реально сделал"),
+            ("на самом деле сделала", "реально сделала"),
+            ("на самом деле это не ", "реально это не "),
+        ] {
+            s = replace_ru_phrase(&s, from, to);
         }
     } else if profile.warm {
         for &(from, to) in &[
@@ -632,9 +674,7 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             ("Не волнуйся,", "Не переживай,"),
             ("не волнуйся,", "не переживай,"),
         ] {
-            if s.contains(from) {
-                s = s.replace(from, to);
-            }
+            s = replace_ru_phrase(&s, from, to);
         }
     }
 
@@ -2412,7 +2452,24 @@ fn has_plural_or_formal_en(orig: &str) -> bool {
 
 fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
     let low = word.to_lowercase();
-    if matches!(low.as_str(), "неужели" | "ежели" | "коли" | "если" | "или") {
+    const NOUN_STOP: &[&str] = &[
+        "неужели", "ежели", "коли", "если", "или",
+        "недели", "родители", "учители", "жители", "строители", "водители", "зрители",
+        "цели", "двери", "мысли", "ели", "дали", "детали", "печали", "медали", "капли",
+        "земли", "туфли", "петли", "модели", "отели", "метели", "постели", "боли", "роли",
+        "соли", "доли", "воли", "моли", "пыли", "тылы", "эмали", "спирали",
+        "морали", "педали", "сандали", "скрижали", "фестивали", "качели", "панели",
+        "тоннели", "туннели", "шинели", "фланели", "карамели", "акварели", "параллели",
+        "колыбели", "карусели", "газели", "форели", "апрели", "трели", "щели", "хмели",
+        "дуэли", "пули", "нули", "рули", "кули", "грабли", "сабли", "корабли", "журавли",
+        "короли", "пароли", "контроли", "мозоли", "фасоли", "гастроли", "антресоли",
+        "усилители", "хранители", "любители", "победители", "посетители", "представители",
+        "исполнители", "руководители", "преподаватели", "следователи", "спасители",
+        "носители", "мстители", "предатели", "создатели", "писатели", "читатели",
+        "покупатели", "обитатели", "приятели", "свидетели", "нарушители", "разрушители",
+        "искатели", "спасатели", "двигатели", "носители",
+    ];
+    if NOUN_STOP.contains(&low.as_str()) {
         return None;
     }
     const IRREG: &[(&str, &str)] = &[
@@ -2474,6 +2531,10 @@ fn is_second_person_pl_present_ru(word: &str) -> bool {
         "секрете", "предмете", "портрете", "привете", "сюжете", "бюджете", "комитете",
         "моменте", "клиенте", "агенте", "студенте", "инциденте", "документе", "аргументе",
         "элите", "защите", "орбите", "плите", "ните", "выходите", "приходите",
+        "полёте", "самолёте", "счёте", "расчёте", "учёте", "зачёте", "налёте", "взлёте",
+        "перелёте", "пролёте", "отлёте", "прилёте", "слёте", "почёте", "отчёте",
+        "недочёте", "пересчёте", "подсчёте", "прочёте", "вертолёте", "звездолёте",
+        "космолёте", "гнёте", "помёте", "намёте", "переплёте",
     ];
     let low = word.to_lowercase();
     if low.chars().count() < 5 || NOUN_STOP.contains(&low.as_str()) {
@@ -2568,12 +2629,18 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                     j += 1;
                     continue;
                 }
-                if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[j].0, fem) {
+                let sg_opt = conjugate_vy_verb_to_ty_gender(&tokens[j].0, fem);
+                let already_ty_verb = !was_vy
+                    && sg_opt.is_none()
+                    && (lw.ends_with('л') || lw.ends_with("ла") || lw.ends_with("лся") || lw.ends_with("лась"));
+                if let Some(sg) = sg_opt {
                     if was_vy {
                         tokens[i].0 = match_case(&tokens[i].0, "ты");
                     }
                     tokens[j].0 = sg;
                     matched_verb = true;
+                }
+                if matched_verb || already_ty_verb {
                     let mut s_scan = j + 1;
                     let mut s_steps = 0usize;
                     while s_scan < n && s_steps < 6 {
@@ -2594,6 +2661,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                         if slw == "сами" {
                             tokens[s_scan].0 = match_case(&tokens[s_scan].0, if fem { "сама" } else { "сам" });
                         } else if matches!(slw.as_str(), "и" | "либо" | "или" | "когда") {
+                            let is_kogda = slw == "когда";
                             let mut c_scan = s_scan + 1;
                             let mut c_steps = 0usize;
                             while c_scan < n && c_steps < 4 {
@@ -2605,6 +2673,14 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                                     continue;
                                 }
                                 let clw = tokens[c_scan].0.to_lowercase();
+                                if is_kogda
+                                    && matches!(
+                                        clw.as_str(),
+                                        "меня" | "нас" | "его" | "её" | "ее" | "их" | "они" | "мы" | "он" | "она" | "я" | "все" | "люди" | "родители"
+                                    )
+                                {
+                                    break;
+                                }
                                 if GAP.contains(&clw.as_str()) {
                                     c_steps += 1;
                                     c_scan += 1;
@@ -2669,32 +2745,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
     }
     if force_standalone_vy {
         for k in 0..n {
-            if tokens[k].1 && tokens[k].0.to_lowercase() == "когда" {
-                let mut q = k + 1;
-                let mut qsteps = 0usize;
-                while q < n && qsteps < 3 {
-                    if !tokens[q].1 {
-                        if has_clause_break_punct(&tokens[q].0) {
-                            break;
-                        }
-                        q += 1;
-                        continue;
-                    }
-                    let qlw = tokens[q].0.to_lowercase();
-                    if matches!(qlw.as_str(), "они" | "мы" | "все" | "ребята" | "люди") {
-                        break;
-                    }
-                    if GAP.contains(&qlw.as_str()) {
-                        qsteps += 1;
-                        q += 1;
-                        continue;
-                    }
-                    if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[q].0, fem) {
-                        tokens[q].0 = sg;
-                    }
-                    break;
-                }
-            } else if tokens[k].1 && is_second_person_pl_present_ru(&tokens[k].0) {
+            if tokens[k].1 && is_second_person_pl_present_ru(&tokens[k].0) {
                 if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[k].0, fem) {
                     tokens[k].0 = sg;
                 }

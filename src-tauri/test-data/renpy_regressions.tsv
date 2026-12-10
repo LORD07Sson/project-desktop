@@ -61,13 +61,16 @@ ARTEMIS	say	F	M	0	Like... big time...	Типа... большое время...	�
 ARTEMIS	say	F	M	0	Look. I assure you, there's nothing I'm hiding about the property. It's mostly the location. You're getting a lot but you're also giving up the one thing people love and that's convenience.	Смотри. Уверяю вас, я ничего не скрываю об этой собственности. В основном это расположение. Вы получаете много, но при этом отказываетесь от того, что нравится людям, — от удобства.	Смотрите. Уверяю вас, я ничего не скрываю об этой собственности. В основном это расположение. Вы получаете много, но при этом отказываетесь от того, что нравится людям, — от удобства.
 ARTEMIS	say	F	M	0	Not very wise to start spending large amounts of money like that...	Не очень разумно начинать тратить такие большие суммы денег...	Не очень разумно начинать тратить такие большие суммы денег...
 ARTEMIS	say	F	M	0	Oh! I also saw you at the art event a few weeks ago...	Ой! Я также видел тебя на художественном мероприятии несколько недель назад...	Ой! Я также видела тебя на художественном мероприятии несколько недель назад...
+ARTEMIS	say	F	M	0	Remember when they evicted me?	Помнишь, когда меня выселили?	Помнишь, когда меня выселили?
 ARTEMIS	say	F	M	0	See you tonight!	Увидимся сегодня вечером!	Увидимся сегодня вечером!
 ARTEMIS	say	F	M	0	So you two really aren't a thing? Just friends?	Так вы двое действительно ничего не значите? Просто друзья?	Так вы двое действительно ничего не значите? Просто друзья?
+ARTEMIS	say	F	M	0	Two weeks passed, are you ready?	Прошло две недели, ты готов?	Прошло две недели, ты готов?
 ARTEMIS	say	F	M	0	Whatever you get, take it.	Что бы ты ни получали, бери.	Что бы ты ни получал, бери.
 ARTEMIS	say	F	M	0	You can keep it, if you want. I was going to donate it anyways.	Если хочешь, можешь оставить его себе. Я все равно собирался пожертвовать это.	Если хочешь, можешь оставить его себе. Я все равно собиралась пожертвовать это.
 ARTEMIS	say	F	M	0	You demonstrate it every day.	Ты каждый день демонстрируете это.	Ты каждый день демонстрируешь это.
 ARTEMIS	say	F	M	0	You should see yourself.	Видели бы вы себя.	Видел бы ты себя.
 ARTEMIS	say	F	M	0	You two have a fucking robot that if it weren't for that arm and the occasional eye thing, would be indiscernible from a real human.	У вас двоих есть гребаный робот, который, если бы не эта рука и случайный глаз, был бы неотличим от настоящего человека.	У вас двоих есть гребаный робот, который, если бы не эта рука и случайный глаз, был бы неотличим от настоящего человека.
+ARTEMIS	say	F	M	0	Your parents knew when they created it.	Твои родители знали, когда создавали это.	Твои родители знали, когда создавали это.
 ARTEMIS	say	F	M	0	You're always a lot of fun to chat with. And you're a very sweet guy who's also not afraid to show your emotions.	С тобой всегда очень весело пообщаться. И ты очень милый парень, который к тому же не боится проявлять свои эмоции.	С тобой всегда очень весело пообщаться. И ты очень милый парень, который к тому же не боится проявлять свои эмоции.
 ARTEMIS	say	F	M	1	{i}So, if you think Titan is impressive. Hunter will certainly be worth the wait.{/i}	{i}Итак, если вы думаете, что Титан впечатляет. Охотник, безусловно, стоит того, чтобы подождать.{/i}	{i}Так, если вы думаете, что Титан впечатляет. Охотник, безусловно, стоит того, чтобы подождать.{/i}
 ARTEMIS	say	F	M	1	Hopefully things aren't too busy and we can catch up. I haven't really reached out much since moving back to the states...	Надеюсь, дела не слишком заняты, и мы сможем наверстать упущенное. Я особо не общался с тех пор, как вернулся в Штаты...	Надеюсь, дела не слишком заняты, и мы сможем наверстать упущенное. Я особо не общалась с тех пор, как вернулся в Штаты...
@@ -220,6 +223,7 @@ CX	menu	U	U	0	Take her hand and stop her	Возьми её за руку и ос
 CX	menu	U	U	0	Take It Further	Возьмите это дальше	Взять это дальше
 CX	menu	U	U	0	Thanks for making me see the truth.	Спасибо, что заставили меня увидеть правду.	Спасибо, что заставили меня увидеть правду.
 CX	menu	U	U	0	Turn her down	Откажись от неё	Откажись от неё
+CX	say	F	F	0	Who are you really, Sasha?	Кто ты на самом деле, Саша?	Кто ты на самом деле, Саша?
 CX	say	F	M	0	But while you're walking those halls, I want that Radar redlining. Scan everyone. Every locker, every teacher, every student.	Но пока вы ходите по этим коридорам, я хочу, чтобы Радар был отмечен красной линией. Сканируйте всех. Каждый шкафчик, каждый учитель, каждый ученик.	Но пока вы ходите по этим коридорам, я хочу, чтобы Радар был отмечен красной линией. Сканируйте всех. Каждый шкафчик, каждый учитель, каждый ученик.
 CX	say	F	M	0	Damn, that hit the spot! Mmm!	Блин, это попало в точку! Мммм!	Блин, вот это то, что надо! Мммм!
 CX	say	F	M	0	Does that name ring a bell?	Это имя звенит в колокольчик?	Это имя знакомо звучит?
@@ -516,6 +520,8 @@ CX	say	U	U	10	Of course I do. I love a Condict who gets straight to the point. I
 CX	say	U	U	4	A basic pistol? Tsk tsk. No, no... that's not gonna work. Unless you're one of those C.X. freaks... but I don't see you wearing the gear.	Обычный пистолет? Тск тск. Нет, нет... это не сработает. Если только вы не один из тех C.X. уроды... но я не вижу, чтобы вы носили это снаряжение.	Обычный пистолет? Тск тск. Нет, нет... это не сработает. Если только вы не один из тех C.X. уроды... но я не вижу, чтобы вы носили это снаряжение.
 CX	say	U	U	8	Fuck you! Fuck you all, and fuck C.X.! My entire life, nobody ever loved me! Girls called me an ugly loser.	Чёрт возьми! К черту вас всех и к черту C.X.! За всю мою жизнь меня никто никогда не любил! Девочки называли меня гадким неудачником.	Иди на хуй! К черту вас всех и к черту C.X.! За всю мою жизнь меня никто никогда не любил! Девочки называли меня гадким неудачником.
 CX	say	U	U	8	Fuck you! Why do you always pick on people, huh?!	Чёрт возьми! Почему ты всегда придираешься к людям, а?!	Иди на хуй! Почему ты всегда придираешься к людям, а?!
+SYN	say	F	M	0	There is zero on your account.	У тебя на счёте ноль.	У тебя на счёте ноль.
+SYN	say	F	M	0	You are in flight on the plane.	Ты в полёте на самолёте.	Ты в полёте на самолёте.
 SYN	say	F	M	0	You're a piece of work.	Ты кусок работы.	Ты тот ещё фрукт.
 SYN	say	F	M	3	You got this!	Ты получил это!	Ты справишься!
 SYN	say	F	M	4	Hell yeah!	Ад да!	Чёрт, да!
