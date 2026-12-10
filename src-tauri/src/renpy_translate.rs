@@ -224,6 +224,325 @@ fn fold_latin(s: &str) -> String {
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VoiceRegister {
+    Rude,
+    Casual,
+    Neutral,
+    Polite,
+    Formal,
+}
+
+impl VoiceRegister {
+    fn from_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "rude" => Some(Self::Rude),
+            "casual" => Some(Self::Casual),
+            "neutral" => Some(Self::Neutral),
+            "polite" => Some(Self::Polite),
+            "formal" => Some(Self::Formal),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct SpeakerProfile {
+    register: VoiceRegister,
+    profanity: u8,
+    slang: u8,
+    politeness: f32,
+    stutter: f32,
+    playful: f32,
+    hesitant: f32,
+    loud: f32,
+    avg_len: f32,
+    tics: Vec<String>,
+}
+
+impl Default for SpeakerProfile {
+    fn default() -> Self {
+        Self {
+            register: VoiceRegister::Neutral,
+            profanity: 1,
+            slang: 1,
+            politeness: 0.0,
+            stutter: 0.0,
+            playful: 0.0,
+            hesitant: 0.0,
+            loud: 0.0,
+            avg_len: 40.0,
+            tics: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+struct VoiceOverride {
+    #[serde(default)]
+    register: Option<String>,
+    #[serde(default)]
+    profanity: Option<u8>,
+    #[serde(default)]
+    slang: Option<u8>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct GameVoicesConfig {
+    profiles: HashMap<String, VoiceOverride>,
+    address: HashMap<String, String>,
+}
+
+fn load_game_voices(game_dir: &Path) -> GameVoicesConfig {
+    let mut cfg = GameVoicesConfig::default();
+    let p = game_dir.join("zz_pd_translate.voices.json");
+    let Ok(raw) = std::fs::read_to_string(&p) else { return cfg };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        log::warn!("failed to parse {}", p.display());
+        return cfg;
+    };
+    let Some(obj) = val.as_object() else { return cfg };
+    for (k, v) in obj {
+        if k == "address" {
+            if let Some(addr_obj) = v.as_object() {
+                for (ak, av) in addr_obj {
+                    if let Some(s) = av.as_str() {
+                        cfg.address.insert(ak.trim().to_ascii_lowercase(), s.trim().to_ascii_lowercase());
+                    }
+                }
+            }
+        } else if let Ok(ov) = serde_json::from_value::<VoiceOverride>(v.clone()) {
+            cfg.profiles.insert(k.trim().to_ascii_lowercase(), ov);
+        }
+    }
+    cfg
+}
+
+fn stable_line_hash(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn infer_speaker_profiles(
+    items: &[ExtractedItem],
+    overrides: &HashMap<String, VoiceOverride>,
+) -> HashMap<String, SpeakerProfile> {
+    const PROFANE: &[&str] = &["fuck", "fucking", "fucked", "shit", "damn", "bitch", "hell", "bastard", "ass", "asshole", "dumbass"];
+    const SLANG: &[&str] = &["gonna", "wanna", "gotta", "ain't", "ya", "y'all", "kinda", "sorta", "dude", "bro", "lol", "whatcha"];
+    const POLITE: &[&str] = &["please", "thank you", "sorry", "sir", "ma'am", "would you", "could you", "excuse me", "pardon"];
+
+    let mut per_spk: HashMap<String, Vec<&str>> = HashMap::new();
+    let mut global_words: HashMap<String, usize> = HashMap::new();
+    let mut total_say = 0usize;
+    for it in items {
+        if it.k != "say" && !it.k.is_empty() {
+            continue;
+        }
+        let spk = it.w.trim().to_ascii_lowercase();
+        if spk.is_empty() {
+            continue;
+        }
+        total_say += 1;
+        per_spk.entry(spk).or_default().push(&it.t);
+        for w in it.t.split(|c: char| !c.is_ascii_alphabetic()) {
+            if w.len() >= 4 {
+                let lw = w.to_ascii_lowercase();
+                if !is_stop_word(&lw) {
+                    *global_words.entry(lw).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    for (spk, lines) in per_spk {
+        let n = lines.len().max(1) as f32;
+        let mut prof_c = 0usize;
+        let mut slang_c = 0usize;
+        let mut pol_c = 0usize;
+        let mut stut_c = 0usize;
+        let mut play_c = 0usize;
+        let mut hes_c = 0usize;
+        let mut loud_c = 0usize;
+        let mut len_sum = 0usize;
+        let mut spk_words: HashMap<String, usize> = HashMap::new();
+        for &line in &lines {
+            let low = en_lower(line);
+            len_sum += line.chars().count();
+            if PROFANE.iter().any(|w| contains_en_word(&low, w)) {
+                prof_c += 1;
+            }
+            if SLANG.iter().any(|w| contains_en_word(&low, w)) {
+                slang_c += 1;
+            }
+            if POLITE.iter().any(|p| low.contains(p)) {
+                pol_c += 1;
+            }
+            if line.contains('-') && line.split_whitespace().any(|t| {
+                let b = t.as_bytes();
+                b.len() >= 4 && b[0].is_ascii_alphabetic() && b[1] == b'-' && b[2].eq_ignore_ascii_case(&b[0])
+            }) {
+                stut_c += 1;
+            }
+            if line.contains('~') || low.contains("hehe") || low.contains("teehee") || line.contains(":)") || line.contains("<3") {
+                play_c += 1;
+            }
+            if line.contains("...") || contains_en_word(&low, "um") || contains_en_word(&low, "uh") || low.contains("i mean") {
+                hes_c += 1;
+            }
+            if line.contains("!!") || line.contains("?!") {
+                loud_c += 1;
+            }
+            for w in line.split(|c: char| !c.is_ascii_alphabetic()) {
+                if w.len() >= 4 {
+                    let lw = w.to_ascii_lowercase();
+                    if !is_stop_word(&lw) {
+                        *spk_words.entry(lw).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        let prof_r = prof_c as f32 / n;
+        let slang_r = slang_c as f32 / n;
+        let pol_r = pol_c as f32 / n;
+        let profanity = if prof_r >= 0.20 { 3 } else if prof_r >= 0.10 { 2 } else if prof_r >= 0.03 { 1 } else { 0 };
+        let slang = if slang_r >= 0.25 { 3 } else if slang_r >= 0.12 { 2 } else if slang_r >= 0.04 { 1 } else { 0 };
+        let register = if profanity >= 2 || (profanity >= 1 && slang >= 2) {
+            VoiceRegister::Rude
+        } else if slang >= 1 || profanity >= 1 {
+            VoiceRegister::Casual
+        } else if pol_r >= 0.20 {
+            VoiceRegister::Formal
+        } else if pol_r >= 0.10 {
+            VoiceRegister::Polite
+        } else {
+            VoiceRegister::Neutral
+        };
+        let mut tics: Vec<(String, f32)> = Vec::new();
+        let total_f = total_say.max(1) as f32;
+        for (w, cnt) in spk_words {
+            if cnt >= 5 {
+                let spk_freq = cnt as f32 / n;
+                let glob_freq = (*global_words.get(&w).unwrap_or(&cnt) as f32) / total_f;
+                if glob_freq > 0.0 && spk_freq / glob_freq >= 3.0 {
+                    tics.push((w, spk_freq / glob_freq));
+                }
+            }
+        }
+        tics.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let mut prof = SpeakerProfile {
+            register,
+            profanity,
+            slang,
+            politeness: pol_r,
+            stutter: stut_c as f32 / n,
+            playful: play_c as f32 / n,
+            hesitant: hes_c as f32 / n,
+            loud: loud_c as f32 / n,
+            avg_len: len_sum as f32 / n,
+            tics: tics.into_iter().take(5).map(|(w, _)| w).collect(),
+        };
+        if let Some(ov) = overrides.get(&spk) {
+            if let Some(r) = ov.register.as_deref().and_then(VoiceRegister::from_str) {
+                prof.register = r;
+            }
+            if let Some(p) = ov.profanity {
+                prof.profanity = p.min(3);
+            }
+            if let Some(sl) = ov.slang {
+                prof.slang = sl.min(3);
+            }
+        }
+        out.insert(spk, prof);
+    }
+    out
+}
+
+fn replace_leading_ru_word(text: &str, candidates: &[&str], replacement: &str) -> String {
+    let trimmed = text.trim_start();
+    let lead_len = text.len() - trimmed.len();
+    for &cand in candidates {
+        if let Some(rest) = trimmed.strip_prefix(cand) {
+            let boundary = rest.is_empty() || !rest.chars().next().map(is_cyrillic_char).unwrap_or(false);
+            if boundary {
+                return format!("{}{}{}", &text[..lead_len], replacement, rest);
+            }
+        }
+    }
+    text.to_string()
+}
+
+fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> String {
+    let mut s = text.to_string();
+    let en_low = en_lower(orig);
+    let h = (stable_line_hash(orig) & 1) as usize;
+
+    if en_low.starts_with("okay") || en_low.starts_with("ok,") || en_low.starts_with("ok.") || en_low == "ok" {
+        let rep = match profile.register {
+            VoiceRegister::Rude => ["Ладно", "Окей"][h],
+            VoiceRegister::Casual => ["Окей", "Ладно"][h],
+            VoiceRegister::Neutral => ["Хорошо", "Ладно"][h],
+            VoiceRegister::Polite | VoiceRegister::Formal => "Хорошо",
+        };
+        s = replace_leading_ru_word(&s, &["Хорошо", "Ладно", "Окей", "Ну ладно"], rep);
+    } else if en_low.starts_with("anyway") {
+        let rep = match profile.register {
+            VoiceRegister::Rude => "Короче",
+            VoiceRegister::Casual => ["Короче", "В общем"][h],
+            VoiceRegister::Neutral => "В общем",
+            VoiceRegister::Polite | VoiceRegister::Formal => ["Впрочем", "В любом случае"][h],
+        };
+        s = replace_leading_ru_word(&s, &["Короче", "В общем", "В любом случае", "Так или иначе", "Впрочем"], rep);
+    } else if en_low.starts_with("yeah") {
+        let rep = match profile.register {
+            VoiceRegister::Rude => ["Ага", "Ну"][h],
+            VoiceRegister::Casual => ["Ага", "Да"][h],
+            VoiceRegister::Neutral | VoiceRegister::Polite | VoiceRegister::Formal => "Да",
+        };
+        s = replace_leading_ru_word(&s, &["Да", "Ага", "Ну"], rep);
+    }
+
+    if orig.trim().eq_ignore_ascii_case("what?") {
+        if profile.register == VoiceRegister::Rude && (profile.profanity >= 2 || profile.slang >= 2) {
+            s = "Чё?".to_string();
+        } else {
+            s = "Что?".to_string();
+        }
+    }
+
+    if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+        for &(bad, good) in &[
+            ("чё", "что"),
+            ("щас", "сейчас"),
+            ("короче", "в общем"),
+            ("типа", "словно"),
+            ("ваще", "вообще"),
+            ("сорян", "извините"),
+            ("звиняй", "извините"),
+        ] {
+            s = replace_ru_word(&s, bad, good);
+        }
+    }
+
+    if profile.profanity <= 1 {
+        for &(hard, soft) in &[
+            ("блядь", "чёрт"),
+            ("ёбаный", "чёртов"),
+            ("ёбаная", "чёртова"),
+            ("ёбаное", "чёртово"),
+            ("ёбаные", "чёртовы"),
+            ("нахуй", "к чёрту"),
+        ] {
+            s = replace_ru_word(&s, hard, soft);
+        }
+    }
+
+    s
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 struct GameTerm {
     #[serde(default)]
@@ -10734,12 +11053,13 @@ pub async fn lt_renpy_tl_start(
                 }
             }
             let game_genders = Arc::new(gg_map);
+            let game_voices = load_game_voices(&game_bg);
+            let speaker_profiles = Arc::new(infer_speaker_profiles(&items, &game_voices.profiles));
             let dynamic_moods = infer_dynamic_moods(&items);
             let scene_nsfw_flags = infer_scene_nsfw(&items);
             let listener_names = infer_listeners(&items);
             let listener_flags = infer_listener_genders(&items, &game_genders);
-            let address_overrides: HashMap<String, String> = HashMap::new();
-            let address_regs = infer_address_registers(&items, &listener_names, &dynamic_moods, &address_overrides);
+            let address_regs = infer_address_registers(&items, &listener_names, &dynamic_moods, &game_voices.address);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
@@ -10778,6 +11098,11 @@ pub async fn lt_renpy_tl_start(
                         );
                         if item.k == "say" && cfg.colloquial && matches!(address_regs[item_idx], AddressRegister::Vy | AddressRegister::VyPlural) {
                             fixed = apply_address_register_ru(s, &fixed, address_regs[item_idx]);
+                        }
+                        if item.k == "say" && cfg.colloquial {
+                            if let Some(prof) = speaker_profiles.get(&item.w.trim().to_ascii_lowercase()) {
+                                fixed = apply_voice_profile_ru(s, &fixed, prof);
+                            }
                         }
                         fixed = apply_game_terms_ru(s, &fixed, &item.w, &game_terms);
                         ru_map.insert(s.clone(), fixed);
@@ -10848,6 +11173,7 @@ pub async fn lt_renpy_tl_start(
                 let rp_c = ru_path.clone();
                 let gg_c = game_genders.clone();
                 let gt_c = game_terms.clone();
+                let sp_c = speaker_profiles.clone();
                 let app_c = app_bg.clone();
                 let key_c = key_bg.clone();
 
@@ -10893,6 +11219,11 @@ pub async fn lt_renpy_tl_start(
                                 polished = fix_named_third_person_gender(&polished, &gg_c);
                                 if it.kind == "menu" {
                                     polished = fix_menu_choice(&it.orig, &polished);
+                                }
+                                if it.kind == "say" && cfg_c.colloquial {
+                                    if let Some(prof) = sp_c.get(&it.speaker.trim().to_ascii_lowercase()) {
+                                        polished = apply_voice_profile_ru(&it.orig, &polished, prof);
+                                    }
                                 }
                                 polished = apply_game_terms_ru(&it.orig, &polished, &it.speaker, &gt_c);
                                 finals.push((it.orig, tm_val, polished, save_to_tm));

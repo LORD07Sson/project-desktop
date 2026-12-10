@@ -278,6 +278,32 @@ fn idioms_tsv_integrity_and_rules() {
 }
 
 #[test]
+fn voice_profile_invariants() {
+    let rude = SpeakerProfile { register: VoiceRegister::Rude, profanity: 3, slang: 3, ..Default::default() };
+    let polite = SpeakerProfile { register: VoiceRegister::Polite, profanity: 0, slang: 0, ..Default::default() };
+
+    assert_eq!(apply_voice_profile_ru("What?", "Что?", &rude), "Чё?");
+    assert_eq!(apply_voice_profile_ru("What?", "Чё?", &polite), "Что?");
+    assert_eq!(apply_voice_profile_ru("Anyway, let's go.", "В общем, пойдём.", &rude), "Короче, пойдём.");
+
+    let cleaned = apply_voice_profile_ru(
+        "Sorry, I mean right now.",
+        "Сорян, типа щас, короче, чё ваще.",
+        &polite,
+    );
+    for forbidden in ["чё", "щас", "короче", "типа", "сорян", "ваще"] {
+        assert!(!has_ru_word(&cleaned, &[forbidden]), "found {forbidden} in {cleaned}");
+    }
+
+    let mut okay_variants = HashSet::new();
+    for line in ["Okay, fine.", "Okay, sure.", "Okay, wait.", "Okay, go.", "Okay, stop."] {
+        let out = apply_voice_profile_ru(line, "Хорошо, ладно.", &rude);
+        okay_variants.insert(extract_leading_ru_word(&out));
+    }
+    assert!(okay_variants.len() <= 2);
+}
+
+#[test]
 #[ignore = "поиск частых калек по ru.json реальных игр"]
 fn find_calques() {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("не задана переменная {k}"));
