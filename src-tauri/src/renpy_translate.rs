@@ -258,6 +258,8 @@ struct SpeakerProfile {
     hesitant: f32,
     loud: f32,
     avg_len: f32,
+    tsundere: bool,
+    warm: bool,
     tics: Vec<String>,
 }
 
@@ -273,6 +275,8 @@ impl Default for SpeakerProfile {
             hesitant: 0.0,
             loud: 0.0,
             avg_len: 40.0,
+            tsundere: false,
+            warm: false,
             tics: Vec::new(),
         }
     }
@@ -381,11 +385,25 @@ fn infer_speaker_profiles(
         let mut play_c = 0usize;
         let mut hes_c = 0usize;
         let mut loud_c = 0usize;
+        let mut tsun_c = 0usize;
+        let mut warm_c = 0usize;
         let mut len_sum = 0usize;
         let mut spk_words: HashMap<String, usize> = HashMap::new();
         for &(idx, line) in &lines {
             let low = en_lower(line);
             len_sum += line.chars().count();
+            if ["hmph", "shut up", "dumbdumb", "dummy", "idiot", "wrong idea", "not like i", "b-but", "w-what"]
+                .iter()
+                .any(|p| low.contains(p))
+            {
+                tsun_c += 1;
+            }
+            if ["glad", "happy", "worry", "alright", "careful", "sweet", "thank", "please", "sorry", "hope"]
+                .iter()
+                .any(|p| low.contains(p))
+            {
+                warm_c += 1;
+            }
             if !scene_nsfw.get(idx).copied().unwrap_or(false) {
                 sfw_n += 1;
                 if PROFANE.iter().any(|w| contains_en_word(&low, w)) {
@@ -458,6 +476,11 @@ fn infer_speaker_profiles(
             }
         }
         tics.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let avg_len = len_sum as f32 / n;
+        let tsun_r = tsun_c as f32 / n;
+        let warm_r = warm_c as f32 / n;
+        let tsundere = tsun_c >= 3 && (tsun_r >= 0.04 || (stut_c as f32 / n >= 0.03 && tsun_c >= 2));
+        let warm = !tsundere && profanity <= 1 && warm_r >= 0.06;
         let mut prof = SpeakerProfile {
             register,
             profanity,
@@ -467,7 +490,9 @@ fn infer_speaker_profiles(
             playful: play_c as f32 / n,
             hesitant: hes_c as f32 / n,
             loud: loud_c as f32 / n,
-            avg_len: len_sum as f32 / n,
+            avg_len,
+            tsundere,
+            warm,
             tics: tics.into_iter().take(5).map(|(w, _)| w).collect(),
         };
         if let Some(ov) = overrides.get(&spk) {
@@ -509,7 +534,10 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
         || en_low.starts_with("okay okay")
         || en_low.starts_with("ok, ok")
         || en_low.starts_with("ok ok");
-    let is_yeah_repeat = en_low.starts_with("yeah, yeah") || en_low.starts_with("yeah yeah");
+    let is_yeah_repeat = en_low.starts_with("yeah, yeah")
+        || en_low.starts_with("yeah yeah")
+        || en_low.starts_with("yeah... yeah")
+        || en_low.starts_with("yeah.. yeah");
 
     if !is_okay_repeat && (en_low.starts_with("okay") || en_low.starts_with("ok,") || en_low.starts_with("ok.") || en_low == "ok") {
         let rep = match profile.register {
@@ -526,7 +554,7 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             VoiceRegister::Neutral => "В общем",
             VoiceRegister::Polite | VoiceRegister::Formal => ["Впрочем", "В любом случае"][h],
         };
-        s = replace_leading_ru_word(&s, &["Короче", "В общем", "В любом случае", "Так или иначе", "Впрочем"], rep);
+        s = replace_leading_ru_word(&s, &["Короче", "В общем", "В любом случае", "Так или иначе", "Впрочем", "Ладно"], rep);
     } else if !is_yeah_repeat && en_low.starts_with("yeah") {
         let rep = match profile.register {
             VoiceRegister::Rude | VoiceRegister::Casual => ["Ага", "Да"][h],
@@ -535,11 +563,78 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
         s = replace_leading_ru_word(&s, &["Да", "Ага"], rep);
     }
 
+    if en_low.starts_with("anyway") {
+        let sl = s.to_lowercase();
+        if sl.ends_with("ладно?") || sl.ends_with("ладно?!") {
+            let rep = if matches!(profile.register, VoiceRegister::Rude | VoiceRegister::Casual) {
+                "Короче"
+            } else {
+                "В общем"
+            };
+            s = replace_leading_ru_word(&s, &["Ладно"], rep);
+        }
+    }
+
     if orig.trim().eq_ignore_ascii_case("what?") {
         if profile.register == VoiceRegister::Rude && (profile.profanity >= 2 || profile.slang >= 2) {
             s = "Чё?".to_string();
         } else {
             s = "Что?".to_string();
+        }
+    }
+
+    if profile.tsundere {
+        for &(from, to) in &[
+            ("Пф!", "Хмф!"),
+            ("Хм!", "Хмф!"),
+            ("Не пойми меня неправильно", "Только не подумай лишнего"),
+            ("не пойми меня неправильно", "только не подумай лишнего"),
+            ("Дело не в том, что", "Не то чтобы"),
+            ("дело не в том, что", "не то чтобы"),
+            ("Полагаю,", "Пожалуй,"),
+            ("полагаю,", "пожалуй,"),
+            ("Что угодно.", "Да плевать."),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+        if contains_en_word(&en_low, "idiot") || contains_en_word(&en_low, "dummy") || contains_en_word(&en_low, "dumbdumb") {
+            s = replace_ru_word(&s, "идиот", "балда");
+            s = replace_ru_word(&s, "дурак", "балда");
+        }
+    } else if profile.register == VoiceRegister::Rude {
+        for &(from, to) in &[
+            ("Однако ", "Но "),
+            ("В любом случае, ", "Короче, "),
+            ("В любом случае ", "Короче, "),
+            ("Тем не менее, ", "Всё равно "),
+            ("На самом деле, ", "Реально, "),
+            ("на самом деле", "реально"),
+            ("Что ты делаешь", "Чё творишь"),
+            ("что ты делаешь", "чё творишь"),
+            ("Послушай,", "Слышь,"),
+            ("послушай,", "слышь,"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    } else if profile.warm {
+        for &(from, to) in &[
+            ("Однако ", "Но "),
+            ("Полагаю,", "Думаю,"),
+            ("полагаю,", "думаю,"),
+            ("Вероятно,", "Наверное,"),
+            ("вероятно,", "наверное,"),
+            ("Безусловно,", "Конечно,"),
+            ("безусловно,", "конечно,"),
+            ("Не волнуйся,", "Не переживай,"),
+            ("не волнуйся,", "не переживай,"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
         }
     }
 
@@ -558,6 +653,7 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
     }
 
     if profile.profanity <= 1 {
+        s = s.replace("Б-блядь", "Ч-чёрт").replace("б-блядь", "ч-чёрт");
         for &(hard, soft) in &[
             ("блядь", "чёрт"),
             ("ёбаный", "чёртов"),
@@ -2316,6 +2412,9 @@ fn has_plural_or_formal_en(orig: &str) -> bool {
 
 fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
     let low = word.to_lowercase();
+    if matches!(low.as_str(), "неужели" | "ежели" | "коли" | "если" | "или") {
+        return None;
+    }
     const IRREG: &[(&str, &str)] = &[
         ("хотите", "хочешь"), ("можете", "можешь"), ("дадите", "дашь"), ("едите", "ешь"),
         ("спите", "спишь"), ("видите", "видишь"), ("слышите", "слышишь"), ("смотрите", "смотришь"),
@@ -2356,14 +2455,50 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
     None
 }
 
-fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
+fn conjugate_vy_verb_to_ty_gender(word: &str, female: bool) -> Option<String> {
+    let sg = conjugate_vy_verb_to_ty(word)?;
+    if !female {
+        return Some(sg);
+    }
+    if let Some(f) = adjust_past_verb_gender_ru(&sg, true) {
+        return Some(f);
+    }
+    Some(sg)
+}
+
+fn is_second_person_pl_present_ru(word: &str) -> bool {
+    const NOUN_STOP: &[&str] = &[
+        "свете", "цвете", "ответе", "совете", "билете", "пакете", "кабинете", "интернете",
+        "сайте", "байте", "лайте", "файте", "кайте", "тайте", "месте", "тесте", "тексте",
+        "лето", "лете", "диете", "планете", "монете", "ракете", "газете", "кассете",
+        "секрете", "предмете", "портрете", "привете", "сюжете", "бюджете", "комитете",
+        "моменте", "клиенте", "агенте", "студенте", "инциденте", "документе", "аргументе",
+        "элите", "защите", "орбите", "плите", "ните", "выходите", "приходите",
+    ];
+    let low = word.to_lowercase();
+    if low.chars().count() < 5 || NOUN_STOP.contains(&low.as_str()) {
+        return false;
+    }
+    low.ends_with("уете")
+        || low.ends_with("аете")
+        || low.ends_with("яете")
+        || low.ends_with("еете")
+        || low.ends_with("ёте")
+        || low.ends_with("етесь")
+        || low.ends_with("ётесь")
+}
+
+fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: char) -> String {
+    let fem = listener == 'F';
     const GAP: &[&str] = &[
-        "бы", "не", "же", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так",
+        "бы", "не", "ни", "же", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так",
         "всё", "все", "никогда", "всегда", "только", "его", "её", "ее", "их", "меня", "мне",
         "себя", "тут", "здесь", "там", "правда", "реально", "действительно", "точно", "сразу",
         "опять", "снова", "вдруг", "ли", "либо", "наверное", "может", "больше", "меньше",
         "сами", "это", "что", "равно", "сейчас", "слепо", "всё-таки", "все-таки",
         "кого", "кому", "кем", "нибудь", "чего", "чему", "чем",
+        "когда", "каждый", "день", "раз", "год", "вечер", "утро", "ночь",
+        "постоянно", "вечно", "обычно", "часто", "редко", "иногда", "вообще", "совсем", "почти",
     ];
     let mut tokens: Vec<(String, bool)> = Vec::new();
     let mut cur = String::new();
@@ -2385,13 +2520,41 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
         tokens.push((cur, cur_cyr));
     }
     let n = tokens.len();
+    for i in 0..n {
+        if tokens[i].1 && matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ" | "ты" | "Ты" | "ТЫ") {
+            let mut back = i;
+            let mut bsteps = 0usize;
+            while back > 0 && bsteps < 3 {
+                back -= 1;
+                if !tokens[back].1 {
+                    if has_clause_break_punct(&tokens[back].0) {
+                        break;
+                    }
+                    continue;
+                }
+                let blw = tokens[back].0.to_lowercase();
+                if matches!(blw.as_str(), "бы" | "ли" | "же" | "не") {
+                    bsteps += 1;
+                    continue;
+                }
+                if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[back].0, fem) {
+                    tokens[back].0 = sg;
+                    if matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ") {
+                        tokens[i].0 = match_case(&tokens[i].0, "ты");
+                    }
+                }
+                break;
+            }
+        }
+    }
     let mut i = 0;
     while i < n {
-        if tokens[i].1 && matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ") {
+        if tokens[i].1 && matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ" | "ты" | "Ты" | "ТЫ") {
+            let was_vy = matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ");
             let mut j = i + 1;
             let mut steps = 0usize;
             let mut matched_verb = false;
-            while j < n && steps < 5 {
+            while j < n && steps < 7 {
                 if !tokens[j].1 {
                     if has_clause_break_punct(&tokens[j].0) {
                         break;
@@ -2405,8 +2568,10 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
                     j += 1;
                     continue;
                 }
-                if let Some(sg) = conjugate_vy_verb_to_ty(&tokens[j].0) {
-                    tokens[i].0 = match_case(&tokens[i].0, "ты");
+                if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[j].0, fem) {
+                    if was_vy {
+                        tokens[i].0 = match_case(&tokens[i].0, "ты");
+                    }
                     tokens[j].0 = sg;
                     matched_verb = true;
                     let mut s_scan = j + 1;
@@ -2417,7 +2582,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
                                 let comma_alt = tokens[s_scan].0.trim() == ","
                                     && s_scan + 1 < n
                                     && tokens[s_scan + 1].1
-                                    && matches!(tokens[s_scan + 1].0.to_lowercase().as_str(), "либо" | "или");
+                                    && matches!(tokens[s_scan + 1].0.to_lowercase().as_str(), "либо" | "или" | "когда");
                                 if !comma_alt {
                                     break;
                                 }
@@ -2427,8 +2592,8 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
                         }
                         let slw = tokens[s_scan].0.to_lowercase();
                         if slw == "сами" {
-                            tokens[s_scan].0 = match_case(&tokens[s_scan].0, "сам");
-                        } else if matches!(slw.as_str(), "и" | "либо" | "или") {
+                            tokens[s_scan].0 = match_case(&tokens[s_scan].0, if fem { "сама" } else { "сам" });
+                        } else if matches!(slw.as_str(), "и" | "либо" | "или" | "когда") {
                             let mut c_scan = s_scan + 1;
                             let mut c_steps = 0usize;
                             while c_scan < n && c_steps < 4 {
@@ -2445,7 +2610,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
                                     c_scan += 1;
                                     continue;
                                 }
-                                if let Some(csg) = conjugate_vy_verb_to_ty(&tokens[c_scan].0) {
+                                if let Some(csg) = conjugate_vy_verb_to_ty_gender(&tokens[c_scan].0, fem) {
                                     tokens[c_scan].0 = csg;
                                 }
                                 break;
@@ -2458,7 +2623,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
                 }
                 break;
             }
-            if !matched_verb && force_standalone_vy {
+            if !matched_verb && was_vy && force_standalone_vy {
                 tokens[i].0 = match_case(&tokens[i].0, "ты");
                 let mut s_scan = i + 1;
                 let mut s_steps = 0usize;
@@ -2488,7 +2653,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
                                 c_scan += 1;
                                 continue;
                             }
-                            if let Some(csg) = conjugate_vy_verb_to_ty(&tokens[c_scan].0) {
+                            if let Some(csg) = conjugate_vy_verb_to_ty_gender(&tokens[c_scan].0, fem) {
                                 tokens[c_scan].0 = csg;
                             }
                             break;
@@ -2501,6 +2666,40 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
             }
         }
         i += 1;
+    }
+    if force_standalone_vy {
+        for k in 0..n {
+            if tokens[k].1 && tokens[k].0.to_lowercase() == "когда" {
+                let mut q = k + 1;
+                let mut qsteps = 0usize;
+                while q < n && qsteps < 3 {
+                    if !tokens[q].1 {
+                        if has_clause_break_punct(&tokens[q].0) {
+                            break;
+                        }
+                        q += 1;
+                        continue;
+                    }
+                    let qlw = tokens[q].0.to_lowercase();
+                    if matches!(qlw.as_str(), "они" | "мы" | "все" | "ребята" | "люди") {
+                        break;
+                    }
+                    if GAP.contains(&qlw.as_str()) {
+                        qsteps += 1;
+                        q += 1;
+                        continue;
+                    }
+                    if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[q].0, fem) {
+                        tokens[q].0 = sg;
+                    }
+                    break;
+                }
+            } else if tokens[k].1 && is_second_person_pl_present_ru(&tokens[k].0) {
+                if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[k].0, fem) {
+                    tokens[k].0 = sg;
+                }
+            }
+        }
     }
     let mut out = String::with_capacity(text.len() + 8);
     for (tok, _) in tokens {
@@ -2608,6 +2807,26 @@ fn convert_ty_clauses_to_vy(text: &str) -> String {
     let mut i = 0;
     while i < n {
         if tokens[i].1 && matches!(tokens[i].0.as_str(), "ты" | "Ты" | "ТЫ") {
+            let prev_interj = {
+                let mut p = i;
+                let mut found = false;
+                while p > 0 {
+                    p -= 1;
+                    if tokens[p].1 {
+                        let plw = tokens[p].0.to_lowercase();
+                        found = matches!(plw.as_str(), "ух" | "ох" | "ах" | "эх");
+                        break;
+                    }
+                    if has_clause_break_punct(&tokens[p].0) {
+                        break;
+                    }
+                }
+                found
+            };
+            if prev_interj {
+                i += 1;
+                continue;
+            }
             tokens[i].0 = match_case(&tokens[i].0, "вы");
             let mut j = i + 1;
             let mut steps = 0usize;
@@ -2662,24 +2881,33 @@ fn convert_ty_clauses_to_vy(text: &str) -> String {
     ] {
         out = replace_ru_word(&out, from, to);
     }
-    let leftover_ty = out
+    let words_out: Vec<String> = out
         .split(|c: char| !is_cyrillic_char(c))
         .filter(|w| !w.is_empty())
-        .any(|w| {
-            let lw = w.to_lowercase();
-            matches!(
-                lw.as_str(),
-                "ты" | "тебя" | "тебе" | "тобой" | "тобою" | "твой" | "твоя" | "твоё" | "твое"
-                    | "твои" | "твоего" | "твоей" | "твоему" | "твою" | "твоим" | "твоих" | "твоими"
-            ) || is_second_person_sg_present_ru(w)
-        });
+        .map(|w| w.to_lowercase())
+        .collect();
+    let mut leftover_ty = false;
+    for (wi, w) in words_out.iter().enumerate() {
+        if w == "ты" && wi > 0 && matches!(words_out[wi - 1].as_str(), "ух" | "ох" | "ах" | "эх") {
+            continue;
+        }
+        if matches!(
+            w.as_str(),
+            "ты" | "тебя" | "тебе" | "тобой" | "тобою" | "твой" | "твоя" | "твоё" | "твое"
+                | "твои" | "твоего" | "твоей" | "твоему" | "твою" | "твоим" | "твоих" | "твоими"
+        ) || is_second_person_sg_present_ru(w)
+        {
+            leftover_ty = true;
+            break;
+        }
+    }
     if leftover_ty {
         return text.to_string();
     }
     out
 }
 
-fn fix_dialogue_ty(orig: &str, text: &str, force_ty: bool) -> String {
+fn fix_dialogue_ty(orig: &str, text: &str, force_ty: bool, listener: char) -> String {
     if has_plural_or_formal_en(orig) {
         return text.to_string();
     }
@@ -2947,12 +3175,12 @@ fn fix_dialogue_ty(orig: &str, text: &str, force_ty: bool) -> String {
                 }
             }
         }
-        s = singularize_mixed_imperatives_ru(&s, align_ty, !collective);
+        s = singularize_mixed_imperatives_ru(&s, align_ty, !collective, listener);
     }
     s
 }
 
-fn singularize_mixed_imperatives_ru(text: &str, force_ty: bool, replace_vash: bool) -> String {
+fn singularize_mixed_imperatives_ru(text: &str, force_ty: bool, replace_vash: bool, listener: char) -> String {
     const NOUN_STOP: &[&str] = &["сайте", "байте", "лайте", "файте", "кайте", "тайте"];
     const TE_VERBS: &[&str] = &[
         "отправьте", "забудьте", "будьте", "верьте", "ставьте", "оставьте",
@@ -3015,7 +3243,7 @@ fn singularize_mixed_imperatives_ru(text: &str, force_ty: bool, replace_vash: bo
                 .any(|tok| tok.eq_ignore_ascii_case(w) || tok.to_lowercase() == *w)
         });
     if force_ty || has_ty {
-        out = convert_vy_clauses_to_ty(&out, force_ty);
+        out = convert_vy_clauses_to_ty(&out, force_ty, listener);
         out = replace_ru_word(&out, "вам", "тебе");
         out = replace_ru_word(&out, "вас", "тебя");
         out = replace_ru_word(&out, "вами", "тобой");
@@ -5556,6 +5784,24 @@ fn fix_idioms_ru(en_low: &str, text: &str) -> String {
             s = s.replace(bad_ru.as_str(), good_ru.as_str());
         }
     }
+    if en_low.contains("are there more of you") {
+        for &(from, to) in &[
+            ("Вас ещё есть?", "Есть ещё такие, как ты?"),
+            ("Вас еще есть?", "Есть ещё такие, как ты?"),
+            ("Тебя ещё есть?", "Есть ещё такие, как ты?"),
+            ("Тебя еще есть?", "Есть ещё такие, как ты?"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.starts_with("anyway") {
+        let sl = s.to_lowercase();
+        if sl.ends_with("ладно?") || sl.ends_with("ладно?!") {
+            s = replace_leading_ru_word(&s, &["Ладно"], "В общем");
+        }
+    }
     if en_low.contains("good call") {
         for &(from, to) in &[
             ("Хороший звонок", "Дельно"),
@@ -6625,13 +6871,13 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
     s
 }
 
-fn apply_mood_ru(orig: &str, text: &str, mood: LineMood, colloquial: bool, force_ty: bool) -> String {
+fn apply_mood_ru(orig: &str, text: &str, mood: LineMood, colloquial: bool, force_ty: bool, listener: char) -> String {
     if !colloquial {
         return text.to_string();
     }
     let mut s = text.to_string();
     if mood != LineMood::Formal {
-        s = fix_dialogue_ty(orig, &s, force_ty);
+        s = fix_dialogue_ty(orig, &s, force_ty, listener);
     }
     apply_character_flavor_ru(orig, &s, mood, colloquial)
 }
@@ -8403,7 +8649,7 @@ fn split_sentences_keep_delim(s: &str) -> Vec<String> {
 
 fn apply_address_register_ru(orig: &str, text: &str, reg: AddressRegister) -> String {
     match reg {
-        AddressRegister::Ty => fix_dialogue_ty(orig, text, true),
+        AddressRegister::Ty => fix_dialogue_ty(orig, text, true, 'U'),
         AddressRegister::Vy => convert_ty_clauses_to_vy(text),
         AddressRegister::VyPlural => {
             let en_sents = split_sentences_keep_delim(orig);
@@ -10986,7 +11232,7 @@ fn polish_line_full(
     }
     if kind != "menu" {
         let force_ty = kind == "say" && (gender != 'U' || listener != 'U');
-        fixed = apply_mood_ru(orig, &fixed, mood, colloquial, force_ty);
+        fixed = apply_mood_ru(orig, &fixed, mood, colloquial, force_ty, listener);
     }
     if gender == 'F' {
         fixed = fix_female_first_person(&fixed);
@@ -11013,6 +11259,7 @@ fn polish_line_full(
     fixed
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn polish_cached_line(
     orig: &str,
@@ -11123,7 +11370,7 @@ pub async fn lt_renpy_tl_start(
                             return (ui.to_string(), ui.to_string());
                         }
                         let tm_neutral = postprocess_ru(src, dst, cfg.colloquial);
-                        let game_final = apply_mood_ru(src, &tm_neutral, detect_line_mood(src), cfg.colloquial, false);
+                        let game_final = apply_mood_ru(src, &tm_neutral, detect_line_mood(src), cfg.colloquial, false, 'U');
                         (tm_neutral, game_final)
                     },
                 )
@@ -11246,7 +11493,7 @@ pub async fn lt_renpy_tl_start(
                             cached_count += 1;
                         } else if let Some(hit) = tm_lookup(&tm_guard, s) {
                             let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
-                            fixed = apply_mood_ru(s, &fixed, detect_line_mood(s), cfg.colloquial, false);
+                            fixed = apply_mood_ru(s, &fixed, detect_line_mood(s), cfg.colloquial, false, 'U');
                             ru_map.insert(s.clone(), fixed);
                             cached_count += 1;
                         } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -11323,7 +11570,7 @@ pub async fn lt_renpy_tl_start(
                                         }
                                         let save_to_tm = candidate != it.orig && !translation_is_suspect(&it.orig, &candidate);
                                         let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
-                                        let polished = apply_mood_ru(&it.orig, &tm_val, it.mood, cfg_c.colloquial, false);
+                                        let polished = apply_mood_ru(&it.orig, &tm_val, it.mood, cfg_c.colloquial, false, 'U');
                                         finals.push((it.orig, tm_val, polished, save_to_tm));
                                     }
                                     {

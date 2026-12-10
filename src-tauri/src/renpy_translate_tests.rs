@@ -471,6 +471,120 @@ fn full_path_address_and_voice_regressions() {
     );
     assert!(split_pl.starts_with("Извини, что так тебя схватил."));
     assert!(split_pl.contains("Вы двое выглядите одинаково."));
+
+    assert_eq!(
+        convert_vy_clauses_to_ty("Видели бы вы себя сейчас.", true, 'M'),
+        "Видел бы ты себя сейчас."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Видели бы вы себя сейчас.", true, 'F'),
+        "Видела бы ты себя сейчас."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Думали ли вы об этом?", true, 'M'),
+        "Думал ли ты об этом?"
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Не передумали ли вы?", true, 'F'),
+        "Не передумала ли ты?"
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Хотели бы вы пойти?", true, 'M'),
+        "Хотел бы ты пойти?"
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Ты когда-нибудь тестировали это?", true, 'M'),
+        "Ты когда-нибудь тестировал это?"
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Что бы ты ни получали, бери.", true, 'M'),
+        "Что бы ты ни получал, бери."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Что бы ты ни намеревались сделать.", true, 'F'),
+        "Что бы ты ни намеревалась сделать."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Ты каждый день демонстрируете это.", true, 'M'),
+        "Ты каждый день демонстрируешь это."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Ты действительно был рад, когда закончили.", true, 'M'),
+        "Ты действительно был рад, когда закончил."
+    );
+
+    assert_eq!(
+        convert_ty_clauses_to_vy("Ух ты, это потрясающая новость... для тебя обоих!"),
+        "Ух ты, это потрясающая новость... для вас обоих!"
+    );
+
+    let more_of = polish_cached_line(
+        "Are there more of you?",
+        "Вас ещё есть?",
+        "say",
+        LineMood::Neutral,
+        'F',
+        'M',
+        &gg,
+        true,
+    );
+    assert_eq!(more_of, "Есть ещё такие, как ты?");
+
+    let anyway_alright = polish_cached_line(
+        "Anyway, let's go, alright?",
+        "Ладно, пойдём, ладно?",
+        "say",
+        LineMood::Neutral,
+        'F',
+        'M',
+        &gg,
+        true,
+    );
+    assert_eq!(anyway_alright, "В общем, пойдём, ладно?");
+}
+
+#[test]
+#[ignore = "выборка 10 реплик до/после для Elodie, Valda, Jen в CX"]
+fn cx_voice_samples() {
+    let dir = PathBuf::from(r"E:\GamesS\CX_Protocol-0.03-pc\game");
+    let tm = read_json_map(Path::new(r"C:\Users\LORD\AppData\Roaming\com.project.desktop\renpy_tl_memory.json"));
+    let items = load_extracted_items(&dir);
+    let gg = load_game_genders(&dir);
+    let gt = load_game_terms(&dir);
+    let gv = load_game_voices(&dir);
+    let moods = infer_dynamic_moods(&items);
+    let nsfw = infer_scene_nsfw(&items);
+    let profiles = infer_speaker_profiles(&items, &nsfw, &gv.profiles);
+    let lnames = infer_listeners(&items);
+    let lgenders = infer_listener_genders(&items, &gg);
+    let regs = infer_address_registers(&items, &lnames, &gv.address);
+
+    for target in ["elodie", "valda", "jen"] {
+        if let Some(p) = profiles.get(target) {
+            println!("=== {} (reg={:?} prof={} slang={} tsun={} warm={}) ===", target, p.register, p.profanity, p.slang, p.tsundere, p.warm);
+        }
+        let mut shown = 0usize;
+        let mut seen = HashSet::new();
+        for (idx, it) in items.iter().enumerate() {
+            if it.k != "say" || it.w.trim().to_ascii_lowercase() != target {
+                continue;
+            }
+            if !seen.insert(it.t.clone()) {
+                continue;
+            }
+            let Some(hit) = tm_lookup(&tm, &it.t) else { continue };
+            let g = resolve_speaker_gender(&it.w, &gg);
+            let before = polish_line_full(&it.t, hit, &it.k, moods[idx], g, lgenders[idx], &it.w, regs[idx], None, &gg, &gt, true);
+            let after = polish_line_full(&it.t, hit, &it.k, moods[idx], g, lgenders[idx], &it.w, regs[idx], profiles.get(target), &gg, &gt, true);
+            if before != after {
+                println!("  EN: {}\n  ДО: {}\n  ПОСЛЕ: {}\n", it.t, before, after);
+                shown += 1;
+                if shown >= 10 {
+                    break;
+                }
+            }
+        }
+    }
 }
 
 #[test]
