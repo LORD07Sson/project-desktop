@@ -210,6 +210,54 @@ fn terms_declension_and_auto_glossary() {
     assert!(!is_junk_auto_glossary_entry("Condict", "Кондикт"));
 }
 
+#[test]
+fn address_register_and_gender_rules() {
+    assert_eq!(
+        convert_ty_clauses_to_vy("Ты знаешь, что твой план сработал?"),
+        "Вы знаете, что ваш план сработал?"
+    );
+    assert_eq!(
+        convert_ty_clauses_to_vy("Я рад тебя видеть, ты готов?"),
+        "Я рад вас видеть, вы готовы?"
+    );
+    let gg = HashMap::new();
+    let got_caps = polish_cached_line(
+        "Go because {i}YOU{/i} want to have fun.",
+        "Иди, потому что {i}ВЫ{/i} хотите повеселиться.",
+        "say",
+        LineMood::Neutral,
+        'F',
+        'M',
+        &gg,
+        true,
+    );
+    assert_eq!(got_caps, "Иди, потому что {i}ТЫ{/i} хочешь повеселиться.");
+
+    let got_company = polish_cached_line(
+        "I hope you do swing by. I've really been enjoying your company so far.",
+        "Надеюсь, ты заглянешь. Мне до сих пор очень нравилось ваше общество.",
+        "say",
+        LineMood::Warm,
+        'F',
+        'M',
+        &gg,
+        true,
+    );
+    assert_eq!(got_company, "Надеюсь, ты заглянешь. Мне до сих пор очень нравилось твоё общество.");
+
+    let got_fem = polish_cached_line(
+        "{i}*panting*{/i} Me. Came too.",
+        "{i}*тяжело дышит*{/i} Я. Пришёл тоже.",
+        "say",
+        LineMood::Aroused,
+        'F',
+        'M',
+        &gg,
+        true,
+    );
+    assert_eq!(got_fem, "{i}*тяжело дышит*{/i} Я. Пришла тоже.");
+}
+
 /// Пересобирает `test-data/renpy_regressions.tsv` из реальных игр.
 ///
 /// Переменные окружения:

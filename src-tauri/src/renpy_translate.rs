@@ -1568,6 +1568,18 @@ fn apply_first_person_gender(text: &str, female: bool) -> String {
     out = adjust_pronoun_clauses(&out, &["я", "Я"], female);
     if female {
         out = feminize_byla_instrumental(&out);
+        for &(m, f) in &[
+            ("Я. Пришёл", "Я. Пришла"),
+            ("Я. Пришел", "Я. Пришла"),
+            ("Я. Сделал", "Я. Сделала"),
+            ("Я. Был", "Я. Была"),
+            ("Я. Понял", "Я. Поняла"),
+            ("Я. Знаю", "Я. Знаю"),
+        ] {
+            if out.contains(m) {
+                out = out.replace(m, f);
+            }
+        }
     }
     out
 }
@@ -2026,7 +2038,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
     let n = tokens.len();
     let mut i = 0;
     while i < n {
-        if tokens[i].1 && matches!(tokens[i].0.as_str(), "вы" | "Вы") {
+        if tokens[i].1 && matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ") {
             let mut j = i + 1;
             let mut steps = 0usize;
             let mut matched_verb = false;
@@ -2144,6 +2156,138 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool) -> String {
     let mut out = String::with_capacity(text.len() + 8);
     for (tok, _) in tokens {
         out.push_str(&tok);
+    }
+    out
+}
+
+fn conjugate_ty_verb_to_vy(word: &str) -> Option<String> {
+    let low = word.to_lowercase();
+    const IRREG: &[(&str, &str)] = &[
+        ("хочешь", "хотите"), ("можешь", "можете"), ("дашь", "дадите"), ("ешь", "едите"),
+        ("спишь", "спите"), ("видишь", "видите"), ("слышишь", "слышите"), ("смотришь", "смотрите"),
+        ("стоишь", "стоите"), ("лежишь", "лежите"), ("сидишь", "сидите"), ("молчишь", "молчите"),
+        ("кричишь", "кричите"), ("держишь", "держите"), ("дышишь", "дышите"), ("боишься", "боитесь"),
+        ("был", "были"), ("была", "были"), ("мог", "могли"), ("могла", "могли"),
+        ("смог", "смогли"), ("смогла", "смогли"), ("помог", "помогли"), ("помогла", "помогли"),
+        ("шёл", "шли"), ("шел", "шли"), ("шла", "шли"), ("пошёл", "пошли"), ("пошла", "пошли"),
+        ("пришёл", "пришли"), ("пришла", "пришли"), ("ушёл", "ушли"), ("ушла", "ушли"),
+        ("нашёл", "нашли"), ("нашла", "нашли"), ("прошёл", "прошли"), ("прошла", "прошли"),
+        ("зашёл", "зашли"), ("зашла", "зашли"), ("вышел", "вышли"), ("вышла", "вышли"),
+        ("вошёл", "вошли"), ("вошла", "вошли"), ("сел", "сели"), ("села", "сели"),
+        ("лёг", "легли"), ("легла", "легли"), ("умрёшь", "умрёте"), ("пойдёшь", "пойдёте"),
+        ("найдёшь", "найдёте"), ("возьмёшь", "возьмёте"), ("поймёшь", "поймёте"),
+        ("начнёшь", "начнёте"), ("вернёшься", "вернётесь"), ("убьёшь", "убьёте"),
+        ("имеешь", "имеете"), ("проведёшь", "проведёте"), ("должен", "должны"), ("должна", "должны"),
+        ("готов", "готовы"), ("готова", "готовы"), ("уверен", "уверены"), ("уверена", "уверены"),
+        ("рад", "рады"), ("рада", "рады"), ("прав", "правы"), ("права", "правы"),
+    ];
+    for &(sg, pl) in IRREG {
+        if low == sg {
+            return Some(match_case(word, pl));
+        }
+    }
+    let char_len = low.chars().count();
+    if char_len < 4 {
+        return None;
+    }
+    for &(suf, rep) in &[
+        ("ешься", "етесь"), ("ишься", "итесь"), ("ёшься", "ётесь"),
+        ("ешь", "ете"), ("ишь", "ите"), ("ёшь", "ёте"),
+        ("лся", "лись"), ("лась", "лись"),
+        ("ала", "али"), ("яла", "яли"), ("ила", "или"), ("ела", "ели"), ("ола", "оли"), ("ула", "ули"), ("ыла", "ыли"),
+        ("ал", "али"), ("ял", "яли"), ("ил", "или"), ("ел", "ели"), ("ол", "оли"), ("ул", "ули"), ("ыл", "ыли"),
+    ] {
+        if let Some(stem) = low.strip_suffix(suf) {
+            if stem.chars().count() >= 2 {
+                return Some(match_case(word, &format!("{stem}{rep}")));
+            }
+        }
+    }
+    None
+}
+
+fn convert_ty_clauses_to_vy(text: &str) -> String {
+    const GAP: &[&str] = &[
+        "бы", "не", "же", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так",
+        "всё", "все", "никогда", "всегда", "только", "его", "её", "ее", "их", "меня", "мне",
+        "себя", "тут", "здесь", "там", "правда", "реально", "действительно", "точно", "сразу",
+        "опять", "снова", "вдруг", "ли", "либо", "наверное", "может", "больше", "меньше",
+        "сам", "сама", "это", "что", "равно", "сейчас",
+    ];
+    let mut tokens: Vec<(String, bool)> = Vec::new();
+    let mut cur = String::new();
+    let mut cur_cyr = false;
+    for ch in text.chars() {
+        let is_c = is_cyrillic_char(ch);
+        if cur.is_empty() {
+            cur.push(ch);
+            cur_cyr = is_c;
+        } else if is_c == cur_cyr {
+            cur.push(ch);
+        } else {
+            tokens.push((std::mem::take(&mut cur), cur_cyr));
+            cur.push(ch);
+            cur_cyr = is_c;
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push((cur, cur_cyr));
+    }
+    let n = tokens.len();
+    let mut i = 0;
+    while i < n {
+        if tokens[i].1 && matches!(tokens[i].0.as_str(), "ты" | "Ты" | "ТЫ") {
+            tokens[i].0 = match_case(&tokens[i].0, "вы");
+            let mut j = i + 1;
+            let mut steps = 0usize;
+            while j < n && steps < 5 {
+                if !tokens[j].1 {
+                    if has_clause_break_punct(&tokens[j].0) {
+                        break;
+                    }
+                    j += 1;
+                    continue;
+                }
+                let lw = tokens[j].0.to_lowercase();
+                if GAP.contains(&lw.as_str()) {
+                    if lw == "сам" || lw == "сама" {
+                        tokens[j].0 = match_case(&tokens[j].0, "сами");
+                    }
+                    steps += 1;
+                    j += 1;
+                    continue;
+                }
+                if let Some(pl) = conjugate_ty_verb_to_vy(&tokens[j].0) {
+                    tokens[j].0 = pl;
+                }
+                break;
+            }
+        }
+        i += 1;
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    for (tok, _) in tokens {
+        out.push_str(&tok);
+    }
+    for &(from, to) in &[
+        ("тебя", "вас"),
+        ("тебе", "вам"),
+        ("тобой", "вами"),
+        ("тобою", "вами"),
+        ("твой", "ваш"),
+        ("твоя", "ваша"),
+        ("твоё", "ваше"),
+        ("твое", "ваше"),
+        ("твои", "ваши"),
+        ("твоего", "вашего"),
+        ("твоей", "вашей"),
+        ("твоему", "вашему"),
+        ("твою", "вашу"),
+        ("твоим", "вашим"),
+        ("твоих", "ваших"),
+        ("твоими", "вашими"),
+    ] {
+        out = replace_ru_word(&out, from, to);
     }
     out
 }
@@ -2394,7 +2538,7 @@ fn fix_dialogue_ty(orig: &str, text: &str, force_ty: bool) -> String {
     let align_ty = force_ty || has_ty;
     if align_ty {
         let orig_low = en_lower(orig);
-        let collective = ["your team", "your group", "your club", "your gang", "your squad", "your family", "your parents", "your company"]
+        let collective = ["your team", "your group", "your club", "your gang", "your squad"]
             .iter()
             .any(|p| orig_low.contains(p));
         if !collective {
@@ -7504,28 +7648,35 @@ fn is_vocative_name(text: &str, name: &str) -> bool {
     false
 }
 
-fn infer_listener_genders(items: &[ExtractedItem], game_genders: &HashMap<String, char>) -> Vec<char> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AddressRegister {
+    Ty,
+    Vy,
+    VyPlural,
+}
+
+fn infer_listeners(items: &[ExtractedItem]) -> Vec<String> {
     const WINDOW: usize = 3;
     let label = |it: &ExtractedItem| it.c.split_whitespace().last().unwrap_or("").to_string();
-    let mut genders: HashMap<String, char> = HashMap::new();
+    let mut speaker_set: HashSet<String> = HashSet::new();
     for it in items {
         let w = it.w.trim();
-        if !w.is_empty() && !genders.contains_key(w) {
-            genders.insert(w.to_string(), resolve_speaker_gender(w, game_genders));
+        if !w.is_empty() {
+            speaker_set.insert(w.to_string());
         }
     }
-    let names: Vec<&String> = genders.keys().filter(|n| n.chars().count() >= 3).collect();
+    let names: Vec<&String> = speaker_set.iter().filter(|n| n.chars().count() >= 3).collect();
     let labels: Vec<String> = items.iter().map(label).collect();
     let mut out = Vec::with_capacity(items.len());
     for (i, it) in items.iter().enumerate() {
         let who = it.w.trim();
         if it.k != "say" || who.is_empty() {
-            out.push('U');
+            out.push(String::new());
             continue;
         }
         let voc: Vec<&&String> = names.iter().filter(|n| n.as_str() != who && is_vocative_name(&it.t, n)).collect();
         if voc.len() == 1 {
-            out.push(*genders.get(voc[0].as_str()).unwrap_or(&'U'));
+            out.push(voc[0].to_string());
             continue;
         }
         let mut others: HashSet<&str> = HashSet::new();
@@ -7556,14 +7707,100 @@ fn infer_listener_genders(items: &[ExtractedItem], game_genders: &HashMap<String
             }
             j += 1;
         }
-        let g = if others.len() == 1 {
-            others.iter().next().and_then(|o| genders.get(*o)).copied().unwrap_or('U')
+        if others.len() == 1 {
+            out.push(others.iter().next().unwrap().to_string());
         } else {
-            'U'
-        };
-        out.push(g);
+            out.push(String::new());
+        }
     }
     out
+}
+
+fn apply_address_register_ru(orig: &str, text: &str, reg: AddressRegister) -> String {
+    match reg {
+        AddressRegister::Ty => fix_dialogue_ty(orig, text, true),
+        AddressRegister::Vy | AddressRegister::VyPlural => convert_ty_clauses_to_vy(text),
+    }
+}
+
+fn infer_address_registers(
+    items: &[ExtractedItem],
+    listeners: &[String],
+    moods: &[LineMood],
+    overrides: &HashMap<String, String>,
+) -> Vec<AddressRegister> {
+    let mut out = Vec::with_capacity(items.len());
+    let mut scene_reg: HashMap<(String, String, String), AddressRegister> = HashMap::new();
+    for (i, it) in items.iter().enumerate() {
+        let low = en_lower(&it.t);
+        let is_plural = [
+            "you two", "you both", "you three", "you all", "all of you",
+            "both of you", "either of you", "neither of you", "any of you",
+            "some of you", "most of you", "none of you", "you guys", "y'all", "ya'll",
+        ]
+        .iter()
+        .any(|p| low.contains(p))
+            || ["guys", "everyone", "everybody", "ladies", "gentlemen", "folks"]
+                .iter()
+                .any(|w| contains_en_word(&low, w));
+        if is_plural {
+            out.push(AddressRegister::VyPlural);
+            continue;
+        }
+        let spk = it.w.trim().to_ascii_lowercase();
+        let lst = listeners.get(i).map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+        let override_reg = overrides
+            .get(&format!("{spk}->{lst}"))
+            .or_else(|| overrides.get(&format!("{spk}->*")))
+            .or_else(|| overrides.get(&format!("*->{lst}")))
+            .and_then(|v| match v.trim().to_ascii_lowercase().as_str() {
+                "ty" => Some(AddressRegister::Ty),
+                "vy" => Some(AddressRegister::Vy),
+                "vy_plural" => Some(AddressRegister::VyPlural),
+                _ => None,
+            });
+        if let Some(r) = override_reg {
+            out.push(r);
+            continue;
+        }
+        let scene = it.c.split_whitespace().last().unwrap_or("").to_string();
+        let key = (scene, spk.clone(), lst.clone());
+        let reg = if low.contains("call me ") {
+            AddressRegister::Ty
+        } else if moods.get(i).copied() == Some(LineMood::Formal) || has_plural_or_formal_en(&it.t) {
+            AddressRegister::Vy
+        } else if !spk.is_empty() && !lst.is_empty() {
+            *scene_reg.get(&key).unwrap_or(&AddressRegister::Ty)
+        } else {
+            AddressRegister::Ty
+        };
+        if !spk.is_empty() && !lst.is_empty() {
+            scene_reg.insert(key, reg);
+        }
+        out.push(reg);
+    }
+    out
+}
+
+fn infer_listener_genders(items: &[ExtractedItem], game_genders: &HashMap<String, char>) -> Vec<char> {
+    let listeners = infer_listeners(items);
+    let mut genders: HashMap<String, char> = HashMap::new();
+    for it in items {
+        let w = it.w.trim();
+        if !w.is_empty() && !genders.contains_key(w) {
+            genders.insert(w.to_string(), resolve_speaker_gender(w, game_genders));
+        }
+    }
+    listeners
+        .into_iter()
+        .map(|l| {
+            if l.is_empty() {
+                'U'
+            } else {
+                *genders.get(&l).unwrap_or(&'U')
+            }
+        })
+        .collect()
 }
 
 fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
@@ -10473,7 +10710,10 @@ pub async fn lt_renpy_tl_start(
             let game_genders = Arc::new(gg_map);
             let dynamic_moods = infer_dynamic_moods(&items);
             let scene_nsfw_flags = infer_scene_nsfw(&items);
+            let listener_names = infer_listeners(&items);
             let listener_flags = infer_listener_genders(&items, &game_genders);
+            let address_overrides: HashMap<String, String> = HashMap::new();
+            let address_regs = infer_address_registers(&items, &listener_names, &dynamic_moods, &address_overrides);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
@@ -10510,6 +10750,9 @@ pub async fn lt_renpy_tl_start(
                             &game_genders,
                             cfg.colloquial,
                         );
+                        if item.k == "say" && cfg.colloquial && matches!(address_regs[item_idx], AddressRegister::Vy | AddressRegister::VyPlural) {
+                            fixed = apply_address_register_ru(s, &fixed, address_regs[item_idx]);
+                        }
                         fixed = apply_game_terms_ru(s, &fixed, &item.w, &game_terms);
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
