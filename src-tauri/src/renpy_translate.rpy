@@ -28,7 +28,7 @@ init -1999 python:
         re_ident = re.compile(r"^[a-z0-9_]+(?:_[a-z0-9_]+)+$")
         re_camel = re.compile(r"^[a-z]+[A-Z][A-Za-z0-9]*$")
         re_py_str = re.compile(
-            r'(?:renpy\.notify|Character|DynamicCharacter|Notify|Confirm)\s*\(\s*(?:_\(\s*)?(["\'])((?:\\.|(?!\1).){2,400})\1'
+            r'(?:renpy\.notify|renpy\.input|renpy\.confirm|Character|DynamicCharacter|Notify|Confirm)\s*\(\s*(?:_\(\s*)?(["\'])((?:\\.|(?!\1).){2,400})\1'
         )
         re_sl_str = re.compile(r'^(?:_\(\s*)?(["\'])((?:\\.|(?!\1).)+)\1\s*\)?$')
         re_str_val = re.compile(r'^(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\1\s*\)?$')
