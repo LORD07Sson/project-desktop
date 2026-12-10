@@ -2407,6 +2407,10 @@ fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize)> {
             "help" => "help",
             "bro" | "dude" => "bro",
             "fine" | "okay" => "fine",
+            "man" => "man",
+            "bye" => "bye",
+            "wrong" => "wrong",
+            "fun" => "fun",
             _ => return None,
         };
         Some((key.to_string(), (max_run - 1).clamp(2, 6)))
@@ -2469,6 +2473,10 @@ fn restore_en_stretch_ru(orig: &str, text: &str) -> String {
         "help" => &[("помоги", 'и'), ("помогите", 'и')],
         "bro" => &[("бро", 'о'), ("чувак", 'а'), ("братан", 'а')],
         "fine" => &[("ладно", 'а'), ("хорошо", 'о')],
+        "man" => &[("блин", 'и'), ("мужик", 'и'), ("чувак", 'а')],
+        "bye" => &[("пока", 'а')],
+        "wrong" => &[("неправ", 'а'), ("неправильно", 'а'), ("неверно", 'е')],
+        "fun" => &[("весело", 'е'), ("кайф", 'а')],
         _ => return text.to_string(),
     };
     stretch_ru_word_once(text, targets, extra).unwrap_or_else(|| text.to_string())
@@ -3579,6 +3587,8 @@ fn map_colloquial_en_word(low: &str) -> Option<&'static str> {
         "bruh" => Some("bro"),
         "fr" => Some("for real"),
         "af" => Some("as hell"),
+        "shizz" => Some("shit"),
+        "pendeja" | "pendejo" => Some("dumbass"),
         _ => None,
     }
 }
@@ -4419,7 +4429,7 @@ fn rewrite_verbed_noun_jokes(text: &str) -> String {
 
 fn has_hard_nsfw_en(low: &str) -> bool {
     const HARD_WORDS: &[&str] = &[
-        "cock", "dick", "pussy", "clit", "clitoris", "tits", "titties", "boobs", "nipple", "nipples",
+        "cock", "cocks", "dick", "dicks", "dicking", "pussy", "pussies", "clit", "clitoris", "tits", "titties", "boobs", "nipple", "nipples",
         "orgasm", "cum", "cumming", "cums", "sperm", "semen", "condom", "blowjob", "handjob",
         "footjob", "titjob", "boobjob", "rimjob", "deepthroat", "dildo", "vibrator", "anal",
         "vagina", "penis", "erection", "boner", "horny", "honry", "horni", "masturbate",
@@ -4499,8 +4509,8 @@ fn count_soft_nsfw_en(low: &str) -> usize {
         "on your knees", "spread your legs", "fill me up", "fill me", "put it in", "take it all",
         "so big", "won't fit", "don't stop", "i'm close", "almost there", "feels so good",
         "feel so good", "right there", "touch me", "inside me", "between my legs",
-        "rubbing it", "hah...", "hah..", "ahh...", "ahh!", "ohh...", "mmph", "ngh", "hngh",
-        "so huge", "mhm...",
+        "rubbing it", "hah...", "hah..", "ahh...", "ahh!", "aah...", "aah!", "ah...", "ohh...",
+        "mm...", "mmm...", "mmph", "ngh", "hngh", "so huge", "mhm...",
     ];
     for &p in SOFT_PHRASES {
         if low.contains(p) {
@@ -4545,7 +4555,7 @@ fn ctx_has_hard_nsfw(emo: &str, ctx: &str) -> bool {
     const CTX_NSFW: &[&str] = &[
         "sex", "hentai", "lewd", "nsfw", "blowjob", "handjob", "titjob", "anal",
         "creampie", "ahegao", "orgasm", "cum", "nude", "naked", "hscene", "h_scene",
-        "cg_sex", "fuck", "horny",
+        "cg_sex", "fuck", "horny", "dildo", "doggy", "pussy", "cock", "dick",
     ];
     CTX_NSFW.iter().any(|t| combined.contains(t))
 }
@@ -4564,18 +4574,23 @@ fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
     let mut heat: u8 = 0;
     for it in items {
         let low = it.t.to_ascii_lowercase();
-        if has_hard_nsfw_en(&low) || ctx_has_hard_nsfw(&it.e, &it.c) {
+        if has_hard_nsfw_en(&low) {
             heat = 6;
             out.push(true);
             continue;
         }
-        if has_sfw_anchor_en(&low) || (ctx_has_sfw_reset(&it.c) && count_soft_nsfw_en(&low) == 0) {
+        if has_sfw_anchor_en(&low) || (ctx_has_sfw_reset(&it.c) && count_soft_nsfw_en(&low) == 0 && !ctx_has_hard_nsfw(&it.e, &it.c)) {
             if is_strong_sfw_reset_en(&low) || ctx_has_sfw_reset(&it.c) {
                 heat = 0;
             } else {
                 heat = heat.saturating_sub(2);
             }
             out.push(false);
+            continue;
+        }
+        if ctx_has_hard_nsfw(&it.e, &it.c) {
+            heat = 6;
+            out.push(true);
             continue;
         }
         let soft = count_soft_nsfw_en(&low);
