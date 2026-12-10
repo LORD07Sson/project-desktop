@@ -40,6 +40,7 @@ zip = { version = "8", default-features = false, features = ["deflate"] }
 flate2 = "1"
 sha1 = "0.10"
 filetime = "0.2"
+repak = { git = "https://github.com/trumank/repak", rev = "355b5f62f51959c7cc6dd5a51708646ef483065d", default-features = false, features = ["compression"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

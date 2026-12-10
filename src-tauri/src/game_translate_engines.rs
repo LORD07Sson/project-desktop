@@ -1,11 +1,9 @@
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use flate2::read::ZlibDecoder;
 use serde::{Deserialize, Serialize};
-use sha1::{Digest, Sha1};
 use tauri::{AppHandle, Manager};
 
 const UNITY_MARKER: &str = ".pd_unity_tl";
@@ -17,7 +15,6 @@ const LOCRES_MAGIC: [u8; 16] = [
     0x0E, 0x14, 0x74, 0x75, 0x67, 0x4A, 0x03, 0xFC,
     0x4A, 0x15, 0x90, 0x9D, 0xC3, 0x37, 0x7F, 0x1B,
 ];
-const PAK_MAGIC: u32 = 0x5A6F12E1;
 
 #[derive(Clone, Debug)]
 pub enum GameEngine {
@@ -674,12 +671,6 @@ fn read_i64<R: Read>(r: &mut R) -> Result<i64, String> {
     Ok(i64::from_le_bytes(b))
 }
 
-fn read_u64<R: Read>(r: &mut R) -> Result<u64, String> {
-    let mut b = [0u8; 8];
-    r.read_exact(&mut b).map_err(|e| e.to_string())?;
-    Ok(u64::from_le_bytes(b))
-}
-
 fn read_fstring<R: Read>(r: &mut R) -> Result<String, String> {
     let len = read_i32(r)?;
     if len == 0 {
@@ -739,13 +730,14 @@ fn write_fstring<W: Write>(w: &mut W, s: &str) -> Result<(), String> {
 pub struct LocresFile {
     pub rel_path: String,
     pub mount_point: String,
+    pub pak_version: repak::Version,
     pub version: u8,
     pub prefix: Vec<u8>,
     pub strings: Vec<(String, i32)>,
 }
 
 impl LocresFile {
-    pub fn parse(rel_path: String, mount_point: String, raw: &[u8]) -> Result<Self, String> {
+    pub fn parse(rel_path: String, mount_point: String, pak_version: repak::Version, raw: &[u8]) -> Result<Self, String> {
         if raw.len() < 25 || raw[0..16] != LOCRES_MAGIC {
             return Err("Неподдерживаемый формат .locres".into());
         }
@@ -771,6 +763,7 @@ impl LocresFile {
         Ok(Self {
             rel_path,
             mount_point,
+            pak_version,
             version,
             prefix,
             strings,
@@ -806,7 +799,7 @@ fn collect_loose_locres(dir: &Path, base: &Path, game_name: &str, out: &mut Vec<
             if let Ok(raw) = fs::read(&p) {
                 if let Ok(rel) = p.strip_prefix(base) {
                     let rel_s = format!("{}/{}", game_name, rel.to_string_lossy().replace('\\', "/"));
-                    if let Ok(lf) = LocresFile::parse(rel_s, "../../../".into(), &raw) {
+                    if let Ok(lf) = LocresFile::parse(rel_s, "../../../".into(), repak::Version::V3, &raw) {
                         out.push(lf);
                     }
                 }
@@ -816,63 +809,23 @@ fn collect_loose_locres(dir: &Path, base: &Path, game_name: &str, out: &mut Vec<
 }
 
 fn read_pak_locres(pak_path: &Path, out: &mut Vec<LocresFile>) -> Result<(), String> {
-    let mut f = fs::File::open(pak_path).map_err(|e| e.to_string())?;
+    let f = fs::File::open(pak_path).map_err(|e| e.to_string())?;
     let file_len = f.metadata().map_err(|e| e.to_string())?.len();
     if file_len < 64 {
         return Ok(());
     }
-    let tail_len = file_len.min(256) as usize;
-    f.seek(SeekFrom::End(-(tail_len as i64))).map_err(|e| e.to_string())?;
-    let mut tail = vec![0u8; tail_len];
-    f.read_exact(&mut tail).map_err(|e| e.to_string())?;
-
-    let magic_bytes = PAK_MAGIC.to_le_bytes();
-    let Some(magic_pos) = tail.windows(4).rposition(|w| w == magic_bytes) else {
-        return Ok(());
-    };
-    if magic_pos + 24 > tail.len() {
-        return Ok(());
-    }
-    let version = u32::from_le_bytes(tail[magic_pos + 4..magic_pos + 8].try_into().unwrap());
-    let index_offset = u64::from_le_bytes(tail[magic_pos + 8..magic_pos + 16].try_into().unwrap());
-    let index_size = u64::from_le_bytes(tail[magic_pos + 16..magic_pos + 24].try_into().unwrap());
-    if version >= 4 && magic_pos >= 1 && tail[magic_pos - 1] != 0 {
-        return Err("Архив .pak зашифрован (требуется AES-ключ)".into());
-    }
-    if !(3..=9).contains(&version) || index_offset >= file_len || index_size == 0 || index_size > 128 * 1024 * 1024 {
-        return Ok(());
-    }
-
-    f.seek(SeekFrom::Start(index_offset)).map_err(|e| e.to_string())?;
-    let mut idx_buf = vec![0u8; index_size as usize];
-    f.read_exact(&mut idx_buf).map_err(|e| e.to_string())?;
-    let mut cur = Cursor::new(&idx_buf);
-    let mount_point = read_fstring(&mut cur)?;
-    let entry_count = read_u32(&mut cur)?;
-    if entry_count > 500_000 {
-        return Ok(());
-    }
-
-    for _ in 0..entry_count {
-        let filename = read_fstring(&mut cur)?;
-        let offset = read_u64(&mut cur)?;
-        let size = read_u64(&mut cur)?;
-        let uncomp_size = read_u64(&mut cur)?;
-        let comp_method = read_u32(&mut cur)?;
-        let mut sha = [0u8; 20];
-        cur.read_exact(&mut sha).map_err(|e| e.to_string())?;
-        let mut blocks: Vec<(u64, u64)> = Vec::new();
-        if comp_method != 0 {
-            let bcnt = read_u32(&mut cur)?;
-            for _ in 0..bcnt {
-                let s = read_u64(&mut cur)?;
-                let e = read_u64(&mut cur)?;
-                blocks.push((s, e));
-            }
+    let mut reader = BufReader::new(f);
+    let pak = match repak::PakBuilder::new().reader(&mut reader) {
+        Ok(p) => p,
+        Err(repak::Error::Encrypted | repak::Error::Encryption | repak::Error::UnsupportedOrEncrypted(_)) => {
+            return Err("Архив .pak зашифрован (требуется AES-ключ)".into());
         }
-        let flags = read_u8(&mut cur)?;
-        let _block_size = read_u32(&mut cur)?;
-
+        Err(_) => return Ok(()),
+    };
+    let mount_point = pak.mount_point().to_string();
+    let pak_version = pak.version();
+    let mut last_err: Option<String> = None;
+    for filename in pak.files() {
         let low = filename.to_lowercase().replace('\\', "/");
         if !low.ends_with(".locres") {
             continue;
@@ -880,43 +833,26 @@ fn read_pak_locres(pak_path: &Path, out: &mut Vec<LocresFile>) -> Result<(), Str
         if !(low.contains("/en/") || low.contains("/en-us/") || low.contains("/en_us/") || low.contains("/en-gb/")) {
             continue;
         }
-        if flags & 1 != 0 {
-            return Err("Файл .locres внутри .pak зашифрован".into());
-        }
-
-        let hdr_size: u64 = 8 + 8 + 8 + 4 + 20
-            + if comp_method != 0 { 4 + (blocks.len() as u64) * 16 } else { 0 }
-            + 1
-            + 4;
-        let data = if comp_method == 0 {
-            f.seek(SeekFrom::Start(offset + hdr_size)).map_err(|e| e.to_string())?;
-            let mut buf = vec![0u8; size as usize];
-            f.read_exact(&mut buf).map_err(|e| e.to_string())?;
-            buf
-        } else if comp_method == 1 {
-            let mut out_bytes = Vec::with_capacity(uncomp_size as usize);
-            for (bs, be) in &blocks {
-                let start = if version >= 7 { offset + bs } else { *bs };
-                let Some(raw_len) = be.checked_sub(*bs) else {
-                    return Err("Повреждённый сжатый блок в .pak".into());
-                };
-                if raw_len > 64 * 1024 * 1024 {
-                    return Err("Слишком большой сжатый блок в .pak".into());
+        match pak.get(&filename, &mut reader) {
+            Ok(data) => {
+                if let Ok(lf) = LocresFile::parse(filename.replace('\\', "/"), mount_point.clone(), pak_version, &data) {
+                    out.push(lf);
                 }
-                let clen = raw_len as usize;
-                f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
-                let mut cbuf = vec![0u8; clen];
-                f.read_exact(&mut cbuf).map_err(|e| e.to_string())?;
-                let mut dec = ZlibDecoder::new(&cbuf[..]);
-                dec.read_to_end(&mut out_bytes).map_err(|e| e.to_string())?;
             }
-            out_bytes
-        } else {
-            continue;
-        };
-
-        if let Ok(lf) = LocresFile::parse(filename.replace('\\', "/"), mount_point.clone(), &data) {
-            out.push(lf);
+            Err(repak::Error::Encrypted | repak::Error::Encryption) => {
+                last_err = Some("Файл .locres внутри .pak зашифрован".into());
+            }
+            Err(repak::Error::Oodle) => {
+                last_err = Some("Архив .pak сжат Oodle (пока не поддерживается)".into());
+            }
+            Err(e) => {
+                last_err = Some(e.to_string());
+            }
+        }
+    }
+    if out.is_empty() {
+        if let Some(err) = last_err {
+            return Err(err);
         }
     }
     Ok(())
@@ -965,57 +901,27 @@ pub fn write_unreal_patch_pak(
 ) -> Result<(), String> {
     let pak_path = paks_dir.join(UNREAL_PAK_NAME);
     let tmp_path = paks_dir.join("zzz_pd_translate_P.pak.tmp");
-    let mut f = fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
+    let f = fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
 
     let mount_point = locres_files
         .first()
-        .map(|l| l.mount_point.as_str())
-        .unwrap_or("../../../");
+        .map(|l| l.mount_point.clone())
+        .unwrap_or_else(|| "../../../".into());
+    let pak_version = locres_files
+        .first()
+        .map(|l| l.pak_version)
+        .unwrap_or(repak::Version::V3);
 
-    let mut records: Vec<(String, u64, u64, [u8; 20])> = Vec::with_capacity(locres_files.len());
+    let mut writer = repak::PakBuilder::new().writer(BufWriter::new(f), pak_version, mount_point, None);
     for lf in locres_files {
         let payload = lf.serialize(translated)?;
-        let offset = f.stream_position().map_err(|e| e.to_string())?;
-        let size = payload.len() as u64;
-        let hash: [u8; 20] = Sha1::digest(&payload).into();
-
-        f.write_all(&0u64.to_le_bytes()).map_err(|e| e.to_string())?;
-        f.write_all(&size.to_le_bytes()).map_err(|e| e.to_string())?;
-        f.write_all(&size.to_le_bytes()).map_err(|e| e.to_string())?;
-        f.write_all(&0u32.to_le_bytes()).map_err(|e| e.to_string())?;
-        f.write_all(&hash).map_err(|e| e.to_string())?;
-        f.write_all(&[0u8]).map_err(|e| e.to_string())?;
-        f.write_all(&0u32.to_le_bytes()).map_err(|e| e.to_string())?;
-        f.write_all(&payload).map_err(|e| e.to_string())?;
-
-        records.push((lf.rel_path.clone(), offset, size, hash));
+        writer
+            .write_file(&lf.rel_path, false, &payload)
+            .map_err(|e| e.to_string())?;
     }
-
-    let index_offset = f.stream_position().map_err(|e| e.to_string())?;
-    let mut index_buf = Vec::new();
-    write_fstring(&mut index_buf, mount_point)?;
-    index_buf.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    for (rel, offset, size, hash) in &records {
-        write_fstring(&mut index_buf, rel)?;
-        index_buf.extend_from_slice(&offset.to_le_bytes());
-        index_buf.extend_from_slice(&size.to_le_bytes());
-        index_buf.extend_from_slice(&size.to_le_bytes());
-        index_buf.extend_from_slice(&0u32.to_le_bytes());
-        index_buf.extend_from_slice(hash);
-        index_buf.push(0u8);
-        index_buf.extend_from_slice(&0u32.to_le_bytes());
-    }
-    let index_size = index_buf.len() as u64;
-    let index_hash: [u8; 20] = Sha1::digest(&index_buf).into();
-    f.write_all(&index_buf).map_err(|e| e.to_string())?;
-
-    f.write_all(&PAK_MAGIC.to_le_bytes()).map_err(|e| e.to_string())?;
-    f.write_all(&3u32.to_le_bytes()).map_err(|e| e.to_string())?;
-    f.write_all(&index_offset.to_le_bytes()).map_err(|e| e.to_string())?;
-    f.write_all(&index_size.to_le_bytes()).map_err(|e| e.to_string())?;
-    f.write_all(&index_hash).map_err(|e| e.to_string())?;
-    f.flush().map_err(|e| e.to_string())?;
-    drop(f);
+    let mut bw = writer.write_index().map_err(|e| e.to_string())?;
+    bw.flush().map_err(|e| e.to_string())?;
+    drop(bw);
 
     let _ = fs::remove_file(&pak_path);
     let _ = fs::remove_file(paks_dir.join(UNREAL_PAK_OFF));
