@@ -426,21 +426,15 @@ init -1999 python:
                             has_caption = True
                             break
                     if not has_caption and script:
-                        pidx = len(script) - 1
-                        while pidx >= 0:
-                            prev_s = script[pidx]
-                            if (
-                                prev_s["f"] != fn
-                                or prev_s["s"] != walk_state["label"]
-                                or prev_s["b"] != cur_b
-                            ):
-                                break
-                            if prev_s.get("x"):
-                                pidx -= 1
-                                continue
-                            if prev_s["m"] == 0 and prev_s["k"] in (u"say", u"narr"):
-                                prev_s["m"] = my_m
-                            break
+                        prev_s = script[-1]
+                        if (
+                            prev_s["f"] == fn
+                            and prev_s["s"] == walk_state["label"]
+                            and prev_s["b"] == cur_b
+                            and prev_s["m"] == 0
+                            and prev_s["k"] in (u"say", u"narr")
+                        ):
+                            prev_s["m"] = my_m
                     choice_n = 0
                     base_sprites = dict(walk_state["sprites"])
                     menu_id_str = fmt_node_id(getattr(stmt, "name", None))
@@ -528,32 +522,7 @@ init -1999 python:
                         walk_block(blk, fn, cur_b, parent_b)
 
         for fn in sorted(by_file.keys()):
-            root_list = by_file[fn]
-            menu_lines = {}
-            for _, s_obj in root_list:
-                if isinstance(s_obj, ast.Menu):
-                    menu_lines[id(s_obj)] = int(getattr(s_obj, "linenumber", 0) or 0)
-            adj_menu_ln = {}
-            for rpos in range(len(root_list) - 1):
-                s_cur = root_list[rpos][1]
-                s_nxt = root_list[rpos + 1][1]
-                if isinstance(s_cur, ast.Say) and isinstance(s_nxt, ast.Menu):
-                    mln = int(getattr(s_nxt, "linenumber", 0) or 0)
-                    if mln < int(getattr(s_cur, "linenumber", 0) or 0):
-                        adj_menu_ln[id(s_cur)] = mln
-
-            def _root_key(pair):
-                ridx, s_obj = pair
-                ln = int(getattr(s_obj, "linenumber", 0) or 0)
-                if isinstance(s_obj, ast.Say):
-                    nxt = getattr(s_obj, "next", None)
-                    if nxt is not None and id(nxt) in menu_lines and menu_lines[id(nxt)] < ln:
-                        return (menu_lines[id(nxt)], -1, ridx)
-                    if id(s_obj) in adj_menu_ln:
-                        return (adj_menu_ln[id(s_obj)], -1, ridx)
-                return (ln, 0, ridx)
-
-            roots = [x[1] for x in sorted(root_list, key=_root_key)]
+            roots = [x[1] for x in by_file[fn]]
             walk_block(roots, fn, 0, 0)
 
         for nm in char_names.values():
