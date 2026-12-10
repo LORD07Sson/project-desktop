@@ -121,6 +121,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
           </div>
           <div class="lt-tl-cfg-row">
             <button class="lt-btn lt-btn-sm" id="lt-tl-cfg-save">Сохранить настройки</button>
+            <button class="lt-btn lt-btn-sm lt-btn-ghost lt-btn-dangertext" id="lt-tl-tm-clear" title="Удалить глобальную память переводов для всех игр">Очистить общий кэш</button>
           </div>
         </div>` : ""}
         ${glOpen ? (() => {
@@ -191,7 +192,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
       } catch (err) { toast(errMsg(err), "error"); }
     }));
     box.querySelector("#lt-tl-clear")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
-      if (!await confirmAction("Удалить файлы перевода из этой игры? Общая память переводов сохранится.")) return;
+      if (!await confirmAction("Удалить файлы перевода этой игры и её строки из общего кэша?")) return;
       try {
         await invoke("lt_renpy_tl_clear", { appId });
         tl = await invoke("lt_renpy_tl_state", { appId });
@@ -305,6 +306,13 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         cfgOpen = false;
         toast("Настройки перевода сохранены", "ok");
         drawTl();
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    box.querySelector("#lt-tl-tm-clear")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      if (!await confirmAction("Очистить всю глобальную память переводов? Следующие переводы игр пойдут с нуля.")) return;
+      try {
+        const cnt = await invoke("lt_renpy_tl_clear_tm");
+        toast(cnt ? `Глобальный кэш очищен (${cnt.toLocaleString("ru-RU")} строк)` : "Глобальный кэш уже пуст", "ok");
       } catch (err) { toast(errMsg(err), "error"); }
     }));
   };

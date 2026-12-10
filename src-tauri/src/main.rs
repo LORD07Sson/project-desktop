@@ -2060,6 +2060,7 @@ fn main() {
             renpy_translate::lt_renpy_tl_start,
             renpy_translate::lt_renpy_tl_cancel,
             renpy_translate::lt_renpy_tl_clear,
+            renpy_translate::lt_renpy_tl_clear_tm,
             renpy_translate::lt_renpy_tl_config_get,
             renpy_translate::lt_renpy_tl_config_set,
             renpy_translate::lt_renpy_tl_glossary_get,

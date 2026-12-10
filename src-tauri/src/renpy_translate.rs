@@ -3558,6 +3558,21 @@ fn merge_and_save_tm(path: &Path, updates: &HashMap<String, String>) {
     let _ = write_json_atomic(path, &disk);
 }
 
+fn purge_tm_keys(path: &Path, keys: &HashSet<String>) {
+    if keys.is_empty() || !path.is_file() {
+        return;
+    }
+    let Ok(_guard) = tm_io_lock().lock() else { return };
+    let mut disk = read_json_map(path);
+    let before = disk.len();
+    for k in keys {
+        disk.remove(k);
+    }
+    if disk.len() != before {
+        let _ = write_json_atomic(path, &disk);
+    }
+}
+
 fn overrides_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_overrides.json"))
 }
@@ -6904,7 +6919,8 @@ pub fn lt_renpy_tl_set(app: AppHandle, app_id: Option<u64>, path: Option<String>
 #[tauri::command]
 pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<(), String> {
     let (_root, eng) = resolve_engine(&app, app_id, path)?;
-    match eng {
+    let mut purge_keys: HashSet<String> = HashSet::new();
+    let res = match eng {
         crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
             let key = job_key(&dirs[0]);
             if let Ok(mut map) = jobs_map().lock() {
@@ -6913,6 +6929,12 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
                 }
             }
             for game in dirs {
+                for s in load_extracted_strings(&game) {
+                    purge_keys.insert(s);
+                }
+                for k in read_json_map(&game.join(RENPY_TL_RU)).into_keys() {
+                    purge_keys.insert(k);
+                }
                 if let Ok(rd) = std::fs::read_dir(&game) {
                     for e in rd.flatten() {
                         if e.file_name().to_string_lossy().starts_with(RENPY_TL_PREFIX) {
@@ -6930,6 +6952,9 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
                     tracker.cancel.store(true, Ordering::Relaxed);
                 }
             }
+            for (k, _) in crate::game_translate_engines::unity_read_translations(&root) {
+                purge_keys.insert(k);
+            }
             crate::game_translate_engines::unity_clear(&root)
         }
         crate::game_translate_engines::GameEngine::Unreal { root, paks_dir, .. } => {
@@ -6939,9 +6964,32 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
                     tracker.cancel.store(true, Ordering::Relaxed);
                 }
             }
+            for k in read_json_map(&crate::game_translate_engines::unreal_ru_path(&paks_dir)).into_keys() {
+                purge_keys.insert(k);
+            }
             crate::game_translate_engines::unreal_clear(&paks_dir)
         }
+    };
+    if let Some(tp) = tm_path(&app) {
+        purge_tm_keys(&tp, &purge_keys);
     }
+    res
+}
+
+#[tauri::command]
+pub fn lt_renpy_tl_clear_tm(app: AppHandle) -> Result<usize, String> {
+    let Some(tp) = tm_path(&app) else {
+        return Ok(0);
+    };
+    let Ok(_guard) = tm_io_lock().lock() else {
+        return Err("lock poisoned".into());
+    };
+    if !tp.is_file() {
+        return Ok(0);
+    }
+    let count = read_json_map(&tp).len();
+    std::fs::remove_file(&tp).map_err(|e| e.to_string())?;
+    Ok(count)
 }
 
 #[tauri::command]
