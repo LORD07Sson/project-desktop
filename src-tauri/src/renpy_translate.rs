@@ -646,6 +646,58 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "out of pocket" => "Перебор",
         "unhinged" if !punct_end.is_empty() => "Отбито",
         "bold of you to assume" => "Смелое предположение",
+        "don't waste my time" | "dont waste my time" => "Не трать моё время",
+        "spare me" => "Избавь меня от этого",
+        "save it" => "Оставь при себе",
+        "how pathetic" => "Как жалко",
+        "pathetic" if !punct_end.is_empty() => "Жалкое зрелище",
+        "not my problem" => "Не моя проблема",
+        "step aside" => "Отойди с дороги",
+        "move along" => "Проходи мимо",
+        "as you wish" => "Как пожелаешь",
+        "if you insist" => "Если настаиваешь",
+        "watch your tone" => "Следи за тоном",
+        "know your place" => "Знай своё место",
+        "don't test me" | "dont test me" => "Не испытывай моё терпение",
+        "none of your business" => "Не твоё дело",
+        "stay out of this" => "Не лезь в это",
+        "drop it" => "Закрыли тему",
+        "i'm here for you" | "im here for you" => "Я рядом",
+        "count on me" => "Можешь на меня рассчитывать",
+        "you got this" | "you've got this" => "Ты справишься",
+        "hang in there" => "Держись",
+        "cheer up" => "Не вешай нос",
+        "it'll be okay" | "it will be okay" | "everything will be okay" => "Всё будет хорошо",
+        "thank goodness" => "Слава богу",
+        "don't beat yourself up" | "dont beat yourself up" => "Не кори себя",
+        "i owe you one" => "Я перед тобой в долгу",
+        "anytime" if !punct_end.is_empty() => "В любое время",
+        "go to hell" => "Катись к чёрту",
+        "burn in hell" => "Гори в аду",
+        "rot in hell" => "Сгниёшь в аду",
+        "drop dead" => "Сдохни",
+        "how dare you" => "Да как ты смеешь",
+        "get your hands off me" => "Убери от меня руки",
+        "hands off" => "Руки прочь",
+        "back off" => "Отвали",
+        "get lost" => "Проваливай",
+        "shut your mouth" | "shut your trap" => "Закрой рот",
+        "don't mess with me" | "dont mess with me" => "Не связывайся со мной",
+        "you'll pay for this" | "youll pay for this" => "Ты за это поплатишься",
+        "i've had enough" | "ive had enough" => "С меня хватит",
+        "that's the last straw" | "thats the last straw" => "Это последняя капля",
+        "what is wrong with you" | "what's wrong with you" | "whats wrong with you" => "Да что с тобой не так",
+        "what the hell is wrong with you" => "Какого чёрта с тобой не так",
+        "are you out of your mind" => "Ты в своём уме",
+        "you piece of shit" if colloquial => "Кусок дерьма",
+        "you son of a bitch" if colloquial => "Сукин ты сын",
+        "you bastard" if colloquial => "Вот же ублюдок",
+        "i'm losing it" | "im losing it" => "У меня уже крыша едет",
+        "hehehe" => "Хе-хе-хе",
+        "ehehe" => "Э-хе-хе",
+        "mwahaha" => "Муа-ха-ха",
+        "bahaha" => "Бугага",
+        "teehee" => "Хи-хи",
         _ => return None,
     };
     let cased = match_case(core, ru);
@@ -2142,6 +2194,16 @@ enum SpeakerTone {
     Playful,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineMood {
+    Neutral,
+    Cold,
+    Warm,
+    Angry,
+    Unhinged,
+    Playful,
+}
+
 fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let n = chars.len();
@@ -2554,6 +2616,111 @@ fn apply_playful_tone_ru(orig: &str, text: &str) -> String {
     }
     if orig.contains("!!!") || emphatic_q || contains_en_word(&low, "wtf") || contains_en_word(&low, "lmao") {
         s = s.replace("Я не могу в это поверить", "Я вообще в шоке");
+    }
+    s
+}
+
+fn detect_line_mood(orig: &str) -> LineMood {
+    let low = orig.to_ascii_lowercase();
+    const UNHINGED_MARKERS: &[&str] = &[
+        "hehehe", "mwahaha", "bahaha", "ehehe", "batshit", "apeshit", "fucked in the head",
+        "screw loose", "watch it burn", "watch the world burn", "i'm losing it", "lost my mind",
+        "out of my mind", "i'm gonna snap", "about to snap", "psycho", "maniac", "lunatic",
+        "unhinged", "feral",
+    ];
+    if UNHINGED_MARKERS.iter().any(|w| low.contains(w)) {
+        return LineMood::Unhinged;
+    }
+    const ANGRY_MARKERS: &[&str] = &[
+        "go to hell", "burn in hell", "rot in hell", "drop dead", "i'll kill you", "how dare you",
+        "get your hands off", "hands off", "shut your mouth", "shut your trap", "you'll pay for this",
+        "don't mess with me", "i've had enough", "last straw", "out of your mind",
+        "what the hell is wrong with you", "piece of shit", "son of a bitch", "bastard",
+        "fuck off", "fuck you", "shut the fuck up", "get the fuck out", "piss off",
+    ];
+    if ANGRY_MARKERS.iter().any(|w| low.contains(w)) {
+        return LineMood::Angry;
+    }
+    let alpha_cnt = orig.chars().filter(|c| c.is_ascii_alphabetic()).count();
+    let upper_cnt = orig.chars().filter(|c| c.is_ascii_uppercase()).count();
+    if alpha_cnt >= 8 && upper_cnt * 10 >= alpha_cnt * 8 && orig.contains('!') {
+        return LineMood::Angry;
+    }
+    const COLD_MARKERS: &[&str] = &[
+        "irrelevant", "don't waste my time", "doesn't concern", "not my problem",
+        "as you wish", "if you insist", "move along", "step aside", "spare me",
+        "how pathetic", "watch your tone", "know your place", "you bore me",
+        "don't test me", "none of your business", "stay out of this", "dismissed",
+    ];
+    if COLD_MARKERS.iter().any(|w| low.contains(w)) {
+        return LineMood::Cold;
+    }
+    const WARM_MARKERS: &[&str] = &[
+        "i'm here for you", "count on me", "you got this", "you've got this",
+        "hang in there", "cheer up", "it'll be okay", "everything will be okay",
+        "thank goodness", "so proud of you", "don't beat yourself up", "means a lot to me",
+        "glad you're okay", "take care of yourself", "sweetheart", "darling",
+    ];
+    if WARM_MARKERS.iter().any(|w| low.contains(w)) {
+        return LineMood::Warm;
+    }
+    if detect_line_playful_signal(orig) {
+        return LineMood::Playful;
+    }
+    LineMood::Neutral
+}
+
+fn apply_angry_unhinged_ru(orig: &str, text: &str, colloquial: bool) -> String {
+    let mut s = text.to_string();
+    let low = orig.to_ascii_lowercase();
+    for &(from, to) in &[
+        ("Убирайся отсюда", "Вали отсюда"),
+        ("убирайся отсюда", "вали отсюда"),
+        ("Что с тобой не так", "Да что с тобой не так"),
+        ("Не смей", "Даже не смей"),
+        ("Вы сошли с ума", "Ты совсем с ума сошёл"),
+        ("вы сошли с ума", "ты совсем с ума сошёл"),
+        ("Ты сошёл с ума", "Ты вообще с катушек слетел"),
+    ] {
+        if s.contains(from) {
+            s = s.replace(from, to);
+        }
+    }
+    if colloquial && (low.contains("batshit") || low.contains("apeshit") || low.contains("fucked in the head")) {
+        s = s.replace("совсем сумасшедший", "на всю голову ебанутый");
+        s = s.replace("полностью сумасшедший", "на всю голову ебанутый");
+    }
+    s
+}
+
+fn apply_situational_tone_ru(orig: &str, text: &str, speaker_tone: SpeakerTone, colloquial: bool) -> String {
+    if !colloquial {
+        return text.to_string();
+    }
+    let mood = detect_line_mood(orig);
+    let mut s = text.to_string();
+    match mood {
+        LineMood::Cold | LineMood::Warm => {
+            if speaker_tone != SpeakerTone::Formal {
+                s = fix_dialogue_ty(orig, &s);
+            }
+        }
+        LineMood::Angry | LineMood::Unhinged => {
+            s = fix_dialogue_ty(orig, &s);
+            s = apply_angry_unhinged_ru(orig, &s, colloquial);
+        }
+        LineMood::Playful => {
+            s = fix_dialogue_ty(orig, &s);
+            s = apply_playful_tone_ru(orig, &s);
+        }
+        LineMood::Neutral => {
+            if speaker_tone != SpeakerTone::Formal {
+                s = fix_dialogue_ty(orig, &s);
+            }
+            if speaker_tone == SpeakerTone::Playful {
+                s = apply_playful_tone_ru(orig, &s);
+            }
+        }
     }
     s
 }
@@ -4335,6 +4502,32 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("tell me about it", "I know that all too well"),
         ("cry about it", "go cry about it"),
         ("who asked", "nobody asked"),
+        ("don't waste my time", "stop wasting my time"),
+        ("none of your business", "not your business at all"),
+        ("stay out of this", "keep out of this"),
+        ("watch your tone", "mind your tone"),
+        ("know your place", "remember your place"),
+        ("don't test me", "don't test my patience"),
+        ("don't beat yourself up", "don't blame yourself so hard"),
+        ("means a lot to me", "matters deeply to me"),
+        ("i owe you one", "I'm in your debt"),
+        ("you've got this", "you can handle this"),
+        ("you got this", "you can handle this"),
+        ("hang in there", "stay strong"),
+        ("what the hell is wrong with you", "what on earth is wrong with you"),
+        ("are you out of your mind", "have you completely lost your mind"),
+        ("that's the last straw", "that's the final limit"),
+        ("i've had enough", "I've had more than enough"),
+        ("don't mess with me", "don't pick a fight with me"),
+        ("you'll pay for this", "you will regret this dearly"),
+        ("batshit crazy", "completely unhinged and insane"),
+        ("went apeshit", "went completely berserk"),
+        ("go apeshit", "go completely berserk"),
+        ("fucked in the head", "completely messed up in the head"),
+        ("have a screw loose", "be crazy in the head"),
+        ("got a screw loose", "is crazy in the head"),
+        ("i'm gonna snap", "I'm about to snap"),
+        ("about to snap", "on the verge of snapping"),
     ];
     for &(from, to) in IDIOM_REWRITES {
         s = replace_en_phrase(&s, from, to);
@@ -4439,6 +4632,16 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("main character syndrome", "синдром главного героя"),
         ("touch grass", "выйди траву потрогай"),
         ("cope and seethe", "терпи и гори"),
+        ("hehehe", "хе-хе-хе"),
+        ("ehehe", "э-хе-хе"),
+        ("mwahaha", "муа-ха-ха"),
+        ("bahaha", "бугага"),
+        ("teehee", "хи-хи"),
+        ("spare me", "избавь меня от этого"),
+        ("go to hell", "катись к чёрту"),
+        ("burn in hell", "гори в аду"),
+        ("rot in hell", "сгниёшь в аду"),
+        ("how dare you", "да как ты смеешь"),
     ];
     for &(from, ru) in GENERAL_SHIELDS {
         s = shield_en_phrase(&s, tokens, from, ru);
@@ -5959,12 +6162,7 @@ pub async fn lt_renpy_tl_start(
                             return ui.to_string();
                         }
                         let mut p = postprocess_ru(src, dst, cfg.colloquial);
-                        if cfg.colloquial {
-                            p = fix_dialogue_ty(src, &p);
-                            if detect_line_playful_signal(src) {
-                                p = apply_playful_tone_ru(src, &p);
-                            }
-                        }
+                        p = apply_situational_tone_ru(src, &p, SpeakerTone::Neutral, cfg.colloquial);
                         p
                     },
                 )
@@ -6085,12 +6283,7 @@ pub async fn lt_renpy_tl_start(
                             cached_count += 1;
                         } else if let Some(hit) = tm_guard.get(s) {
                             let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
-                            if cfg.colloquial {
-                                fixed = fix_dialogue_ty(s, &fixed);
-                                if detect_line_playful_signal(s) {
-                                    fixed = apply_playful_tone_ru(s, &fixed);
-                                }
-                            }
+                            fixed = apply_situational_tone_ru(s, &fixed, SpeakerTone::Neutral, cfg.colloquial);
                             ru_map.insert(s.clone(), fixed);
                             cached_count += 1;
                         } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -6162,13 +6355,7 @@ pub async fn lt_renpy_tl_start(
                                             }
                                         }
                                         let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
-                                        let mut polished = tm_val.clone();
-                                        if cfg_c.colloquial {
-                                            polished = fix_dialogue_ty(&it.orig, &polished);
-                                            if it.tone == SpeakerTone::Playful {
-                                                polished = apply_playful_tone_ru(&it.orig, &polished);
-                                            }
-                                        }
+                                        let polished = apply_situational_tone_ru(&it.orig, &tm_val, it.tone, cfg_c.colloquial);
                                         finals.push((it.orig, tm_val, polished));
                                     }
                                     {
@@ -6370,13 +6557,8 @@ pub async fn lt_renpy_tl_start(
                         }
                         if item.k == "menu" {
                             fixed = fix_menu_choice(s, &fixed);
-                        } else if cfg.colloquial {
-                            if tone != SpeakerTone::Formal {
-                                fixed = fix_dialogue_ty(s, &fixed);
-                            }
-                            if tone == SpeakerTone::Playful || detect_line_playful_signal(s) {
-                                fixed = apply_playful_tone_ru(s, &fixed);
-                            }
+                        } else {
+                            fixed = apply_situational_tone_ru(s, &fixed, tone, cfg.colloquial);
                         }
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
@@ -6465,13 +6647,8 @@ pub async fn lt_renpy_tl_start(
                                 }
                                 let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
                                 let mut polished = tm_val.clone();
-                                if it.kind != "menu" && cfg_c.colloquial {
-                                    if it.tone != SpeakerTone::Formal {
-                                        polished = fix_dialogue_ty(&it.orig, &polished);
-                                    }
-                                    if it.tone == SpeakerTone::Playful || detect_line_playful_signal(&it.orig) {
-                                        polished = apply_playful_tone_ru(&it.orig, &polished);
-                                    }
+                                if it.kind != "menu" {
+                                    polished = apply_situational_tone_ru(&it.orig, &polished, it.tone, cfg_c.colloquial);
                                 }
                                 if it.gender == 'F' {
                                     polished = fix_female_first_person(&polished);
