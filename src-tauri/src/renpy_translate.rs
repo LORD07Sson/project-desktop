@@ -672,6 +672,24 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
         "valid" if !punct_end.is_empty() => "По делу",
         "classic" if !punct_end.is_empty() => "Классика",
         "delulu" => "Делюлу",
+        "cringe" | "so cringe" | "that's cringe" | "thats cringe" => "Кринж",
+        "big yikes" => "Лютая жесть",
+        "let him cook" => "Дай ему раздать",
+        "let her cook" => "Дай ей раздать",
+        "let me cook" => "Дай мне раздать",
+        "i'm cooked" | "im cooked" => "Мне хана",
+        "we're cooked" | "were cooked" => "Нам хана",
+        "you're cooked" | "youre cooked" => "Тебе хана",
+        "sus" if !punct_end.is_empty() => "Подозрительно",
+        "bussin" | "that's bussin" | "thats bussin" => "Имба",
+        "goated" if !punct_end.is_empty() => "Имба",
+        "slay" if !punct_end.is_empty() => "Красота",
+        "mid" if !punct_end.is_empty() => "Проходняк",
+        "real" if !punct_end.is_empty() => "Жиза",
+        "cap" if colloquial && !punct_end.is_empty() => "Пиздёж",
+        "cap" if !punct_end.is_empty() => "Враньё",
+        "bitch" if colloquial && !punct_end.is_empty() => "Блядина",
+        "fucking bitch" if colloquial => "Блядина",
         "out of pocket" => "Перебор",
         "unhinged" if !punct_end.is_empty() => "Отбито",
         "bold of you to assume" => "Смелое предположение",
@@ -794,6 +812,13 @@ fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<String> {
         ("заебал", "заебала"), ("заебался", "заебалась"),
         ("наебался", "наебалась"), ("приебался", "приебалась"),
         ("кончил", "кончила"), ("отсосал", "отсосала"),
+        ("кринжанул", "кринжанула"), ("заигнорил", "заигнорила"),
+        ("охуел", "охуела"), ("ахуел", "ахуела"), ("прихуел", "прихуела"),
+        ("разъебал", "разъебала"), ("угарнул", "угарнула"),
+        ("рофлил", "рофлила"), ("чиллил", "чиллила"), ("флексил", "флексила"),
+        ("симпил", "симпила"), ("заскамил", "заскамила"),
+        ("слился", "слилась"), ("сгорел", "сгорела"),
+        ("блядский", "блядская"),
         ("готов", "готова"), ("рад", "рада"), ("должен", "должна"),
         ("уверен", "уверена"), ("согласен", "согласна"), ("виноват", "виновата"),
         ("прав", "права"), ("свободен", "свободна"), ("занят", "занята"),
@@ -6072,6 +6097,28 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("main character syndrome", "синдром главного героя"),
         ("touch grass", "выйди траву потрогай"),
         ("cope and seethe", "терпи и гори"),
+        ("so cringe", "такой кринж"),
+        ("that's cringe", "это кринж"),
+        ("pure cringe", "чистый кринж"),
+        ("peak cringe", "пик кринжа"),
+        ("cringefest", "кринжатина"),
+        ("i cringed", "я кринжанул"),
+        ("big yikes", "лютая жесть"),
+        ("let him cook", "дай ему раздать"),
+        ("let her cook", "дай ей раздать"),
+        ("let me cook", "дай мне раздать"),
+        ("i'm cooked", "мне хана"),
+        ("we're cooked", "нам хана"),
+        ("you're cooked", "тебе хана"),
+        ("living rent free", "живёт в голове бесплатно"),
+        ("rent free", "бесплатно в голове"),
+        ("ate and left no crumbs", "разнесла в пух и прах"),
+        ("gives me the ick", "вызывает кринж"),
+        ("gave me the ick", "вызвал кринж"),
+        ("peak fiction", "пик сюжета"),
+        ("absolute cinema", "абсолютное кино"),
+        ("gg ez", "изи катка"),
+        ("broski", "бро"),
         ("hehehe", "хе-хе-хе"),
         ("ehehe", "э-хе-хе"),
         ("mwahaha", "муа-ха-ха"),
@@ -6085,6 +6132,19 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
     ];
     for &(from, ru) in GENERAL_SHIELDS {
         s = shield_en_phrase(&s, tokens, from, ru);
+    }
+    if colloquial {
+        const COLLOQ_SHIELDS: &[(&str, &str)] = &[
+            ("fucking bitch", "блядина"),
+            ("you bitch", "ты блядина"),
+            ("bitchass", "блядский"),
+            ("fuckboy", "блядун"),
+            ("shitshow", "полный пиздец"),
+            ("clusterfuck", "полный пиздец"),
+        ];
+        for &(from, ru) in COLLOQ_SHIELDS {
+            s = shield_en_phrase(&s, tokens, from, ru);
+        }
     }
 
     s = rewrite_tmesis_en(&s, colloquial);
