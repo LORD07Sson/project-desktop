@@ -765,11 +765,12 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
     Some(format!("{cased}{punct_end}"))
 }
 
-fn feminize_past_verb_ru(word: &str) -> Option<String> {
+fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<String> {
     let low = word.to_lowercase();
-    for &(m, f) in &[
+    const IRREG: &[(&str, &str)] = &[
         ("был", "была"), ("дал", "дала"), ("сел", "села"), ("жил", "жила"),
         ("пил", "пила"), ("пел", "пела"), ("ел", "ела"), ("лёг", "легла"), ("лег", "легла"),
+        ("прилёг", "прилегла"), ("прилег", "прилегла"),
         ("шёл", "шла"), ("шел", "шла"), ("нёс", "несла"), ("нес", "несла"),
         ("вёл", "вела"), ("вел", "вела"), ("мог", "могла"), ("смог", "смогла"), ("помог", "помогла"),
         ("пошёл", "пошла"), ("пошел", "пошла"),
@@ -786,17 +787,28 @@ fn feminize_past_verb_ru(word: &str) -> Option<String> {
         ("привык", "привыкла"), ("исчез", "исчезла"),
         ("замёрз", "замёрзла"), ("замерз", "замерзла"),
         ("умер", "умерла"), ("проклял", "прокляла"),
+        ("залез", "залезла"), ("вылез", "вылезла"), ("слез", "слезла"), ("влез", "влезла"),
+        ("ёбся", "еблась"), ("ебся", "еблась"),
+        ("трахнул", "трахнула"), ("отъебал", "отъебала"), ("отъебался", "отъебалась"),
+        ("выебал", "выебала"), ("выебался", "выебалась"),
+        ("заебал", "заебала"), ("заебался", "заебалась"),
+        ("наебался", "наебалась"), ("приебался", "приебалась"),
+        ("кончил", "кончила"), ("отсосал", "отсосала"),
         ("готов", "готова"), ("рад", "рада"), ("должен", "должна"),
         ("уверен", "уверена"), ("согласен", "согласна"), ("виноват", "виновата"),
         ("прав", "права"), ("свободен", "свободна"), ("занят", "занята"),
         ("счастлив", "счастлива"), ("голоден", "голодна"), ("болен", "больна"),
         ("жив", "жива"), ("зол", "зла"), ("сыт", "сыта"),
-    ] {
-        if low == m {
+    ];
+    for &(m, f) in IRREG {
+        if female && low == m {
             return Some(match_case(word, f));
         }
+        if !female && low == f {
+            return Some(match_case(word, m));
+        }
     }
-    const NOUN_STOP: &[&str] = &[
+    const NOUN_STOP_M: &[&str] = &[
         "стол", "стул", "пол", "зал", "бал", "вал", "мел", "цел", "мил", "пыл", "тыл",
         "гол", "кол", "мол", "вол", "дол", "гул", "мул", "аул", "узел", "ангел", "дятел",
         "орёл", "орел", "козёл", "козел", "осёл", "осел", "пепел", "факел", "сигнал",
@@ -806,35 +818,63 @@ fn feminize_past_verb_ru(word: &str) -> Option<String> {
         "штурвал", "интервал", "фестиваль", "ритуал", "портал", "квартал", "капитал",
         "потенциал", "персонал", "арсенал", "трибунал", "терминал", "филиал",
     ];
-    if NOUN_STOP.contains(&low.as_str()) {
-        return None;
-    }
+    const NOUN_STOP_F: &[&str] = &[
+        "школа", "сила", "пила", "скала", "стрела", "пчела", "игла", "метла", "смола",
+        "акула", "формула", "молекула", "капсула", "гранула", "дела", "тела", "вилла",
+        "горилла", "могила", "текила", "перила", "чернила", "правила", "крыла", "зола",
+        "пола", "кола", "юла", "тула", "дула", "начала", "мала", "цела", "мила",
+    ];
     let char_len = low.chars().count();
-    if char_len >= 5 && low.ends_with("лся") {
-        let stem = &low[..low.len() - "лся".len()];
-        return Some(match_case(word, &format!("{stem}лась")));
-    }
-    if char_len >= 4
-        && (low.ends_with("ал")
-            || low.ends_with("ял")
-            || low.ends_with("ил")
-            || low.ends_with("ел")
-            || low.ends_with("ол")
-            || low.ends_with("ул")
-            || low.ends_with("ыл"))
-    {
-        return Some(match_case(word, &format!("{low}а")));
+    if female {
+        if NOUN_STOP_M.contains(&low.as_str()) {
+            return None;
+        }
+        if char_len >= 5 && low.ends_with("лся") {
+            let stem = &low[..low.len() - "лся".len()];
+            return Some(match_case(word, &format!("{stem}лась")));
+        }
+        if char_len >= 4
+            && (low.ends_with("ал")
+                || low.ends_with("ял")
+                || low.ends_with("ил")
+                || low.ends_with("ел")
+                || low.ends_with("ол")
+                || low.ends_with("ул")
+                || low.ends_with("ыл"))
+        {
+            return Some(match_case(word, &format!("{low}а")));
+        }
+    } else {
+        if NOUN_STOP_F.contains(&low.as_str()) {
+            return None;
+        }
+        if char_len >= 6 && low.ends_with("лась") {
+            let stem = &low[..low.len() - "лась".len()];
+            return Some(match_case(word, &format!("{stem}лся")));
+        }
+        if char_len >= 5
+            && (low.ends_with("ала")
+                || low.ends_with("яла")
+                || low.ends_with("ила")
+                || low.ends_with("ела")
+                || low.ends_with("ола")
+                || low.ends_with("ула")
+                || low.ends_with("ыла"))
+        {
+            let stem = &low[..low.len() - "а".len()];
+            return Some(match_case(word, stem));
+        }
     }
     None
 }
 
-fn feminize_first_person_clauses(text: &str) -> String {
+fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String {
     const BRIDGE: &[&str] = &[
         "бы", "же", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так",
         "всё", "все", "никогда", "всегда", "только", "не", "ни", "себя", "тебя",
-        "тебе", "его", "её", "ее", "их", "ему", "ей", "им", "тут", "здесь", "там",
-        "почти", "чуть", "прямо", "реально", "правда", "точно", "лично", "сразу",
-        "давно", "опять", "снова", "сама",
+        "тебе", "меня", "мне", "его", "её", "ее", "их", "ему", "ей", "им", "тут",
+        "здесь", "там", "почти", "чуть", "прямо", "реально", "правда", "точно",
+        "лично", "сразу", "давно", "опять", "снова",
     ];
     let mut tokens: Vec<(String, bool)> = Vec::new();
     let mut cur = String::new();
@@ -858,7 +898,7 @@ fn feminize_first_person_clauses(text: &str) -> String {
     let n = tokens.len();
     let mut i = 0;
     while i < n {
-        if tokens[i].1 && (tokens[i].0 == "я" || tokens[i].0 == "Я") {
+        if tokens[i].1 && pronouns.contains(&tokens[i].0.as_str()) {
             let mut j = i + 1;
             let mut steps = 0usize;
             while j < n && steps < 5 {
@@ -870,19 +910,25 @@ fn feminize_first_person_clauses(text: &str) -> String {
                     continue;
                 }
                 let lw = tokens[j].0.to_lowercase();
-                if lw == "сам" {
+                if female && lw == "сам" {
                     tokens[j].0 = match_case(&tokens[j].0, "сама");
                     steps += 1;
                     j += 1;
                     continue;
                 }
-                if BRIDGE.contains(&lw.as_str()) {
+                if !female && lw == "сама" {
+                    tokens[j].0 = match_case(&tokens[j].0, "сам");
                     steps += 1;
                     j += 1;
                     continue;
                 }
-                if let Some(fem) = feminize_past_verb_ru(&tokens[j].0) {
-                    tokens[j].0 = fem;
+                if lw == "сам" || lw == "сама" || BRIDGE.contains(&lw.as_str()) {
+                    steps += 1;
+                    j += 1;
+                    continue;
+                }
+                if let Some(adj) = adjust_past_verb_gender_ru(&tokens[j].0, female) {
+                    tokens[j].0 = adj;
                 }
                 break;
             }
@@ -898,8 +944,8 @@ fn feminize_first_person_clauses(text: &str) -> String {
 
 fn apply_first_person_gender(text: &str, female: bool) -> String {
     let mut out = swap_gender_pairs(text, FIRST_PERSON_PAIRS.iter().copied(), female);
+    out = adjust_pronoun_clauses(&out, &["я", "Я"], female);
     if female {
-        out = feminize_first_person_clauses(&out);
         out = feminize_byla_instrumental(&out);
     }
     out
@@ -936,6 +982,7 @@ fn apply_second_person_gender(text: &str, female: bool) -> String {
         }
     }
     let mut out = swap_gender_pairs(text, owned.iter().map(|(a, b)| (a.as_str(), b.as_str())), female);
+    out = adjust_pronoun_clauses(&out, &["ты", "Ты"], female);
     if female {
         out = feminize_ty_takoy(&out);
         out = feminize_byla_instrumental(&out);
