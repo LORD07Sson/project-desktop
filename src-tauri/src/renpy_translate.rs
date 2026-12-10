@@ -765,8 +765,144 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
     Some(format!("{cased}{punct_end}"))
 }
 
+fn feminize_past_verb_ru(word: &str) -> Option<String> {
+    let low = word.to_lowercase();
+    for &(m, f) in &[
+        ("был", "была"), ("дал", "дала"), ("сел", "села"), ("жил", "жила"),
+        ("пил", "пила"), ("пел", "пела"), ("ел", "ела"), ("лёг", "легла"), ("лег", "легла"),
+        ("шёл", "шла"), ("шел", "шла"), ("нёс", "несла"), ("нес", "несла"),
+        ("вёл", "вела"), ("вел", "вела"), ("мог", "могла"), ("смог", "смогла"), ("помог", "помогла"),
+        ("пошёл", "пошла"), ("пошел", "пошла"),
+        ("пришёл", "пришла"), ("пришел", "пришла"),
+        ("ушёл", "ушла"), ("ушел", "ушла"),
+        ("нашёл", "нашла"), ("нашел", "нашла"),
+        ("прошёл", "прошла"), ("прошел", "прошла"),
+        ("зашёл", "зашла"), ("зашел", "зашла"),
+        ("дошёл", "дошла"), ("дошел", "дошла"),
+        ("вышел", "вышла"), ("вошёл", "вошла"), ("вошел", "вошла"),
+        ("принёс", "принесла"), ("принес", "принесла"),
+        ("унёс", "унесла"), ("унес", "унесла"),
+        ("спас", "спасла"), ("ошибся", "ошиблась"),
+        ("привык", "привыкла"), ("исчез", "исчезла"),
+        ("замёрз", "замёрзла"), ("замерз", "замерзла"),
+        ("умер", "умерла"), ("проклял", "прокляла"),
+        ("готов", "готова"), ("рад", "рада"), ("должен", "должна"),
+        ("уверен", "уверена"), ("согласен", "согласна"), ("виноват", "виновата"),
+        ("прав", "права"), ("свободен", "свободна"), ("занят", "занята"),
+        ("счастлив", "счастлива"), ("голоден", "голодна"), ("болен", "больна"),
+        ("жив", "жива"), ("зол", "зла"), ("сыт", "сыта"),
+    ] {
+        if low == m {
+            return Some(match_case(word, f));
+        }
+    }
+    const NOUN_STOP: &[&str] = &[
+        "стол", "стул", "пол", "зал", "бал", "вал", "мел", "цел", "мил", "пыл", "тыл",
+        "гол", "кол", "мол", "вол", "дол", "гул", "мул", "аул", "узел", "ангел", "дятел",
+        "орёл", "орел", "козёл", "козел", "осёл", "осел", "пепел", "факел", "сигнал",
+        "финал", "канал", "журнал", "скандал", "кристалл", "металл", "генерал", "адмирал",
+        "материал", "сериал", "идеал", "оригинал", "глагол", "символ", "протокол",
+        "футбол", "караул", "титул", "консул", "вокзал", "подвал", "провал", "привал",
+        "штурвал", "интервал", "фестиваль", "ритуал", "портал", "квартал", "капитал",
+        "потенциал", "персонал", "арсенал", "трибунал", "терминал", "филиал",
+    ];
+    if NOUN_STOP.contains(&low.as_str()) {
+        return None;
+    }
+    let char_len = low.chars().count();
+    if char_len >= 5 && low.ends_with("лся") {
+        let stem = &low[..low.len() - "лся".len()];
+        return Some(match_case(word, &format!("{stem}лась")));
+    }
+    if char_len >= 4
+        && (low.ends_with("ал")
+            || low.ends_with("ял")
+            || low.ends_with("ил")
+            || low.ends_with("ел")
+            || low.ends_with("ол")
+            || low.ends_with("ул")
+            || low.ends_with("ыл"))
+    {
+        return Some(match_case(word, &format!("{low}а")));
+    }
+    None
+}
+
+fn feminize_first_person_clauses(text: &str) -> String {
+    const BRIDGE: &[&str] = &[
+        "бы", "же", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так",
+        "всё", "все", "никогда", "всегда", "только", "не", "ни", "себя", "тебя",
+        "тебе", "его", "её", "ее", "их", "ему", "ей", "им", "тут", "здесь", "там",
+        "почти", "чуть", "прямо", "реально", "правда", "точно", "лично", "сразу",
+        "давно", "опять", "снова", "сама",
+    ];
+    let mut tokens: Vec<(String, bool)> = Vec::new();
+    let mut cur = String::new();
+    let mut cur_cyr = false;
+    for ch in text.chars() {
+        let is_c = is_cyrillic_char(ch);
+        if cur.is_empty() {
+            cur.push(ch);
+            cur_cyr = is_c;
+        } else if is_c == cur_cyr {
+            cur.push(ch);
+        } else {
+            tokens.push((std::mem::take(&mut cur), cur_cyr));
+            cur.push(ch);
+            cur_cyr = is_c;
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push((cur, cur_cyr));
+    }
+    let n = tokens.len();
+    let mut i = 0;
+    while i < n {
+        if tokens[i].1 && (tokens[i].0 == "я" || tokens[i].0 == "Я") {
+            let mut j = i + 1;
+            let mut steps = 0usize;
+            while j < n && steps < 5 {
+                if !tokens[j].1 {
+                    if tokens[j].0.chars().any(|c| matches!(c, ',' | '.' | '!' | '?' | ';' | ':' | '—' | '\n')) {
+                        break;
+                    }
+                    j += 1;
+                    continue;
+                }
+                let lw = tokens[j].0.to_lowercase();
+                if lw == "сам" {
+                    tokens[j].0 = match_case(&tokens[j].0, "сама");
+                    steps += 1;
+                    j += 1;
+                    continue;
+                }
+                if BRIDGE.contains(&lw.as_str()) {
+                    steps += 1;
+                    j += 1;
+                    continue;
+                }
+                if let Some(fem) = feminize_past_verb_ru(&tokens[j].0) {
+                    tokens[j].0 = fem;
+                }
+                break;
+            }
+        }
+        i += 1;
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    for (tok, _) in tokens {
+        out.push_str(&tok);
+    }
+    out
+}
+
 fn apply_first_person_gender(text: &str, female: bool) -> String {
-    swap_gender_pairs(text, FIRST_PERSON_PAIRS.iter().copied(), female)
+    let mut out = swap_gender_pairs(text, FIRST_PERSON_PAIRS.iter().copied(), female);
+    if female {
+        out = feminize_first_person_clauses(&out);
+        out = feminize_byla_instrumental(&out);
+    }
+    out
 }
 
 fn apply_second_person_gender(text: &str, female: bool) -> String {
