@@ -1057,6 +1057,7 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
         "всего", "всему", "всем", "ничего", "ничему", "ничем",
         "по", "настоящему", "впритык",
         "об", "о", "этом", "много", "мало", "хорошо", "плохо", "тайно", "несколько", "дней",
+        "также", "изначально", "какое", "предварительно", "одновременно", "особо", "и", "остро",
     ];
     let mut tokens: Vec<(String, bool)> = Vec::new();
     let mut cur = String::new();
@@ -1104,12 +1105,34 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                     j += 1;
                     continue;
                 }
-                if lw == "сам" || lw == "сама" || BRIDGE.contains(&lw.as_str()) {
+                let is_ru_adverb = lw.chars().count() >= 5
+                    && (lw.ends_with("но") || lw.ends_with("ски") || lw.ends_with("ьно"))
+                    && !matches!(
+                        lw.as_str(),
+                        "окно" | "вино" | "кино" | "зерно" | "пятно" | "полотно" | "судно"
+                    );
+                if lw == "сам" || lw == "сама" || BRIDGE.contains(&lw.as_str()) || is_ru_adverb {
                     if !matches!(lw.as_str(), "то" | "нибудь" | "либо" | "таки") {
                         steps += 1;
                     }
                     j += 1;
                     continue;
+                }
+                if (female && lw == "такой") || (!female && lw == "такая") {
+                    let mut p = j + 1;
+                    while p < n && !tokens[p].1 && tokens[p].0.chars().all(|c| c == ' ') {
+                        p += 1;
+                    }
+                    let modifies_noun = p < n
+                        && tokens[p].1
+                        && tokens[p].0.to_lowercase() != "неряха"
+                        && next_cyr_word_is_noun(&tokens[p].0);
+                    if !modifies_noun {
+                        tokens[j].0 = match_case(&tokens[j].0, if female { "такая" } else { "такой" });
+                        steps += 1;
+                        j += 1;
+                        continue;
+                    }
                 }
                 let mut matched_verb = false;
                 let next_word_is_subject = |idx: usize, toks: &[(String, bool)]| -> bool {
@@ -2744,12 +2767,18 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
 
     let itak_ell = if hash % 2 == 0 { "Ну..." } else { "Так..." };
     let itak_com = ["Ну,", "Так,", "Короче,"][hash % 3];
+    let itak_dot = if hash % 2 == 0 { "Ну." } else { "Так." };
+    let itak_exc = if hash % 2 == 0 { "Ну!" } else { "Так!" };
     if out.starts_with("Итак...") {
         out = format!("{itak_ell}{}", &out["Итак...".len()..]);
     } else if out.starts_with("Итак,") {
         out = format!("{itak_com}{}", &out["Итак,".len()..]);
+    } else if out.starts_with("Итак.") {
+        out = format!("{itak_dot}{}", &out["Итак.".len()..]);
+    } else if out.starts_with("Итак!") {
+        out = format!("{itak_exc}{}", &out["Итак!".len()..]);
     }
-    for sep in [". ", "! ", "? ", "... ", "… "] {
+    for sep in [". ", "! ", "? ", "... ", "… ", "}"] {
         let pat_ell = format!("{sep}Итак...");
         if out.contains(&pat_ell) {
             out = out.replace(&pat_ell, &format!("{sep}{itak_ell}"));
@@ -2757,6 +2786,14 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
         let pat_com = format!("{sep}Итак,");
         if out.contains(&pat_com) {
             out = out.replace(&pat_com, &format!("{sep}{itak_com}"));
+        }
+        let pat_dot = format!("{sep}Итак.");
+        if out.contains(&pat_dot) {
+            out = out.replace(&pat_dot, &format!("{sep}{itak_dot}"));
+        }
+        let pat_exc = format!("{sep}Итак!");
+        if out.contains(&pat_exc) {
+            out = out.replace(&pat_exc, &format!("{sep}{itak_exc}"));
         }
     }
 
@@ -2766,6 +2803,13 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
         out = out
             .replace("В любом случае, ", &format!("{any_cap}, "))
             .replace("в любом случае, ", &format!("{any_low}, "));
+    }
+    if out.contains("В любом случае!") || out.contains("в любом случае!") {
+        let exc_cap = if hash % 2 == 0 { "Короче!" } else { "Ладно!" };
+        let exc_low = if hash % 2 == 0 { "короче!" } else { "ладно!" };
+        out = out
+            .replace("В любом случае!", exc_cap)
+            .replace("в любом случае!", exc_low);
     }
     if out.contains("В любом случае...") || out.contains("в любом случае...") {
         out = out
@@ -2777,7 +2821,7 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
             .replace("В любом случае…", &format!("{any_cap}…"))
             .replace("в любом случае…", &format!("{any_low}…"));
     }
-    if en_low.contains("anyway") && !en_low.contains("in any case") {
+    if (en_low.contains("anyway") || en_low.contains("anyways")) && !en_low.contains("in any case") {
         for &(bad, good) in &[
             (", в любом случае.", " всё равно."),
             (", в любом случае?", " всё равно?"),
@@ -2866,6 +2910,18 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
     {
         let repl = if hash % 3 == 1 { "правда" } else { "реально" };
         out = replace_ru_word(&out, "действительно", repl);
+    }
+
+    if contains_en_word(&en_low, "good shit") {
+        let cap = if hash % 2 == 0 { "Отлично" } else { "Красава" };
+        let low = if hash % 2 == 0 { "отлично" } else { "красава" };
+        out = out
+            .replace("Чёрт возьми", cap)
+            .replace("Черт возьми", cap)
+            .replace("чёрт возьми", low)
+            .replace("черт возьми", low)
+            .replace("Хорошее дерьмо", cap)
+            .replace("хорошее дерьмо", low);
     }
 
     if out.contains("чёрт возьми") || out.contains("Чёрт возьми") {
@@ -2980,7 +3036,7 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
         if out.starts_with("Ух...") {
             out = format!("{repl}{}", &out["Ух...".len()..]);
         }
-        for sep in [". ", "! ", "? ", "... ", "… ", " "] {
+        for sep in [". ", "! ", "? ", "... ", "… ", " ", "}"] {
             let pat = format!("{sep}Ух...");
             if out.contains(&pat) {
                 out = out.replace(&pat, &format!("{sep}{repl}"));
@@ -3666,6 +3722,20 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("Move it!", " Двигаться!", " Шевелись!"),
             ("Stop.", " Остановиться.", " Стой."),
             ("Stop!", " Остановиться!", " Стой!"),
+            ("Stop.", " Останавливаться.", " Стой."),
+            ("Stop!", " Останавливаться!", " Стой!"),
+            ("Come.", " Приходить.", " Иди сюда."),
+            ("Come!", " Приходить!", " Иди сюда!"),
+            ("Come.", " Прийти.", " Иди сюда."),
+            ("Come!", " Прийти!", " Иди сюда!"),
+            ("Promise.", " Обещать.", " Обещаю."),
+            ("Promise!", " Обещать!", " Обещаю!"),
+            ("Remember.", " Помнить.", " Помни."),
+            ("Remember!", " Помнить!", " Помни!"),
+            ("Remember.", " Запомнить.", " Запомни."),
+            ("Remember!", " Запомнить!", " Запомни!"),
+            ("See.", " Видеть.", " Видишь."),
+            ("See!", " Видеть!", " Видишь!"),
             ("Wait.", " Ждать.", " Подожди."),
             ("Wait!", " Ждать!", " Подожди!"),
             ("Look.", " Смотреть.", " Смотри."),
@@ -3772,7 +3842,7 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
                 }
             }
         }
-        if contains_en_word(&en_low, "shit") {
+        if contains_en_word(&en_low, "shit") && !contains_en_word(&en_low, "good shit") {
             for &from in &["блин", "фигня"] {
                 s = replace_ru_word(&s, from, "дерьмо");
             }
@@ -7006,6 +7076,7 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("drove me nuts", "drove me crazy"),
         ("that's nuts", "that's insane"),
         ("this is nuts", "this is insane"),
+        ("good shit", "great stuff"),
         ("a real piece of work", "a real handful and troublemaker"),
         ("sleep on it", "think about it overnight"),
         ("walking on eggshells", "walking on tiptoes carefully"),
