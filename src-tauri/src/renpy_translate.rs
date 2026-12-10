@@ -227,7 +227,7 @@ fn fold_latin(s: &str) -> String {
 fn load_game_genders(game_dir: &Path) -> HashMap<String, char> {
     let mut out = HashMap::new();
     let p = game_dir.join("zz_pd_translate.genders.json");
-    let Ok(raw) = fs::read_to_string(&p) else { return out };
+    let Ok(raw) = std::fs::read_to_string(&p) else { return out };
     let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&raw) else { return out };
     for (k, v) in map {
         if let Some(ch) = v.trim().chars().next().map(|c| c.to_ascii_uppercase()) {
