@@ -875,7 +875,7 @@ fn fix_male_first_person(text: &str) -> String {
 }
 
 fn has_plural_or_formal_en(orig: &str) -> bool {
-    let low = orig.to_ascii_lowercase();
+    let low = en_lower(orig);
     for w in [
         "guys", "everyone", "everybody", "ladies", "gentlemen", "folks", "people", "boys",
         "girls", "kids", "students", "team", "bitches", "sluts", "losers", "idiots",
@@ -1090,7 +1090,7 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
             )
         });
     if has_ty {
-        let orig_low = orig.to_ascii_lowercase();
+        let orig_low = en_lower(orig);
         let collective = ["your team", "your group", "your club", "your gang", "your squad", "your family", "your parents", "your company"]
             .iter()
             .any(|p| orig_low.contains(p));
@@ -1868,7 +1868,7 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
                 s = s.replace(bad, good);
             }
         }
-        let orig_low_calq = orig.to_ascii_lowercase();
+        let orig_low_calq = en_lower(orig);
         if orig_low_calq.contains("lost it") {
             s = s.replace("не совсем его потерял", "не совсем спятил");
             s = s.replace("ещё не потерял его", "ещё не сошёл с ума");
@@ -1946,7 +1946,7 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             }
         }
 
-        let en_low = orig.to_ascii_lowercase();
+        let en_low = en_lower(orig);
         if contains_en_word(&en_low, "fucking") || contains_en_word(&en_low, "motherfucking") {
             for &(from, to) in &[
                 ("чёртов", "ёбаный"),
@@ -2592,7 +2592,7 @@ fn restore_en_stutter_ru(orig: &str, text: &str) -> String {
 
 fn score_line_moods(orig: &str) -> [u16; 16] {
     let mut sc = [0u16; 16];
-    let low = orig.to_ascii_lowercase();
+    let low = en_lower(orig);
 
     const FORMAL_PHRASES: &[&str] = &[
         "excuse me", "allow me", "if you please", "my apologies", "with respect",
@@ -2947,7 +2947,7 @@ fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
 }
 
 fn apply_playful_tone_ru(orig: &str, text: &str) -> String {
-    let low = orig.to_ascii_lowercase();
+    let low = en_lower(orig);
     let emphatic_q = orig.contains("???") || orig.contains("?!") || orig.contains("!?") || find_en_stretched_trigger(orig).is_some();
     let mut s = text.to_string();
 
@@ -2998,7 +2998,7 @@ fn apply_playful_tone_ru(orig: &str, text: &str) -> String {
 
 fn apply_angry_unhinged_ru(orig: &str, text: &str, colloquial: bool) -> String {
     let mut s = text.to_string();
-    let low = orig.to_ascii_lowercase();
+    let low = en_lower(orig);
     for &(from, to) in &[
         ("Убирайся отсюда", "Вали отсюда"),
         ("убирайся отсюда", "вали отсюда"),
@@ -3161,6 +3161,10 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+fn en_lower(s: &str) -> String {
+    s.to_ascii_lowercase().replace(['’', '‘'], "'")
+}
+
 fn glossary_exact_match<'a>(s: &str, glossary: &'a [GlossaryEntry]) -> Option<&'a str> {
     let trimmed = s.trim();
     for e in glossary {
@@ -3168,7 +3172,21 @@ fn glossary_exact_match<'a>(s: &str, glossary: &'a [GlossaryEntry]) -> Option<&'
             return Some(&e.dst);
         }
     }
+    if trimmed.contains(['’', '‘']) {
+        let key = en_lower(trimmed);
+        return glossary.iter().find(|e| en_lower(e.src.trim()) == key).map(|e| e.dst.as_str());
+    }
     None
+}
+
+fn tm_lookup<'a>(tm: &'a HashMap<String, String>, s: &str) -> Option<&'a String> {
+    tm.get(s).or_else(|| {
+        if s.contains(['’', '‘']) {
+            tm.get(&s.replace(['’', '‘'], "'"))
+        } else {
+            None
+        }
+    })
 }
 
 fn shield_glossary(shielded: &str, tokens: &mut Vec<String>, glossary: &[GlossaryEntry]) -> String {
@@ -4518,7 +4536,21 @@ fn is_strong_sfw_reset_en(low: &str) -> bool {
 
 fn count_soft_nsfw_en(low: &str) -> usize {
     let norm = norm_en_punct(low);
-    let s = norm.as_ref();
+    let mut owned = norm.into_owned();
+    for p in [
+        "swallowed hard", "swallow hard", "swallowed nervously", "swallowed thickly",
+        "squeeze past", "squeeze in there", "squeeze through", "squeeze me in",
+        "squeeze you in", "a squeeze",
+        "reassuring squeeze", "gentle squeeze",
+    ] {
+        if owned.contains(p) {
+            owned = owned.replace(p, " ");
+        }
+    }
+    if owned.contains("you like that") && !you_like_that_is_tease(&owned) {
+        owned = owned.replace("you like that", " ");
+    }
+    let s = owned.as_str();
     let mut cnt = 0usize;
     const SOFT_WORDS: &[&str] = &[
         "wet", "moan", "moans", "moaned", "moaning", "pant", "panted", "panting", "harder",
@@ -4547,6 +4579,24 @@ fn count_soft_nsfw_en(low: &str) -> usize {
         }
     }
     cnt
+}
+
+fn you_like_that_is_tease(s: &str) -> bool {
+    let mut start = 0;
+    while let Some(p) = s[start..].find("you like that") {
+        let pos = start + p;
+        let before = s[..pos].trim_end();
+        let prev_word: String = before.chars().rev().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().chars().rev().collect();
+        let after = s[pos + "you like that".len()..].trim_start();
+        let ends_clause = !after.starts_with(|c: char| c.is_ascii_alphanumeric());
+        let prev_ok = prev_word.is_empty()
+            || matches!(prev_word.as_str(), "oh" | "do" | "did" | "so" | "mm" | "mmm" | "would" | "t");
+        if ends_clause && prev_ok {
+            return true;
+        }
+        start = pos + 1;
+    }
+    false
 }
 
 fn has_ambiguous_come_en(low: &str) -> bool {
@@ -4583,7 +4633,17 @@ fn find_come_phrase(low: &str, phrase: &str, from: usize) -> Option<usize> {
             } else {
                 String::new()
             };
-            if !STOP_NEXT.contains(&next_word.as_str()) {
+            let sexual_obj = matches!(next_word.as_str(), "in" | "into") && {
+                let after = rest[next_word.len()..].trim_start();
+                let w2: String = after.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+                let tail = after[w2.len()..].trim_start();
+                match w2.as_str() {
+                    "you" | "him" | "me" | "them" => true,
+                    "her" => !tail.starts_with(|c: char| c.is_ascii_alphabetic()),
+                    _ => false,
+                }
+            };
+            if sexual_obj || !STOP_NEXT.contains(&next_word.as_str()) {
                 return Some(pos);
             }
         }
@@ -6922,7 +6982,7 @@ pub async fn lt_renpy_tl_start(
                         } else if let Some(ui_hit) = builtin_ui_lookup(s) {
                             ru_map.insert(s.clone(), ui_hit.to_string());
                             cached_count += 1;
-                        } else if let Some(hit) = tm_guard.get(s) {
+                        } else if let Some(hit) = tm_lookup(&tm_guard, s) {
                             let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
                             fixed = apply_mood_ru(s, &fixed, detect_line_mood(s), cfg.colloquial);
                             ru_map.insert(s.clone(), fixed);
@@ -7188,7 +7248,7 @@ pub async fn lt_renpy_tl_start(
                         cached_count += 1;
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;
-                    } else if let Some(hit) = tm_guard.get(s) {
+                    } else if let Some(hit) = tm_lookup(&tm_guard, s) {
                         let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
                         if gender == 'F' {
                             fixed = fix_female_first_person(&fixed);
