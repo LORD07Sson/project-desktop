@@ -224,6 +224,263 @@ fn fold_latin(s: &str) -> String {
         .collect()
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+struct GameTerm {
+    #[serde(default)]
+    ru: String,
+    #[serde(default)]
+    plural: String,
+    #[serde(default)]
+    gender: String,
+    #[serde(default)]
+    decl: String,
+    #[serde(default)]
+    keep: bool,
+    #[serde(default)]
+    ru_variants: Vec<String>,
+    #[serde(default)]
+    speakers: Vec<String>,
+    #[serde(default, rename = "else")]
+    else_ru: String,
+}
+
+fn load_game_terms(game_dir: &Path) -> HashMap<String, GameTerm> {
+    let mut out = HashMap::new();
+    let p = game_dir.join("zz_pd_translate.terms.json");
+    let Ok(raw) = std::fs::read_to_string(&p) else { return out };
+    match serde_json::from_str::<HashMap<String, GameTerm>>(&raw) {
+        Ok(map) => {
+            for (k, v) in map {
+                let kt = k.trim();
+                if !kt.is_empty() {
+                    out.insert(kt.to_string(), v);
+                }
+            }
+        }
+        Err(e) => {
+            log::warn!("failed to parse {}: {}", p.display(), e);
+        }
+    }
+    out
+}
+
+fn decline_single_ru_word(base: &str, decl: &str, case_idx: usize) -> String {
+    if case_idx == 0 || decl == "none" || decl == "keep" || base.is_empty() {
+        return base.to_string();
+    }
+    if !base.chars().any(is_cyrillic_char) {
+        return base.to_string();
+    }
+    let low = base.to_lowercase();
+    if low.ends_with('и')
+        || low.ends_with('о')
+        || low.ends_with('у')
+        || low.ends_with('е')
+        || low.ends_with('э')
+        || low.ends_with("их")
+        || low.ends_with("ых")
+        || low.ends_with("ко")
+    {
+        return base.to_string();
+    }
+    if decl == "f_cons" {
+        return base.to_string();
+    }
+    let effective = if decl.is_empty() {
+        if low.ends_with('а') || low.ends_with('я') {
+            "a"
+        } else if low.ends_with('ы') {
+            "m_pl"
+        } else {
+            "m"
+        }
+    } else {
+        decl
+    };
+    let stem_without_last = |s: &str| -> String {
+        let mut chs: Vec<char> = s.chars().collect();
+        chs.pop();
+        chs.into_iter().collect()
+    };
+    match effective {
+        "a" => {
+            if low.ends_with("ия") {
+                let stem = stem_without_last(base);
+                let suf = match case_idx {
+                    1 | 2 | 5 => "и",
+                    3 => "ю",
+                    4 => "ей",
+                    _ => "я",
+                };
+                format!("{stem}{suf}")
+            } else if low.ends_with('а') {
+                let stem = stem_without_last(base);
+                let last = stem.to_lowercase().chars().last().unwrap_or(' ');
+                let velar_or_sibilant = matches!(last, 'г' | 'к' | 'х' | 'ж' | 'ч' | 'ш' | 'щ');
+                let sibilant = matches!(last, 'ж' | 'ч' | 'ш' | 'щ' | 'ц');
+                let suf = match case_idx {
+                    1 => if velar_or_sibilant { "и" } else { "ы" },
+                    2 | 5 => "е",
+                    3 => "у",
+                    4 => if sibilant { "ей" } else { "ой" },
+                    _ => "а",
+                };
+                format!("{stem}{suf}")
+            } else if low.ends_with('я') {
+                let stem = stem_without_last(base);
+                let suf = match case_idx {
+                    1 => "и",
+                    2 | 5 => "е",
+                    3 => "ю",
+                    4 => "ей",
+                    _ => "я",
+                };
+                format!("{stem}{suf}")
+            } else {
+                base.to_string()
+            }
+        }
+        "m" => {
+            if low.ends_with('а') || low.ends_with('я') {
+                return decline_single_ru_word(base, "a", case_idx);
+            }
+            if low.ends_with('й') {
+                let stem = stem_without_last(base);
+                let suf = match case_idx {
+                    1 | 3 => "я",
+                    2 => "ю",
+                    4 => "ем",
+                    5 => "е",
+                    _ => "й",
+                };
+                format!("{stem}{suf}")
+            } else {
+                let suf = match case_idx {
+                    1 | 3 => "а",
+                    2 => "у",
+                    4 => "ом",
+                    5 => "е",
+                    _ => "",
+                };
+                format!("{base}{suf}")
+            }
+        }
+        "m_pl" => {
+            let stem = if low.ends_with('ы') || low.ends_with('и') {
+                stem_without_last(base)
+            } else {
+                base.to_string()
+            };
+            let suf = match case_idx {
+                1 | 3 => "ов",
+                2 => "ам",
+                4 => "ами",
+                5 => "ах",
+                _ => "ы",
+            };
+            format!("{stem}{suf}")
+        }
+        _ => base.to_string(),
+    }
+}
+
+fn decline_ru_name(base: &str, decl: &str, case_idx: usize) -> String {
+    if case_idx == 0 || decl == "none" || decl == "keep" {
+        return base.to_string();
+    }
+    if decl == "phrase" || base.contains(' ') {
+        return base
+            .split(' ')
+            .map(|w| decline_single_ru_word(w, "", case_idx))
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    decline_single_ru_word(base, decl, case_idx)
+}
+
+fn apply_game_terms_ru(orig: &str, text: &str, speaker: &str, terms: &HashMap<String, GameTerm>) -> String {
+    if terms.is_empty() {
+        return text.to_string();
+    }
+    let en_low = en_lower(orig);
+    let spk_low = speaker.trim().to_ascii_lowercase();
+    let mut s = text.to_string();
+    let mut keys: Vec<&String> = terms.keys().collect();
+    keys.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    for key in keys {
+        let term = &terms[key];
+        let klow = key.to_ascii_lowercase();
+        let matched = if klow.contains(' ') || klow.contains('.') {
+            en_low.contains(&klow)
+        } else {
+            contains_en_word(&en_low, &klow)
+        };
+        if !matched {
+            continue;
+        }
+        let target_ru = if !term.speakers.is_empty() {
+            if term.speakers.iter().any(|sp| sp.trim().to_ascii_lowercase() == spk_low) {
+                term.ru.as_str()
+            } else if !term.else_ru.is_empty() {
+                term.else_ru.as_str()
+            } else {
+                continue;
+            }
+        } else if term.keep {
+            key.as_str()
+        } else {
+            term.ru.as_str()
+        };
+        if target_ru.is_empty() {
+            continue;
+        }
+        if term.keep {
+            for v in &term.ru_variants {
+                if !v.is_empty() {
+                    s = replace_ru_word(&s, &v.to_lowercase(), target_ru);
+                }
+            }
+            continue;
+        }
+        if !klow.contains(' ') && !klow.contains('.') {
+            s = replace_ascii_word(&s, key, target_ru);
+            if let Some(first) = target_ru.chars().next() {
+                let low_ru = format!("{}{}", first.to_lowercase(), &target_ru[first.len_utf8()..]);
+                s = replace_ascii_word(&s, &klow, &low_ru);
+            }
+        } else if s.contains(key.as_str()) {
+            s = s.replace(key.as_str(), target_ru);
+        }
+        for v in &term.ru_variants {
+            let vl = v.to_lowercase();
+            if vl.is_empty() {
+                continue;
+            }
+            for ci in 0..6 {
+                let v_form = decline_ru_name(&vl, "", ci).to_lowercase();
+                let t_form = decline_ru_name(target_ru, &term.decl, ci);
+                s = replace_ru_word(&s, &v_form, &t_form);
+            }
+        }
+        if !term.plural.is_empty() && contains_en_word(&en_low, &format!("{klow}s")) {
+            s = replace_ascii_word(&s, &format!("{key}s"), &term.plural);
+            s = replace_ascii_word(&s, &format!("{klow}s"), &term.plural.to_lowercase());
+            for v in &term.ru_variants {
+                let vl = v.to_lowercase();
+                if vl.is_empty() {
+                    continue;
+                }
+                for ci in 0..6 {
+                    let v_form = decline_ru_name(&vl, "m_pl", ci).to_lowercase();
+                    let t_form = decline_ru_name(&term.plural, "m_pl", ci);
+                    s = replace_ru_word(&s, &v_form, &t_form);
+                }
+            }
+        }
+    }
+    s
+}
+
 fn load_game_genders(game_dir: &Path) -> HashMap<String, char> {
     let mut out = HashMap::new();
     let p = game_dir.join("zz_pd_translate.genders.json");
@@ -4436,6 +4693,43 @@ fn fix_terms_ru(orig: &str, text: &str) -> String {
         if contains_en_word(&en_low, "senior") {
             s = replace_ru_word(&s, "старший", "старшой");
         }
+    }
+    if en_low.contains("sis valda") {
+        s = s
+            .replace("Сис Вальда", "Сестрёнка Вальда")
+            .replace("сис Вальда", "сестрёнка Вальда")
+            .replace("Сис Валда", "Сестрёнка Вальда")
+            .replace("сис Валда", "сестрёнка Вальда");
+    }
+    for &(from, to) in &[
+        ("сестренка", "сестрёнка"),
+        ("сестренки", "сестрёнки"),
+        ("сестренке", "сестрёнке"),
+        ("сестренку", "сестрёнку"),
+        ("сестренкой", "сестрёнкой"),
+    ] {
+        s = replace_ru_word(&s, from, to);
+    }
+    if s.contains("все ещё") {
+        s = s.replace("все ещё", "всё ещё");
+    }
+    if orig.contains("Mc") || orig.contains("Mac") {
+        let mut fixed_mc = String::with_capacity(s.len());
+        let mut rest = s.as_str();
+        while let Some(idx) = rest.find("Мак") {
+            fixed_mc.push_str(&rest[..idx + "Мак".len()]);
+            rest = &rest[idx + "Мак".len()..];
+            if let Some(ch) = rest.chars().next() {
+                if is_cyrillic_char(ch) && ch.is_uppercase() {
+                    for lc in ch.to_lowercase() {
+                        fixed_mc.push(lc);
+                    }
+                    rest = &rest[ch.len_utf8()..];
+                }
+            }
+        }
+        fixed_mc.push_str(rest);
+        s = fixed_mc;
     }
     let orig_trim = orig.trim();
     if orig_trim.starts_with("Good.") {
@@ -8796,6 +9090,7 @@ struct TodoItem {
     listener: char,
     mood: LineMood,
     kind: String,
+    speaker: String,
 }
 
 static RATE_LIMIT_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
@@ -9343,6 +9638,59 @@ fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: 
     out
 }
 
+fn en_consonant_skeleton(w: &str) -> String {
+    let mut out = String::new();
+    for ch in w.to_ascii_lowercase().chars() {
+        let mapped = match ch {
+            'b' => 'b', 'c' | 'k' | 'q' => 'k', 'd' => 'd', 'f' | 'v' => 'f',
+            'g' => 'g', 'h' => 'h', 'j' => 'j', 'l' => 'l', 'm' => 'm',
+            'n' => 'n', 'p' => 'p', 'r' => 'r', 's' | 'z' => 's', 't' => 't',
+            'w' => 'f', 'x' => 'k',
+            _ => continue,
+        };
+        if out.chars().last() != Some(mapped) {
+            out.push(mapped);
+        }
+    }
+    out
+}
+
+fn ru_consonant_skeleton(w: &str) -> String {
+    let mut out = String::new();
+    for ch in w.to_lowercase().chars() {
+        let mapped = match ch {
+            'б' => 'b', 'к' | 'ц' => 'k', 'д' => 'd', 'ф' | 'в' => 'f',
+            'г' => 'g', 'х' => 'h', 'ж' => 'j', 'л' => 'l', 'м' => 'm',
+            'н' => 'n', 'п' => 'p', 'р' => 'r', 'с' | 'з' | 'ш' | 'щ' | 'ч' => 's', 'т' => 't',
+            _ => continue,
+        };
+        if out.chars().last() != Some(mapped) {
+            out.push(mapped);
+        }
+    }
+    out
+}
+
+fn looks_like_translit_ru(en: &str, ru: &str) -> bool {
+    let es = en_consonant_skeleton(en);
+    let rs = ru_consonant_skeleton(ru);
+    if es.is_empty() || rs.is_empty() {
+        return false;
+    }
+    let ebytes = es.as_bytes();
+    let rbytes = rs.as_bytes();
+    let mut matches = 0usize;
+    let mut ri = 0usize;
+    for &eb in ebytes {
+        if let Some(pos) = rbytes[ri..].iter().position(|&rb| rb == eb) {
+            matches += 1;
+            ri += pos + 1;
+        }
+    }
+    let denom = ebytes.len().max(rbytes.len());
+    matches * 2 >= denom
+}
+
 fn is_junk_auto_glossary_entry(src: &str, dst: &str) -> bool {
     if src.contains(' ') || dst.contains(' ') {
         return false;
@@ -9356,7 +9704,10 @@ fn is_junk_auto_glossary_entry(src: &str, dst: &str) -> bool {
         "ает", "яет", "ует", "юет", "ивает", "ывает", "овает", "евает",
         "ают", "яют", "уют", "ается", "яется", "уется",
     ];
-    dlw.chars().count() >= 5 && VERB_SUF.iter().any(|s| dlw.ends_with(s))
+    if dlw.chars().count() >= 5 && VERB_SUF.iter().any(|s| dlw.ends_with(s)) {
+        return true;
+    }
+    !looks_like_translit_ru(src, dst)
 }
 
 async fn auto_learn_glossary(
@@ -9882,6 +10233,7 @@ pub async fn lt_renpy_tl_start(
                                 listener: 'U',
                                 mood: detect_line_mood(s),
                                 kind: "say".into(),
+                                speaker: String::new(),
                             });
                         }
                     }
@@ -10109,7 +10461,16 @@ pub async fn lt_renpy_tl_start(
                 .unwrap_or_default()
             };
 
-            let game_genders = Arc::new(load_game_genders(&game_bg));
+            let mut gg_map = load_game_genders(&game_bg);
+            let game_terms = Arc::new(load_game_terms(&game_bg));
+            for (k, t) in game_terms.iter() {
+                if let Some(ch) = t.gender.trim().chars().next().map(|c| c.to_ascii_uppercase()) {
+                    if matches!(ch, 'F' | 'M') {
+                        gg_map.entry(k.to_ascii_lowercase()).or_insert(ch);
+                    }
+                }
+            }
+            let game_genders = Arc::new(gg_map);
             let dynamic_moods = infer_dynamic_moods(&items);
             let scene_nsfw_flags = infer_scene_nsfw(&items);
             let listener_flags = infer_listener_genders(&items, &game_genders);
@@ -10139,7 +10500,7 @@ pub async fn lt_renpy_tl_start(
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;
                     } else if let Some(hit) = tm_lookup(&tm_guard, s) {
-                        let fixed = polish_cached_line(
+                        let mut fixed = polish_cached_line(
                             s,
                             hit,
                             &item.k,
@@ -10149,6 +10510,7 @@ pub async fn lt_renpy_tl_start(
                             &game_genders,
                             cfg.colloquial,
                         );
+                        fixed = apply_game_terms_ru(s, &fixed, &item.w, &game_terms);
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -10176,6 +10538,7 @@ pub async fn lt_renpy_tl_start(
                             listener,
                             mood,
                             kind: item.k.clone(),
+                            speaker: item.w.clone(),
                         });
                     }
                 }
@@ -10215,6 +10578,7 @@ pub async fn lt_renpy_tl_start(
                 let done_c = batches_done.clone();
                 let rp_c = ru_path.clone();
                 let gg_c = game_genders.clone();
+                let gt_c = game_terms.clone();
                 let app_c = app_bg.clone();
                 let key_c = key_bg.clone();
 
@@ -10261,6 +10625,7 @@ pub async fn lt_renpy_tl_start(
                                 if it.kind == "menu" {
                                     polished = fix_menu_choice(&it.orig, &polished);
                                 }
+                                polished = apply_game_terms_ru(&it.orig, &polished, &it.speaker, &gt_c);
                                 finals.push((it.orig, tm_val, polished, save_to_tm));
                             }
                             {

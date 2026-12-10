@@ -172,6 +172,44 @@ fn fixture_escaping_roundtrip() {
     assert_eq!(unescape(&escape(s)), s);
 }
 
+#[test]
+fn terms_declension_and_auto_glossary() {
+    assert_eq!(decline_ru_name("Вальда", "a", 1), "Вальды");
+    assert_eq!(decline_ru_name("Вальда", "a", 2), "Вальде");
+    assert_eq!(decline_ru_name("Вальда", "a", 3), "Вальду");
+    assert_eq!(decline_ru_name("Вальда", "a", 4), "Вальдой");
+    assert_eq!(decline_ru_name("Вальда", "a", 5), "Вальде");
+    assert_eq!(decline_ru_name("сестрёнка Вальда", "phrase", 2), "сестрёнке Вальде");
+    assert_eq!(decline_ru_name("Сильвер", "m", 1), "Сильвера");
+    assert_eq!(decline_ru_name("Элоди", "a", 2), "Элоди");
+    assert_eq!(decline_ru_name("Джун", "f_cons", 2), "Джун");
+    assert_eq!(decline_ru_name("C.X.", "keep", 1), "C.X.");
+
+    let mut terms = HashMap::new();
+    terms.insert(
+        "rookie".to_string(),
+        GameTerm {
+            ru: "салага".to_string(),
+            else_ru: "новичок".to_string(),
+            speakers: vec!["Valda".to_string()],
+            ru_variants: vec!["новичок".to_string(), "салага".to_string()],
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        apply_game_terms_ru("Hey, rookie!", "Эй, новичок!", "Valda", &terms),
+        "Эй, салага!"
+    );
+    assert_eq!(
+        apply_game_terms_ru("Hey, rookie!", "Эй, салага!", "Elodie", &terms),
+        "Эй, новичок!"
+    );
+
+    assert!(is_junk_auto_glossary_entry("Condicts", "Осуждает"));
+    assert!(!is_junk_auto_glossary_entry("Valda", "Вальда"));
+    assert!(!is_junk_auto_glossary_entry("Condict", "Кондикт"));
+}
+
 /// Пересобирает `test-data/renpy_regressions.tsv` из реальных игр.
 ///
 /// Переменные окружения:
