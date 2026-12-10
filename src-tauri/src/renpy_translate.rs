@@ -6219,7 +6219,7 @@ fn fix_idioms_ru(en_low: &str, text: &str) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum LineMood {
+pub(crate) enum LineMood {
     Neutral = 0,
     Formal = 1,
     Cold = 2,
@@ -6239,7 +6239,7 @@ enum LineMood {
 }
 
 impl LineMood {
-    fn from_index(idx: usize) -> Self {
+    pub(crate) fn from_index(idx: usize) -> Self {
         match idx {
             1 => Self::Formal,
             2 => Self::Cold,
@@ -6623,7 +6623,7 @@ fn restore_en_stutter_ru(orig: &str, text: &str) -> String {
     out
 }
 
-fn score_line_moods(orig: &str) -> [u16; 16] {
+pub(crate) fn score_line_moods(orig: &str) -> [u16; 16] {
     let mut sc = [0u16; 16];
     let low = en_lower(orig);
 
@@ -6847,7 +6847,7 @@ fn score_line_moods(orig: &str) -> [u16; 16] {
     sc
 }
 
-fn best_mood_from_scores(sc: &[u16; 16]) -> (LineMood, u16) {
+pub(crate) fn best_mood_from_scores(sc: &[u16; 16]) -> (LineMood, u16) {
     let mut best_idx = 0usize;
     let mut best_val = 0u16;
     for (idx, &v) in sc.iter().enumerate().skip(1) {
@@ -6865,7 +6865,7 @@ fn detect_line_mood(orig: &str) -> LineMood {
     if v >= 2 { m } else { LineMood::Neutral }
 }
 
-fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; 16]) {
+pub(crate) fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; 16]) {
     if emo.trim().is_empty() {
         return;
     }
@@ -8525,7 +8525,7 @@ fn norm_en_punct(low: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-fn has_hard_nsfw_en(low: &str) -> bool {
+pub(crate) fn has_hard_nsfw_en(low: &str) -> bool {
     let norm = norm_en_punct(low);
     let cleaned = norm
         .replace("such a dick", "")
@@ -8564,7 +8564,7 @@ fn has_hard_nsfw_en(low: &str) -> bool {
     HARD_PHRASES.iter().any(|p| cleaned.contains(p))
 }
 
-fn has_sfw_anchor_en(low: &str) -> bool {
+pub(crate) fn has_sfw_anchor_en(low: &str) -> bool {
     const SFW_WORDS: &[&str] = &[
         "rain", "raining", "umbrella", "puddle", "swim", "swimming", "jacket", "coat", "shoes",
         "boots", "mud", "snow", "weather", "kitchen", "door", "doorbell", "stairs", "hallway",
@@ -8589,7 +8589,7 @@ fn has_sfw_anchor_en(low: &str) -> bool {
     SFW_PHRASES.iter().any(|p| low.contains(p))
 }
 
-fn is_strong_sfw_reset_en(low: &str) -> bool {
+pub(crate) fn is_strong_sfw_reset_en(low: &str) -> bool {
     const RESET_PHRASES: &[&str] = &[
         "next morning", "the next day", "got dressed", "put on my clothes", "ice cream",
         "at the door", "just a second", "on my way",
@@ -8606,7 +8606,7 @@ fn is_strong_sfw_reset_en(low: &str) -> bool {
     RESET_WORDS.iter().any(|w| contains_en_word(low, w))
 }
 
-fn count_soft_nsfw_en(low: &str) -> usize {
+pub(crate) fn count_soft_nsfw_en(low: &str) -> usize {
     let norm = norm_en_punct(low);
     let mut owned = norm.into_owned();
     for p in [
@@ -8671,7 +8671,7 @@ fn you_like_that_is_tease(s: &str) -> bool {
     false
 }
 
-fn has_ambiguous_come_en(low: &str) -> bool {
+pub(crate) fn has_ambiguous_come_en(low: &str) -> bool {
     let norm = norm_en_punct(low);
     let s = norm.as_ref();
     const COME_PHRASES: &[&str] = &[
@@ -8756,7 +8756,7 @@ fn classify_single_line_nsfw(low: &str, tokens: &[String]) -> bool {
     soft >= 2
 }
 
-fn ctx_has_hard_nsfw(emo: &str, ctx: &str) -> bool {
+pub(crate) fn ctx_has_hard_nsfw(emo: &str, ctx: &str) -> bool {
     let combined = format!("{} {}", emo.to_ascii_lowercase(), ctx.to_ascii_lowercase());
     const CTX_NSFW: &[&str] = &[
         "sex", "hentai", "lewd", "nsfw", "blowjob", "handjob", "titjob", "anal",
@@ -8767,7 +8767,7 @@ fn ctx_has_hard_nsfw(emo: &str, ctx: &str) -> bool {
     CTX_NSFW.iter().any(|t| combined.contains(t))
 }
 
-fn ctx_has_sfw_reset(ctx: &str) -> bool {
+pub(crate) fn ctx_has_sfw_reset(ctx: &str) -> bool {
     let low = ctx.to_ascii_lowercase();
     const CTX_SFW: &[&str] = &[
         "school", "classroom", "office", "street", "shop", "store", "park",
@@ -8776,7 +8776,7 @@ fn ctx_has_sfw_reset(ctx: &str) -> bool {
     CTX_SFW.iter().any(|t| low.contains(t))
 }
 
-fn is_vocative_name(text: &str, name: &str) -> bool {
+pub(crate) fn is_vocative_name(text: &str, name: &str) -> bool {
     const LEAD_INS: &[&str] = &[
         "hey", "hi", "yo", "oh", "ah", "uh", "um", "wait", "well", "listen",
         "look", "sorry", "thanks", "please", "ok", "okay", "bye", "hello",
@@ -9044,8 +9044,7 @@ fn infer_address_registers(
     out
 }
 
-fn infer_listener_genders(items: &[ExtractedItem], game_genders: &HashMap<String, char>) -> Vec<char> {
-    let listeners = infer_listeners(items);
+fn infer_listener_genders(items: &[ExtractedItem], listeners: &[String], game_genders: &HashMap<String, char>) -> Vec<char> {
     let mut genders: HashMap<String, char> = HashMap::new();
     for it in items {
         let w = it.w.trim();
@@ -9054,12 +9053,12 @@ fn infer_listener_genders(items: &[ExtractedItem], game_genders: &HashMap<String
         }
     }
     listeners
-        .into_iter()
+        .iter()
         .map(|l| {
             if l.is_empty() {
                 'U'
             } else {
-                *genders.get(&l).unwrap_or(&'U')
+                *genders.get(l.as_str()).unwrap_or(&'U')
             }
         })
         .collect()
@@ -10264,16 +10263,16 @@ fn fallback_extract_from_rpy(game: &Path) -> Vec<String> {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-struct ExtractedItem {
-    t: String,
+pub(crate) struct ExtractedItem {
+    pub(crate) t: String,
     #[serde(default)]
-    w: String,
+    pub(crate) w: String,
     #[serde(default)]
-    k: String,
+    pub(crate) k: String,
     #[serde(default)]
-    e: String,
+    pub(crate) e: String,
     #[serde(default)]
-    c: String,
+    pub(crate) c: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -10283,6 +10282,8 @@ struct ExtractedStringsFile {
     strings: Vec<String>,
     #[serde(default)]
     items: Vec<ExtractedItem>,
+    #[serde(default)]
+    script: Vec<crate::tl_script::ScriptEntry>,
 }
 
 fn load_extracted_strings(game: &Path) -> Vec<String> {
@@ -10295,21 +10296,23 @@ fn load_extracted_strings(game: &Path) -> Vec<String> {
     Vec::new()
 }
 
-fn load_extracted_items(game: &Path) -> Vec<ExtractedItem> {
+fn load_extracted_data(game: &Path) -> (Vec<ExtractedItem>, Vec<crate::tl_script::ScriptEntry>) {
     let p = game.join(RENPY_TL_STRINGS);
     if let Ok(text) = std::fs::read_to_string(&p) {
         if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
-            if !parsed.items.is_empty() {
-                return parsed.items;
-            }
-            return parsed
-                .strings
-                .into_iter()
-                .map(|t| ExtractedItem { t, w: String::new(), k: "say".into(), e: String::new(), c: String::new() })
-                .collect();
+            let items = if !parsed.items.is_empty() {
+                parsed.items
+            } else {
+                parsed
+                    .strings
+                    .into_iter()
+                    .map(|t| ExtractedItem { t, w: String::new(), k: "say".into(), e: String::new(), c: String::new() })
+                    .collect()
+            };
+            return (items, parsed.script);
         }
     }
-    Vec::new()
+    (Vec::new(), Vec::new())
 }
 
 fn shield_text(src: &str) -> (String, Vec<String>) {
@@ -11895,15 +11898,21 @@ pub async fn lt_renpy_tl_start(
             let tracker_bg = tracker.clone();
 
             tauri::async_runtime::spawn(async move {
-                let per_dir: Vec<(PathBuf, Vec<ExtractedItem>)> = tauri::async_runtime::spawn_blocking({
+                let per_dir: Vec<(PathBuf, Vec<ExtractedItem>, Vec<crate::tl_script::ScriptEntry>)> = tauri::async_runtime::spawn_blocking({
                     let ds = dirs_bg.clone();
                     move || {
                         let mut res = Vec::new();
                         for g in ds {
-                            let mut existing = if force_extract { Vec::new() } else { load_extracted_items(&g) };
+                            let (mut existing, mut script) = if force_extract {
+                                (Vec::new(), Vec::new())
+                            } else {
+                                load_extracted_data(&g)
+                            };
                             if existing.is_empty() {
                         let _ = run_game_init_extract(&g);
-                        existing = load_extracted_items(&g);
+                        let loaded = load_extracted_data(&g);
+                        existing = loaded.0;
+                        script = loaded.1;
                     }
                     if existing.is_empty() {
                         let raw = fallback_extract_from_rpy(&g);
@@ -11913,6 +11922,7 @@ pub async fn lt_renpy_tl_start(
                                 total: raw.len(),
                                 strings: raw.clone(),
                                 items: Vec::new(),
+                                script: Vec::new(),
                             };
                             let _ = write_json_atomic(&g.join(RENPY_TL_STRINGS), &file_data);
                             existing = raw
@@ -11922,7 +11932,7 @@ pub async fn lt_renpy_tl_start(
                         }
                     }
                     if !existing.is_empty() {
-                        res.push((g, existing));
+                        res.push((g, existing, script));
                     }
                 }
                 res
@@ -11931,7 +11941,7 @@ pub async fn lt_renpy_tl_start(
         .await
         .unwrap_or_default();
 
-        let total_all: usize = per_dir.iter().map(|(_, v)| v.len()).sum();
+        let total_all: usize = per_dir.iter().map(|(_, v, _)| v.len()).sum();
         if total_all == 0 {
             *tracker_bg.phase.lock().unwrap() = "error".into();
             *tracker_bg.error.lock().unwrap() = Some("Не удалось извлечь английские строки. Запустите игру один раз с включённым переводом и попробуйте снова.".into());
@@ -11962,7 +11972,7 @@ pub async fn lt_renpy_tl_start(
         emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
 
         let mut all_strings_for_gl = Vec::new();
-        for (game_bg, items) in per_dir {
+        for (game_bg, items, script) in per_dir {
             if tracker_bg.cancel.load(Ordering::Relaxed) {
                 break;
             }
@@ -11989,11 +11999,24 @@ pub async fn lt_renpy_tl_start(
             }
             let game_genders = Arc::new(gg_map);
             let game_voices = load_game_voices(&game_bg);
-            let dynamic_moods = infer_dynamic_moods(&items);
-            let scene_nsfw_flags = infer_scene_nsfw(&items);
+            let (dynamic_moods, scene_nsfw_flags, listener_names) = if !script.is_empty() {
+                let s_moods = crate::tl_script::infer_dynamic_moods_from_script(&script);
+                let s_nsfw = crate::tl_script::infer_scene_nsfw_from_script(&script);
+                let s_listeners = crate::tl_script::infer_listeners_from_script(&script);
+                (
+                    crate::tl_script::project_moods_to_items(&items, &script, &s_moods),
+                    crate::tl_script::project_nsfw_to_items(&items, &script, &s_nsfw),
+                    crate::tl_script::project_listeners_to_items(&items, &script, &s_listeners),
+                )
+            } else {
+                (
+                    infer_dynamic_moods(&items),
+                    infer_scene_nsfw(&items),
+                    infer_listeners(&items),
+                )
+            };
             let speaker_profiles = Arc::new(infer_speaker_profiles(&items, &scene_nsfw_flags, &game_voices.profiles));
-            let listener_names = infer_listeners(&items);
-            let listener_flags = infer_listener_genders(&items, &game_genders);
+            let listener_flags = infer_listener_genders(&items, &listener_names, &game_genders);
             let address_regs = infer_address_registers(&items, &listener_names, &game_voices.address);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;

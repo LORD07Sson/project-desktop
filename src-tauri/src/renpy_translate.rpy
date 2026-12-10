@@ -32,9 +32,13 @@ init -1999 python:
         )
         re_sl_str = re.compile(r'^(?:_\(\s*)?(["\'])((?:\\.|(?!\1).)+)\1\s*\)?$')
         re_str_val = re.compile(r'^(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\1\s*\)?$')
-        re_char_call = re.compile(r'(?:Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])(\[?[A-Za-z_][\w \'-]*\]?)\1|([A-Za-z_]\w*))')
+        re_char_call = re.compile(r'(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])([^"\']*)\2|([A-Za-z_]\w*))')
+        re_char_image = re.compile(r'\bimage\s*=\s*(["\'])([^"\']+)\1')
+        re_char_dyn = re.compile(r'\bdynamic\s*=\s*True\b')
+        re_char_paren = re.compile(r'\bwhat_prefix\s*=\s*(["\'])\s*\(')
         re_py_assign_str = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*$', re.M)
-        re_py_assign_char = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(?:Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])(\[?[A-Za-z_][\w \'-]*\]?)\2|([A-Za-z_]\w*))', re.M)
+        re_py_assign_char = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])([^"\']*)\3|([A-Za-z_]\w*))', re.M)
+        re_interp_name = re.compile(r'\[([A-Za-z_]\w*)\]')
 
         def to_text(v):
             if v is None:
@@ -139,16 +143,43 @@ init -1999 python:
         seen = set()
         result = []
         items = []
+        script = []
         char_names = {}
+        char_images = {}
+        char_is_dyn = {}
+        char_is_thought = {}
         var_defaults = {}
         raw_char_refs = {}
 
+        def fmt_node_id(name):
+            if name is None:
+                return u""
+            if isinstance(name, tuple):
+                return u"|".join(to_text(x) for x in name)
+            return to_text(name)
+
+        def is_thought_text(s):
+            plain = re_tag.sub(u"", to_text(s)).strip()
+            if len(plain) >= 3 and plain.startswith(u"(") and plain.endswith(u")"):
+                depth = 0
+                for idx, ch in enumerate(plain):
+                    if ch == u"(":
+                        depth += 1
+                    elif ch == u")":
+                        depth -= 1
+                        if depth == 0 and idx < len(plain) - 1:
+                            return False
+                return depth == 0
+            return False
+
         ast = renpy.ast
         stmts = getattr(renpy.game.script, "all_stmts", None) or ()
-        for stmt in stmts:
+        filtered_stmts = []
+        for idx, stmt in enumerate(stmts):
             fn = to_text(getattr(stmt, "filename", "") or "").replace(u"\\", u"/")
             if "zz_pd_" in fn or fn.startswith("renpy/common/") or fn.startswith("game/tl/") or fn.startswith("tl/") or "/tl/" in fn:
                 continue
+            filtered_stmts.append((idx, fn, stmt))
             cname = stmt.__class__.__name__
             if cname in ("Default", "Define"):
                 vn = to_text(getattr(stmt, "varname", "") or "").strip()
@@ -156,33 +187,64 @@ init -1999 python:
                 if vn and src:
                     ms = re_str_val.match(src)
                     if ms:
-                        var_defaults[vn] = ms.group(2).strip()
+                        if cname == "Default" or vn not in var_defaults:
+                            var_defaults[vn] = ms.group(2).strip()
                     else:
                         mc = re_char_call.search(src)
                         if mc:
-                            raw_char_refs[vn] = (mc.group(2) or mc.group(3) or u"").strip()
+                            is_d = bool(mc.group(1)) or bool(re_char_dyn.search(src))
+                            ref = (mc.group(3) if mc.group(3) is not None else (mc.group(4) or u"")).strip()
+                            if u"[" in ref and u"]" in ref:
+                                is_d = True
+                            raw_char_refs[vn] = ref
+                            if is_d:
+                                char_is_dyn[vn] = True
+                            mi = re_char_image.search(src)
+                            if mi:
+                                char_images[vn] = mi.group(2).strip().lower()
+                            if re_char_paren.search(src):
+                                char_is_thought[vn] = True
             elif isinstance(stmt, ast.Python):
                 src = to_text(getattr(getattr(stmt, "code", None), "source", "") or "")
                 if src:
                     for ms in re_py_assign_str.finditer(src):
                         vn = ms.group(1)
-                        if vn not in var_defaults:
-                            var_defaults[vn] = ms.group(3).strip()
+                        val = ms.group(3).strip()
+                        if vn not in var_defaults and val not in (u"Me", u"me"):
+                            var_defaults[vn] = val
                     for mc in re_py_assign_char.finditer(src):
                         vn = mc.group(1)
-                        ref = (mc.group(3) or mc.group(4) or u"").strip()
+                        is_d = bool(mc.group(2)) or bool(re_char_dyn.search(src))
+                        ref = (mc.group(4) if mc.group(4) is not None else (mc.group(5) or u"")).strip()
+                        if u"[" in ref and u"]" in ref:
+                            is_d = True
                         if vn and ref and vn not in raw_char_refs:
                             raw_char_refs[vn] = ref
+                            if is_d:
+                                char_is_dyn[vn] = True
+                            mi = re_char_image.search(src)
+                            if mi:
+                                char_images[vn] = mi.group(2).strip().lower()
+                            if re_char_paren.search(src):
+                                char_is_thought[vn] = True
 
         def clean_char_ref(ref):
             if not ref or ref == u"None":
                 return u""
             r = to_text(ref).strip()
-            if r.startswith(u"[") and r.endswith(u"]"):
-                inner = r[1:-1].strip()
-                if inner in var_defaults:
-                    return var_defaults[inner]
-                return inner[:1].upper() + inner[1:] if inner else u""
+            if u"[" in r and u"]" in r:
+                def _repl_var(m):
+                    inner = m.group(1).strip()
+                    if inner in var_defaults:
+                        return var_defaults[inner]
+                    try:
+                        sv = getattr(store, inner, None)
+                        if isinstance(sv, (str, text_type)) and sv.strip():
+                            return to_text(sv).strip()
+                    except Exception:
+                        pass
+                    return inner[:1].upper() + inner[1:] if inner else u""
+                return re_interp_name.sub(_repl_var, r).strip()
             if r in var_defaults:
                 return var_defaults[r]
             return r
@@ -191,6 +253,8 @@ init -1999 python:
             resolved = clean_char_ref(ref)
             if resolved:
                 char_names[k] = resolved
+                if u"thought" in resolved.lower():
+                    char_is_thought[k] = True
 
         try:
             for k, v in list(store.__dict__.items()):
@@ -198,9 +262,21 @@ init -1999 python:
                     continue
                 nm = getattr(v, "name", None)
                 if isinstance(nm, (str, text_type)) and (getattr(v, "kind", None) is not None or hasattr(v, "who_args")):
-                    tn = clean_char_ref(to_text(nm).strip())
+                    tk = to_text(k)
+                    raw_nm = to_text(nm).strip()
+                    if getattr(v, "dynamic", False) or (u"[" in raw_nm and u"]" in raw_nm):
+                        char_is_dyn[tk] = True
+                    img_tag = getattr(v, "image_tag", None)
+                    if isinstance(img_tag, (str, text_type)) and img_tag.strip():
+                        char_images[tk] = to_text(img_tag).strip().lower()
+                    wp = getattr(v, "what_prefix", None)
+                    if isinstance(wp, (str, text_type)) and wp.strip().startswith(u"("):
+                        char_is_thought[tk] = True
+                    tn = clean_char_ref(raw_nm)
                     if tn:
-                        char_names[to_text(k)] = tn
+                        char_names[tk] = tn
+                        if u"thought" in tn.lower():
+                            char_is_thought[tk] = True
         except Exception:
             pass
 
@@ -232,65 +308,230 @@ init -1999 python:
                     entry["c"] = ctx
                 items.append(entry)
 
-        active_sprites = {}
-        cur_label = u""
-        cur_scene = u""
-
         def imspec_parts(stmt_obj):
             imspec = getattr(stmt_obj, "imspec", None)
             if not imspec or not imspec[0]:
                 return ()
             return tuple(to_text(x).strip().lower() for x in imspec[0] if x)
 
-        for stmt in stmts:
-            fn = to_text(getattr(stmt, "filename", "") or "").replace(u"\\", u"/")
-            if "zz_pd_" in fn or fn.startswith("renpy/common/") or fn.startswith("game/tl/") or fn.startswith("tl/") or "/tl/" in fn:
-                continue
-            if isinstance(stmt, ast.Label):
-                cur_label = to_text(getattr(stmt, "name", "") or "").strip().lower()
-                active_sprites = {}
-            elif isinstance(stmt, ast.Scene):
-                parts = imspec_parts(stmt)
-                active_sprites = {}
-                cur_scene = u" ".join(parts)
-            elif isinstance(stmt, ast.Show):
-                parts = imspec_parts(stmt)
-                if parts:
-                    active_sprites[parts[0]] = u" ".join(parts[1:])
-            elif isinstance(stmt, ast.Hide):
-                parts = imspec_parts(stmt)
-                if parts and parts[0] in active_sprites:
-                    del active_sprites[parts[0]]
-            elif isinstance(stmt, ast.Say):
-                raw_who = to_text(getattr(stmt, "who", None) or "").strip()
-                who = resolve_who(raw_who)
-                say_attrs = getattr(stmt, "attributes", None) or ()
-                emo_parts = [to_text(a).strip().lower() for a in say_attrs if a]
-                sp = active_sprites.get(raw_who.lower()) or active_sprites.get(who.lower()) or u""
-                if sp:
-                    emo_parts.append(sp)
-                emo = u" ".join(emo_parts).strip()
-                ctx = (cur_scene + u" " + cur_label).strip()
-                add(getattr(stmt, "what", None), who, u"say", emo, ctx)
-            elif isinstance(stmt, ast.Menu):
+        child_ids = set()
+        for _, _, stmt in filtered_stmts:
+            if isinstance(stmt, ast.Menu):
                 for item in getattr(stmt, "items", None) or ():
-                    if item and item[0]:
-                        add(item[0], u"", u"menu")
-            elif isinstance(stmt, ast.Screen):
-                tmp = []
-                try:
-                    walk_sl(getattr(stmt, "screen", None), tmp)
-                except Exception:
-                    pass
-                for s in tmp:
-                    add(s, u"", u"ui")
-            elif isinstance(stmt, ast.Python):
-                src = to_text(getattr(getattr(stmt, "code", None), "source", "") or "")
-                if src:
-                    for m in re_py_str.finditer(src):
-                        add(unescape_py(m.group(2)), u"", u"ui")
-            elif isinstance(stmt, ast.TranslateString):
-                add(getattr(stmt, "old", None), u"", u"ui")
+                    if len(item) >= 3 and item[2]:
+                        for c in item[2]:
+                            child_ids.add(id(c))
+            elif isinstance(stmt, ast.If):
+                for entry in getattr(stmt, "entries", None) or ():
+                    if len(entry) >= 2 and entry[1]:
+                        for c in entry[1]:
+                            child_ids.add(id(c))
+            else:
+                blk = getattr(stmt, "block", None)
+                if isinstance(blk, tuple) or hasattr(blk, "append"):
+                    for c in blk:
+                        child_ids.add(id(c))
+
+        by_file = {}
+        for idx, fn, stmt in filtered_stmts:
+            if id(stmt) not in child_ids:
+                ln = int(getattr(stmt, "linenumber", 0) or 0)
+                by_file.setdefault(fn, []).append((ln, idx, stmt))
+
+        visited = set()
+        walk_state = {
+            "label": u"",
+            "label_low": u"",
+            "scene": u"",
+            "sprites": {},
+            "menu_id": 0,
+            "branch_id": 0,
+        }
+
+        def walk_block(block_stmts, fn, cur_b):
+            if not block_stmts:
+                return
+            ordered = []
+            for pos, st in enumerate(block_stmts):
+                ordered.append((int(getattr(st, "linenumber", 0) or 0), pos, st))
+            ordered.sort(key=lambda x: (x[0], x[1]))
+            for _, _, stmt in ordered:
+                sid = id(stmt)
+                if sid in visited:
+                    continue
+                visited.add(sid)
+                if isinstance(stmt, ast.Label):
+                    lbl = to_text(getattr(stmt, "name", "") or "").strip()
+                    walk_state["label"] = lbl
+                    walk_state["label_low"] = lbl.lower()
+                    walk_state["sprites"] = {}
+                    walk_block(getattr(stmt, "block", None), fn, 0)
+                elif isinstance(stmt, ast.Scene):
+                    parts = imspec_parts(stmt)
+                    walk_state["sprites"] = {}
+                    walk_state["scene"] = u" ".join(parts)
+                elif isinstance(stmt, ast.Show):
+                    parts = imspec_parts(stmt)
+                    if parts:
+                        walk_state["sprites"][parts[0]] = u" ".join(parts[1:])
+                elif isinstance(stmt, ast.Hide):
+                    parts = imspec_parts(stmt)
+                    if parts and parts[0] in walk_state["sprites"]:
+                        del walk_state["sprites"][parts[0]]
+                elif isinstance(stmt, ast.Say):
+                    raw_who = to_text(getattr(stmt, "who", None) or "").strip()
+                    who = resolve_who(raw_who)
+                    what = to_text(getattr(stmt, "what", None) or "")
+                    if not what:
+                        continue
+                    say_attrs = getattr(stmt, "attributes", None) or ()
+                    emo_parts = [to_text(a).strip().lower() for a in say_attrs if a]
+                    img_tag = char_images.get(raw_who) or u""
+                    sp = (
+                        (walk_state["sprites"].get(img_tag) if img_tag else u"")
+                        or walk_state["sprites"].get(raw_who.lower())
+                        or walk_state["sprites"].get(who.lower())
+                        or u""
+                    )
+                    if sp:
+                        emo_parts.append(sp)
+                    emo = u" ".join(emo_parts).strip()
+                    ctx = (walk_state["scene"] + u" " + walk_state["label_low"]).strip()
+                    add(what, who, u"say", emo, ctx)
+                    skind = u"say" if raw_who else u"narr"
+                    sentry = {
+                        "id": fmt_node_id(getattr(stmt, "name", None)),
+                        "f": fn,
+                        "l": int(getattr(stmt, "linenumber", 0) or 0),
+                        "s": walk_state["label"],
+                        "k": skind,
+                        "w": who,
+                        "v": raw_who,
+                        "t": what,
+                        "e": emo,
+                        "m": 0,
+                        "n": 0,
+                        "b": cur_b,
+                    }
+                    if not is_translatable(what):
+                        sentry["x"] = 1
+                    if char_is_dyn.get(raw_who):
+                        sentry["dyn"] = 1
+                    if char_is_thought.get(raw_who) or is_thought_text(what):
+                        sentry["th"] = 1
+                    script.append(sentry)
+                elif isinstance(stmt, ast.Menu):
+                    walk_state["menu_id"] += 1
+                    my_m = walk_state["menu_id"]
+                    mitems = getattr(stmt, "items", None) or ()
+                    has_caption = False
+                    for item in mitems:
+                        if item and item[0] and (len(item) < 3 or item[2] is None):
+                            has_caption = True
+                            break
+                    if not has_caption and script:
+                        pidx = len(script) - 1
+                        while pidx >= 0:
+                            prev_s = script[pidx]
+                            if (
+                                prev_s["f"] != fn
+                                or prev_s["s"] != walk_state["label"]
+                                or prev_s["b"] != cur_b
+                            ):
+                                break
+                            if prev_s.get("x"):
+                                pidx -= 1
+                                continue
+                            if prev_s["m"] == 0 and prev_s["k"] in (u"say", u"narr"):
+                                prev_s["m"] = my_m
+                            break
+                    choice_n = 0
+                    base_sprites = dict(walk_state["sprites"])
+                    menu_id_str = fmt_node_id(getattr(stmt, "name", None))
+                    menu_line = int(getattr(stmt, "linenumber", 0) or 0)
+                    for item in mitems:
+                        if not item:
+                            continue
+                        ctext = to_text(item[0] or "") if item[0] else u""
+                        cblock = item[2] if len(item) >= 3 else None
+                        if cblock is None:
+                            if ctext:
+                                add(ctext, u"", u"menu")
+                                sentry = {
+                                    "id": menu_id_str,
+                                    "f": fn,
+                                    "l": menu_line,
+                                    "s": walk_state["label"],
+                                    "k": u"menu",
+                                    "w": u"",
+                                    "v": u"",
+                                    "t": ctext,
+                                    "e": u"",
+                                    "m": my_m,
+                                    "n": 0,
+                                    "b": cur_b,
+                                }
+                                if not is_translatable(ctext):
+                                    sentry["x"] = 1
+                                script.append(sentry)
+                        else:
+                            choice_n += 1
+                            if ctext:
+                                add(ctext, u"", u"menu")
+                                sentry = {
+                                    "id": menu_id_str,
+                                    "f": fn,
+                                    "l": menu_line,
+                                    "s": walk_state["label"],
+                                    "k": u"menu",
+                                    "w": u"",
+                                    "v": u"",
+                                    "t": ctext,
+                                    "e": u"",
+                                    "m": my_m,
+                                    "n": choice_n,
+                                    "b": cur_b,
+                                }
+                                if not is_translatable(ctext):
+                                    sentry["x"] = 1
+                                script.append(sentry)
+                            walk_state["branch_id"] += 1
+                            cb = walk_state["branch_id"]
+                            walk_state["sprites"] = dict(base_sprites)
+                            walk_block(cblock, fn, cb)
+                    walk_state["sprites"] = base_sprites
+                elif isinstance(stmt, ast.If):
+                    base_sprites = dict(walk_state["sprites"])
+                    for entry in getattr(stmt, "entries", None) or ():
+                        if len(entry) >= 2 and entry[1]:
+                            walk_state["branch_id"] += 1
+                            cb = walk_state["branch_id"]
+                            walk_state["sprites"] = dict(base_sprites)
+                            walk_block(entry[1], fn, cb)
+                    walk_state["sprites"] = base_sprites
+                elif isinstance(stmt, ast.Screen):
+                    tmp = []
+                    try:
+                        walk_sl(getattr(stmt, "screen", None), tmp)
+                    except Exception:
+                        pass
+                    for s in tmp:
+                        add(s, u"", u"ui")
+                elif isinstance(stmt, ast.Python):
+                    src = to_text(getattr(getattr(stmt, "code", None), "source", "") or "")
+                    if src:
+                        for m in re_py_str.finditer(src):
+                            add(unescape_py(m.group(2)), u"", u"ui")
+                elif isinstance(stmt, ast.TranslateString):
+                    add(getattr(stmt, "old", None), u"", u"ui")
+                else:
+                    blk = getattr(stmt, "block", None)
+                    if isinstance(blk, tuple) or hasattr(blk, "append"):
+                        walk_block(blk, fn, cur_b)
+
+        for fn in sorted(by_file.keys()):
+            roots = [x[2] for x in sorted(by_file[fn], key=lambda x: (x[0], x[1]))]
+            walk_block(roots, fn, 0)
 
         for nm in char_names.values():
             add(nm, u"", u"name")
@@ -298,7 +539,7 @@ init -1999 python:
         try:
             tmp_path = strings_path + ".tmp"
             with io.open(tmp_path, "w", encoding="utf-8") as f:
-                f.write(to_text(json.dumps({"version": 2, "total": len(result), "strings": result, "items": items}, ensure_ascii=False)))
+                f.write(to_text(json.dumps({"version": 3, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
             if os.path.exists(strings_path):
                 try:
                     os.remove(strings_path)

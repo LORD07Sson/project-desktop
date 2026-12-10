@@ -20,6 +20,7 @@ mod upscale;
 mod luatools;
 mod trainer;
 mod renpy_translate;
+mod tl_script;
 mod game_translate_engines;
 
 use std::collections::HashSet;
