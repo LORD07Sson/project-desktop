@@ -1716,7 +1716,6 @@ struct SmartTrackState {
     truncated: bool,
     initial_str: String,
     initial_val: f64,
-    warmup_ticks: u8,
     pruned_noise: usize,
     cands: Vec<SmartCand>,
 }
@@ -2007,7 +2006,6 @@ pub async fn lt_trainer_smart_track_start(pid: u32, val_type: String, value: Str
                     truncated,
                     initial_str: init_str,
                     initial_val: parsed_f64,
-                    warmup_ticks: 2,
                     pruned_noise,
                     cands,
                 });
@@ -2045,9 +2043,9 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
                     total_candidates: 0, pruned_noise: 0, truncated: false, initial_value: String::new(), changed: vec![],
                 });
             }
-            (st.epoch, st.truncated, st.initial_str.clone(), st.initial_val, st.warmup_ticks, st.pruned_noise, st.cands.clone())
+            (st.epoch, st.truncated, st.initial_str.clone(), st.initial_val, st.pruned_noise, st.cands.clone())
         };
-        let (epoch, truncated, init_str, init_val, mut warmup_ticks, mut pruned_noise, mut cands) = taken;
+        let (epoch, truncated, init_str, init_val, mut pruned_noise, mut cands) = taken;
         #[cfg(windows)]
         {
             if cands.len() > 120_000 {
@@ -2116,12 +2114,10 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
             let total_candidates = next_cands.len();
             let changed = build_smart_hits(&next_cands, total_candidates, 2);
             let phase = "ready";
-            warmup_ticks = WARMUP_TOTAL;
 
             if let Ok(mut g) = smart_track().lock() {
                 if let Some(st) = g.as_mut() {
                     if st.pid == pid && st.epoch == epoch {
-                        st.warmup_ticks = warmup_ticks;
                         st.pruned_noise = pruned_noise;
                         st.cands = next_cands;
                     }
@@ -2131,7 +2127,7 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
             Ok(SmartTrackPoll {
                 active: true,
                 phase: phase.into(),
-                warmup_done: warmup_ticks,
+                warmup_done: WARMUP_TOTAL,
                 warmup_total: WARMUP_TOTAL,
                 total_candidates,
                 pruned_noise,
@@ -2142,7 +2138,7 @@ pub async fn lt_trainer_smart_track_poll(pid: u32) -> Result<SmartTrackPoll, Str
         }
         #[cfg(not(windows))]
         {
-            let _ = (epoch, truncated, init_str, init_val, warmup_ticks, pruned_noise, cands);
+            let _ = (epoch, truncated, init_str, init_val, pruned_noise, cands);
             Err("Поддерживается только Windows".into())
         }
     }).await.map_err(|e| e.to_string())?
@@ -2221,7 +2217,6 @@ pub async fn lt_trainer_smart_track_refine(pid: u32, value: Option<String>, mode
                 if let Some(st) = g.as_mut() {
                     if st.pid == pid && !matched.is_empty() {
                         st.epoch = st.epoch.wrapping_add(1);
-                        st.warmup_ticks = 2;
                         st.pruned_noise = pruned_noise;
                         st.cands = matched;
                     }

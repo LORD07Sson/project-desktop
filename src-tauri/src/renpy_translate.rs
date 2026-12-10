@@ -2364,7 +2364,7 @@ fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize)> {
     let mut in_tag = false;
     let mut in_var = false;
     let mut cur = String::new();
-    let mut check_word = |w: &str| -> Option<(String, usize)> {
+    let check_word = |w: &str| -> Option<(String, usize)> {
         if w.len() < 4 || !w.is_ascii() {
             return None;
         }
