@@ -2822,15 +2822,61 @@ fn detect_line_mood(orig: &str) -> LineMood {
     if v >= 2 { m } else { LineMood::Neutral }
 }
 
+fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; 16]) {
+    if emo.trim().is_empty() {
+        return;
+    }
+    let low = emo.to_ascii_lowercase();
+    let has = |toks: &[&str]| toks.iter().any(|t| low.contains(t));
+    if has(&["angry", "mad", "furious", "rage", "pissed", "glare", "annoyed", "scowl"]) {
+        sc[LineMood::Angry as usize] += 4;
+    }
+    if has(&["smirk", "grin", "tease", "wink", "flirt", "playful", "mischief"]) {
+        sc[LineMood::Flirty as usize] += 3;
+        sc[LineMood::Playful as usize] += 2;
+    }
+    if has(&["blush", "shy", "embarrass", "nervous", "timid", "sweat", "bashful"]) {
+        sc[LineMood::Quiet as usize] += 3;
+    }
+    if has(&["sad", "cry", "crying", "tears", "depress", "hurt", "gloom", "frown"]) {
+        sc[LineMood::Sad as usize] += 4;
+    }
+    if has(&["scared", "fear", "shock", "panic", "terrif", "afraid", "surprise"]) {
+        sc[LineMood::Scared as usize] += 4;
+    }
+    if has(&["cold", "stoic", "stern", "bored", "aloof", "serious", "icy"]) {
+        sc[LineMood::Cold as usize] += 3;
+    }
+    if has(&["happy", "smile", "warm", "gentle", "kind", "laugh", "cheerful"]) {
+        sc[LineMood::Warm as usize] += 3;
+    }
+    if has(&["crazy", "yandere", "insane", "maniac", "psycho", "evil", "creepy", "unhinged"]) {
+        sc[LineMood::Unhinged as usize] += 4;
+    }
+    if has(&["horny", "aroused", "ahegao", "lust", "lewd", "pant", "orgasm", "cum", "naked", "nude"]) {
+        sc[LineMood::Aroused as usize] += 4;
+    }
+    if has(&["pout", "tsun"]) {
+        sc[LineMood::Tsundere as usize] += 3;
+    }
+    if has(&["dom", "smug", "command", "dominant"]) {
+        sc[LineMood::Dominant as usize] += 3;
+    }
+}
+
 fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
     const WINDOW_SIZE: usize = 16;
     let mut windows: HashMap<String, VecDeque<[u16; 16]>> = HashMap::new();
     let mut out = Vec::with_capacity(items.len());
+    let mut prev_mood = LineMood::Neutral;
     for it in items {
-        let sc = score_line_moods(&it.t);
+        let mut sc = score_line_moods(&it.t);
+        apply_sprite_emotion_scores(&it.e, &mut sc);
         let (line_mood, line_val) = best_mood_from_scores(&sc);
         if it.k != "say" || it.w.trim().is_empty() {
-            out.push(if line_val >= 2 { line_mood } else { LineMood::Neutral });
+            let chosen = if line_val >= 2 { line_mood } else { LineMood::Neutral };
+            prev_mood = chosen;
+            out.push(chosen);
             continue;
         }
         let key = it.w.trim().to_ascii_lowercase();
@@ -2840,36 +2886,52 @@ fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
         }
         win.push_back(sc);
 
-        if line_val >= 3 {
-            out.push(line_mood);
-            continue;
-        }
-
-        let mut agg = [0u32; 16];
-        let mut total_w = 0u32;
-        for (pos, entry) in win.iter().enumerate() {
-            let recency = (pos as u32) + 1;
-            for idx in 1..16 {
-                let v = (entry[idx] as u32) * recency;
-                agg[idx] += v;
-                total_w += v;
-            }
-        }
-        let mut best_idx = 0usize;
-        let mut best_w = 0u32;
-        for (idx, &v) in agg.iter().enumerate().skip(1) {
-            if v > best_w {
-                best_w = v;
-                best_idx = idx;
-            }
-        }
-        if best_w >= 8 && total_w > 0 && best_w * 100 >= total_w * 35 {
-            out.push(LineMood::from_index(best_idx));
-        } else if line_val >= 2 {
-            out.push(line_mood);
+        let chosen = if line_val >= 3 {
+            line_mood
         } else {
-            out.push(LineMood::Neutral);
-        }
+            let trimmed_low = it.t.trim().to_ascii_lowercase();
+            let is_short_ambiguous = trimmed_low.len() <= 24
+                && matches!(
+                    trimmed_low.trim_end_matches(&['.', '!', '?', '…'][..]),
+                    "fine" | "sure" | "whatever" | "really" | "oh, really" | "if you say so"
+                        | "how nice" | "okay" | "ok" | "yes" | "more" | "please"
+                );
+            if is_short_ambiguous && prev_mood != LineMood::Neutral {
+                match prev_mood {
+                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere => LineMood::Cold,
+                    LineMood::Aroused | LineMood::Masochist | LineMood::Nympho | LineMood::Dominant | LineMood::Flirty | LineMood::Playful => prev_mood,
+                    _ => LineMood::Neutral,
+                }
+            } else {
+                let mut agg = [0u32; 16];
+                let mut total_w = 0u32;
+                for (pos, entry) in win.iter().enumerate() {
+                    let recency = (pos as u32) + 1;
+                    for idx in 1..16 {
+                        let v = (entry[idx] as u32) * recency;
+                        agg[idx] += v;
+                        total_w += v;
+                    }
+                }
+                let mut best_idx = 0usize;
+                let mut best_w = 0u32;
+                for (idx, &v) in agg.iter().enumerate().skip(1) {
+                    if v > best_w {
+                        best_w = v;
+                        best_idx = idx;
+                    }
+                }
+                if best_w >= 8 && total_w > 0 && best_w * 100 >= total_w * 35 {
+                    LineMood::from_index(best_idx)
+                } else if line_val >= 2 {
+                    line_mood
+                } else {
+                    LineMood::Neutral
+                }
+            }
+        };
+        prev_mood = chosen;
+        out.push(chosen);
     }
     out
 }
@@ -4473,18 +4535,37 @@ fn classify_single_line_nsfw(low: &str, tokens: &[String]) -> bool {
     soft >= 2
 }
 
+fn ctx_has_hard_nsfw(emo: &str, ctx: &str) -> bool {
+    let combined = format!("{} {}", emo.to_ascii_lowercase(), ctx.to_ascii_lowercase());
+    const CTX_NSFW: &[&str] = &[
+        "sex", "hentai", "lewd", "nsfw", "blowjob", "handjob", "titjob", "anal",
+        "creampie", "ahegao", "orgasm", "cum", "nude", "naked", "hscene", "h_scene",
+        "cg_sex", "fuck", "horny",
+    ];
+    CTX_NSFW.iter().any(|t| combined.contains(t))
+}
+
+fn ctx_has_sfw_reset(ctx: &str) -> bool {
+    let low = ctx.to_ascii_lowercase();
+    const CTX_SFW: &[&str] = &[
+        "school", "classroom", "office", "street", "shop", "store", "park",
+        "bus", "train", "morning", "breakfast", "hallway", "campus", "gym",
+    ];
+    CTX_SFW.iter().any(|t| low.contains(t))
+}
+
 fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
     let mut out = Vec::with_capacity(items.len());
     let mut heat: u8 = 0;
     for it in items {
         let low = it.t.to_ascii_lowercase();
-        if has_hard_nsfw_en(&low) {
+        if has_hard_nsfw_en(&low) || ctx_has_hard_nsfw(&it.e, &it.c) {
             heat = 6;
             out.push(true);
             continue;
         }
-        if has_sfw_anchor_en(&low) {
-            if is_strong_sfw_reset_en(&low) {
+        if has_sfw_anchor_en(&low) || (ctx_has_sfw_reset(&it.c) && count_soft_nsfw_en(&low) == 0) {
+            if is_strong_sfw_reset_en(&low) || ctx_has_sfw_reset(&it.c) {
                 heat = 0;
             } else {
                 heat = heat.saturating_sub(2);
@@ -5507,6 +5588,10 @@ struct ExtractedItem {
     w: String,
     #[serde(default)]
     k: String,
+    #[serde(default)]
+    e: String,
+    #[serde(default)]
+    c: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -5538,7 +5623,7 @@ fn load_extracted_items(game: &Path) -> Vec<ExtractedItem> {
             return parsed
                 .strings
                 .into_iter()
-                .map(|t| ExtractedItem { t, w: String::new(), k: "say".into() })
+                .map(|t| ExtractedItem { t, w: String::new(), k: "say".into(), e: String::new(), c: String::new() })
                 .collect();
         }
     }
@@ -6923,7 +7008,7 @@ pub async fn lt_renpy_tl_start(
                             let _ = write_json_atomic(&g.join(RENPY_TL_STRINGS), &file_data);
                             existing = raw
                                 .into_iter()
-                                .map(|t| ExtractedItem { t, w: String::new(), k: "say".into() })
+                                .map(|t| ExtractedItem { t, w: String::new(), k: "say".into(), e: String::new(), c: String::new() })
                                 .collect();
                         }
                     }

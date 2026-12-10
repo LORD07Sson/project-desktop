@@ -210,7 +210,7 @@ init -1999 python:
                 return clean_char_ref(w[1:-1].strip())
             return w
 
-        def add(s, who=u"", kind=u"ui"):
+        def add(s, who=u"", kind=u"ui", emo=u"", ctx=u""):
             if not s:
                 return
             t = to_text(s)
@@ -220,14 +220,52 @@ init -1999 python:
                 entry = {"t": t, "k": kind}
                 if who:
                     entry["w"] = who
+                if emo:
+                    entry["e"] = emo
+                if ctx:
+                    entry["c"] = ctx
                 items.append(entry)
+
+        active_sprites = {}
+        cur_label = u""
+        cur_scene = u""
+
+        def imspec_parts(stmt_obj):
+            imspec = getattr(stmt_obj, "imspec", None)
+            if not imspec or not imspec[0]:
+                return ()
+            return tuple(to_text(x).strip().lower() for x in imspec[0] if x)
 
         for stmt in stmts:
             fn = to_text(getattr(stmt, "filename", "") or "").replace(u"\\", u"/")
             if "zz_pd_" in fn or fn.startswith("renpy/common/") or fn.startswith("game/tl/") or fn.startswith("tl/") or "/tl/" in fn:
                 continue
-            if isinstance(stmt, ast.Say):
-                add(getattr(stmt, "what", None), resolve_who(getattr(stmt, "who", None)), u"say")
+            if isinstance(stmt, ast.Label):
+                cur_label = to_text(getattr(stmt, "name", "") or "").strip().lower()
+                active_sprites = {}
+            elif isinstance(stmt, ast.Scene):
+                parts = imspec_parts(stmt)
+                active_sprites = {}
+                cur_scene = u" ".join(parts)
+            elif isinstance(stmt, ast.Show):
+                parts = imspec_parts(stmt)
+                if parts:
+                    active_sprites[parts[0]] = u" ".join(parts[1:])
+            elif isinstance(stmt, ast.Hide):
+                parts = imspec_parts(stmt)
+                if parts and parts[0] in active_sprites:
+                    del active_sprites[parts[0]]
+            elif isinstance(stmt, ast.Say):
+                raw_who = to_text(getattr(stmt, "who", None) or "").strip()
+                who = resolve_who(raw_who)
+                say_attrs = getattr(stmt, "attributes", None) or ()
+                emo_parts = [to_text(a).strip().lower() for a in say_attrs if a]
+                sp = active_sprites.get(raw_who.lower()) or active_sprites.get(who.lower()) or u""
+                if sp:
+                    emo_parts.append(sp)
+                emo = u" ".join(emo_parts).strip()
+                ctx = (cur_scene + u" " + cur_label).strip()
+                add(getattr(stmt, "what", None), who, u"say", emo, ctx)
             elif isinstance(stmt, ast.Menu):
                 for item in getattr(stmt, "items", None) or ():
                     if item and item[0]:
