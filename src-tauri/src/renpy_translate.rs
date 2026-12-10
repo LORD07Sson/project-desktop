@@ -285,7 +285,7 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
         .rev()
         .collect();
     let core = trimmed.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '…')).trim();
-    let low = core.to_ascii_lowercase();
+    let low = core.to_ascii_lowercase().replace(['’', '‘'], "'");
     let fem = gender == 'F';
     let ru = match low.as_str() {
         "what the hell" => "Какого чёрта",
@@ -4444,7 +4444,9 @@ fn has_hard_nsfw_en(low: &str) -> bool {
         .replace("what a dick", "")
         .replace("dick move", "")
         .replace("dickhead", "")
-        .replace("embryo or sperm", "");
+        .replace("embryo or sperm", "")
+        .replace("keep your panties on", "")
+        .replace("keep your knickers on", "");
     const HARD_WORDS: &[&str] = &[
         "cock", "cocks", "dick", "dicks", "dicking", "pussy", "pussies", "clit", "clitoris", "tits", "titties", "boobs", "nipple", "nipples",
         "orgasm", "cum", "cumming", "cums", "precum", "sperm", "semen", "condom", "blowjob", "handjob",
@@ -4558,7 +4560,50 @@ fn has_ambiguous_come_en(low: &str) -> bool {
         "dont come inside", "don't come yet", "dont come yet", "did you just come",
         "did you come", "i came", "i'm close", "im close",
     ];
-    COME_PHRASES.iter().any(|p| s.contains(p))
+    COME_PHRASES.iter().any(|p| find_come_phrase(s, p, 0).is_some())
+}
+
+fn find_come_phrase(low: &str, phrase: &str, from: usize) -> Option<usize> {
+    const STOP_NEXT: &[&str] = &[
+        "from", "in", "into", "out", "over", "back", "here", "there", "looking", "along", "with",
+        "to", "for", "home", "down", "up", "off", "aboard", "straight", "across", "around",
+        "by", "through", "after", "of",
+    ];
+    let bytes = low.as_bytes();
+    let mut start = from;
+    while start <= low.len() {
+        let pos = start + low.get(start..)?.find(phrase)?;
+        let end = pos + phrase.len();
+        let prev_ok = pos == 0 || !bytes[pos - 1].is_ascii_alphanumeric();
+        let next_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if prev_ok && next_ok {
+            let rest = low[end..].trim_start_matches(|c: char| c == ' ' || c == ',');
+            let next_word: String = if low[end..].starts_with(' ') {
+                rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect()
+            } else {
+                String::new()
+            };
+            if !STOP_NEXT.contains(&next_word.as_str()) {
+                return Some(pos);
+            }
+        }
+        start = pos + 1;
+    }
+    None
+}
+
+fn replace_come_phrase(text: &str, from: &str, to: &str) -> String {
+    let mut out = text.to_string();
+    let mut cursor = 0;
+    loop {
+        let low = out.to_ascii_lowercase();
+        let Some(pos) = find_come_phrase(&low, from, cursor) else { break };
+        let end = pos + from.len();
+        let repl = if out[pos..].starts_with(|c: char| c.is_ascii_uppercase()) { capitalize_first(to) } else { to.to_string() };
+        out.replace_range(pos..end, &repl);
+        cursor = pos + repl.len();
+    }
+    out
 }
 
 fn classify_single_line_nsfw(low: &str, tokens: &[String]) -> bool {
@@ -4642,7 +4687,8 @@ fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
 }
 
 fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool, scene_nsfw: bool) -> String {
-    let mut s = normalize_en_tokens(shielded, tokens);
+    let straight = shielded.replace(['’', '‘'], "'");
+    let mut s = normalize_en_tokens(&straight, tokens);
     let low = s.to_ascii_lowercase();
 
     if colloquial {
@@ -4688,7 +4734,7 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
                 ("did you just come", "did you just cum"),
                 ("did you come", "did you cum"),
             ] {
-                s = replace_en_phrase(&s, from, to);
+                s = replace_come_phrase(&s, from, to);
             }
         }
 
