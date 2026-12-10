@@ -657,19 +657,17 @@ init 998 python hide:
 
     def _inspect_font(font_name):
         if not font_name or not isinstance(font_name, (str, text_type)):
-            return (False, "sans")
+            return (False, "sans", None)
         key = _to_text(font_name)
         if key in CYR_FONT_CACHE:
             return CYR_FONT_CACHE[key]
         low = key.lower()
-        if low.endswith("dejavusans.ttf") or low.startswith("zz_pd_translate.font"):
-            CYR_FONT_CACHE[key] = (True, "sans")
-            return (True, "sans")
-        has_cyr = False
+        has_cyr = low.endswith("dejavusans.ttf") or low.startswith("zz_pd_translate.font")
         kind = "sans"
         weight = 400
         fam_cls = 0
         is_fixed = False
+        avg_ratio = None
         try:
             import struct
             f = renpy.loader.load(key)
@@ -685,6 +683,7 @@ init 998 python hide:
                 cmap_off = None
                 os2_off = None
                 post_off = None
+                head_off = None
                 for ti in range(num_tables):
                     rec = 12 + ti * 16
                     if rec + 16 > len(data):
@@ -697,15 +696,24 @@ init 998 python hide:
                         os2_off = toff
                     elif tag == b"post":
                         post_off = toff
+                    elif tag == b"head":
+                        head_off = toff
+                upm = None
+                avg_w = None
+                if head_off is not None and head_off + 20 <= len(data):
+                    upm = struct.unpack(">H", data[head_off + 18 : head_off + 20])[0]
                 if os2_off is not None and os2_off + 42 <= len(data):
+                    avg_w = struct.unpack(">h", data[os2_off + 2 : os2_off + 4])[0]
                     weight = struct.unpack(">H", data[os2_off + 4 : os2_off + 6])[0]
                     fam_cls = struct.unpack(">H", data[os2_off + 30 : os2_off + 32])[0] >> 8
                     if data[os2_off + 35] == 9 or data[os2_off + 35] == b"\x09":
                         is_fixed = True
+                if upm and avg_w and upm > 0 and avg_w > 0:
+                    avg_ratio = float(avg_w) / float(upm)
                 if post_off is not None and post_off + 16 <= len(data):
                     if struct.unpack(">I", data[post_off + 12 : post_off + 16])[0] != 0:
                         is_fixed = True
-                if cmap_off is not None and cmap_off + 4 <= len(data):
+                if not has_cyr and cmap_off is not None and cmap_off + 4 <= len(data):
                     num_sub = struct.unpack(">H", data[cmap_off + 2 : cmap_off + 4])[0]
                     samples = (0x0410, 0x042F, 0x0430, 0x044F, 0x0434, 0x0436)
                     for si in range(num_sub):
@@ -762,7 +770,7 @@ init 998 python hide:
                                 has_cyr = True
                                 break
         except Exception:
-            has_cyr = False
+            pass
         if is_fixed or any(w in low for w in ("mono", "code", "console", "courier", "pixel", "8bit", "retro", "term")):
             kind = "mono"
         elif any(w in low for w in ("comic", "hand", "script", "brush", "cursive", "marker", "crayon", "bubble", "cartoon", "anime")):
@@ -773,11 +781,11 @@ init 998 python hide:
             kind = "soft"
         elif weight >= 600 or any(w in low for w in ("bold", "heavy", "black", "extra", "thick", "display", "title")):
             kind = "bold"
-        CYR_FONT_CACHE[key] = (has_cyr, kind)
-        return (has_cyr, kind)
+        CYR_FONT_CACHE[key] = (has_cyr, kind, avg_ratio)
+        return (has_cyr, kind, avg_ratio)
 
     def _match_cyr_font(orig_font):
-        has_cyr, kind = _inspect_font(orig_font)
+        has_cyr, kind, _ = _inspect_font(orig_font)
         if has_cyr:
             return orig_font
         if kind != "sans":
@@ -786,30 +794,42 @@ init 998 python hide:
                 return cand
         return FALLBACK_FONT
 
-    def _style_scale_for(name):
-        low = name.lower()
-        if low in ("navigation_button_text", "main_menu_button_text") or ("nav" in low and "text" in low) or ("main_menu" in low and "text" in low):
-            return 0.74
-        if low in ("radio_button_text", "check_button_text", "pref_button_text", "game_menu_button_text", "quick_button_text", "slot_button_text", "confirm_button_text"):
-            return 0.76
-        if low in ("button_text", "gui_button_text") or low.endswith("_button_text"):
-            return 0.78
-        if low == "choice_button_text":
-            return 0.84
-        if low == "say_dialogue":
-            return 0.86
-        if low in ("pref_label_text", "label_text", "page_label_text"):
-            return 0.84
-        return None
+    def _font_width_scale(orig_font, repl_font):
+        if not orig_font or orig_font == repl_font:
+            return 1.0
+        _, _, r_orig = _inspect_font(orig_font)
+        _, _, r_repl = _inspect_font(repl_font)
+        if r_orig and r_repl and r_repl > 0.0:
+            ratio = r_orig / r_repl
+            if ratio < 0.55:
+                return 0.55
+            if ratio > 1.0:
+                return 1.0
+            return ratio
+        return 0.88
+
+    def _scaled_px(base_sz, factor, sw, min_rel, max_rel):
+        if not isinstance(base_sz, (int, float)) or base_sz <= 14:
+            return base_sz
+        val = int(round(float(base_sz) * factor))
+        lo = max(14, int(round(sw * min_rel)))
+        hi = max(lo, int(round(sw * max_rel)))
+        if val < lo:
+            val = min(int(base_sz), lo)
+        if val > hi:
+            val = hi
+        return val
 
     def _apply_font():
         use_tl = not getattr(persistent, "pd_tl_off", False)
         use_cyr = use_tl and (not getattr(persistent, "pd_tl_keep_font", False))
         try:
+            sw = float(getattr(config, "screen_width", 1280) or 1280)
             if "default" not in ORIG_FONTS:
                 ORIG_FONTS["default"] = getattr(style.default, "font", None)
-            style.default.font = _match_cyr_font(ORIG_FONTS["default"]) if use_cyr else ORIG_FONTS["default"]
+            def_size = getattr(style.default, "size", 22)
             gui_ns = getattr(store, "gui", None)
+            orig_ui_font = ORIG_FONTS.get("button_text_font") or ORIG_FONTS.get("interface_text_font") or ORIG_FONTS.get("text_font") or ORIG_FONTS["default"]
             if gui_ns is not None:
                 for attr in (
                     "text_font",
@@ -824,70 +844,95 @@ init 998 python hide:
                     if hasattr(gui_ns, attr):
                         if attr not in ORIG_FONTS:
                             ORIG_FONTS[attr] = getattr(gui_ns, attr)
+                orig_ui_font = ORIG_FONTS.get("button_text_font") or ORIG_FONTS.get("interface_text_font") or ORIG_FONTS.get("text_font") or ORIG_FONTS["default"]
+            repl_ui_font = _match_cyr_font(orig_ui_font) if use_cyr else orig_ui_font
+            orig_dlg_font = ORIG_FONTS.get("text_font") or orig_ui_font
+            repl_dlg_font = _match_cyr_font(orig_dlg_font) if use_cyr else orig_dlg_font
+            ui_w_scale = _font_width_scale(orig_ui_font, repl_ui_font)
+            dlg_w_scale = _font_width_scale(orig_dlg_font, repl_dlg_font)
+            nav_factor = min(0.90, ui_w_scale * 0.86)
+            btn_factor = min(0.92, ui_w_scale * 0.88)
+            lbl_factor = min(0.94, ui_w_scale * 0.92)
+            dlg_factor = min(0.96, dlg_w_scale * 0.94)
+
+            if use_cyr:
+                style.default.font = repl_dlg_font if _to_text(ORIG_FONTS["default"]).lower().endswith("dejavusans.ttf") else _match_cyr_font(ORIG_FONTS["default"])
+            else:
+                style.default.font = ORIG_FONTS["default"]
+            if gui_ns is not None:
+                for attr in (
+                    "text_font",
+                    "name_text_font",
+                    "interface_text_font",
+                    "button_text_font",
+                    "choice_button_text_font",
+                    "navigation_text_font",
+                    "label_text_font",
+                    "title_text_font",
+                ):
+                    if attr in ORIG_FONTS:
                         orig_f = ORIG_FONTS[attr]
                         setattr(gui_ns, attr, _match_cyr_font(orig_f) if use_cyr else orig_f)
-                for gattr, gscale in (
-                    ("navigation_text_size", 0.74),
-                    ("button_text_size", 0.78),
-                    ("quick_button_text_size", 0.78),
-                    ("choice_button_text_size", 0.84),
-                    ("text_size", 0.86),
-                    ("interface_text_size", 0.84),
-                    ("label_text_size", 0.84),
+                for gattr, factor, lo_r, hi_r in (
+                    ("navigation_text_size", nav_factor, 0.017, 0.025),
+                    ("button_text_size", btn_factor, 0.017, 0.026),
+                    ("quick_button_text_size", btn_factor, 0.014, 0.022),
+                    ("choice_button_text_size", lbl_factor, 0.017, 0.028),
+                    ("text_size", dlg_factor, 0.017, 0.030),
+                    ("interface_text_size", lbl_factor, 0.017, 0.028),
+                    ("label_text_size", lbl_factor, 0.017, 0.028),
                 ):
                     if hasattr(gui_ns, gattr):
                         if gattr not in ORIG_GUI_SIZES:
                             ORIG_GUI_SIZES[gattr] = getattr(gui_ns, gattr)
                         og = ORIG_GUI_SIZES[gattr]
-                        if use_tl and isinstance(og, (int, float)) and og > 16:
-                            setattr(gui_ns, gattr, max(14, int(round(og * gscale))))
+                        if use_tl and isinstance(og, (int, float)) and og > 14:
+                            setattr(gui_ns, gattr, _scaled_px(og, factor, sw, lo_r, hi_r))
                         elif not use_tl:
                             setattr(gui_ns, gattr, og)
+
             all_styles = getattr(renpy.style, "styles", None)
             if hasattr(all_styles, "items"):
-                style_items = [( _to_text(sname), sobj ) for sname, sobj in list(all_styles.items()) if isinstance(sname, (str, text_type))]
+                style_items = [(_to_text(sname), sobj) for sname, sobj in list(all_styles.items()) if isinstance(sname, (str, text_type))]
                 for sn, sobj in style_items:
                     if sn not in ORIG_STYLE_FONTS:
                         sf = getattr(sobj, "font", None)
                         if isinstance(sf, (str, text_type)) and sf and sf != ORIG_FONTS.get("default"):
                             ORIG_STYLE_FONTS[sn] = sf
-                    if _style_scale_for(sn) is not None and sn not in ORIG_SIZES:
-                        ORIG_SIZES[sn] = getattr(sobj, "size", None)
                 for sn, sobj in style_items:
                     if sn in ORIG_STYLE_FONTS:
                         of = ORIG_STYLE_FONTS[sn]
                         sobj.font = _match_cyr_font(of) if use_cyr else of
-                    sc = _style_scale_for(sn)
-                    if sc is not None and sn in ORIG_SIZES:
-                        orig_sz = ORIG_SIZES[sn]
-                        if use_tl and isinstance(orig_sz, (int, float)) and orig_sz > 16:
-                            sobj.size = max(14, int(round(orig_sz * sc)))
-                        elif not use_tl and orig_sz is not None:
-                            sobj.size = orig_sz
+
             try:
-                for st_name, gui_attr, scale in (
-                    ("say_dialogue", "text_size", 0.86),
-                    ("choice_button_text", "choice_button_text_size", 0.84),
-                    ("navigation_button_text", "navigation_text_size", 0.74),
-                    ("main_menu_button_text", "navigation_text_size", 0.74),
-                    ("game_menu_button_text", "navigation_text_size", 0.76),
-                    ("radio_button_text", "button_text_size", 0.76),
-                    ("check_button_text", "button_text_size", 0.76),
-                    ("pref_button_text", "button_text_size", 0.76),
-                    ("button_text", "button_text_size", 0.78),
-                    ("quick_button_text", "quick_button_text_size", 0.78),
-                    ("pref_label_text", "label_text_size", 0.84),
+                gui_btn_base = ORIG_GUI_SIZES.get("button_text_size") or ORIG_GUI_SIZES.get("interface_text_size")
+                gui_nav_base = ORIG_GUI_SIZES.get("navigation_text_size") or gui_btn_base
+                gui_dlg_base = ORIG_GUI_SIZES.get("text_size")
+                gui_ch_base = ORIG_GUI_SIZES.get("choice_button_text_size") or gui_dlg_base
+                gui_lbl_base = ORIG_GUI_SIZES.get("label_text_size") or gui_btn_base
+                gui_q_base = ORIG_GUI_SIZES.get("quick_button_text_size")
+                for st_name, gui_base, factor, lo_r, hi_r in (
+                    ("say_dialogue", gui_dlg_base, dlg_factor, 0.017, 0.030),
+                    ("choice_button_text", gui_ch_base, lbl_factor, 0.017, 0.028),
+                    ("navigation_button_text", gui_nav_base, nav_factor, 0.017, 0.024),
+                    ("main_menu_button_text", gui_nav_base, nav_factor, 0.017, 0.024),
+                    ("game_menu_button_text", gui_nav_base, nav_factor, 0.017, 0.025),
+                    ("radio_button_text", gui_btn_base, btn_factor, 0.017, 0.025),
+                    ("check_button_text", gui_btn_base, btn_factor, 0.017, 0.025),
+                    ("pref_button_text", gui_btn_base, btn_factor, 0.017, 0.025),
+                    ("button_text", gui_btn_base, btn_factor, 0.017, 0.026),
+                    ("quick_button_text", gui_q_base, btn_factor, 0.014, 0.022),
+                    ("pref_label_text", gui_lbl_base, lbl_factor, 0.017, 0.028),
                 ):
                     st_obj = getattr(style, st_name, None)
                     if st_obj is not None:
                         if st_name not in ORIG_SIZES:
-                            ORIG_SIZES[st_name] = getattr(st_obj, "size", None)
+                            cur_sz = getattr(st_obj, "size", None)
+                            ORIG_SIZES[st_name] = cur_sz
                         orig_sz = ORIG_SIZES[st_name]
-                        base_sz = orig_sz
-                        if not isinstance(base_sz, (int, float)) and gui_ns is not None:
-                            base_sz = ORIG_GUI_SIZES.get(gui_attr, getattr(gui_ns, gui_attr, None))
-                        if use_tl and isinstance(base_sz, (int, float)) and base_sz > 16:
-                            st_obj.size = max(14, int(round(base_sz * scale)))
+                        base_sz = gui_base if (gui_base is not None and (orig_sz is None or orig_sz == def_size)) else orig_sz
+                        if use_tl and isinstance(base_sz, (int, float)) and base_sz > 14:
+                            st_obj.size = _scaled_px(base_sz, factor, sw, lo_r, hi_r)
                         elif not use_tl:
                             st_obj.size = orig_sz
             except Exception:
