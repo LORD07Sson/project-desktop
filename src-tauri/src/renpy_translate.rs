@@ -2128,6 +2128,433 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         }
         s = cap;
     }
+    if colloquial {
+        s = restore_en_stretch_ru(orig, &s);
+        s = restore_en_stutter_ru(orig, &s);
+    }
+    s
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpeakerTone {
+    Neutral,
+    Formal,
+    Playful,
+}
+
+fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    let mut b_depth = 0usize;
+    let mut k_depth = 0usize;
+    while i < n {
+        let ch = chars[i];
+        if ch == '{' {
+            b_depth += 1;
+            i += 1;
+            continue;
+        }
+        if ch == '}' {
+            b_depth = b_depth.saturating_sub(1);
+            i += 1;
+            continue;
+        }
+        if ch == '[' {
+            k_depth += 1;
+            i += 1;
+            continue;
+        }
+        if ch == ']' {
+            k_depth = k_depth.saturating_sub(1);
+            i += 1;
+            continue;
+        }
+        if b_depth == 0 && k_depth == 0 && is_cyrillic_char(ch) {
+            let start = i;
+            while i < n && is_cyrillic_char(chars[i]) {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            let low = word.to_lowercase();
+            let already_stretched = {
+                let mut run = 1usize;
+                let mut prev = '\0';
+                let mut found = false;
+                for c in low.chars() {
+                    if c == prev {
+                        run += 1;
+                        if run >= 3 {
+                            found = true;
+                            break;
+                        }
+                    } else {
+                        prev = c;
+                        run = 1;
+                    }
+                }
+                found
+            };
+            if already_stretched {
+                continue;
+            }
+            for &(target, vowel) in targets {
+                if low == target {
+                    let wchars: Vec<char> = word.chars().collect();
+                    let v_pos = wchars.iter().rposition(|c| c.to_lowercase().next() == Some(vowel));
+                    if let Some(vp) = v_pos {
+                        let is_all_upper = wchars.len() > 1 && wchars.iter().all(|c| !c.is_lowercase());
+                        let rep_ch = if is_all_upper {
+                            vowel.to_uppercase().next().unwrap_or(vowel)
+                        } else {
+                            vowel
+                        };
+                        let mut out = String::with_capacity(text.len() + extra * 2);
+                        for &c in &chars[..start] {
+                            out.push(c);
+                        }
+                        for (idx, &c) in wchars.iter().enumerate() {
+                            out.push(c);
+                            if idx == vp {
+                                for _ in 0..extra {
+                                    out.push(rep_ch);
+                                }
+                            }
+                        }
+                        for &c in &chars[i..] {
+                            out.push(c);
+                        }
+                        return Some(out);
+                    }
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize)> {
+    let mut in_tag = false;
+    let mut in_var = false;
+    let mut cur = String::new();
+    let mut check_word = |w: &str| -> Option<(String, usize)> {
+        if w.len() < 4 || !w.is_ascii() {
+            return None;
+        }
+        let low = w.to_ascii_lowercase();
+        let bytes = low.as_bytes();
+        let mut max_run = 1usize;
+        let mut run = 1usize;
+        for idx in 1..bytes.len() {
+            if bytes[idx] == bytes[idx - 1] {
+                run += 1;
+                if run > max_run {
+                    max_run = run;
+                }
+            } else {
+                run = 1;
+            }
+        }
+        if max_run < 3 {
+            return None;
+        }
+        let mut collapsed = String::with_capacity(low.len());
+        let mut prev = 0u8;
+        for &b in bytes {
+            if b != prev {
+                collapsed.push(b as char);
+                prev = b;
+            }
+        }
+        let key = match collapsed.as_str() {
+            "what" | "wht" => "what",
+            "no" => "no",
+            "yes" | "yeah" | "yah" | "yep" => "yes",
+            "so" => "so",
+            "wait" => "wait",
+            "stop" => "stop",
+            "please" | "plz" => "please",
+            "hey" => "hey",
+            "why" => "why",
+            "realy" | "really" => "really",
+            "help" => "help",
+            "bro" | "dude" => "bro",
+            "fine" | "okay" => "fine",
+            _ => return None,
+        };
+        Some((key.to_string(), (max_run - 1).clamp(2, 6)))
+    };
+
+    for ch in orig.chars() {
+        if ch == '{' {
+            in_tag = true;
+            cur.clear();
+            continue;
+        }
+        if ch == '}' {
+            in_tag = false;
+            continue;
+        }
+        if ch == '[' {
+            in_var = true;
+            cur.clear();
+            continue;
+        }
+        if ch == ']' {
+            in_var = false;
+            continue;
+        }
+        if in_tag || in_var {
+            continue;
+        }
+        if ch.is_ascii_alphabetic() {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            if let Some(hit) = check_word(&cur) {
+                return Some(hit);
+            }
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        if let Some(hit) = check_word(&cur) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
+fn restore_en_stretch_ru(orig: &str, text: &str) -> String {
+    let Some((key, extra)) = find_en_stretched_trigger(orig) else {
+        return text.to_string();
+    };
+    let targets: &[(&str, char)] = match key.as_str() {
+        "what" => &[("что", 'о'), ("чё", 'ё'), ("че", 'е')],
+        "no" => &[("нет", 'е'), ("не", 'е')],
+        "yes" => &[("да", 'а')],
+        "so" => &[("так", 'а')],
+        "wait" => &[("подожди", 'и'), ("стой", 'о'), ("погоди", 'и')],
+        "stop" => &[("стой", 'о'), ("хватит", 'и'), ("прекрати", 'и')],
+        "please" => &[("пожалуйста", 'а')],
+        "hey" => &[("эй", 'э'), ("привет", 'е')],
+        "why" => &[("почему", 'у'), ("зачем", 'е')],
+        "really" => &[("правда", 'а'), ("реально", 'а'), ("серьёзно", 'о')],
+        "help" => &[("помоги", 'и'), ("помогите", 'и')],
+        "bro" => &[("бро", 'о'), ("чувак", 'а'), ("братан", 'а')],
+        "fine" => &[("ладно", 'а'), ("хорошо", 'о')],
+        _ => return text.to_string(),
+    };
+    stretch_ru_word_once(text, targets, extra).unwrap_or_else(|| text.to_string())
+}
+
+fn detect_en_leading_stutter(orig: &str) -> usize {
+    let chars: Vec<char> = orig.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    while i < n {
+        if chars[i] == '{' {
+            while i < n && chars[i] != '}' {
+                i += 1;
+            }
+            if i < n {
+                i += 1;
+            }
+            continue;
+        }
+        if matches!(chars[i], ' ' | '\t' | '"' | '\'' | '(' | '«' | '*') {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    if i >= n || !chars[i].is_ascii_alphabetic() {
+        return 0;
+    }
+    let s1 = i;
+    while i < n && chars[i].is_ascii_alphabetic() {
+        i += 1;
+    }
+    let p1: String = chars[s1..i].iter().map(|c| c.to_ascii_lowercase()).collect();
+    if p1.len() > 2 || i + 1 >= n || chars[i] != '-' || !chars[i + 1].is_ascii_alphabetic() {
+        return 0;
+    }
+    let mut count = 0usize;
+    let mut k = i + 1;
+    while k < n {
+        let seg_s = k;
+        while k < n && (chars[k].is_ascii_alphabetic() || chars[k] == '\'') {
+            k += 1;
+        }
+        let seg: String = chars[seg_s..k].iter().map(|c| c.to_ascii_lowercase()).collect();
+        if k + 1 < n && chars[k] == '-' && chars[k + 1].is_ascii_alphabetic() && seg.len() <= 2 && seg.starts_with(p1.as_str()) {
+            count += 1;
+            k += 1;
+            continue;
+        }
+        if seg.len() >= 2 && seg.starts_with(p1.as_str()) {
+            return (count + 1).min(2);
+        }
+        break;
+    }
+    0
+}
+
+fn restore_en_stutter_ru(orig: &str, text: &str) -> String {
+    let repeats = detect_en_leading_stutter(orig);
+    if repeats == 0 {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    while i < n {
+        if chars[i] == '{' {
+            while i < n && chars[i] != '}' {
+                i += 1;
+            }
+            if i < n {
+                i += 1;
+            }
+            continue;
+        }
+        if matches!(chars[i], ' ' | '\t' | '"' | '\'' | '(' | '«' | '*') {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    if i >= n || !is_cyrillic_char(chars[i]) {
+        return text.to_string();
+    }
+    if i + 1 < n && chars[i + 1] == '-' {
+        return text.to_string();
+    }
+    let mut end = i;
+    while end < n && is_cyrillic_char(chars[end]) {
+        end += 1;
+    }
+    if end - i < 2 {
+        return text.to_string();
+    }
+    let first = chars[i];
+    let first_low = first.to_lowercase().next().unwrap_or(first);
+    let mut out = String::with_capacity(text.len() + 6);
+    for &c in &chars[..i] {
+        out.push(c);
+    }
+    out.push(first);
+    out.push('-');
+    if repeats >= 2 {
+        out.push(first_low);
+        out.push('-');
+    }
+    out.push(first_low);
+    for &c in &chars[i + 1..] {
+        out.push(c);
+    }
+    out
+}
+
+fn detect_line_playful_signal(orig: &str) -> bool {
+    let low = orig.to_ascii_lowercase();
+    if orig.contains("???") || orig.contains("?!") || orig.contains("!?") {
+        return true;
+    }
+    if find_en_stretched_trigger(orig).is_some() {
+        return true;
+    }
+    const PLAYFUL_WORDS: &[&str] = &[
+        "lmao", "lmfao", "rofl", "lol", "bruh", "wtf", "bro", "dude", "fr",
+        "no cap", "deadass", "cringe", "simp", "delulu", "rizz", "sus",
+        "honry", "horni", "kinda", "gonna", "wanna", "ain't", "nope", "yep",
+    ];
+    PLAYFUL_WORDS.iter().any(|w| contains_en_word(&low, w))
+}
+
+fn infer_speaker_tones(items: &[ExtractedItem]) -> HashMap<String, SpeakerTone> {
+    let mut stats: HashMap<String, (usize, usize, usize)> = HashMap::new();
+    const FORMAL_WORDS: &[&str] = &[
+        "sir", "ma'am", "madam", "pardon", "excuse me", "certainly", "indeed",
+        "perhaps", "however", "furthermore", "shall", "apologies", "regards",
+        "allow me", "if you please", "kindly", "unfortunately",
+    ];
+    for it in items {
+        if it.k != "say" || it.w.trim().is_empty() {
+            continue;
+        }
+        let key = it.w.trim().to_ascii_lowercase();
+        let entry = stats.entry(key).or_insert((0, 0, 0));
+        entry.0 += 1;
+        let low = it.t.to_ascii_lowercase();
+        if detect_line_playful_signal(&it.t) {
+            entry.1 += 1;
+        }
+        if FORMAL_WORDS.iter().any(|w| contains_en_word(&low, w)) {
+            entry.2 += 1;
+        }
+    }
+    let mut tones = HashMap::with_capacity(stats.len());
+    for (who, (total, playful, formal)) in stats {
+        if total >= 3 && playful * 4 >= total && playful >= formal * 2 {
+            tones.insert(who, SpeakerTone::Playful);
+        } else if total >= 5 && formal * 5 >= total && playful * 10 <= total {
+            tones.insert(who, SpeakerTone::Formal);
+        } else {
+            tones.insert(who, SpeakerTone::Neutral);
+        }
+    }
+    tones
+}
+
+fn apply_playful_tone_ru(orig: &str, text: &str) -> String {
+    let low = orig.to_ascii_lowercase();
+    let emphatic_q = orig.contains("???") || orig.contains("?!") || orig.contains("!?") || find_en_stretched_trigger(orig).is_some();
+    let mut s = text.to_string();
+
+    if low.contains("joke") || low.contains("kidding") {
+        if emphatic_q || contains_en_word(&low, "lmao") || contains_en_word(&low, "lol") || contains_en_word(&low, "bro") || contains_en_word(&low, "bruh") {
+            s = s.replace("это какая-то шутка", "это чё, рофл такой");
+            s = s.replace("Это какая-то шутка", "Это чё, рофл такой");
+            s = s.replace("какая-то шутка", "рофл какой-то");
+            s = s.replace("это шутка", "это рофл");
+            s = s.replace("Это шутка", "Это рофл");
+        }
+    }
+    if emphatic_q || contains_en_word(&low, "wtf") || contains_en_word(&low, "bro") || contains_en_word(&low, "bruh") || contains_en_word(&low, "dude") {
+        for &(from, to) in &[
+            ("Что за ", "Чё за "),
+            ("что за ", "чё за "),
+            ("Что происходит", "Чё происходит"),
+            ("что происходит", "чё происходит"),
+            ("Что ты делаешь", "Чё ты делаешь"),
+            ("что ты делаешь", "чё ты делаешь"),
+            ("Что случилось", "Чё случилось"),
+            ("что случилось", "чё случилось"),
+            ("Это что,", "Это чё,"),
+            ("это что,", "это чё,"),
+            ("Это что ", "Это чё "),
+            ("это что ", "это чё "),
+            ("Что это за ", "Чё это за "),
+            ("что это за ", "чё это за "),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if low.contains("for real") || contains_en_word(&low, "fr") || low.contains("seriously??") || low.contains("seriously?!") {
+        s = s.replace("Ты серьёзно", "Ты реально").replace("ты серьёзно", "ты реально");
+    }
+    if low.contains("insane") || low.contains("crazy") || low.contains("nuts") {
+        if emphatic_q || orig.contains("!!!") || contains_en_word(&low, "bro") || contains_en_word(&low, "dude") {
+            s = s.replace("Это безумие", "Это жесть").replace("это безумие", "это жесть");
+        }
+    }
+    if orig.contains("!!!") || emphatic_q || contains_en_word(&low, "wtf") || contains_en_word(&low, "lmao") {
+        s = s.replace("Я не могу в это поверить", "Я вообще в шоке");
+    }
     s
 }
 
@@ -4731,6 +5158,7 @@ struct TodoItem {
     shielded: String,
     tokens: Vec<String>,
     gender: char,
+    tone: SpeakerTone,
     kind: String,
 }
 
@@ -5533,6 +5961,9 @@ pub async fn lt_renpy_tl_start(
                         let mut p = postprocess_ru(src, dst, cfg.colloquial);
                         if cfg.colloquial {
                             p = fix_dialogue_ty(src, &p);
+                            if detect_line_playful_signal(src) {
+                                p = apply_playful_tone_ru(src, &p);
+                            }
                         }
                         p
                     },
@@ -5656,6 +6087,9 @@ pub async fn lt_renpy_tl_start(
                             let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
                             if cfg.colloquial {
                                 fixed = fix_dialogue_ty(s, &fixed);
+                                if detect_line_playful_signal(s) {
+                                    fixed = apply_playful_tone_ru(s, &fixed);
+                                }
                             }
                             ru_map.insert(s.clone(), fixed);
                             cached_count += 1;
@@ -5677,6 +6111,7 @@ pub async fn lt_renpy_tl_start(
                                 shielded,
                                 tokens,
                                 gender: 'U',
+                                tone: if detect_line_playful_signal(s) { SpeakerTone::Playful } else { SpeakerTone::Neutral },
                                 kind: "say".into(),
                             });
                         }
@@ -5726,17 +6161,21 @@ pub async fn lt_renpy_tl_start(
                                                 }
                                             }
                                         }
-                                        let mut polished = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
+                                        let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
+                                        let mut polished = tm_val.clone();
                                         if cfg_c.colloquial {
                                             polished = fix_dialogue_ty(&it.orig, &polished);
+                                            if it.tone == SpeakerTone::Playful {
+                                                polished = apply_playful_tone_ru(&it.orig, &polished);
+                                            }
                                         }
-                                        finals.push((it.orig, polished));
+                                        finals.push((it.orig, tm_val, polished));
                                     }
                                     {
                                         let mut rm = ru_c.lock().unwrap();
                                         let mut tm = tm_c.lock().unwrap();
-                                        for (orig, polished) in finals {
-                                            tm.insert(orig.clone(), polished.clone());
+                                        for (orig, tm_val, polished) in finals {
+                                            tm.insert(orig.clone(), tm_val);
                                             rm.insert(orig, polished);
                                         }
                                     }
@@ -5899,6 +6338,7 @@ pub async fn lt_renpy_tl_start(
                 .unwrap_or_default()
             };
 
+            let speaker_tones = infer_speaker_tones(&items);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
@@ -5906,6 +6346,10 @@ pub async fn lt_renpy_tl_start(
                 for item in &items {
                     let s = &item.t;
                     let gender = speaker_gender(&item.w);
+                    let tone = speaker_tones
+                        .get(&item.w.trim().to_ascii_lowercase())
+                        .copied()
+                        .unwrap_or(SpeakerTone::Neutral);
                     if let Some(ov_hit) = overrides.get(s) {
                         ru_map.insert(s.clone(), ov_hit.clone());
                         cached_count += 1;
@@ -5927,7 +6371,12 @@ pub async fn lt_renpy_tl_start(
                         if item.k == "menu" {
                             fixed = fix_menu_choice(s, &fixed);
                         } else if cfg.colloquial {
-                            fixed = fix_dialogue_ty(s, &fixed);
+                            if tone != SpeakerTone::Formal {
+                                fixed = fix_dialogue_ty(s, &fixed);
+                            }
+                            if tone == SpeakerTone::Playful || detect_line_playful_signal(s) {
+                                fixed = apply_playful_tone_ru(s, &fixed);
+                            }
                         }
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
@@ -5949,6 +6398,7 @@ pub async fn lt_renpy_tl_start(
                             shielded,
                             tokens,
                             gender,
+                            tone,
                             kind: item.k.clone(),
                         });
                     }
@@ -6013,11 +6463,16 @@ pub async fn lt_renpy_tl_start(
                                         }
                                     }
                                 }
-                                let mut tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
-                                if it.kind != "menu" && cfg_c.colloquial {
-                                    tm_val = fix_dialogue_ty(&it.orig, &tm_val);
-                                }
+                                let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
                                 let mut polished = tm_val.clone();
+                                if it.kind != "menu" && cfg_c.colloquial {
+                                    if it.tone != SpeakerTone::Formal {
+                                        polished = fix_dialogue_ty(&it.orig, &polished);
+                                    }
+                                    if it.tone == SpeakerTone::Playful || detect_line_playful_signal(&it.orig) {
+                                        polished = apply_playful_tone_ru(&it.orig, &polished);
+                                    }
+                                }
                                 if it.gender == 'F' {
                                     polished = fix_female_first_person(&polished);
                                 } else if it.gender == 'M' {
