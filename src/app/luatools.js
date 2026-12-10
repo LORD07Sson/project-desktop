@@ -2059,6 +2059,7 @@ async function renderLibrary(el) {
       <div class="lt-builds-bar">
         <h3 class="lt-strip-title">Игры вне Steam</h3>
         <button class="lt-btn lt-btn-sm" id="lt-manual-add" title="Выберите папку игры на Ren'Py, Unity или Unreal Engine">Добавить папку…</button>
+        <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-manual-tm-clear" title="Удалить глобальную память переводов (renpy_tl_memory.json)">Очистить кэш RU</button>
       </div>
       <p class="lt-muted">Translate (EN → RU) для игр на Ren'Py, Unity и Unreal Engine из архивов, itch.io и других мест. Для Ren'Py также доступны подсказки к выборам.</p>
       ${manual.length ? `<div class="lt-dl-block">${manual.map((m, i) => {
@@ -2089,10 +2090,15 @@ async function renderLibrary(el) {
           ${m.exists ? (tl?.running
             ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-cancel" data-i="${i}">Пауза</button>`
             : `<button class="lt-btn lt-btn-sm lt-btn-accent" data-manual="tl-start" data-i="${i}">${startText}</button>`) : ""}
-          ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="tl-toggle" data-i="${i}">${tl.enabled ? "RU выкл" : "RU вкл"}</button>` : ""}
-          ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button class="lt-btn lt-btn-sm lt-btn-ghost lt-btn-dangertext" data-manual="tl-clear" data-i="${i}" title="Удалить файлы перевода из игры">Сбросить RU</button>` : ""}
-          ${m.exists && isRenpy ? `<button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="toggle" data-i="${i}">${m.enabled ? "Подсказки выкл" : "Подсказки вкл"}</button>` : ""}
-          <button class="lt-btn lt-btn-sm lt-btn-ghost" data-manual="remove" data-i="${i}" title="Убрать из списка">${UI_ICONS.trash}</button>
+          <details class="lt-manual-more">
+            <summary class="lt-btn lt-btn-sm lt-btn-ghost" title="Действия">⋯</summary>
+            <div class="lt-manual-menu">
+              ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button type="button" class="lt-manual-mi" data-manual="tl-toggle" data-i="${i}">${tl.enabled ? "Выключить RU" : "Включить RU"}</button>` : ""}
+              ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button type="button" class="lt-manual-mi" data-manual="tl-clear" data-i="${i}">Сбросить RU</button>` : ""}
+              ${m.exists && isRenpy ? `<button type="button" class="lt-manual-mi" data-manual="toggle" data-i="${i}">${m.enabled ? "Выключить подсказки" : "Включить подсказки"}</button>` : ""}
+              <button type="button" class="lt-manual-mi is-danger" data-manual="remove" data-i="${i}">Убрать из списка</button>
+            </div>
+          </details>
           ${tl?.running ? `<div class="lt-tl-bar"><div class="lt-tl-fill" style="width:${pct}%"></div></div>` : ""}
         </div>`;
       }).join("")}</div>` : ""}
@@ -2110,7 +2116,20 @@ async function renderLibrary(el) {
         }
       } catch (err) { toast(errMsg(err), "error"); }
     }));
+    el.querySelector("#lt-manual-tm-clear")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      if (!await confirmAction("Очистить всю глобальную память переводов? Следующие переводы пойдут с нуля.")) return;
+      try {
+        const cnt = await invoke("lt_renpy_tl_clear_tm");
+        toast(cnt ? `Общий кэш очищен (${cnt.toLocaleString("ru-RU")} строк)` : "Общий кэш уже пуст", "ok");
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
+    el.querySelectorAll(".lt-manual-more").forEach(det => det.addEventListener("toggle", () => {
+      if (!det.open) return;
+      el.querySelectorAll(".lt-manual-more[open]").forEach(o => { if (o !== det) o.open = false; });
+    }));
     el.querySelectorAll("[data-manual]").forEach(b => b.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      const det = b.closest(".lt-manual-more");
+      if (det) det.open = false;
       const m = manual[Number(b.dataset.i)];
       if (!m) return;
       try {
@@ -2120,9 +2139,9 @@ async function renderLibrary(el) {
           await invoke("lt_renpy_manual_remove", { path: m.path });
           toast("Папка и моды удалены", "ok");
         } else if (act === "tl-clear") {
-          if (!await confirmAction(`Удалить файлы перевода из «${m.name}»? Общая память переводов сохранится.`)) return;
+          if (!await confirmAction(`Удалить перевод «${m.name}» и её строки из общего кэша?`)) return;
           await invoke("lt_renpy_tl_clear", { path: m.path });
-          toast("Файлы перевода удалены из игры", "ok");
+          toast("Перевод игры и её кэш удалены", "ok");
         } else if (act === "tl-start") {
           const cur = manualTl.get(m.path);
           const reextract = Boolean(cur?.total && cur.translated >= cur.total);
