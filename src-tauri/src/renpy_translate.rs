@@ -4428,16 +4428,23 @@ fn rewrite_verbed_noun_jokes(text: &str) -> String {
 }
 
 fn has_hard_nsfw_en(low: &str) -> bool {
+    let cleaned = low
+        .replace("such a dick", "")
+        .replace("be a dick", "")
+        .replace("being a dick", "")
+        .replace("what a dick", "")
+        .replace("dick move", "")
+        .replace("dickhead", "");
     const HARD_WORDS: &[&str] = &[
         "cock", "cocks", "dick", "dicks", "dicking", "pussy", "pussies", "clit", "clitoris", "tits", "titties", "boobs", "nipple", "nipples",
-        "orgasm", "cum", "cumming", "cums", "sperm", "semen", "condom", "blowjob", "handjob",
+        "orgasm", "cum", "cumming", "cums", "precum", "sperm", "semen", "condom", "blowjob", "handjob",
         "footjob", "titjob", "boobjob", "rimjob", "deepthroat", "dildo", "vibrator", "anal",
         "vagina", "penis", "erection", "boner", "horny", "honry", "horni", "masturbate",
         "masturbating", "fingering", "cunnilingus", "creampie", "bukkake", "gangbang", "threesome",
         "hentai", "lewd", "slut", "whore", "naked", "nude", "undress", "panties", "crotch",
         "groin", "shaft", "glans", "vulva", "labia", "pegging", "ahegao", "thrusting", "thrust",
     ];
-    if HARD_WORDS.iter().any(|w| contains_en_word(low, w)) {
+    if HARD_WORDS.iter().any(|w| contains_en_word(&cleaned, w)) {
         return true;
     }
     const HARD_PHRASES: &[&str] = &[
@@ -4447,8 +4454,10 @@ fn has_hard_nsfw_en(low: &str) -> bool {
         "you came so much", "came so much", "tight little hole", "little hole", "wet hole",
         "tight hole", "leak out", "come on my face", "come on my tits", "cum inside", "suck my",
         "suck his", "suck your", "lick my pussy", "ride my", "ride me", "fucking me", "fuck me",
+        "don't stop fucking", "dont stop fucking", "fucking us", "fucking her", "fucking him",
+        "moan escaped", "moan tore", "into my crack", "pre-cum",
     ];
-    HARD_PHRASES.iter().any(|p| low.contains(p))
+    HARD_PHRASES.iter().any(|p| cleaned.contains(p))
 }
 
 fn has_sfw_anchor_en(low: &str) -> bool {
@@ -4494,6 +4503,12 @@ fn is_strong_sfw_reset_en(low: &str) -> bool {
 }
 
 fn count_soft_nsfw_en(low: &str) -> usize {
+    let norm = if low.contains('…') {
+        std::borrow::Cow::Owned(low.replace('…', "..."))
+    } else {
+        std::borrow::Cow::Borrowed(low)
+    };
+    let s = norm.as_ref();
     let mut cnt = 0usize;
     const SOFT_WORDS: &[&str] = &[
         "wet", "moan", "moans", "moaning", "pant", "panting", "harder", "faster", "deeper", "tight",
@@ -4501,7 +4516,7 @@ fn count_soft_nsfw_en(low: &str) -> usize {
         "swallow", "kneel",
     ];
     for &w in SOFT_WORDS {
-        if contains_en_word(low, w) {
+        if contains_en_word(s, w) {
             cnt += 1;
         }
     }
@@ -4514,7 +4529,7 @@ fn count_soft_nsfw_en(low: &str) -> usize {
         "mm...", "mmm...", "mmph", "ngh", "hngh", "so huge", "mhm...",
     ];
     for &p in SOFT_PHRASES {
-        if low.contains(p) {
+        if s.contains(p) {
             cnt += 1;
         }
     }
