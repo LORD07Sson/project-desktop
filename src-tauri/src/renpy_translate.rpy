@@ -512,7 +512,12 @@ init 998 python hide:
     TL_MAP = json.loads("{}")
     TL_META = json.loads('{"extracted": 0, "translated": 0, "mtime": 0.0, "checked": 0.0}')
     ORIG_FONTS = json.loads("{}")
+    ORIG_STYLE_FONTS = json.loads("{}")
     ORIG_SIZES = json.loads("{}")
+    ORIG_GUI_SIZES = json.loads("{}")
+    CYR_FONT_CACHE = json.loads("{}")
+    FALLBACK_FONT = "zz_pd_translate.font.ttf" if os.path.exists(os.path.join(GAME_DIR, "zz_pd_translate.font.ttf")) else "DejaVuSans.ttf"
+    store._pd_tl_font = FALLBACK_FONT
 
     def _to_text(v):
         if v is None:
@@ -650,14 +655,123 @@ init 998 python hide:
                 return lpad + shit + rpad
         return s
 
+    def _font_has_cyrillic(font_name):
+        if not font_name or not isinstance(font_name, (str, text_type)):
+            return False
+        key = _to_text(font_name)
+        if key in CYR_FONT_CACHE:
+            return CYR_FONT_CACHE[key]
+        if key.lower().endswith("dejavusans.ttf") or key == FALLBACK_FONT:
+            CYR_FONT_CACHE[key] = True
+            return True
+        ok = False
+        try:
+            import struct
+            f = renpy.loader.load(key)
+            try:
+                data = f.read()
+            finally:
+                try:
+                    f.close()
+                except Exception:
+                    pass
+            if len(data) >= 12:
+                num_tables = struct.unpack(">H", data[4:6])[0]
+                cmap_off = None
+                for ti in range(num_tables):
+                    rec = 12 + ti * 16
+                    if rec + 16 > len(data):
+                        break
+                    if data[rec : rec + 4] == b"cmap":
+                        cmap_off = struct.unpack(">I", data[rec + 8 : rec + 12])[0]
+                        break
+                if cmap_off is not None and cmap_off + 4 <= len(data):
+                    num_sub = struct.unpack(">H", data[cmap_off + 2 : cmap_off + 4])[0]
+                    samples = (0x0410, 0x042F, 0x0430, 0x044F, 0x0434, 0x0436)
+                    for si in range(num_sub):
+                        srec = cmap_off + 4 + si * 8
+                        if srec + 8 > len(data):
+                            break
+                        sub_off = cmap_off + struct.unpack(">I", data[srec + 4 : srec + 8])[0]
+                        if sub_off + 2 > len(data):
+                            continue
+                        fmt = struct.unpack(">H", data[sub_off : sub_off + 2])[0]
+                        if fmt == 4 and sub_off + 14 <= len(data):
+                            seg_cnt = struct.unpack(">H", data[sub_off + 6 : sub_off + 8])[0] // 2
+                            end_b = sub_off + 14
+                            start_b = end_b + seg_cnt * 2 + 2
+                            delta_b = start_b + seg_cnt * 2
+                            range_b = delta_b + seg_cnt * 2
+                            if range_b + seg_cnt * 2 > len(data):
+                                continue
+                            hits = 0
+                            for cp in samples:
+                                for idx in range(seg_cnt):
+                                    ec = struct.unpack(">H", data[end_b + idx * 2 : end_b + idx * 2 + 2])[0]
+                                    if cp > ec:
+                                        continue
+                                    sc = struct.unpack(">H", data[start_b + idx * 2 : start_b + idx * 2 + 2])[0]
+                                    if cp < sc:
+                                        break
+                                    ro = struct.unpack(">H", data[range_b + idx * 2 : range_b + idx * 2 + 2])[0]
+                                    if ro == 0:
+                                        dl = struct.unpack(">h", data[delta_b + idx * 2 : delta_b + idx * 2 + 2])[0]
+                                        gid = (cp + dl) & 0xFFFF
+                                    else:
+                                        goff = range_b + idx * 2 + ro + (cp - sc) * 2
+                                        gid = struct.unpack(">H", data[goff : goff + 2])[0] if goff + 2 <= len(data) else 0
+                                    if gid != 0:
+                                        hits += 1
+                                    break
+                            if hits == len(samples):
+                                ok = True
+                                break
+                        elif fmt == 12 and sub_off + 16 <= len(data):
+                            ng = struct.unpack(">I", data[sub_off + 12 : sub_off + 16])[0]
+                            hits = 0
+                            for cp in samples:
+                                for gi in range(ng):
+                                    goff = sub_off + 16 + gi * 12
+                                    if goff + 12 > len(data):
+                                        break
+                                    sc, ec, gid = struct.unpack(">III", data[goff : goff + 12])
+                                    if sc <= cp <= ec and (gid + (cp - sc)) != 0:
+                                        hits += 1
+                                        break
+                            if hits == len(samples):
+                                ok = True
+                                break
+        except Exception:
+            ok = False
+        CYR_FONT_CACHE[key] = ok
+        return ok
+
+    def _style_scale_for(name):
+        low = name.lower()
+        if low in ("navigation_button_text", "main_menu_button_text") or ("nav" in low and "text" in low) or ("main_menu" in low and "text" in low):
+            return 0.74
+        if low in ("radio_button_text", "check_button_text", "pref_button_text", "game_menu_button_text", "quick_button_text", "slot_button_text", "confirm_button_text"):
+            return 0.76
+        if low in ("button_text", "gui_button_text") or low.endswith("_button_text"):
+            return 0.78
+        if low == "choice_button_text":
+            return 0.84
+        if low == "say_dialogue":
+            return 0.86
+        if low in ("pref_label_text", "label_text", "page_label_text"):
+            return 0.84
+        return None
+
     def _apply_font():
-        use_cyr = (not getattr(persistent, "pd_tl_off", False)) and (
-            not getattr(persistent, "pd_tl_keep_font", False)
-        )
+        use_tl = not getattr(persistent, "pd_tl_off", False)
+        use_cyr = use_tl and (not getattr(persistent, "pd_tl_keep_font", False))
         try:
             if "default" not in ORIG_FONTS:
                 ORIG_FONTS["default"] = getattr(style.default, "font", None)
-            style.default.font = "DejaVuSans.ttf" if use_cyr else ORIG_FONTS["default"]
+            if use_cyr and not _font_has_cyrillic(ORIG_FONTS["default"]):
+                style.default.font = FALLBACK_FONT
+            else:
+                style.default.font = ORIG_FONTS["default"]
             gui_ns = getattr(store, "gui", None)
             if gui_ns is not None:
                 for attr in (
@@ -666,15 +780,72 @@ init 998 python hide:
                     "interface_text_font",
                     "button_text_font",
                     "choice_button_text_font",
+                    "navigation_text_font",
+                    "label_text_font",
+                    "title_text_font",
                 ):
                     if hasattr(gui_ns, attr):
                         if attr not in ORIG_FONTS:
                             ORIG_FONTS[attr] = getattr(gui_ns, attr)
-                        setattr(gui_ns, attr, "DejaVuSans.ttf" if use_cyr else ORIG_FONTS[attr])
+                        orig_f = ORIG_FONTS[attr]
+                        if use_cyr and not _font_has_cyrillic(orig_f):
+                            setattr(gui_ns, attr, FALLBACK_FONT)
+                        else:
+                            setattr(gui_ns, attr, orig_f)
+                for gattr, gscale in (
+                    ("navigation_text_size", 0.74),
+                    ("button_text_size", 0.78),
+                    ("quick_button_text_size", 0.78),
+                    ("choice_button_text_size", 0.84),
+                    ("text_size", 0.86),
+                    ("interface_text_size", 0.84),
+                    ("label_text_size", 0.84),
+                ):
+                    if hasattr(gui_ns, gattr):
+                        if gattr not in ORIG_GUI_SIZES:
+                            ORIG_GUI_SIZES[gattr] = getattr(gui_ns, gattr)
+                        og = ORIG_GUI_SIZES[gattr]
+                        if use_tl and isinstance(og, (int, float)) and og > 16:
+                            setattr(gui_ns, gattr, max(14, int(round(og * gscale))))
+                        elif not use_tl:
+                            setattr(gui_ns, gattr, og)
+            all_styles = getattr(renpy.style, "styles", None)
+            if hasattr(all_styles, "items"):
+                style_items = [( _to_text(sname), sobj ) for sname, sobj in list(all_styles.items()) if isinstance(sname, (str, text_type))]
+                for sn, sobj in style_items:
+                    if sn not in ORIG_STYLE_FONTS:
+                        sf = getattr(sobj, "font", None)
+                        if isinstance(sf, (str, text_type)) and sf and sf != ORIG_FONTS.get("default"):
+                            ORIG_STYLE_FONTS[sn] = sf
+                    if _style_scale_for(sn) is not None and sn not in ORIG_SIZES:
+                        ORIG_SIZES[sn] = getattr(sobj, "size", None)
+                for sn, sobj in style_items:
+                    if sn in ORIG_STYLE_FONTS:
+                        of = ORIG_STYLE_FONTS[sn]
+                        if use_cyr and not _font_has_cyrillic(of):
+                            sobj.font = FALLBACK_FONT
+                        else:
+                            sobj.font = of
+                    sc = _style_scale_for(sn)
+                    if sc is not None and sn in ORIG_SIZES:
+                        orig_sz = ORIG_SIZES[sn]
+                        if use_tl and isinstance(orig_sz, (int, float)) and orig_sz > 16:
+                            sobj.size = max(14, int(round(orig_sz * sc)))
+                        elif not use_tl and orig_sz is not None:
+                            sobj.size = orig_sz
             try:
                 for st_name, gui_attr, scale in (
                     ("say_dialogue", "text_size", 0.86),
-                    ("choice_button_text", "choice_button_text_size", 0.90),
+                    ("choice_button_text", "choice_button_text_size", 0.84),
+                    ("navigation_button_text", "navigation_text_size", 0.74),
+                    ("main_menu_button_text", "navigation_text_size", 0.74),
+                    ("game_menu_button_text", "navigation_text_size", 0.76),
+                    ("radio_button_text", "button_text_size", 0.76),
+                    ("check_button_text", "button_text_size", 0.76),
+                    ("pref_button_text", "button_text_size", 0.76),
+                    ("button_text", "button_text_size", 0.78),
+                    ("quick_button_text", "quick_button_text_size", 0.78),
+                    ("pref_label_text", "label_text_size", 0.84),
                 ):
                     st_obj = getattr(style, st_name, None)
                     if st_obj is not None:
@@ -683,10 +854,10 @@ init 998 python hide:
                         orig_sz = ORIG_SIZES[st_name]
                         base_sz = orig_sz
                         if not isinstance(base_sz, (int, float)) and gui_ns is not None:
-                            base_sz = getattr(gui_ns, gui_attr, None)
-                        if use_cyr and isinstance(base_sz, (int, float)) and base_sz > 16:
+                            base_sz = ORIG_GUI_SIZES.get(gui_attr, getattr(gui_ns, gui_attr, None))
+                        if use_tl and isinstance(base_sz, (int, float)) and base_sz > 16:
                             st_obj.size = max(14, int(round(base_sz * scale)))
-                        elif not use_cyr:
+                        elif not use_tl:
                             st_obj.size = orig_sz
             except Exception:
                 pass
@@ -922,4 +1093,4 @@ screen _pd_tl_img_tooltip():
                 yalign 0.992
                 padding (14, 5)
                 background Solid("#11131aee")
-                text _pd_tt[7:] size 18 color "#f4f6fb" font "DejaVuSans.ttf"
+                text _pd_tt[7:] size 18 color "#f4f6fb" font _pd_tl_font

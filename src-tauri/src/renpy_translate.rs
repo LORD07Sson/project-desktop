@@ -15,6 +15,7 @@ const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
 const RENPY_TL_RU: &str = "zz_pd_translate.ru.json";
 const RENPY_TL_EXTRACT: &str = "zz_pd_translate.extract";
+const RENPY_TL_FONT: &str = "zz_pd_translate.font.ttf";
 
 const MAX_BATCH_ITEMS: usize = 45;
 const MAX_BATCH_BYTES: usize = 4200;
@@ -6088,6 +6089,19 @@ fn ensure_mod_installed(game: &Path) -> Result<(), String> {
     if needs_write {
         let _ = std::fs::remove_file(mod_path.with_extension("rpyc"));
         std::fs::write(&mod_path, body).map_err(|e| e.to_string())?;
+    }
+    let font_dst = game.join(RENPY_TL_FONT);
+    if !font_dst.is_file() {
+        let win_dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let fonts_dir = PathBuf::from(win_dir).join("Fonts");
+        for name in ["segoeui.ttf", "calibri.ttf", "tahoma.ttf", "arial.ttf"] {
+            let src = fonts_dir.join(name);
+            if src.is_file() {
+                if std::fs::copy(&src, &font_dst).is_ok() {
+                    break;
+                }
+            }
+        }
     }
     Ok(())
 }
