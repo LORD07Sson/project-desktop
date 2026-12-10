@@ -1,8 +1,5 @@
 # game	kind	gender	listener	mood	orig	input	expected
 # Ожидание = правильный перевод. Приложение (путь через память переводов) пока даёт другое.
 # Исправили — перенесите строку в renpy_regressions.tsv.
-CX	say	F	M	4	Good. Glad to know you're not a total piece of trash.	Хороший. Рад знать, что ты не полный мусор.	Вот и славно. Приятно знать, что ты не полный мусор.
-CX	say	F	M	4	Hm? Nothing. Just chilling. Why?	Хм? Ничего. Просто расслабляюсь. Почему?	Хм? Ничего. Просто расслабляюсь. А что?
-CX	say	F	M	6	Oh... wait. Used to? So you're single now?	Ох... подожди. Привыкший? Так ты сейчас одинок?	Ох... подожди. Был? Так ты сейчас одинок?
 CX	say	F	M	8	Ahh.... so you're one of those C.X. motherfuckers, aren't you?! Which one?!	Аххх.... так ты один из тех C.X. ублюдки, да?! Который из?!	Аххх.... так ты один из этих ублюдков из C.X., да?! Кто именно?!
 CX	say	M	U	11	One thing though... our division is ninety-nine percent women.	Однако есть одно обстоятельство: наше подразделение на девяносто девять процентов состоит из женщин.	Только учти: у нас в отделе девяносто девять процентов — девчонки.

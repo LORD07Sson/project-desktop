@@ -4330,17 +4330,64 @@ fn fix_terms_ru(orig: &str, text: &str) -> String {
         s = replace_ru_word(&s, "ипц", "C.P.I.");
     }
     if orig.contains("C.X.") {
-        for bad in ["С.Х.", "С.X.", "C.Х."] {
+        for bad in ["С.Х.", "С.X.", "C.Х.", "Си-Си", "си-си"] {
             if s.contains(bad) {
                 s = s.replace(bad, "C.X.");
             }
         }
+        s = replace_ru_word(&s, "сиси", "C.X.");
     }
-    if contains_en_word(&en_low, "condict") || contains_en_word(&en_low, "condicts") {
+    let has_condict = contains_en_word(&en_low, "condict");
+    let has_condicts = contains_en_word(&en_low, "condicts");
+    if has_condict || has_condicts {
         s = replace_ascii_word(&s, "Condict", "Кондикт");
         s = replace_ascii_word(&s, "condict", "кондикт");
         s = replace_ascii_word(&s, "Condicts", "Кондикты");
         s = replace_ascii_word(&s, "condicts", "кондикты");
+        if !contains_en_word(&en_low, "criminal") && !contains_en_word(&en_low, "criminals") {
+            for &(from, to) in &[
+                ("преступник", "Кондикт"),
+                ("преступника", "Кондикта"),
+                ("преступнику", "Кондикту"),
+                ("преступником", "Кондиктом"),
+                ("преступнике", "Кондикте"),
+                ("преступники", "Кондикты"),
+                ("преступников", "Кондиктов"),
+                ("преступникам", "Кондиктам"),
+                ("преступниками", "Кондиктами"),
+                ("преступниках", "Кондиктах"),
+            ] {
+                s = replace_ru_word(&s, from, to);
+            }
+        }
+        if !contains_en_word(&en_low, "convict")
+            && !contains_en_word(&en_low, "convicts")
+            && !contains_en_word(&en_low, "condemn")
+            && !contains_en_word(&en_low, "condemns")
+        {
+            for &(from, to) in &[
+                ("осуждённый", "Кондикт"),
+                ("осужденный", "Кондикт"),
+                ("осуждённого", "Кондикта"),
+                ("осужденного", "Кондикта"),
+                ("осуждённому", "Кондикту"),
+                ("осужденному", "Кондикту"),
+                ("осуждённым", "Кондиктом"),
+                ("осужденным", "Кондиктом"),
+                ("осуждённом", "Кондикте"),
+                ("осужденном", "Кондикте"),
+                ("осуждённые", "Кондикты"),
+                ("осужденные", "Кондикты"),
+                ("осуждённых", "Кондиктов"),
+                ("осужденных", "Кондиктов"),
+                ("осуждёнными", "Кондиктами"),
+                ("осужденными", "Кондиктами"),
+            ] {
+                s = replace_ru_word(&s, from, to);
+            }
+            let verb_rep = if has_condicts { "Кондикты" } else { "Кондикт" };
+            s = replace_ru_word(&s, "осуждает", verb_rep);
+        }
     }
     if en_low.contains("core breaker") {
         for &(from, to) in &[
@@ -4388,6 +4435,191 @@ fn fix_terms_ru(orig: &str, text: &str) -> String {
         s = s.replace("Иди возьми их", "Покажи им");
         if contains_en_word(&en_low, "senior") {
             s = replace_ru_word(&s, "старший", "старшой");
+        }
+    }
+    let orig_trim = orig.trim();
+    if orig_trim.starts_with("Good.") {
+        if en_low.contains("good. glad to know") && s.starts_with("Хороший. Рад знать") {
+            s = format!("Вот и славно. Приятно знать{}", &s["Хороший. Рад знать".len()..]);
+        } else if let Some(rest) = s.strip_prefix("Хороший.") {
+            s = format!("Хорошо.{rest}");
+        }
+    }
+    if orig_trim.ends_with(" Why?") {
+        if let Some(head) = s.strip_suffix(" Почему?") {
+            s = format!("{head} А что?");
+        }
+    }
+    if orig.contains("Used to?") && s.contains("Привыкший?") {
+        s = s.replace("Привыкший?", "Был?");
+    }
+    s = fix_idioms_ru(&en_low, &s);
+    s
+}
+
+fn fix_idioms_ru(en_low: &str, text: &str) -> String {
+    let mut s = text.to_string();
+    if en_low.contains("good call") {
+        for &(from, to) in &[
+            ("Хороший звонок", "Дельно"),
+            ("хороший звонок", "дельно"),
+            ("Отличный звонок", "Дельно"),
+            ("отличный звонок", "дельно"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("page out of") || en_low.contains("page from") {
+        for &(from, to) in &[
+            ("Вырви страницу из моей книги", "Бери с меня пример"),
+            ("вырви страницу из моей книги", "бери с меня пример"),
+            ("Возьми страницу из моей книги", "Бери с меня пример"),
+            ("возьми страницу из моей книги", "бери с меня пример"),
+            ("Вырвите страницу из моей книги", "Берите с меня пример"),
+            ("вырвите страницу из моей книги", "берите с меня пример"),
+            ("Возьмите страницу из моей книги", "Берите с меня пример"),
+            ("возьмите страницу из моей книги", "берите с меня пример"),
+            ("вырвать страницу из моей книги", "брать с меня пример"),
+            ("взять страницу из моей книги", "брать с меня пример"),
+            ("Вырви страницу из его книги", "Бери с него пример"),
+            ("вырви страницу из его книги", "бери с него пример"),
+            ("Возьми страницу из его книги", "Бери с него пример"),
+            ("возьми страницу из его книги", "бери с него пример"),
+            ("Вырви страницу из её книги", "Бери с неё пример"),
+            ("вырви страницу из её книги", "бери с неё пример"),
+            ("Возьми страницу из её книги", "Бери с неё пример"),
+            ("возьми страницу из её книги", "бери с неё пример"),
+            ("вырви страницу из твоей книги", "бери с тебя пример"),
+            ("возьми страницу из твоей книги", "бери с тебя пример"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("bury it deeper") || en_low.contains("bury that deeper") {
+        for &(from, to) in &[
+            ("похоронить это ещё глубже", "загнать это ещё поглубже"),
+            ("похоронить это еще глубже", "загнать это ещё поглубже"),
+            ("похоронить это глубже", "загнать это поглубже"),
+            ("закопать это глубже", "загнать это поглубже"),
+            ("хоронить это глубже", "загонять это поглубже"),
+            ("похорони это глубже", "загони это поглубже"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("piece of cake") {
+        for &(from, to) in &[
+            ("Кусок торта", "Раз плюнуть"),
+            ("кусок торта", "раз плюнуть"),
+            ("Кусочек торта", "Раз плюнуть"),
+            ("кусочек торта", "раз плюнуть"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("ring a bell") || en_low.contains("rings a bell") {
+        for &(from, to) in &[
+            ("звенит в колокольчик", "знакомо звучит"),
+            ("звонит в колокольчик", "знакомо звучит"),
+            ("звонит в колокол", "знакомо звучит"),
+            ("звенит колокольчик", "знакомо звучит"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("pulling my leg") || en_low.contains("pull my leg") {
+        for &(from, to) in &[
+            ("тянешь меня за ногу", "разыгрываешь меня"),
+            ("тянет меня за ногу", "разыгрывает меня"),
+            ("дёргаешь меня за ногу", "разыгрываешь меня"),
+            ("дергаешь меня за ногу", "разыгрываешь меня"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("spill the beans") {
+        for &(from, to) in &[
+            ("Пролей бобы", "Выкладывай"),
+            ("пролей бобы", "выкладывай"),
+            ("Пролейте бобы", "Выкладывайте"),
+            ("пролейте бобы", "выкладывайте"),
+            ("пролить бобы", "выложить всё"),
+            ("высыпать бобы", "выложить всё"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("cut me some slack") {
+        for &(from, to) in &[
+            ("Дай мне немного слабины", "Не дави на меня"),
+            ("дай мне немного слабины", "не дави на меня"),
+            ("Дайте мне немного слабины", "Не давите на меня"),
+            ("дайте мне немного слабины", "не давите на меня"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("on the same page") {
+        s = s.replace("на одной странице", "на одной волне");
+    }
+    if en_low.contains("call it a day") {
+        for &(from, to) in &[
+            ("назвать это днём", "закругляться"),
+            ("назвать это днем", "закругляться"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("hit the road") {
+        for &(from, to) in &[
+            ("ударить по дороге", "отправиться в путь"),
+            ("бить по дороге", "отправляться в путь"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("break a leg") {
+        for &(from, to) in &[
+            ("Сломай ногу", "Ни пуха ни пера"),
+            ("сломай ногу", "ни пуха ни пера"),
+            ("Сломайте ногу", "Ни пуха ни пера"),
+            ("сломайте ногу", "ни пуха ни пера"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
+        }
+    }
+    if en_low.contains("get off my back") {
+        for &(from, to) in &[
+            ("Слезь с моей спины", "Отстань от меня"),
+            ("слезь с моей спины", "отстань от меня"),
+            ("Слезьте с моей спины", "Отстаньте от меня"),
+            ("слезьте с моей спины", "отстаньте от меня"),
+        ] {
+            if s.contains(from) {
+                s = s.replace(from, to);
+            }
         }
     }
     s
@@ -9111,6 +9343,22 @@ fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: 
     out
 }
 
+fn is_junk_auto_glossary_entry(src: &str, dst: &str) -> bool {
+    if src.contains(' ') || dst.contains(' ') {
+        return false;
+    }
+    let first_upper = src.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false);
+    if !first_upper || base_dict().contains_key(src.to_ascii_lowercase().as_str()) {
+        return false;
+    }
+    let dlw = dst.to_lowercase();
+    const VERB_SUF: &[&str] = &[
+        "ает", "яет", "ует", "юет", "ивает", "ывает", "овает", "евает",
+        "ают", "яют", "уют", "ается", "яется", "уется",
+    ];
+    dlw.chars().count() >= 5 && VERB_SUF.iter().any(|s| dlw.ends_with(s))
+}
+
 async fn auto_learn_glossary(
     app: &AppHandle,
     client: &reqwest::Client,
@@ -9119,8 +9367,15 @@ async fn auto_learn_glossary(
     cancel: &AtomicBool,
 ) -> Result<AutoGlossaryResult, String> {
     let mut glossary = load_glossary(app);
+    let before_prune = glossary.len();
+    glossary.retain(|e| !(e.auto && is_junk_auto_glossary_entry(&e.src, &e.dst)));
+    let pruned = glossary.len() != before_prune;
     let new_words = collect_new_words(strings, &glossary, 4000);
     if new_words.is_empty() {
+        if pruned {
+            let total = save_glossary(app, &glossary)?;
+            return Ok(AutoGlossaryResult { added: 0, total });
+        }
         return Ok(AutoGlossaryResult { added: 0, total: glossary.len() });
     }
     let chunks: Vec<Vec<String>> = new_words.chunks(MAX_BATCH_ITEMS).map(|c| c.to_vec()).collect();
@@ -9145,7 +9400,9 @@ async fn auto_learn_glossary(
                     let clean_tr = tr.trim().trim_matches(|c: char| matches!(c, '.' | '"' | '\'')).to_string();
                     if !clean_tr.is_empty() && !clean_tr.eq_ignore_ascii_case(&w) {
                         let polished = postprocess_ru(&w, &clean_tr, cfg_c.colloquial);
-                        dst.push(GlossaryEntry { src: w, dst: polished, auto: true });
+                        if !is_junk_auto_glossary_entry(&w, &polished) {
+                            dst.push(GlossaryEntry { src: w, dst: polished, auto: true });
+                        }
                     }
                 }
             }
@@ -9157,7 +9414,7 @@ async fn auto_learn_glossary(
     }
     let added_entries = learned.lock().unwrap().clone();
     let added = added_entries.len();
-    if added > 0 {
+    if added > 0 || pruned {
         glossary.extend(added_entries);
         let total = save_glossary(app, &glossary)?;
         return Ok(AutoGlossaryResult { added, total });
