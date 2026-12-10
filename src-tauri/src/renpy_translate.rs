@@ -1385,7 +1385,9 @@ fn feminize_byla_instrumental(text: &str) -> String {
         "бы ", "уже не ", "ещё не ", "же не ",
     ];
     let mut heads: Vec<String> = Vec::new();
-    for ty in ["Ты ", "ты "] {
+    heads.push("была ".to_string());
+    heads.push("Была ".to_string());
+    for ty in ["Ты ", "ты ", "Я ", "я "] {
         for mid in MIDDLE {
             heads.push(format!("{ty}{mid}была "));
         }
@@ -3536,11 +3538,10 @@ fn fix_dialogue_imperatives(orig: &str, text: &str) -> String {
         }
     }
     if plural {
-        if has_sentence(orig_trim, "Stop.") {
-            s = replace_sentence(&s, "Стой.", "Стойте.");
-        }
-        if has_sentence(orig_trim, "Stop!") {
-            s = replace_sentence(&s, "Стой!", "Стойте!");
+        for &(en_end, _, ru_sg, ru_pl) in pairs {
+            if ru_sg != ru_pl && has_sentence(orig_trim, en_end) {
+                s = replace_sentence(&s, ru_sg.trim_start(), ru_pl.trim_start());
+            }
         }
     }
     s
@@ -4094,6 +4095,14 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         s.push('?');
     }
 
+    if orig.contains("Street Kombat") {
+        s = s
+            .replace("уличный бой", "Стрит Комбат")
+            .replace("Уличный бой", "Стрит Комбат")
+            .replace("уличного боя", "Стрит Комбат")
+            .replace("уличном бое", "Стрит Комбат");
+    }
+
     let first_visible_en = {
         let mut in_b = false;
         let mut found = None;
@@ -4206,7 +4215,7 @@ fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize, occ_
     let mut i = 0usize;
     let mut b_depth = 0usize;
     let mut k_depth = 0usize;
-    let mut matches: Vec<(usize, usize, String, char)> = Vec::new();
+    let mut matches: Vec<(usize, usize, String, char, bool)> = Vec::new();
     while i < n {
         let ch = chars[i];
         if ch == '{' {
@@ -4263,11 +4272,12 @@ fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize, occ_
                         }
                     }
                     if collapsed == t_col {
-                        return None;
+                        matches.push((start, i, match_case(&word, target), vowel, true));
+                        break;
                     }
                 }
                 if low == target {
-                    matches.push((start, i, word.clone(), vowel));
+                    matches.push((start, i, word.clone(), vowel, false));
                     break;
                 }
             }
@@ -4279,28 +4289,44 @@ fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize, occ_
         return None;
     }
     let pick = occ_idx.min(matches.len() - 1);
-    let (start, end, ref word, vowel) = matches[pick];
-    let wchars: Vec<char> = word.chars().collect();
-    let vp = wchars.iter().rposition(|c| c.to_lowercase().next() == Some(vowel))?;
-    let is_all_upper = wchars.len() > 1 && wchars.iter().all(|c| !c.is_lowercase());
-    let rep_ch = if is_all_upper {
-        vowel.to_uppercase().next().unwrap_or(vowel)
-    } else {
-        vowel
-    };
+    if matches[pick].4 && matches.iter().enumerate().all(|(idx, m)| idx == pick || !m.4) {
+        return None;
+    }
     let mut out = String::with_capacity(text.len() + extra * 2);
-    for &c in &chars[..start] {
-        out.push(c);
-    }
-    for (idx, &c) in wchars.iter().enumerate() {
-        out.push(c);
-        if idx == vp {
-            for _ in 0..extra {
-                out.push(rep_ch);
-            }
+    let mut cursor = 0usize;
+    for (idx, &(start, end, ref base_word, vowel, was_stretched)) in matches.iter().enumerate() {
+        if idx != pick && !was_stretched {
+            continue;
         }
+        for &c in &chars[cursor..start] {
+            out.push(c);
+        }
+        if idx == pick {
+            let wchars: Vec<char> = base_word.chars().collect();
+            if let Some(vp) = wchars.iter().rposition(|c| c.to_lowercase().next() == Some(vowel)) {
+                let is_all_upper = wchars.len() > 1 && wchars.iter().all(|c| !c.is_lowercase());
+                let rep_ch = if is_all_upper {
+                    vowel.to_uppercase().next().unwrap_or(vowel)
+                } else {
+                    vowel
+                };
+                for (widx, &c) in wchars.iter().enumerate() {
+                    out.push(c);
+                    if widx == vp {
+                        for _ in 0..extra {
+                            out.push(rep_ch);
+                        }
+                    }
+                }
+            } else {
+                out.push_str(base_word);
+            }
+        } else {
+            out.push_str(base_word);
+        }
+        cursor = end;
     }
-    for &c in &chars[end..] {
+    for &c in &chars[cursor..] {
         out.push(c);
     }
     Some(out)
@@ -9623,7 +9649,11 @@ pub async fn lt_renpy_tl_start(
                         ru_map.insert(s.clone(), phrase_hit);
                         cached_count += 1;
                     } else if let Some(base_hit) = base_dict_lookup(s) {
-                        ru_map.insert(s.clone(), postprocess_ru(s, &base_hit, cfg.colloquial));
+                        let mut fixed = postprocess_ru(s, &base_hit, cfg.colloquial);
+                        if item.k == "say" && cfg.colloquial {
+                            fixed = fix_dialogue_imperatives(s, &fixed);
+                        }
+                        ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else {
                         let (mut shielded, mut tokens) = shield_text(s);
