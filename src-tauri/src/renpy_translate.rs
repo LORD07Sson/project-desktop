@@ -1860,6 +1860,8 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("Хороший. Пойдём.", "Отлично. Пойдём."),
             ("Хороший. Давай", "Отлично. Давай"),
             ("Сделайте мне одолжение", "Сделай мне одолжение"),
+            ("Что бы ни.", "Плевать."),
+            ("что бы ни.", "плевать."),
         ];
         for &(bad, good) in CALQUES {
             if s.contains(bad) {
@@ -4432,8 +4434,9 @@ fn has_hard_nsfw_en(low: &str) -> bool {
         "balls deep", "pull out", "breed me", "rail me", "pound me", "eat me out", "eat her out",
         "go down on", "give me head", "give him head", "giving head", "facesitting", "face-sitting",
         "mating press", "reverse cowgirl", "came inside", "come inside me", "coming inside me",
-        "come on my face", "come on my tits", "cum inside", "suck my", "suck his", "suck your",
-        "lick my pussy", "ride my", "ride me",
+        "you came so much", "came so much", "tight little hole", "little hole", "wet hole",
+        "tight hole", "leak out", "come on my face", "come on my tits", "cum inside", "suck my",
+        "suck his", "suck your", "lick my pussy", "ride my", "ride me", "fucking me", "fuck me",
     ];
     HARD_PHRASES.iter().any(|p| low.contains(p))
 }
@@ -4496,6 +4499,8 @@ fn count_soft_nsfw_en(low: &str) -> usize {
         "on your knees", "spread your legs", "fill me up", "fill me", "put it in", "take it all",
         "so big", "won't fit", "don't stop", "i'm close", "almost there", "feels so good",
         "feel so good", "right there", "touch me", "inside me", "between my legs",
+        "rubbing it", "hah...", "hah..", "ahh...", "ahh!", "ohh...", "mmph", "ngh", "hngh",
+        "so huge", "mhm...",
     ];
     for &p in SOFT_PHRASES {
         if low.contains(p) {
@@ -5052,6 +5057,8 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("i've had enough", "I've had more than enough"),
         ("don't mess with me", "don't pick a fight with me"),
         ("you'll pay for this", "you will regret this dearly"),
+        ("cut the bullshit", "stop talking nonsense"),
+        ("cut the crap", "stop talking nonsense"),
         ("batshit crazy", "completely unhinged and insane"),
         ("went apeshit", "went completely berserk"),
         ("go apeshit", "go completely berserk"),
