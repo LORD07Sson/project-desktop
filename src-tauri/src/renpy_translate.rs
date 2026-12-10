@@ -2606,7 +2606,7 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
                 .replace("Чёрт возьми, очень сильно", "Иди на хуй, спасибо большое")
                 .replace("чёрт возьми, очень сильно", "иди на хуй, спасибо большое");
         }
-        if en_low.contains("fuck you") {
+        if contains_en_word(&en_low, "fuck you") {
             for &(bad, good) in &[
                 ("Чёрт возьми!", "Иди на хуй!"),
                 ("Чёрт возьми.", "Иди на хуй."),
@@ -2694,6 +2694,9 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
             let cap = if hash % 2 == 0 { "Чёрт" } else { "Блин" };
             let low = if hash % 2 == 0 { "чёрт" } else { "блин" };
             out = out.replace("Чёрт возьми", cap).replace("чёрт возьми", low);
+        }
+        if contains_en_word(&en_low, "hell") && out.contains("чёрт возьми,") {
+            out = out.replace("чёрт возьми,", "чёрт,");
         }
     }
 
