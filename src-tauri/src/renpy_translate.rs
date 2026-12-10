@@ -1639,6 +1639,7 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
         ("найдёте", "найдёшь"), ("найдете", "найдёшь"), ("возьмёте", "возьмёшь"), ("возьмете", "возьмёшь"),
         ("поймёте", "поймёшь"), ("поймете", "поймёшь"), ("начнёте", "начнёшь"), ("начнете", "начнёшь"),
         ("вернётесь", "вернёшься"), ("вернетесь", "вернёшься"), ("ошиблись", "ошибся"),
+        ("убьёте", "убьёшь"), ("убьете", "убьёшь"), ("имеете", "имеешь"),
     ];
     for &(pl, sg) in IRREG {
         if low == pl {
@@ -1669,7 +1670,8 @@ fn convert_vy_clauses_to_ty(text: &str) -> String {
         "бы", "не", "же", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так",
         "всё", "все", "никогда", "всегда", "только", "его", "её", "ее", "их", "меня", "мне",
         "себя", "тут", "здесь", "там", "правда", "реально", "действительно", "точно", "сразу",
-        "опять", "снова", "вдруг", "ли", "либо", "наверное", "может", "больше", "меньше", "сами",
+        "опять", "снова", "вдруг", "ли", "либо", "наверное", "может", "больше", "меньше",
+        "сами", "это", "что", "равно", "сейчас", "слепо", "всё-таки", "все-таки",
     ];
     let mut tokens: Vec<(String, bool)> = Vec::new();
     let mut cur = String::new();
@@ -1713,6 +1715,23 @@ fn convert_vy_clauses_to_ty(text: &str) -> String {
                 if let Some(sg) = conjugate_vy_verb_to_ty(&tokens[j].0) {
                     tokens[i].0 = match_case(&tokens[i].0, "ты");
                     tokens[j].0 = sg;
+                    let mut s_scan = j + 1;
+                    let mut s_steps = 0usize;
+                    while s_scan < n && s_steps < 4 {
+                        if !tokens[s_scan].1 {
+                            if has_clause_break_punct(&tokens[s_scan].0) {
+                                break;
+                            }
+                            s_scan += 1;
+                            continue;
+                        }
+                        if tokens[s_scan].0.to_lowercase() == "сами" {
+                            tokens[s_scan].0 = match_case(&tokens[s_scan].0, "сам");
+                            break;
+                        }
+                        s_steps += 1;
+                        s_scan += 1;
+                    }
                 }
                 break;
             }
@@ -3202,6 +3221,13 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
             .replace("Ха... Ха...", "Хах... Хах...")
             .replace("Ха.. ха..", "Хах.. хах..");
     }
+    if en_low.contains("f-fuck") {
+        out = out
+            .replace("Е-ебать!", "Б-блядь!")
+            .replace("Е-ебать...", "Б-блядь...")
+            .replace("Ебать...!", "Б-блядь...!")
+            .replace("Ебать!", "Б-блядь!");
+    }
     if en_low.contains("fuck!") {
         if out == "Ебать!" {
             out = "Блядь!".to_string();
@@ -3660,7 +3686,8 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("Catch.", " Поймать.", " Лови."),
             ("Catch!", " Поймать!", " Лови!"),
             ("Illuminate!", " Осветить!", " Свет!"),
-            ("Illuminate.", " Осветить.", " Свет."),
+            ("Illuminate.", " Осветить.", " Свет!"),
+            ("Illuminate.", " Освещать.", " Свет!"),
             ("Fuck!", " Ебать!", " Блядь!"),
         ] {
             if orig_trim.ends_with(en_end) {
