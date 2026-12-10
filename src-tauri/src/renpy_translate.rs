@@ -981,6 +981,7 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
         "нам", "нас", "вам", "вас", "собой", "мной", "тобой", "ним", "ней", "ними",
         "это", "этого", "этому", "этим", "того", "тому", "тем",
         "всего", "всему", "всем", "ничего", "ничему", "ничем",
+        "по", "настоящему",
     ];
     let mut tokens: Vec<(String, bool)> = Vec::new();
     let mut cur = String::new();
@@ -1614,6 +1615,24 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
         ("простите меня", "прости меня"),
         ("Извините меня", "Извини меня"),
         ("извините меня", "извини меня"),
+        ("Извините за это", "Прости за это"),
+        ("извините за это", "прости за это"),
+        ("Простите за это", "Прости за это"),
+        ("простите за это", "прости за это"),
+        ("Извините...", "Прости..."),
+        ("Извините.", "Прости."),
+        ("Извините,", "Извини,"),
+        ("Простите...", "Прости..."),
+        ("Простите.", "Прости."),
+        ("Простите,", "Прости,"),
+        ("Вы больше не ", "Ты больше не "),
+        ("вы больше не ", "ты больше не "),
+        ("Вы в чёрном списке", "Ты в чёрном списке"),
+        ("Вы в черном списке", "Ты в чёрном списке"),
+        ("Подготовьте своё", "Подготовь своё"),
+        ("подготовьте своё", "подготовь своё"),
+        ("Подготовьте свой", "Подготовь свой"),
+        ("подготовьте свой", "подготовь свой"),
         ("Не бойтесь", "Не бойся"),
         ("не бойтесь", "не бойся"),
         ("Не уходите", "Не уходи"),
@@ -2359,6 +2378,183 @@ fn drop_space_before_closing_punct(s: &str) -> String {
     out
 }
 
+fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
+    let mut out = text.to_string();
+    let en_low = en_lower(orig);
+    let mut hash: usize = 5381;
+    for b in orig.as_bytes() {
+        hash = hash.wrapping_mul(33).wrapping_add(*b as usize);
+    }
+
+    if out.starts_with("Итак...") {
+        let repl = if hash % 2 == 0 { "Ну..." } else { "Так..." };
+        out = format!("{repl}{}", &out["Итак...".len()..]);
+    } else if out.starts_with("Итак,") {
+        let repl = ["Ну,", "Так,", "Короче,"][hash % 3];
+        out = format!("{repl}{}", &out["Итак,".len()..]);
+    }
+
+    if out.contains("В любом случае, ") || out.contains("в любом случае, ") {
+        let cap = ["Короче, ", "Ладно, ", "В общем, "][hash % 3];
+        let low = ["короче, ", "ладно, ", "в общем, "][hash % 3];
+        out = out.replace("В любом случае, ", cap).replace("в любом случае, ", low);
+    }
+    if (out.contains("В любом случае ") || out.contains("в любом случае "))
+        && en_low.contains("anyway")
+        && !en_low.contains("in any case")
+    {
+        out = out.replace("В любом случае ", "Всё равно ").replace("в любом случае ", "всё равно ");
+    }
+
+    let en_trim = en_low.trim_start();
+    let stretched_right = en_trim.starts_with("ri")
+        && en_trim
+            .chars()
+            .skip(1)
+            .take_while(|&c| c == 'i')
+            .count()
+            >= 2
+        && en_trim.contains("ght");
+    if stretched_right && out.starts_with("Верно.") {
+        let repl = if hash % 2 == 0 { "Ну да, конечно." } else { "Ага, как же." };
+        out = format!("{repl}{}", &out["Верно.".len()..]);
+    } else if en_trim.starts_with("right...") && out.starts_with("Верно...") {
+        let repl = ["Точно...", "Ясно...", "Ладно..."][hash % 3];
+        out = format!("{repl}{}", &out["Верно...".len()..]);
+    }
+
+    if out.contains("На данный момент") || out.contains("на данный момент") {
+        if en_low.contains("for now") {
+            out = out
+                .replace("На данный момент.", "Пока что.")
+                .replace("на данный момент.", "пока что.")
+                .replace("На данный момент", "Пока что")
+                .replace("на данный момент", "пока что");
+        } else if en_low.contains("at this point") {
+            out = out
+                .replace("На данный момент ", "Сейчас ")
+                .replace("на данный момент ", "сейчас ");
+        }
+    }
+
+    if en_low.contains("definitely") {
+        out = out
+            .replace("О да, определённо", "О да, сто процентов")
+            .replace("О да, определенно", "О да, сто процентов");
+        out = replace_ru_word(&out, "определённо", "точно");
+        out = replace_ru_word(&out, "определенно", "точно");
+    }
+
+    if (out.contains("действительно") || out.contains("Действительно"))
+        && !out.contains("-действительно")
+        && !out.contains("действительно?")
+        && !out.contains("Действительно?")
+        && !out.contains("действительно ли")
+        && !out.contains("Действительно ли")
+        && (en_low.contains("really") || en_low.contains("actually"))
+        && hash % 3 != 0
+    {
+        let repl = if hash % 3 == 1 { "правда" } else { "реально" };
+        out = replace_ru_word(&out, "действительно", repl);
+    }
+
+    if out.contains("чёрт возьми") || out.contains("Чёрт возьми") {
+        if en_low.contains("fuck it") {
+            let cap = if hash % 2 == 0 { "К чёрту" } else { "Да пофиг" };
+            let low = if hash % 2 == 0 { "к чёрту" } else { "да пофиг" };
+            out = out.replace("Чёрт возьми", cap).replace("чёрт возьми", low);
+        } else if en_low.contains("why the hell not") {
+            out = out
+                .replace("Почему, чёрт возьми, нет", "А почему бы и нет")
+                .replace("почему, чёрт возьми, нет", "а почему бы и нет");
+        } else if out.contains(", чёрт возьми,") {
+            let repl = if en_low.contains("fuck") {
+                if hash % 2 == 0 { ", блядь," } else { ", чёрт," }
+            } else if hash % 2 == 0 {
+                ", блин,"
+            } else {
+                ", чёрт,"
+            };
+            out = out.replace(", чёрт возьми,", repl);
+        } else if out.contains(", чёрт возьми?!") || out.contains(", чёрт возьми?") {
+            let repl = if hash % 2 == 0 { ", блин" } else { ", чёрт" };
+            out = out.replace(", чёрт возьми", repl);
+        }
+    }
+
+    if en_trim.starts_with("ugh") && out.starts_with("Ух...") {
+        let disgust = ["stink", "smell", "gross", "disgust", "ew", "booze", "puke", "vomit"]
+            .iter()
+            .any(|w| en_low.contains(w));
+        let repl = if disgust {
+            "Фу..."
+        } else {
+            ["Ох...", "Тьфу...", "Блин..."][hash % 3]
+        };
+        out = format!("{repl}{}", &out["Ух...".len()..]);
+    }
+
+    if out.contains("когда-либо") {
+        out = out
+            .replace(" когда-либо ", " вообще ")
+            .replace("когда-либо", "вообще");
+    }
+    if out.contains("что-либо") {
+        out = out.replace("что-либо", "хоть что-то");
+    }
+    if out.contains("Я полагаю, да.") || out.contains("я полагаю, да.") {
+        out = out
+            .replace("Я полагаю, да.", "Пожалуй, да.")
+            .replace("я полагаю, да.", "пожалуй, да.");
+    }
+    if out.contains("я полагаю,") || out.contains("Я полагаю,") {
+        out = out
+            .replace("Я полагаю,", "Пожалуй,")
+            .replace("я полагаю,", "пожалуй,");
+    }
+
+    if en_low.contains("give a damn")
+        && !en_low.contains("don't give a damn")
+        && !en_low.contains("doesn't give a damn")
+        && !en_low.contains("didn't give a damn")
+        && !en_low.contains("not give a damn")
+        && !en_low.contains("never give a damn")
+        && out.contains("наплевать")
+    {
+        out = out.replace("наплевать", "не всё равно");
+    }
+
+    let drink_ctx = [
+        "drinking", "drunk", "booze", "alcohol", "beer", "wine", "whiskey", "vodka", "hangover",
+    ]
+    .iter()
+    .any(|w| en_low.contains(w))
+        || out.contains("выпивк")
+        || out.contains("напил")
+        || out.contains("пьян");
+    if drink_ctx && (en_low.contains("how much did you have") || en_low.contains("how much have you had")) {
+        out = out
+            .replace("Сколько у тебя было", "Сколько ты выпил")
+            .replace("сколько у тебя было", "сколько ты выпил");
+    }
+
+    if en_low.contains("cutting it pretty close") || en_low.contains("cutting it close") {
+        out = out
+            .replace("Вы подрезали это довольно близко", "Ты прямо впритык успел")
+            .replace("Ты подрезал это довольно близко", "Ты прямо впритык успел")
+            .replace("подрезали это довольно близко", "прямо впритык успел")
+            .replace("подрезал это довольно близко", "прямо впритык успел");
+    }
+
+    if en_low.contains("for today, i mean") {
+        out = out
+            .replace("Я имею в виду на сегодняшний день.", "В смысле, за сегодня.")
+            .replace("я имею в виду на сегодняшний день.", "в смысле, за сегодня.");
+    }
+
+    out
+}
+
 fn naturalize_tag_question_ru(orig: &str, text: &str) -> String {
     if !text.contains("не так ли") && !text.contains("Не так ли")
         && !text.contains("не правда ли") && !text.contains("Не правда ли")
@@ -2943,6 +3139,7 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
                 s = replace_ru_word(&s, from, to);
             }
         }
+        s = naturalize_colloquial_ru(orig, &s);
         s = naturalize_tag_question_ru(orig, &s);
     }
 
@@ -6022,6 +6219,12 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("drove me nuts", "drove me crazy"),
         ("that's nuts", "that's insane"),
         ("this is nuts", "this is insane"),
+        ("cutting it pretty close", "barely making it in time"),
+        ("cutting it close", "barely making it in time"),
+        ("actually give a damn", "actually care"),
+        ("really give a damn", "really care"),
+        ("for today, i mean", "i mean for today"),
+        ("why the hell not", "why not"),
         ("let's head out", "let's leave now"),
         ("i'll head out", "I'll leave now"),
         ("i'm gonna head out", "I'm going to leave"),
