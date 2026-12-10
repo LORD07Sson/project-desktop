@@ -4496,9 +4496,9 @@ fn is_strong_sfw_reset_en(low: &str) -> bool {
 fn count_soft_nsfw_en(low: &str) -> usize {
     let mut cnt = 0usize;
     const SOFT_WORDS: &[&str] = &[
-        "wet", "moan", "moaning", "pant", "panting", "harder", "faster", "deeper", "tight",
+        "wet", "moan", "moans", "moaning", "pant", "panting", "harder", "faster", "deeper", "tight",
         "throbbing", "aching", "suck", "sucking", "lick", "licking", "stroke", "stroking",
-        "swallow", "kneel", "fuck", "fucking",
+        "swallow", "kneel",
     ];
     for &w in SOFT_WORDS {
         if contains_en_word(low, w) {
@@ -4509,7 +4509,8 @@ fn count_soft_nsfw_en(low: &str) -> usize {
         "on your knees", "spread your legs", "fill me up", "fill me", "put it in", "take it all",
         "so big", "won't fit", "don't stop", "i'm close", "almost there", "feels so good",
         "feel so good", "right there", "touch me", "inside me", "between my legs",
-        "rubbing it", "hah...", "hah..", "ahh...", "ahh!", "aah...", "aah!", "ah...", "ohh...",
+        "rubbing it", "rubbing against", "grinding on", "soft moan",
+        "hah...", "hah..", "ahh...", "ahh!", "aah...", "aah!", "ah...", "ohh...",
         "mm...", "mmm...", "mmph", "ngh", "hngh", "so huge", "mhm...",
     ];
     for &p in SOFT_PHRASES {
@@ -4555,7 +4556,7 @@ fn ctx_has_hard_nsfw(emo: &str, ctx: &str) -> bool {
     const CTX_NSFW: &[&str] = &[
         "sex", "hentai", "lewd", "nsfw", "blowjob", "handjob", "titjob", "anal",
         "creampie", "ahegao", "orgasm", "cum", "nude", "naked", "hscene", "h_scene",
-        "cg_sex", "fuck", "horny", "dildo", "doggy", "pussy", "cock", "dick",
+        "cg_sex", "fuck", "horny", "dildo", "doggy", "pussy", "cock", "dick", "xxx", "lwd",
     ];
     CTX_NSFW.iter().any(|t| combined.contains(t))
 }
