@@ -12,6 +12,7 @@ const UNITY_MARKER: &str = ".pd_unity_tl";
 const UNREAL_PAK_NAME: &str = "zzz_pd_translate_P.pak";
 const UNREAL_PAK_OFF: &str = "zzz_pd_translate_P.pak.off";
 const UNREAL_META_FILE: &str = "zz_pd_translate.unreal.json";
+const UNREAL_RU_FILE: &str = "zz_pd_translate.unreal.ru.json";
 const LOCRES_MAGIC: [u8; 16] = [
     0x0E, 0x14, 0x74, 0x75, 0x67, 0x4A, 0x03, 0xFC,
     0x4A, 0x15, 0x90, 0x9D, 0xC3, 0x37, 0x7F, 0x1B,
@@ -420,7 +421,10 @@ UseStaticTranslations=True\r\n\
 OverrideFont=Arial\r\n\
 HandleRichText=True\r\n\
 HtmlEntityPreprocessing=True\r\n";
-    fs::write(cfg_dir.join("AutoTranslatorConfig.ini"), ini).map_err(|e| e.to_string())?;
+    let cfg_path = cfg_dir.join("AutoTranslatorConfig.ini");
+    if !cfg_path.is_file() {
+        fs::write(&cfg_path, ini).map_err(|e| e.to_string())?;
+    }
     let regex_txt = "\
 r:\"^Page (\\d+|[AQ])$\"=Страница $1\r\n\
 r:\"^Slot (\\d+)$\"=Слот $1\r\n\
@@ -443,7 +447,10 @@ r:\"^Quest (\\d+)$\"=Задание $1\r\n\
 r:\"^You gained (\\+?\\d+) (.+)$\"=Вы получили $1 $2\r\n\
 r:\"^You received (\\+?\\d+) (.+)$\"=Вы получили $1 $2\r\n\
 r:\"^You lost (\\d+) (.+)$\"=Вы потеряли $1 $2\r\n";
-    let _ = fs::write(tl_dir.join("_Regex.txt"), regex_txt);
+    let regex_path = tl_dir.join("_Regex.txt");
+    if !regex_path.is_file() {
+        let _ = fs::write(&regex_path, regex_txt);
+    }
     Ok(())
 }
 
@@ -499,9 +506,9 @@ pub async fn unity_install_and_sync(
     root: &Path,
     il2cpp: bool,
     x64: bool,
-    shared_tm: &mut HashMap<String, String>,
+    new_tm: &mut HashMap<String, String>,
     seed_pairs: &[(String, String)],
-    polish: impl Fn(&str, &str) -> String,
+    polish: impl Fn(&str, &str) -> (String, String),
 ) -> Result<usize, String> {
     let cache = cache_dir(app)?;
     let needs_bep = !root.join("winhttp.dll").is_file() || !root.join("BepInEx").join("core").is_dir();
@@ -559,11 +566,13 @@ pub async fn unity_install_and_sync(
             }
             if let Some((k, v)) = line.split_once('=') {
                 seen_keys.insert(k.to_string());
-                let polished = polish(k, v).replace('\r', "").replace('\n', "\\n");
+                let (tm_raw, game_raw) = polish(k, v);
+                let tm_clean = tm_raw.replace('\r', "").replace('\n', "\\n");
+                let polished = game_raw.replace('\r', "").replace('\n', "\\n");
                 if !polished.trim().is_empty() && polished.trim() != k.trim() {
                     count += 1;
-                    if !k.contains("\\n") && k.len() <= 300 {
-                        shared_tm.insert(k.to_string(), polished.clone());
+                    if !k.contains("\\n") && k.len() <= 300 && !tm_clean.trim().is_empty() && tm_clean.trim() != k.trim() {
+                        new_tm.insert(k.to_string(), tm_clean);
                     }
                 }
                 out.push(format!("{k}={polished}"));
@@ -622,10 +631,15 @@ pub fn unreal_set(paks_dir: &Path, enable: bool) -> Result<(), String> {
     }
 }
 
+pub fn unreal_ru_path(paks_dir: &Path) -> PathBuf {
+    paks_dir.join(UNREAL_RU_FILE)
+}
+
 pub fn unreal_clear(paks_dir: &Path) -> Result<(), String> {
     let _ = fs::remove_file(paks_dir.join(UNREAL_PAK_NAME));
     let _ = fs::remove_file(paks_dir.join(UNREAL_PAK_OFF));
     let _ = fs::remove_file(paks_dir.join(UNREAL_META_FILE));
+    let _ = fs::remove_file(paks_dir.join(UNREAL_RU_FILE));
     Ok(())
 }
 

@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -3540,6 +3540,23 @@ fn tm_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_memory.json"))
 }
 
+fn tm_io_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn merge_and_save_tm(path: &Path, updates: &HashMap<String, String>) {
+    if updates.is_empty() {
+        return;
+    }
+    let Ok(_guard) = tm_io_lock().lock() else { return };
+    let mut disk = read_json_map(path);
+    for (k, v) in updates {
+        disk.insert(k.clone(), v.clone());
+    }
+    let _ = write_json_atomic(path, &disk);
+}
+
 fn overrides_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_overrides.json"))
 }
@@ -5226,7 +5243,15 @@ fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
 fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
     let mut out = Vec::with_capacity(items.len());
     let mut heat: u8 = 0;
+    let mut prev_label = "";
     for it in items {
+        let cur_label = it.c.split_whitespace().last().unwrap_or("");
+        if !cur_label.is_empty() && !prev_label.is_empty() && cur_label != prev_label {
+            heat = 0;
+        }
+        if !cur_label.is_empty() {
+            prev_label = cur_label;
+        }
         let low = it.t.to_ascii_lowercase();
         if has_hard_nsfw_en(&low) {
             heat = 6;
@@ -6586,6 +6611,35 @@ struct TodoItem {
     kind: String,
 }
 
+static RATE_LIMIT_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn bump_rate_limit_ms(wait_ms: u64) {
+    let target = now_epoch_ms().saturating_add(wait_ms);
+    RATE_LIMIT_UNTIL_MS.fetch_max(target, Ordering::Relaxed);
+}
+
+async fn wait_for_rate_limit(cancel: &AtomicBool) {
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let until = RATE_LIMIT_UNTIL_MS.load(Ordering::Relaxed);
+        let now = now_epoch_ms();
+        if until <= now {
+            return;
+        }
+        let step = (until - now).min(500);
+        tokio::time::sleep(Duration::from_millis(step)).await;
+    }
+}
+
 async fn translate_batch_with_retry(
     client: &reqwest::Client,
     lines: &[String],
@@ -6598,16 +6652,28 @@ async fn translate_batch_with_retry(
         if cancel.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
+        wait_for_rate_limit(cancel).await;
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
         match translate_batch_google(client, lines, seed + attempt).await {
             Ok(v) => return Ok(v),
             Err(e) => {
+                let rate_limited = e == "HTTP 429" || e == "HTTP 503";
                 last_err = e;
-                let wait = Duration::from_millis(800 * (1u64 << attempt.min(3)));
-                tokio::time::sleep(wait).await;
+                if rate_limited {
+                    let pause = 4_000 * (1u64 << attempt.min(2));
+                    bump_rate_limit_ms(pause);
+                    wait_for_rate_limit(cancel).await;
+                } else {
+                    let wait = Duration::from_millis(800 * (1u64 << attempt.min(3)));
+                    tokio::time::sleep(wait).await;
+                }
             }
         }
     }
-    if lines.len() > 1 && !cancel.load(Ordering::Relaxed) {
+    let rate_limited = last_err == "HTTP 429" || last_err == "HTTP 503";
+    if lines.len() > 1 && !cancel.load(Ordering::Relaxed) && !rate_limited {
         let mid = lines.len() / 2;
         let left = Box::pin(translate_batch_with_retry(client, &lines[..mid], _cfg, seed, cancel)).await?;
         let right = Box::pin(translate_batch_with_retry(client, &lines[mid..], _cfg, seed + 1, cancel)).await?;
@@ -7225,19 +7291,28 @@ pub fn lt_renpy_tl_search(
                 }
             }
         }
-        crate::game_translate_engines::GameEngine::Unreal { .. } => {
-            let mut full = false;
-            for (k, v) in load_overrides(&app) {
-                if push_if(k, v) {
-                    full = true;
-                    break;
+        crate::game_translate_engines::GameEngine::Unreal { paks_dir, .. } => {
+            let game_ru = read_json_map(&crate::game_translate_engines::unreal_ru_path(&paks_dir));
+            if !game_ru.is_empty() {
+                for (k, v) in game_ru {
+                    if push_if(k, v) {
+                        break;
+                    }
                 }
-            }
-            if !full {
-                if let Some(tp) = tm_path(&app) {
-                    for (k, v) in read_json_map(&tp) {
-                        if push_if(k, v) {
-                            break;
+            } else {
+                let mut full = false;
+                for (k, v) in load_overrides(&app) {
+                    if push_if(k, v) {
+                        full = true;
+                        break;
+                    }
+                }
+                if !full {
+                    if let Some(tp) = tm_path(&app) {
+                        for (k, v) in read_json_map(&tp) {
+                            if push_if(k, v) {
+                                break;
+                            }
                         }
                     }
                 }
@@ -7266,9 +7341,9 @@ pub fn lt_renpy_tl_edit(
         let _ = write_json_atomic(&op, &ov);
     }
     if let Some(tp) = tm_path(&app) {
-        let mut tm = read_json_map(&tp);
-        tm.insert(orig.clone(), trimmed_new.clone());
-        let _ = write_json_atomic(&tp, &tm);
+        let mut one = HashMap::with_capacity(1);
+        one.insert(orig.clone(), trimmed_new.clone());
+        merge_and_save_tm(&tp, &one);
     }
     match eng {
         crate::game_translate_engines::GameEngine::RenPy { game_dirs } => {
@@ -7283,12 +7358,17 @@ pub fn lt_renpy_tl_edit(
             crate::game_translate_engines::unity_edit_translation(&root, &orig, &trimmed_new)?;
         }
         crate::game_translate_engines::GameEngine::Unreal { paks_dir, game_dir, .. } => {
-            if let Ok(locres_files) = crate::game_translate_engines::extract_unreal_locres(&paks_dir, &game_dir) {
-                let mut merged = tm_path(&app).as_deref().map(read_json_map).unwrap_or_default();
+            let ru_path = crate::game_translate_engines::unreal_ru_path(&paks_dir);
+            let mut merged = read_json_map(&ru_path);
+            if merged.is_empty() {
+                merged = tm_path(&app).as_deref().map(read_json_map).unwrap_or_default();
                 for (k, v) in load_overrides(&app) {
                     merged.insert(k, v);
                 }
-                merged.insert(orig, trimmed_new);
+            }
+            merged.insert(orig, trimmed_new);
+            let _ = write_json_atomic(&ru_path, &merged);
+            if let Ok(locres_files) = crate::game_translate_engines::extract_unreal_locres(&paks_dir, &game_dir) {
                 let _ = crate::game_translate_engines::write_unreal_patch_pak(&paks_dir, &locres_files, &merged);
             }
         }
@@ -7337,12 +7417,7 @@ pub async fn lt_renpy_tl_start(
                     .build()
                     .unwrap_or_else(|_| reqwest::Client::new());
                 let tm_file = tm_path(&app_bg);
-                let mut tm_map = tauri::async_runtime::spawn_blocking({
-                    let tp = tm_file.clone();
-                    move || tp.as_deref().map(read_json_map).unwrap_or_default()
-                })
-                .await
-                .unwrap_or_default();
+                let mut new_tm: HashMap<String, String> = HashMap::new();
                 let mut seed_pairs: Vec<(String, String)> = Vec::new();
                 for (k, v) in &overrides {
                     seed_pairs.push((k.clone(), v.clone()));
@@ -7370,27 +7445,27 @@ pub async fn lt_renpy_tl_start(
                     &root,
                     il2cpp,
                     x64,
-                    &mut tm_map,
+                    &mut new_tm,
                     &seed_pairs,
                     |src, dst| {
                         if let Some(ov) = overrides.get(src) {
-                            return ov.clone();
+                            return (ov.clone(), ov.clone());
                         }
                         if let Some(gl) = glossary_exact_match(src, &glossary) {
-                            return gl.to_string();
+                            return (gl.to_string(), gl.to_string());
                         }
                         if let Some(ui) = builtin_ui_lookup(src) {
-                            return ui.to_string();
+                            return (ui.to_string(), ui.to_string());
                         }
-                        let mut p = postprocess_ru(src, dst, cfg.colloquial);
-                        p = apply_mood_ru(src, &p, detect_line_mood(src), cfg.colloquial);
-                        p
+                        let tm_neutral = postprocess_ru(src, dst, cfg.colloquial);
+                        let game_final = apply_mood_ru(src, &tm_neutral, detect_line_mood(src), cfg.colloquial);
+                        (tm_neutral, game_final)
                     },
                 )
                 .await;
                 let _ = tauri::async_runtime::spawn_blocking(move || {
                     if let Some(tp) = tm_file {
-                        let _ = write_json_atomic(&tp, &tm_map);
+                        merge_and_save_tm(&tp, &new_tm);
                     }
                 })
                 .await;
@@ -7475,6 +7550,7 @@ pub async fn lt_renpy_tl_start(
                 .await
                 .unwrap_or_default();
                 let shared_tm = Arc::new(Mutex::new(tm_map));
+                let new_tm = Arc::new(Mutex::new(HashMap::<String, String>::new()));
                 let glossary = load_glossary(&app_bg);
                 let overrides = load_overrides(&app_bg);
                 let client = reqwest::Client::builder()
@@ -7493,6 +7569,7 @@ pub async fn lt_renpy_tl_start(
                 {
                     let tm_guard = shared_tm.lock().unwrap();
                     for s in &unique_strings {
+                        let line_nsfw = classify_single_line_nsfw(&s.to_ascii_lowercase(), &[]);
                         if let Some(ov_hit) = overrides.get(s) {
                             ru_map.insert(s.clone(), ov_hit.clone());
                             cached_count += 1;
@@ -7510,7 +7587,7 @@ pub async fn lt_renpy_tl_start(
                         } else if let Some(name_hit) = name_dict_lookup(s) {
                             ru_map.insert(s.clone(), name_hit);
                             cached_count += 1;
-                        } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, 'U', classify_single_line_nsfw(&s.to_ascii_lowercase(), &[])) {
+                        } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, 'U', line_nsfw) {
                             ru_map.insert(s.clone(), phrase_hit);
                             cached_count += 1;
                         } else if let Some(base_hit) = base_dict_lookup(s) {
@@ -7519,7 +7596,7 @@ pub async fn lt_renpy_tl_start(
                         } else {
                             let (mut shielded, mut tokens) = shield_text(s);
                             shielded = shield_glossary(&shielded, &mut tokens, &glossary);
-                            shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, false);
+                            shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, line_nsfw);
                             todo.push(TodoItem {
                                 orig: s.clone(),
                                 shielded,
@@ -7551,6 +7628,7 @@ pub async fn lt_renpy_tl_start(
                         let tracker_c = tracker_bg.clone();
                         let ru_c = shared_ru.clone();
                         let tm_c = shared_tm.clone();
+                        let new_tm_c = new_tm.clone();
                         let app_c = app_bg.clone();
                         let key_c = key_bg.clone();
                         let h = tauri::async_runtime::spawn(async move {
@@ -7576,15 +7654,20 @@ pub async fn lt_renpy_tl_start(
                                                 }
                                             }
                                         }
+                                        let save_to_tm = candidate != it.orig && !translation_is_suspect(&it.orig, &candidate);
                                         let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
                                         let polished = apply_mood_ru(&it.orig, &tm_val, it.mood, cfg_c.colloquial);
-                                        finals.push((it.orig, tm_val, polished));
+                                        finals.push((it.orig, tm_val, polished, save_to_tm));
                                     }
                                     {
                                         let mut rm = ru_c.lock().unwrap();
                                         let mut tm = tm_c.lock().unwrap();
-                                        for (orig, tm_val, polished) in finals {
-                                            tm.insert(orig.clone(), tm_val);
+                                        let mut ntm = new_tm_c.lock().unwrap();
+                                        for (orig, tm_val, polished, save_to_tm) in finals {
+                                            if save_to_tm {
+                                                tm.insert(orig.clone(), tm_val.clone());
+                                                ntm.insert(orig.clone(), tm_val);
+                                            }
                                             rm.insert(orig, polished);
                                         }
                                     }
@@ -7607,13 +7690,14 @@ pub async fn lt_renpy_tl_start(
                 }
 
                 let final_ru = shared_ru.lock().unwrap().clone();
-                let final_tm = shared_tm.lock().unwrap().clone();
+                let tm_updates = new_tm.lock().unwrap().clone();
                 let cancelled = tracker_bg.cancel.load(Ordering::Relaxed);
                 let write_res = tauri::async_runtime::spawn_blocking(move || {
                     if let Some(tp) = tm_file {
-                        let _ = write_json_atomic(&tp, &final_tm);
+                        merge_and_save_tm(&tp, &tm_updates);
                     }
                     if !final_ru.is_empty() {
+                        let _ = write_json_atomic(&crate::game_translate_engines::unreal_ru_path(&paks_dir), &final_ru);
                         crate::game_translate_engines::write_unreal_patch_pak(&paks_dir, &locres_files, &final_ru)?;
                         crate::game_translate_engines::unreal_save_meta(&paks_dir, total_all, final_ru.len(), locres_files.len());
                     }
@@ -7718,6 +7802,7 @@ pub async fn lt_renpy_tl_start(
         .await
         .unwrap_or_default();
         let shared_tm = Arc::new(Mutex::new(tm_map));
+        let new_tm = Arc::new(Mutex::new(HashMap::<String, String>::new()));
         let glossary = load_glossary(&app_bg);
         let overrides = load_overrides(&app_bg);
         let client = reqwest::Client::builder()
@@ -7756,6 +7841,10 @@ pub async fn lt_renpy_tl_start(
                 let tm_guard = shared_tm.lock().unwrap();
                 for (item_idx, item) in items.iter().enumerate() {
                     let s = &item.t;
+                    if !is_translatable_line(s) {
+                        cached_count += 1;
+                        continue;
+                    }
                     let gender = speaker_gender(&item.w);
                     let mood = dynamic_moods[item_idx];
                     let scene_nsfw = scene_nsfw_flags[item_idx];
@@ -7773,6 +7862,9 @@ pub async fn lt_renpy_tl_start(
                         cached_count += 1;
                     } else if let Some(hit) = tm_lookup(&tm_guard, s) {
                         let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
+                        if item.k != "menu" {
+                            fixed = apply_mood_ru(s, &fixed, mood, cfg.colloquial);
+                        }
                         if gender == 'F' {
                             fixed = fix_female_first_person(&fixed);
                         } else if gender == 'M' {
@@ -7781,8 +7873,6 @@ pub async fn lt_renpy_tl_start(
                         fixed = fix_listener_gender(s, &fixed, listener);
                         if item.k == "menu" {
                             fixed = fix_menu_choice(s, &fixed);
-                        } else {
-                            fixed = apply_mood_ru(s, &fixed, mood, cfg.colloquial);
                         }
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
@@ -7842,6 +7932,7 @@ pub async fn lt_renpy_tl_start(
                 let tracker_c = tracker_bg.clone();
                 let ru_c = shared_ru.clone();
                 let tm_c = shared_tm.clone();
+                let new_tm_c = new_tm.clone();
                 let done_c = batches_done.clone();
                 let rp_c = ru_path.clone();
                 let app_c = app_bg.clone();
@@ -7856,7 +7947,7 @@ pub async fn lt_renpy_tl_start(
                     match translate_batch_with_retry(&client_c, &shielded_lines, &cfg_c, bidx, &tracker_c.cancel).await {
                         Ok(translated_lines) => {
                             let count = batch.len();
-                            let mut finals: Vec<(String, String, String)> = Vec::with_capacity(count);
+                            let mut finals: Vec<(String, String, String, bool)> = Vec::with_capacity(count);
                             for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
                                 let mut candidate = unshield_text(&tr, &it.tokens, &it.orig);
                                 if translation_is_suspect(&it.orig, &candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
@@ -7870,6 +7961,7 @@ pub async fn lt_renpy_tl_start(
                                         }
                                     }
                                 }
+                                let save_to_tm = candidate != it.orig && !translation_is_suspect(&it.orig, &candidate);
                                 let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
                                 let mut polished = tm_val.clone();
                                 if it.kind != "menu" {
@@ -7884,13 +7976,17 @@ pub async fn lt_renpy_tl_start(
                                 if it.kind == "menu" {
                                     polished = fix_menu_choice(&it.orig, &polished);
                                 }
-                                finals.push((it.orig, tm_val, polished));
+                                finals.push((it.orig, tm_val, polished, save_to_tm));
                             }
                             {
                                 let mut rm = ru_c.lock().unwrap();
                                 let mut tm = tm_c.lock().unwrap();
-                                for (orig, tm_val, polished) in finals {
-                                    tm.insert(orig.clone(), tm_val);
+                                let mut ntm = new_tm_c.lock().unwrap();
+                                for (orig, tm_val, polished, save_to_tm) in finals {
+                                    if save_to_tm {
+                                        tm.insert(orig.clone(), tm_val.clone());
+                                        ntm.insert(orig.clone(), tm_val);
+                                    }
                                     rm.insert(orig, polished);
                                 }
                             }
@@ -7927,10 +8023,10 @@ pub async fn lt_renpy_tl_start(
             .await;
         }
 
-        let final_tm = shared_tm.lock().unwrap().clone();
+        let tm_updates = new_tm.lock().unwrap().clone();
         let _ = tauri::async_runtime::spawn_blocking(move || {
             if let Some(tp) = tm_file {
-                let _ = write_json_atomic(&tp, &final_tm);
+                merge_and_save_tm(&tp, &tm_updates);
             }
         })
         .await;

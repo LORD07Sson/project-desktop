@@ -98,7 +98,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
       ? `<span><kbd>Alt+0</kbd> панель XUnity · <kbd>Alt+T</kbd> переключить перевод в игре</span>`
       : isUnreal
         ? `<span>Патч-пак подхватывается движком автоматически при запуске игры</span>`
-        : `<span><kbd>F9</kbd> переключить перевод в игре · <kbd>F8</kbd> шрифт и обновление словаря на лету</span>`;
+        : `<span><kbd>F9</kbd> переключить перевод · <kbd>Shift+F9</kbd> обновить словарь · <kbd>Alt+F9</kbd> шрифт</span>`;
     const isActive = tl.enabled && (isUnity || tl.translated > 0);
     const canToggle = !tl.running && (tl.total > 0 || (isUnity && tl.enabled));
     box.innerHTML = `<div class="lt-mcard${isActive ? " is-active" : ""}">
@@ -240,7 +240,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         try {
           await invoke("lt_renpy_tl_edit", { appId, orig: hit.orig, newTr: val });
           hit.tr = val;
-          toast(eng === "renpy" ? "Сохранено, в игре подхватится на лету (или F8)" : "Сохранено в игре и общей базе", "ok");
+          toast(eng === "renpy" ? "Сохранено, в игре подхватится на лету (или Shift+F9)" : "Сохранено в игре и общей базе", "ok");
         } catch (err) { toast(errMsg(err), "error"); }
       });
     };
@@ -290,7 +290,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         glossary = await invoke("lt_renpy_tl_glossary_get");
         const updated = await invoke("lt_renpy_tl_glossary_apply", { appId });
         await loadWords();
-        toast(updated ? `Обновлено ${updated} записей. В игре нажмите F8 → Обновить словарь` : "Все слова из словаря уже применены", "ok");
+        toast(updated ? `Обновлено ${updated} записей. В игре нажмите Shift+F9` : "Все слова из словаря уже применены", "ok");
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }
     }));

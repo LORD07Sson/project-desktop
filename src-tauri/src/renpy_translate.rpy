@@ -56,8 +56,14 @@ init -1999 python:
                 return False
             if re_path.search(st):
                 return False
-            plain = re_tag.sub(u"", st)
-            plain = re_interp.sub(u"", plain).strip()
+            plain = st
+            while True:
+                next_plain = re_tag.sub(u"", plain)
+                next_plain = re_interp.sub(u"", next_plain)
+                if next_plain == plain:
+                    break
+                plain = next_plain
+            plain = plain.strip()
             if not plain or not re_latin.search(plain):
                 return False
             if " " not in plain:
@@ -902,7 +908,7 @@ init 998 python hide:
         pass
 
     try:
-        config.underlay.append(renpy.Keymap(K_F9=_pd_tl_toggle))
+        config.underlay.append(renpy.Keymap(K_F9=_pd_tl_toggle, shift_K_F9=_pd_tl_reload, alt_K_F9=_pd_tl_toggle_font))
     except Exception:
         pass
 
