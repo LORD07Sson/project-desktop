@@ -330,25 +330,36 @@ fn stable_line_hash(s: &str) -> u64 {
 
 fn infer_speaker_profiles(
     items: &[ExtractedItem],
+    scene_nsfw: &[bool],
     overrides: &HashMap<String, VoiceOverride>,
 ) -> HashMap<String, SpeakerProfile> {
     const PROFANE: &[&str] = &["fuck", "fucking", "fucked", "shit", "damn", "bitch", "hell", "bastard", "ass", "asshole", "dumbass"];
     const SLANG: &[&str] = &["gonna", "wanna", "gotta", "ain't", "ya", "y'all", "kinda", "sorta", "dude", "bro", "lol", "whatcha"];
     const POLITE: &[&str] = &["please", "thank you", "sorry", "sir", "ma'am", "would you", "could you", "excuse me", "pardon"];
 
-    let mut per_spk: HashMap<String, Vec<&str>> = HashMap::new();
+    let mut per_spk: HashMap<String, Vec<(usize, &str)>> = HashMap::new();
     let mut global_words: HashMap<String, usize> = HashMap::new();
     let mut total_say = 0usize;
-    for it in items {
+    let mut global_sfw_lines = 0usize;
+    let mut global_sfw_prof = 0usize;
+    for (idx, it) in items.iter().enumerate() {
         if it.k != "say" && !it.k.is_empty() {
             continue;
         }
         let spk = it.w.trim().to_ascii_lowercase();
-        if spk.is_empty() {
+        if spk.len() <= 1 {
             continue;
         }
         total_say += 1;
-        per_spk.entry(spk).or_default().push(&it.t);
+        let is_nsfw = scene_nsfw.get(idx).copied().unwrap_or(false);
+        if !is_nsfw {
+            global_sfw_lines += 1;
+            let low = en_lower(&it.t);
+            if PROFANE.iter().any(|w| contains_en_word(&low, w)) {
+                global_sfw_prof += 1;
+            }
+        }
+        per_spk.entry(spk).or_default().push((idx, &it.t));
         for w in it.t.split(|c: char| !c.is_ascii_alphabetic()) {
             if w.len() >= 4 {
                 let lw = w.to_ascii_lowercase();
@@ -358,9 +369,11 @@ fn infer_speaker_profiles(
             }
         }
     }
+    let game_avg_prof = global_sfw_prof as f32 / global_sfw_lines.max(1) as f32;
     let mut out = HashMap::new();
     for (spk, lines) in per_spk {
         let n = lines.len().max(1) as f32;
+        let mut sfw_n = 0usize;
         let mut prof_c = 0usize;
         let mut slang_c = 0usize;
         let mut pol_c = 0usize;
@@ -370,11 +383,14 @@ fn infer_speaker_profiles(
         let mut loud_c = 0usize;
         let mut len_sum = 0usize;
         let mut spk_words: HashMap<String, usize> = HashMap::new();
-        for &line in &lines {
+        for &(idx, line) in &lines {
             let low = en_lower(line);
             len_sum += line.chars().count();
-            if PROFANE.iter().any(|w| contains_en_word(&low, w)) {
-                prof_c += 1;
+            if !scene_nsfw.get(idx).copied().unwrap_or(false) {
+                sfw_n += 1;
+                if PROFANE.iter().any(|w| contains_en_word(&low, w)) {
+                    prof_c += 1;
+                }
             }
             if SLANG.iter().any(|w| contains_en_word(&low, w)) {
                 slang_c += 1;
@@ -406,12 +422,20 @@ fn infer_speaker_profiles(
                 }
             }
         }
-        let prof_r = prof_c as f32 / n;
+        let prof_r = prof_c as f32 / sfw_n.max(1) as f32;
         let slang_r = slang_c as f32 / n;
         let pol_r = pol_c as f32 / n;
-        let profanity = if prof_r >= 0.20 { 3 } else if prof_r >= 0.10 { 2 } else if prof_r >= 0.03 { 1 } else { 0 };
+        let profanity = if prof_r >= (game_avg_prof * 2.0).max(0.25) {
+            3
+        } else if prof_r >= (game_avg_prof * 1.4).max(0.16) {
+            2
+        } else if prof_r >= (game_avg_prof * 0.7).max(0.06) {
+            1
+        } else {
+            0
+        };
         let slang = if slang_r >= 0.25 { 3 } else if slang_r >= 0.12 { 2 } else if slang_r >= 0.04 { 1 } else { 0 };
-        let register = if profanity >= 2 || (profanity >= 1 && slang >= 2) {
+        let register = if profanity >= 2 || (profanity >= 1 && slang >= 3) {
             VoiceRegister::Rude
         } else if slang >= 1 || profanity >= 1 {
             VoiceRegister::Casual
@@ -481,7 +505,13 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
     let en_low = en_lower(orig);
     let h = (stable_line_hash(orig) & 1) as usize;
 
-    if en_low.starts_with("okay") || en_low.starts_with("ok,") || en_low.starts_with("ok.") || en_low == "ok" {
+    let is_okay_repeat = en_low.starts_with("okay, okay")
+        || en_low.starts_with("okay okay")
+        || en_low.starts_with("ok, ok")
+        || en_low.starts_with("ok ok");
+    let is_yeah_repeat = en_low.starts_with("yeah, yeah") || en_low.starts_with("yeah yeah");
+
+    if !is_okay_repeat && (en_low.starts_with("okay") || en_low.starts_with("ok,") || en_low.starts_with("ok.") || en_low == "ok") {
         let rep = match profile.register {
             VoiceRegister::Rude => ["Ладно", "Окей"][h],
             VoiceRegister::Casual => ["Окей", "Ладно"][h],
@@ -497,13 +527,12 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             VoiceRegister::Polite | VoiceRegister::Formal => ["Впрочем", "В любом случае"][h],
         };
         s = replace_leading_ru_word(&s, &["Короче", "В общем", "В любом случае", "Так или иначе", "Впрочем"], rep);
-    } else if en_low.starts_with("yeah") {
+    } else if !is_yeah_repeat && en_low.starts_with("yeah") {
         let rep = match profile.register {
-            VoiceRegister::Rude => ["Ага", "Ну"][h],
-            VoiceRegister::Casual => ["Ага", "Да"][h],
+            VoiceRegister::Rude | VoiceRegister::Casual => ["Ага", "Да"][h],
             VoiceRegister::Neutral | VoiceRegister::Polite | VoiceRegister::Formal => "Да",
         };
-        s = replace_leading_ru_word(&s, &["Да", "Ага", "Ну"], rep);
+        s = replace_leading_ru_word(&s, &["Да", "Ага"], rep);
     }
 
     if orig.trim().eq_ignore_ascii_case("what?") {
@@ -2526,13 +2555,28 @@ fn conjugate_ty_verb_to_vy(word: &str) -> Option<String> {
     None
 }
 
+fn is_second_person_sg_present_ru(word: &str) -> bool {
+    const NOUN_STOP: &[&str] = &["плешь", "брешь", "флешь", "тишь", "шишь", "мышь", "вещь", "глушь", "чушь", "тушь", "сушь", "вошь", "ложь", "рожь", "дрожь", "брошь", "мощь", "ночь", "дочь", "печь", "речь", "течь", "дичь", "помощь"];
+    let low = word.to_lowercase();
+    if low.chars().count() < 4 || NOUN_STOP.contains(&low.as_str()) {
+        return false;
+    }
+    low.ends_with("ешь")
+        || low.ends_with("ишь")
+        || low.ends_with("ёшь")
+        || low.ends_with("ешься")
+        || low.ends_with("ишься")
+        || low.ends_with("ёшься")
+}
+
 fn convert_ty_clauses_to_vy(text: &str) -> String {
     const GAP: &[&str] = &[
         "бы", "не", "же", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так",
-        "всё", "все", "никогда", "всегда", "только", "его", "её", "ее", "их", "меня", "мне",
-        "себя", "тут", "здесь", "там", "правда", "реально", "действительно", "точно", "сразу",
-        "опять", "снова", "вдруг", "ли", "либо", "наверное", "может", "больше", "меньше",
-        "сам", "сама", "это", "что", "равно", "сейчас",
+        "всё", "все", "всем", "всём", "никогда", "всегда", "только", "его", "её", "ее", "их",
+        "меня", "мне", "себя", "тут", "здесь", "там", "правда", "реально", "действительно",
+        "точно", "сразу", "опять", "снова", "вдруг", "ли", "либо", "наверное", "может",
+        "больше", "меньше", "сам", "сама", "это", "что", "равно", "сейчас",
+        "ничего", "никем", "никому", "обо", "об", "о", "этом", "этого", "эту", "этот",
     ];
     let mut tokens: Vec<(String, bool)> = Vec::new();
     let mut cur = String::new();
@@ -2554,15 +2598,24 @@ fn convert_ty_clauses_to_vy(text: &str) -> String {
         tokens.push((cur, cur_cyr));
     }
     let n = tokens.len();
+    for i in 0..n {
+        if tokens[i].1 && is_second_person_sg_present_ru(&tokens[i].0) {
+            if let Some(pl) = conjugate_ty_verb_to_vy(&tokens[i].0) {
+                tokens[i].0 = pl;
+            }
+        }
+    }
     let mut i = 0;
     while i < n {
         if tokens[i].1 && matches!(tokens[i].0.as_str(), "ты" | "Ты" | "ТЫ") {
             tokens[i].0 = match_case(&tokens[i].0, "вы");
             let mut j = i + 1;
             let mut steps = 0usize;
-            while j < n && steps < 5 {
+            while j < n && steps < 7 {
                 if !tokens[j].1 {
-                    if has_clause_break_punct(&tokens[j].0) {
+                    let t = tokens[j].0.trim();
+                    let is_ellipsis = t == "..." || t == ".." || t == "....";
+                    if !is_ellipsis && has_clause_break_punct(&tokens[j].0) {
                         break;
                     }
                     j += 1;
@@ -2608,6 +2661,20 @@ fn convert_ty_clauses_to_vy(text: &str) -> String {
         ("твоими", "вашими"),
     ] {
         out = replace_ru_word(&out, from, to);
+    }
+    let leftover_ty = out
+        .split(|c: char| !is_cyrillic_char(c))
+        .filter(|w| !w.is_empty())
+        .any(|w| {
+            let lw = w.to_lowercase();
+            matches!(
+                lw.as_str(),
+                "ты" | "тебя" | "тебе" | "тобой" | "тобою" | "твой" | "твоя" | "твоё" | "твое"
+                    | "твои" | "твоего" | "твоей" | "твоему" | "твою" | "твоим" | "твоих" | "твоими"
+            ) || is_second_person_sg_present_ru(w)
+        });
+    if leftover_ty {
+        return text.to_string();
     }
     out
 }
@@ -8308,34 +8375,140 @@ fn infer_listeners(items: &[ExtractedItem]) -> Vec<String> {
     out
 }
 
+fn split_sentences_keep_delim(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let chars: Vec<char> = s.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    while i < n {
+        cur.push(chars[i]);
+        if matches!(chars[i], '.' | '!' | '?')
+            && i + 1 < n
+            && chars[i + 1] == ' '
+            && (chars[i] != '.' || (i == 0 || chars[i - 1] != '.'))
+        {
+            cur.push(' ');
+            out.push(std::mem::take(&mut cur));
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
 fn apply_address_register_ru(orig: &str, text: &str, reg: AddressRegister) -> String {
     match reg {
         AddressRegister::Ty => fix_dialogue_ty(orig, text, true),
-        AddressRegister::Vy | AddressRegister::VyPlural => convert_ty_clauses_to_vy(text),
+        AddressRegister::Vy => convert_ty_clauses_to_vy(text),
+        AddressRegister::VyPlural => {
+            let en_sents = split_sentences_keep_delim(orig);
+            let ru_sents = split_sentences_keep_delim(text);
+            if en_sents.len() > 1 && en_sents.len() == ru_sents.len() {
+                let mut out = String::with_capacity(text.len() + 8);
+                for (es, rs) in en_sents.iter().zip(ru_sents.iter()) {
+                    if has_direct_plural_address_en(es) {
+                        out.push_str(&convert_ty_clauses_to_vy(rs));
+                    } else {
+                        out.push_str(rs);
+                    }
+                }
+                return out;
+            }
+            convert_ty_clauses_to_vy(text)
+        }
     }
+}
+
+fn has_direct_plural_address_en(orig: &str) -> bool {
+    let low = en_lower(orig);
+    for ph in [
+        "you two", "you both", "you three", "you guys", "all of you",
+        "both of you", "either of you", "neither of you", "any of you",
+        "some of you", "most of you", "none of you", "y'all", "ya'll",
+    ] {
+        if low.contains(ph) {
+            return true;
+        }
+    }
+    if let Some(pos) = low.find("you all") {
+        let after = &low[pos + "you all".len()..];
+        let boundary = after.is_empty() || !after.as_bytes()[0].is_ascii_alphabetic();
+        if boundary && !after.starts_with(" of a ") {
+            return true;
+        }
+    }
+    for voc in [
+        "guys,", "guys!", ", guys!", ", guys.", ", guys?", ", guys,",
+        "ladies,", "ladies!", ", ladies!", ", ladies.", ", ladies?", ", ladies,",
+        "gentlemen,", "gentlemen!", ", gentlemen!", ", gentlemen.", ", gentlemen?",
+        "folks,", "folks!", ", folks!", ", folks.", ", folks?",
+        "everyone,", "everyone!", ", everyone!", ", everyone.", ", everyone?",
+    ] {
+        if low.contains(voc) {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_vocative_title_prefix(low: &str, title: &str) -> bool {
+    let trimmed = low.trim_start();
+    if let Some(rest) = trimmed.strip_prefix(title) {
+        let first_word: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        if !first_word.is_empty() {
+            let after = &rest[first_word.len()..];
+            if after.starts_with(',') || after.starts_with('!') || after.starts_with('?') || after.starts_with("...") {
+                return true;
+            }
+        }
+    }
+    low.contains(&format!(", {title}"))
+}
+
+fn has_direct_formal_address_en(orig: &str, speaker: &str) -> bool {
+    let low = en_lower(orig);
+    for w in ["sir", "ma'am", "madam"] {
+        if contains_en_word(&low, w) {
+            return true;
+        }
+    }
+    let spk = speaker.trim().to_ascii_lowercase();
+    let is_family = matches!(spk.as_str(), "mom" | "mother" | "dad" | "father" | "sis" | "sister" | "bro" | "brother");
+    if !is_family && (low.trim_start().starts_with("mister...") || low.trim_start().starts_with("mister,")) {
+        return true;
+    }
+    for title in ["mr. ", "mrs. ", "ms. ", "dr. "] {
+        if has_vocative_title_prefix(&low, title) {
+            return true;
+        }
+    }
+    for ph in [
+        "your honor", "your majesty", "my lord", "my lady",
+        "officer,", "officer!", ", officer!", ", officer.", ", officer?",
+        "doctor,", "doctor!", ", doctor!", ", doctor.", ", doctor?",
+        "detective,", "detective!", ", detective!", ", detective.", ", detective?",
+        "professor,", "professor!", ", professor!", ", professor.", ", professor?",
+    ] {
+        if low.contains(ph) {
+            return true;
+        }
+    }
+    false
 }
 
 fn infer_address_registers(
     items: &[ExtractedItem],
     listeners: &[String],
-    moods: &[LineMood],
     overrides: &HashMap<String, String>,
 ) -> Vec<AddressRegister> {
     let mut out = Vec::with_capacity(items.len());
-    let mut scene_reg: HashMap<(String, String, String), AddressRegister> = HashMap::new();
     for (i, it) in items.iter().enumerate() {
-        let low = en_lower(&it.t);
-        let is_plural = [
-            "you two", "you both", "you three", "you all", "all of you",
-            "both of you", "either of you", "neither of you", "any of you",
-            "some of you", "most of you", "none of you", "you guys", "y'all", "ya'll",
-        ]
-        .iter()
-        .any(|p| low.contains(p))
-            || ["guys", "everyone", "everybody", "ladies", "gentlemen", "folks"]
-                .iter()
-                .any(|w| contains_en_word(&low, w));
-        if is_plural {
+        if has_direct_plural_address_en(&it.t) {
             out.push(AddressRegister::VyPlural);
             continue;
         }
@@ -8355,21 +8528,11 @@ fn infer_address_registers(
             out.push(r);
             continue;
         }
-        let scene = it.c.split_whitespace().last().unwrap_or("").to_string();
-        let key = (scene, spk.clone(), lst.clone());
-        let reg = if low.contains("call me ") {
-            AddressRegister::Ty
-        } else if moods.get(i).copied() == Some(LineMood::Formal) || has_plural_or_formal_en(&it.t) {
-            AddressRegister::Vy
-        } else if !spk.is_empty() && !lst.is_empty() {
-            *scene_reg.get(&key).unwrap_or(&AddressRegister::Ty)
+        if has_direct_formal_address_en(&it.t, &it.w) {
+            out.push(AddressRegister::Vy);
         } else {
-            AddressRegister::Ty
-        };
-        if !spk.is_empty() && !lst.is_empty() {
-            scene_reg.insert(key, reg);
+            out.push(AddressRegister::Ty);
         }
-        out.push(reg);
     }
     out
 }
@@ -9920,6 +10083,7 @@ struct TodoItem {
     mood: LineMood,
     kind: String,
     speaker: String,
+    address_reg: AddressRegister,
 }
 
 static RATE_LIMIT_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
@@ -10802,14 +10966,18 @@ pub fn lt_renpy_tl_edit(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn polish_cached_line(
+fn polish_line_full(
     orig: &str,
     hit: &str,
     kind: &str,
     mood: LineMood,
     gender: char,
     listener: char,
+    speaker: &str,
+    address_reg: AddressRegister,
+    profile: Option<&SpeakerProfile>,
     game_genders: &HashMap<String, char>,
+    game_terms: &HashMap<String, GameTerm>,
     colloquial: bool,
 ) -> String {
     let mut fixed = postprocess_ru(orig, hit, colloquial);
@@ -10833,7 +11001,44 @@ fn polish_cached_line(
     if kind == "ui" || kind == "menu" {
         fixed = fix_title_case_ui_ru(&fixed);
     }
+    if kind == "say" && colloquial && matches!(address_reg, AddressRegister::Vy | AddressRegister::VyPlural) {
+        fixed = apply_address_register_ru(orig, &fixed, address_reg);
+    }
+    if kind == "say" && colloquial {
+        if let Some(prof) = profile {
+            fixed = apply_voice_profile_ru(orig, &fixed, prof);
+        }
+    }
+    fixed = apply_game_terms_ru(orig, &fixed, speaker, game_terms);
     fixed
+}
+
+#[allow(clippy::too_many_arguments)]
+fn polish_cached_line(
+    orig: &str,
+    hit: &str,
+    kind: &str,
+    mood: LineMood,
+    gender: char,
+    listener: char,
+    game_genders: &HashMap<String, char>,
+    colloquial: bool,
+) -> String {
+    let empty_terms = HashMap::new();
+    polish_line_full(
+        orig,
+        hit,
+        kind,
+        mood,
+        gender,
+        listener,
+        "",
+        AddressRegister::Ty,
+        None,
+        game_genders,
+        &empty_terms,
+        colloquial,
+    )
 }
 
 #[tauri::command]
@@ -11066,6 +11271,7 @@ pub async fn lt_renpy_tl_start(
                                 mood: detect_line_mood(s),
                                 kind: "say".into(),
                                 speaker: String::new(),
+                                address_reg: AddressRegister::Ty,
                             });
                         }
                     }
@@ -11304,12 +11510,12 @@ pub async fn lt_renpy_tl_start(
             }
             let game_genders = Arc::new(gg_map);
             let game_voices = load_game_voices(&game_bg);
-            let speaker_profiles = Arc::new(infer_speaker_profiles(&items, &game_voices.profiles));
             let dynamic_moods = infer_dynamic_moods(&items);
             let scene_nsfw_flags = infer_scene_nsfw(&items);
+            let speaker_profiles = Arc::new(infer_speaker_profiles(&items, &scene_nsfw_flags, &game_voices.profiles));
             let listener_names = infer_listeners(&items);
             let listener_flags = infer_listener_genders(&items, &game_genders);
-            let address_regs = infer_address_registers(&items, &listener_names, &dynamic_moods, &game_voices.address);
+            let address_regs = infer_address_registers(&items, &listener_names, &game_voices.address);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
@@ -11336,25 +11542,21 @@ pub async fn lt_renpy_tl_start(
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;
                     } else if let Some(hit) = tm_lookup(&tm_guard, s) {
-                        let mut fixed = polish_cached_line(
+                        let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
+                        let fixed = polish_line_full(
                             s,
                             hit,
                             &item.k,
                             mood,
                             gender,
                             listener,
+                            &item.w,
+                            address_regs[item_idx],
+                            spk_prof,
                             &game_genders,
+                            &game_terms,
                             cfg.colloquial,
                         );
-                        if item.k == "say" && cfg.colloquial && matches!(address_regs[item_idx], AddressRegister::Vy | AddressRegister::VyPlural) {
-                            fixed = apply_address_register_ru(s, &fixed, address_regs[item_idx]);
-                        }
-                        if item.k == "say" && cfg.colloquial {
-                            if let Some(prof) = speaker_profiles.get(&item.w.trim().to_ascii_lowercase()) {
-                                fixed = apply_voice_profile_ru(s, &fixed, prof);
-                            }
-                        }
-                        fixed = apply_game_terms_ru(s, &fixed, &item.w, &game_terms);
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -11383,6 +11585,7 @@ pub async fn lt_renpy_tl_start(
                             mood,
                             kind: item.k.clone(),
                             speaker: item.w.clone(),
+                            address_reg: address_regs[item_idx],
                         });
                     }
                 }
@@ -11452,30 +11655,21 @@ pub async fn lt_renpy_tl_start(
                                 }
                                 let save_to_tm = candidate != it.orig && !translation_is_suspect(&it.orig, &candidate);
                                 let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
-                                let mut polished = tm_val.clone();
-                                if it.kind == "say" && cfg_c.colloquial {
-                                    polished = fix_dialogue_imperatives(&it.orig, &polished);
-                                }
-                                if it.kind != "menu" {
-                                    let force_ty = it.kind == "say" && (it.gender != 'U' || it.listener != 'U');
-                                    polished = apply_mood_ru(&it.orig, &polished, it.mood, cfg_c.colloquial, force_ty);
-                                }
-                                if it.gender == 'F' {
-                                    polished = fix_female_first_person(&polished);
-                                } else if it.gender == 'M' {
-                                    polished = fix_male_first_person(&polished);
-                                }
-                                polished = fix_listener_gender(&it.orig, &polished, it.listener);
-                                polished = fix_named_third_person_gender(&polished, &gg_c);
-                                if it.kind == "menu" {
-                                    polished = fix_menu_choice(&it.orig, &polished);
-                                }
-                                if it.kind == "say" && cfg_c.colloquial {
-                                    if let Some(prof) = sp_c.get(&it.speaker.trim().to_ascii_lowercase()) {
-                                        polished = apply_voice_profile_ru(&it.orig, &polished, prof);
-                                    }
-                                }
-                                polished = apply_game_terms_ru(&it.orig, &polished, &it.speaker, &gt_c);
+                                let spk_prof = sp_c.get(&it.speaker.trim().to_ascii_lowercase());
+                                let polished = polish_line_full(
+                                    &it.orig,
+                                    &tm_val,
+                                    &it.kind,
+                                    it.mood,
+                                    it.gender,
+                                    it.listener,
+                                    &it.speaker,
+                                    it.address_reg,
+                                    spk_prof,
+                                    &gg_c,
+                                    &gt_c,
+                                    cfg_c.colloquial,
+                                );
                                 finals.push((it.orig, tm_val, polished, save_to_tm));
                             }
                             {

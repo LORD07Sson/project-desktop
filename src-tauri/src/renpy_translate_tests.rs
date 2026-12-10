@@ -355,6 +355,125 @@ fn ui_menu_and_coverage_rules() {
 }
 
 #[test]
+fn full_path_address_and_voice_regressions() {
+    let gg = HashMap::new();
+    let terms = HashMap::new();
+    let rude = SpeakerProfile { register: VoiceRegister::Rude, profanity: 3, slang: 2, ..Default::default() };
+    let casual = SpeakerProfile { register: VoiceRegister::Casual, profanity: 1, slang: 1, ..Default::default() };
+
+    let mk_item = |w: &str, t: &str, c: &str| ExtractedItem {
+        k: "say".into(),
+        w: w.into(),
+        t: t.into(),
+        c: c.into(),
+        e: String::new(),
+    };
+    let items = vec![
+        mk_item("Valda", "I didn't raise you two to be enemies.", "sc1"),
+        mk_item("Elodie", "Hah... hah... shit... you came so much... is it gonna leak out?", "sc1"),
+        mk_item("Valda", "HAHAHAHAHA! Rookie, stop, you're killing me!", "sc1"),
+        mk_item("Junko", "Yeah, you're strong. Rank A, everyone's terrified of you...", "sc1"),
+        mk_item("Jen", "Jeez... What's gotten into you all of a sudden?", "sc1"),
+        mk_item("NPC", "Mister... are you sure...?", "sc2"),
+    ];
+    let listeners = vec![
+        "Colt".into(),
+        "Colt".into(),
+        "Colt".into(),
+        "Colt".into(),
+        "Colt".into(),
+        "Colt".into(),
+    ];
+    let regs = infer_address_registers(&items, &listeners, &HashMap::new());
+    assert_eq!(regs[0], AddressRegister::VyPlural);
+    assert_eq!(regs[1], AddressRegister::Ty);
+    assert_eq!(regs[2], AddressRegister::Ty);
+    assert_eq!(regs[3], AddressRegister::Ty);
+    assert_eq!(regs[4], AddressRegister::Ty);
+    assert_eq!(regs[5], AddressRegister::Vy);
+
+    let r1 = polish_line_full(
+        &items[1].t,
+        "Хах... хах... блядь... ты так много кончил... оно вытечет?",
+        "say", LineMood::Aroused, 'F', 'M', "Elodie", regs[1], Some(&casual), &gg, &terms, true,
+    );
+    assert_eq!(line_ty_vy_register(&r1), 1);
+
+    let r2 = polish_line_full(
+        &items[2].t,
+        "ХАХАХАХАХА! Новичок, стой, ты меня убиваешь!",
+        "say", LineMood::Scared, 'F', 'M', "Valda", regs[2], Some(&rude), &gg, &terms, true,
+    );
+    assert_eq!(line_ty_vy_register(&r2), 1);
+    assert!(r2.contains("Салага"));
+
+    let r3 = polish_line_full(
+        &items[3].t,
+        "Да, ты сильный. Ранг А, тебя все боятся...",
+        "say", LineMood::Neutral, 'F', 'M', "Junko", regs[3], Some(&casual), &gg, &terms, true,
+    );
+    assert_eq!(line_ty_vy_register(&r3), 1);
+    assert!(!r3.starts_with("Ну,"));
+
+    let r4 = polish_line_full(
+        &items[4].t,
+        "Боже... Что на тебя вдруг нашло?",
+        "say", LineMood::Neutral, 'F', 'M', "Jen", regs[4], Some(&casual), &gg, &terms, true,
+    );
+    assert_eq!(line_ty_vy_register(&r4), 1);
+
+    let r0 = polish_line_full(
+        &items[0].t,
+        "Я не воспитывала вас двоих как врагов.",
+        "say", LineMood::Sad, 'F', 'U', "Valda", regs[0], Some(&rude), &gg, &terms, true,
+    );
+    assert_eq!(line_ty_vy_register(&r0), 2);
+
+    let r5 = polish_line_full(
+        &items[5].t,
+        "Мистер... ты уверен...?",
+        "say", LineMood::Quiet, 'U', 'M', "NPC", regs[5], None, &gg, &terms, true,
+    );
+    assert_eq!(line_ty_vy_register(&r5), 2);
+    assert_eq!(r5, "Мистер... вы уверены...?");
+
+    assert_eq!(convert_ty_clauses_to_vy("Ты... раздавишь"), "Вы... раздавите");
+    assert_eq!(convert_ty_clauses_to_vy("ты обо всем думаешь"), "вы обо всем думаете");
+    assert_eq!(convert_ty_clauses_to_vy("ты ничего не можешь"), "вы ничего не можете");
+    assert_eq!(
+        convert_ty_clauses_to_vy("Если ты хочешь... если хочешь"),
+        "Если вы хотите... если хотите"
+    );
+
+    assert_eq!(apply_voice_profile_ru("Yeah, yeah, sure.", "Да, да, конечно.", &rude), "Да, да, конечно.");
+    assert_eq!(apply_voice_profile_ru("Okay, okay, I got it.", "Ладно, ладно, понял.", &rude), "Ладно, ладно, понял.");
+    assert!(!apply_voice_profile_ru("Yeah, right.", "Да, точно.", &rude).starts_with("Ну"));
+
+    let art_items = vec![
+        mk_item("Mom", "Well, then I guess it's more homework for you, mister!", "sc3"),
+        mk_item("Robert", "Say something, Reina. You've been seething ever since we left the office...", "sc3"),
+        mk_item("Aiden", "...your accent gives you away.", "sc3"),
+        mk_item("Aiden", "Did Mrs. Bloodstone make it?", "sc3"),
+        mk_item("NPC", "Sorry for grabbing you like that. You two look the same.", "sc3"),
+    ];
+    let art_listeners = vec!["Aiden".into(), "Reina".into(), "Reina".into(), "Reina".into(), "Aiden".into()];
+    let art_regs = infer_address_registers(&art_items, &art_listeners, &HashMap::new());
+    assert_eq!(art_regs[0], AddressRegister::Ty);
+    assert_eq!(art_regs[1], AddressRegister::Ty);
+    assert_eq!(art_regs[2], AddressRegister::Ty);
+    assert_eq!(art_regs[3], AddressRegister::Ty);
+    assert_eq!(art_regs[4], AddressRegister::VyPlural);
+
+    let split_pl = apply_address_register_ru(
+        "Sorry for grabbing you like that. You two look the same.",
+        "Извини, что так тебя схватил. Ты двое выглядишь одинаково.",
+        AddressRegister::VyPlural,
+    );
+    assert!(split_pl.starts_with("Извини, что так тебя схватил."));
+    assert!(split_pl.contains("Вы двое выглядите одинаково."));
+}
+
+#[test]
 #[ignore = "поиск частых калек по ru.json реальных игр"]
 fn find_calques() {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("не задана переменная {k}"));
@@ -733,8 +852,14 @@ fn quality_report() {
     for (game, dir) in games {
         let items = load_extracted_items(&dir);
         let gg = load_game_genders(&dir);
+        let game_terms = load_game_terms(&dir);
+        let game_voices = load_game_voices(&dir);
         let moods = infer_dynamic_moods(&items);
+        let scene_nsfw_flags = infer_scene_nsfw(&items);
+        let speaker_profiles = infer_speaker_profiles(&items, &scene_nsfw_flags, &game_voices.profiles);
+        let listener_names = infer_listeners(&items);
         let listeners = infer_listener_genders(&items, &gg);
+        let address_regs = infer_address_registers(&items, &listener_names, &game_voices.address);
         let shipped = read_json_map(&dir.join(RENPY_TL_RU));
 
         let mut allow_en: HashSet<String> = [
@@ -770,6 +895,7 @@ fn quality_report() {
         let mut intonation = MetricBucket::new();
         let mut title_case = MetricBucket::new();
         let mut ui_overflow = MetricBucket::new();
+        let mut ty_to_vy_converted: Vec<(String, String, String)> = Vec::new();
 
         let mut marker_map: HashMap<(String, &'static str), HashSet<String>> = HashMap::new();
         let mut term_variants_map: HashMap<&'static str, HashSet<String>> = HashMap::new();
@@ -790,18 +916,25 @@ fn quality_report() {
             let mood = moods[idx];
             let listener = listeners[idx];
 
+            let spk_prof = speaker_profiles.get(&it.w.trim().to_ascii_lowercase());
+            let addr_reg = address_regs[idx];
             let ru = if kind == "ui" {
                 if let Some(u) = builtin_ui_lookup(&it.t) {
                     u.to_string()
                 } else if let Some(hit) = tm_lookup(&tm, &it.t) {
-                    polish_cached_line(&it.t, hit, kind, mood, gender, listener, &gg, true)
+                    polish_line_full(&it.t, hit, kind, mood, gender, listener, &it.w, addr_reg, spk_prof, &gg, &game_terms, true)
                 } else if let Some(sh) = shipped.get(&it.t) {
                     sh.clone()
                 } else {
                     it.t.clone()
                 }
             } else if let Some(hit) = tm_lookup(&tm, &it.t) {
-                polish_cached_line(&it.t, hit, kind, mood, gender, listener, &gg, true)
+                let before_reg = line_ty_vy_register(hit);
+                let out = polish_line_full(&it.t, hit, kind, mood, gender, listener, &it.w, addr_reg, spk_prof, &gg, &game_terms, true);
+                if kind == "say" && before_reg == 1 && line_ty_vy_register(&out) == 2 {
+                    ty_to_vy_converted.push((it.w.clone(), it.t.clone(), out.clone()));
+                }
+                out
             } else if let Some(sh) = shipped.get(&it.t) {
                 sh.clone()
             } else {
@@ -1002,6 +1135,11 @@ fn quality_report() {
             }
             md.push('\n');
         }
+        md.push_str(&format!("### Реплики, ушедшие ты→вы: {}\n", ty_to_vy_converted.len()));
+        for (spk, en, ru) in ty_to_vy_converted.iter().take(25) {
+            md.push_str(&format!("- [{spk}] EN: `{}`\n  RU: `{}`\n", en.replace('`', "'"), ru.replace('`', "'")));
+        }
+        md.push('\n');
         md.push_str(&format!("### Голос: маркеры (Okay/Anyway/Yeah) с >2 вариантами у одного говорящего: {marker_inconsist}\n\n"));
         md.push_str(&format!("### Термины с >1 основой: {}\n", term_multi.len()));
         for (term, vars) in &term_multi {
@@ -1041,6 +1179,7 @@ fn quality_report() {
                     "term_multi": term_multi.len(),
                     "title_case": title_case.count,
                     "ui_overflow": ui_overflow.count,
+                    "ty_to_vy_converted": ty_to_vy_converted.len(),
                 }
             }),
         );
