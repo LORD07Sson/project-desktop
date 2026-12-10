@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -698,6 +698,38 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "mwahaha" => "Муа-ха-ха",
         "bahaha" => "Бугага",
         "teehee" => "Хи-хи",
+        "don't get the wrong idea" | "dont get the wrong idea" => "Только не подумай лишнего",
+        "shut up, idiot" | "shut up idiot" => "Заткнись, придурок",
+        "baka" if !punct_end.is_empty() => "Дурак",
+        "hmph" => "Хмпф",
+        "pervert" if !punct_end.is_empty() => "Извращенец",
+        "hurt me" if colloquial => "Сделай мне больно",
+        "punish me" if colloquial => "Накажи меня",
+        "be rough" | "be rough with me" if colloquial => "Будь со мной пожёстче",
+        "use me" if colloquial => "Используй меня",
+        "break me" if colloquial => "Сломай меня",
+        "ruin me" if colloquial => "Испорть меня",
+        "make me beg" if colloquial => "Заставь меня умолять",
+        "not enough" | "it's not enough" => "Мне мало",
+        "never enough" => "Всегда мало",
+        "i need more" | "give me more" => "Мне нужно ещё",
+        "all night" => "Всю ночь",
+        "round two" => "Второй раунд",
+        "can't get enough" | "i can't get enough" => "Никак не могу насытиться",
+        "kneel" if !punct_end.is_empty() => "На колени",
+        "obey me" => "Подчинись мне",
+        "crawl" if !punct_end.is_empty() => "Ползи",
+        "who gave you permission" => "Кто тебе вообще разрешил",
+        "you belong to me" => "Ты принадлежишь мне",
+        "stay back" => "Не подходи",
+        "don't hurt me" | "dont hurt me" => "Не делай мне больно",
+        "please no" | "please, no" => "Прошу, не надо",
+        "get away from me" => "Отойди от меня",
+        "forgive me" => "Прости меня",
+        "don't leave me" | "dont leave me" => "Не бросай меня",
+        "like what you see" => "Нравится то, что видишь",
+        "bad boy" => "Плохой мальчик",
+        "don't look at me" | "dont look at me" => "Не смотри на меня",
         _ => return None,
     };
     let cased = match_case(core, ru);
@@ -2188,20 +2220,46 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum SpeakerTone {
-    Neutral,
-    Formal,
-    Playful,
+enum LineMood {
+    Neutral = 0,
+    Formal = 1,
+    Cold = 2,
+    Warm = 3,
+    Playful = 4,
+    Flirty = 5,
+    Quiet = 6,
+    Tsundere = 7,
+    Angry = 8,
+    Unhinged = 9,
+    Scared = 10,
+    Sad = 11,
+    Aroused = 12,
+    Masochist = 13,
+    Nympho = 14,
+    Dominant = 15,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LineMood {
-    Neutral,
-    Cold,
-    Warm,
-    Angry,
-    Unhinged,
-    Playful,
+impl LineMood {
+    fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => Self::Formal,
+            2 => Self::Cold,
+            3 => Self::Warm,
+            4 => Self::Playful,
+            5 => Self::Flirty,
+            6 => Self::Quiet,
+            7 => Self::Tsundere,
+            8 => Self::Angry,
+            9 => Self::Unhinged,
+            10 => Self::Scared,
+            11 => Self::Sad,
+            12 => Self::Aroused,
+            13 => Self::Masochist,
+            14 => Self::Nympho,
+            15 => Self::Dominant,
+            _ => Self::Neutral,
+        }
+    }
 }
 
 fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize) -> Option<String> {
@@ -2519,55 +2577,298 @@ fn restore_en_stutter_ru(orig: &str, text: &str) -> String {
     out
 }
 
-fn detect_line_playful_signal(orig: &str) -> bool {
+fn score_line_moods(orig: &str) -> [u16; 16] {
+    let mut sc = [0u16; 16];
     let low = orig.to_ascii_lowercase();
+
+    const FORMAL_PHRASES: &[&str] = &[
+        "excuse me", "allow me", "if you please", "my apologies", "with respect",
+    ];
+    const FORMAL_WORDS: &[&str] = &[
+        "sir", "ma'am", "madam", "pardon", "certainly", "indeed", "perhaps",
+        "however", "furthermore", "shall", "apologies", "regards", "kindly", "unfortunately",
+    ];
+    for &p in FORMAL_PHRASES {
+        if low.contains(p) { sc[LineMood::Formal as usize] += 2; }
+    }
+    for &w in FORMAL_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Formal as usize] += 2; }
+    }
+
+    const COLD_PHRASES: &[&str] = &[
+        "don't waste my time", "doesn't concern", "not my problem", "as you wish",
+        "if you insist", "move along", "step aside", "spare me", "how pathetic",
+        "watch your tone", "know your place", "you bore me", "don't test me",
+        "none of your business", "stay out of this", "save it",
+    ];
+    const COLD_WORDS: &[&str] = &[
+        "irrelevant", "dismissed", "predictable", "meaningless", "pointless", "disappointing",
+    ];
+    for &p in COLD_PHRASES {
+        if low.contains(p) { sc[LineMood::Cold as usize] += 3; }
+    }
+    for &w in COLD_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Cold as usize] += 2; }
+    }
+
+    const WARM_PHRASES: &[&str] = &[
+        "i'm here for you", "count on me", "you got this", "you've got this",
+        "hang in there", "cheer up", "it'll be okay", "everything will be okay",
+        "thank goodness", "so proud of you", "don't beat yourself up", "means a lot to me",
+        "glad you're okay", "take care of yourself", "i owe you one",
+    ];
+    const WARM_WORDS: &[&str] = &["sweetheart", "darling", "kind", "gentle", "grateful"];
+    for &p in WARM_PHRASES {
+        if low.contains(p) { sc[LineMood::Warm as usize] += 3; }
+    }
+    for &w in WARM_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Warm as usize] += 2; }
+    }
+
     if orig.contains("???") || orig.contains("?!") || orig.contains("!?") {
-        return true;
+        sc[LineMood::Playful as usize] += 2;
     }
     if find_en_stretched_trigger(orig).is_some() {
-        return true;
+        sc[LineMood::Playful as usize] += 3;
     }
     const PLAYFUL_WORDS: &[&str] = &[
         "lmao", "lmfao", "rofl", "lol", "bruh", "wtf", "bro", "dude", "fr",
-        "no cap", "deadass", "cringe", "simp", "delulu", "rizz", "sus",
-        "honry", "horni", "kinda", "gonna", "wanna", "ain't", "nope", "yep",
+        "cringe", "simp", "delulu", "rizz", "sus", "kinda", "gonna", "wanna", "nope", "yep",
     ];
-    PLAYFUL_WORDS.iter().any(|w| contains_en_word(&low, w))
+    for &w in PLAYFUL_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Playful as usize] += 2; }
+    }
+    if low.contains("no cap") || low.contains("deadass") || low.contains("some kind of joke") {
+        sc[LineMood::Playful as usize] += 3;
+    }
+
+    const FLIRTY_PHRASES: &[&str] = &[
+        "my eyes are up here", "like what you see", "bad boy", "checking me out",
+        "hitting on me", "aren't you cute", "you're cute", "looking handsome",
+    ];
+    const FLIRTY_WORDS: &[&str] = &[
+        "wink", "naughty", "tempting", "teasing", "stud", "sweetcheeks", "buttercup", "flirt", "handsome",
+    ];
+    for &p in FLIRTY_PHRASES {
+        if low.contains(p) { sc[LineMood::Flirty as usize] += 3; }
+    }
+    for &w in FLIRTY_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Flirty as usize] += 2; }
+    }
+
+    if detect_en_leading_stutter(orig) > 0 {
+        sc[LineMood::Quiet as usize] += 3;
+    }
+    const QUIET_PHRASES: &[&str] = &[
+        "um...", "uh...", "don't look at me", "i shouldn't", "is it okay",
+        "too loud", "so embarrassing", "sorry...", "excuse me...",
+    ];
+    const QUIET_WORDS: &[&str] = &[
+        "shy", "timid", "blush", "blushes", "whisper", "whispers", "mumble", "quietly", "nervous",
+    ];
+    for &p in QUIET_PHRASES {
+        if low.contains(p) { sc[LineMood::Quiet as usize] += 3; }
+    }
+    for &w in QUIET_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Quiet as usize] += 2; }
+    }
+
+    const TSUNDERE_PHRASES: &[&str] = &[
+        "it's not like i", "not like i", "don't get the wrong idea", "didn't do it for you",
+        "shut up, idiot", "shut up idiot", "whatever, idiot", "you idiot", "you pervert",
+    ];
+    const TSUNDERE_WORDS: &[&str] = &["baka", "hmph", "pervert", "shameless", "dummy", "moron"];
+    for &p in TSUNDERE_PHRASES {
+        if low.contains(p) { sc[LineMood::Tsundere as usize] += 4; }
+    }
+    for &w in TSUNDERE_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Tsundere as usize] += 3; }
+    }
+
+    const ANGRY_PHRASES: &[&str] = &[
+        "go to hell", "burn in hell", "rot in hell", "drop dead", "i'll kill you", "how dare you",
+        "get your hands off", "hands off", "shut your mouth", "shut your trap", "you'll pay for this",
+        "don't mess with me", "i've had enough", "last straw", "out of your mind",
+        "what the hell is wrong with you", "piece of shit", "son of a bitch",
+        "fuck off", "fuck you", "shut the fuck up", "get the fuck out", "piss off",
+    ];
+    for &p in ANGRY_PHRASES {
+        if low.contains(p) { sc[LineMood::Angry as usize] += 4; }
+    }
+    if contains_en_word(&low, "bastard") || contains_en_word(&low, "furious") {
+        sc[LineMood::Angry as usize] += 3;
+    }
+    let alpha_cnt = orig.chars().filter(|c| c.is_ascii_alphabetic()).count();
+    let upper_cnt = orig.chars().filter(|c| c.is_ascii_uppercase()).count();
+    if alpha_cnt >= 8 && upper_cnt * 10 >= alpha_cnt * 8 && orig.contains('!') {
+        sc[LineMood::Angry as usize] += 3;
+    }
+
+    const UNHINGED_PHRASES: &[&str] = &[
+        "hehehe", "mwahaha", "bahaha", "ehehe", "batshit", "apeshit", "fucked in the head",
+        "screw loose", "watch it burn", "watch the world burn", "i'm losing it", "lost my mind",
+        "out of my mind", "i'm gonna snap", "about to snap",
+    ];
+    const UNHINGED_WORDS: &[&str] = &["psycho", "maniac", "lunatic", "unhinged", "feral", "deranged"];
+    for &p in UNHINGED_PHRASES {
+        if low.contains(p) { sc[LineMood::Unhinged as usize] += 4; }
+    }
+    for &w in UNHINGED_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Unhinged as usize] += 3; }
+    }
+
+    const SCARED_PHRASES: &[&str] = &[
+        "stay back", "don't hurt me", "please no", "please, no", "get away from me",
+        "what was that", "don't kill", "have mercy", "help me",
+    ];
+    const SCARED_WORDS: &[&str] = &["terrified", "scared", "trembling", "shaking", "panic", "frightened"];
+    for &p in SCARED_PHRASES {
+        if low.contains(p) { sc[LineMood::Scared as usize] += 4; }
+    }
+    for &w in SCARED_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Scared as usize] += 3; }
+    }
+
+    const SAD_PHRASES: &[&str] = &[
+        "forgive me", "i failed", "it hurts", "don't leave me", "all alone",
+        "nobody cares", "why did you", "i miss you", "breaks my heart",
+    ];
+    const SAD_WORDS: &[&str] = &["crying", "tears", "sobs", "sob", "hopeless", "lonely", "miserable"];
+    for &p in SAD_PHRASES {
+        if low.contains(p) { sc[LineMood::Sad as usize] += 3; }
+    }
+    for &w in SAD_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Sad as usize] += 2; }
+    }
+
+    const AROUSED_PHRASES: &[&str] = &[
+        "so wet", "i'm wet", "turn me on", "turned on", "so hot", "want you so bad",
+        "touch me", "kiss me", "can't hold back", "driving me crazy", "so horny", "you're horny",
+        "feeling horny", "i'm horny",
+    ];
+    const AROUSED_WORDS: &[&str] = &[
+        "horny", "honry", "horni", "throbbing", "aching", "panting", "moan", "moans", "aroused", "lust",
+    ];
+    for &p in AROUSED_PHRASES {
+        if low.contains(p) { sc[LineMood::Aroused as usize] += 3; }
+    }
+    for &w in AROUSED_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Aroused as usize] += 3; }
+    }
+
+    const MASOCHIST_PHRASES: &[&str] = &[
+        "hurt me", "punish me", "spank me", "choke me", "slap me", "be rough",
+        "use me", "break me", "ruin me", "make me beg", "i deserve it",
+        "good slut", "yes, master", "yes, daddy", "own me", "harder, daddy",
+        "treat me like", "your toy", "your pet", "your bitch", "your slut",
+    ];
+    const MASOCHIST_WORDS: &[&str] = &["rougher", "degrade", "humiliate", "masochist", "submissive"];
+    for &p in MASOCHIST_PHRASES {
+        if low.contains(p) { sc[LineMood::Masochist as usize] += 4; }
+    }
+    for &w in MASOCHIST_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Masochist as usize] += 4; }
+    }
+
+    const NYMPHO_PHRASES: &[&str] = &[
+        "not enough", "never enough", "need more", "want more", "give me more",
+        "round two", "all night", "don't stop", "keep going", "can't get enough",
+        "every hole", "breed me", "fill me up", "fill me", "cum inside",
+        "so hungry for", "starved for", "again and again",
+    ];
+    const NYMPHO_WORDS: &[&str] = &["insatiable", "craving", "nympho", "nonstop", "addicted"];
+    for &p in NYMPHO_PHRASES {
+        if low.contains(p) { sc[LineMood::Nympho as usize] += 4; }
+    }
+    for &w in NYMPHO_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Nympho as usize] += 4; }
+    }
+
+    const DOMINANT_PHRASES: &[&str] = &[
+        "on your knees", "beg for it", "beg me", "who gave you permission",
+        "speak when spoken to", "you belong to me", "my pet", "my toy",
+        "good boy", "good girl", "be a good", "pathetic little", "serve me",
+        "do as i say", "do as you're told", "kiss my feet", "lick it", "obey me",
+    ];
+    const DOMINANT_WORDS: &[&str] = &["kneel", "obey", "crawl", "pathetically", "submit", "mistress"];
+    for &p in DOMINANT_PHRASES {
+        if low.contains(p) { sc[LineMood::Dominant as usize] += 4; }
+    }
+    for &w in DOMINANT_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Dominant as usize] += 3; }
+    }
+
+    sc
 }
 
-fn infer_speaker_tones(items: &[ExtractedItem]) -> HashMap<String, SpeakerTone> {
-    let mut stats: HashMap<String, (usize, usize, usize)> = HashMap::new();
-    const FORMAL_WORDS: &[&str] = &[
-        "sir", "ma'am", "madam", "pardon", "excuse me", "certainly", "indeed",
-        "perhaps", "however", "furthermore", "shall", "apologies", "regards",
-        "allow me", "if you please", "kindly", "unfortunately",
-    ];
+fn best_mood_from_scores(sc: &[u16; 16]) -> (LineMood, u16) {
+    let mut best_idx = 0usize;
+    let mut best_val = 0u16;
+    for (idx, &v) in sc.iter().enumerate().skip(1) {
+        if v > best_val {
+            best_val = v;
+            best_idx = idx;
+        }
+    }
+    (LineMood::from_index(best_idx), best_val)
+}
+
+fn detect_line_mood(orig: &str) -> LineMood {
+    let sc = score_line_moods(orig);
+    let (m, v) = best_mood_from_scores(&sc);
+    if v >= 2 { m } else { LineMood::Neutral }
+}
+
+fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
+    const WINDOW_SIZE: usize = 16;
+    let mut windows: HashMap<String, VecDeque<[u16; 16]>> = HashMap::new();
+    let mut out = Vec::with_capacity(items.len());
     for it in items {
+        let sc = score_line_moods(&it.t);
+        let (line_mood, line_val) = best_mood_from_scores(&sc);
         if it.k != "say" || it.w.trim().is_empty() {
+            out.push(if line_val >= 2 { line_mood } else { LineMood::Neutral });
             continue;
         }
         let key = it.w.trim().to_ascii_lowercase();
-        let entry = stats.entry(key).or_insert((0, 0, 0));
-        entry.0 += 1;
-        let low = it.t.to_ascii_lowercase();
-        if detect_line_playful_signal(&it.t) {
-            entry.1 += 1;
+        let win = windows.entry(key).or_insert_with(|| VecDeque::with_capacity(WINDOW_SIZE + 1));
+        if win.len() >= WINDOW_SIZE {
+            win.pop_front();
         }
-        if FORMAL_WORDS.iter().any(|w| contains_en_word(&low, w)) {
-            entry.2 += 1;
+        win.push_back(sc);
+
+        if line_val >= 3 {
+            out.push(line_mood);
+            continue;
         }
-    }
-    let mut tones = HashMap::with_capacity(stats.len());
-    for (who, (total, playful, formal)) in stats {
-        if total >= 3 && playful * 4 >= total && playful >= formal * 2 {
-            tones.insert(who, SpeakerTone::Playful);
-        } else if total >= 5 && formal * 5 >= total && playful * 10 <= total {
-            tones.insert(who, SpeakerTone::Formal);
+
+        let mut agg = [0u32; 16];
+        let mut total_w = 0u32;
+        for (pos, entry) in win.iter().enumerate() {
+            let recency = (pos as u32) + 1;
+            for idx in 1..16 {
+                let v = (entry[idx] as u32) * recency;
+                agg[idx] += v;
+                total_w += v;
+            }
+        }
+        let mut best_idx = 0usize;
+        let mut best_w = 0u32;
+        for (idx, &v) in agg.iter().enumerate().skip(1) {
+            if v > best_w {
+                best_w = v;
+                best_idx = idx;
+            }
+        }
+        if best_w >= 8 && total_w > 0 && best_w * 100 >= total_w * 35 {
+            out.push(LineMood::from_index(best_idx));
+        } else if line_val >= 2 {
+            out.push(line_mood);
         } else {
-            tones.insert(who, SpeakerTone::Neutral);
+            out.push(LineMood::Neutral);
         }
     }
-    tones
+    out
 }
 
 fn apply_playful_tone_ru(orig: &str, text: &str) -> String {
@@ -2620,56 +2921,6 @@ fn apply_playful_tone_ru(orig: &str, text: &str) -> String {
     s
 }
 
-fn detect_line_mood(orig: &str) -> LineMood {
-    let low = orig.to_ascii_lowercase();
-    const UNHINGED_MARKERS: &[&str] = &[
-        "hehehe", "mwahaha", "bahaha", "ehehe", "batshit", "apeshit", "fucked in the head",
-        "screw loose", "watch it burn", "watch the world burn", "i'm losing it", "lost my mind",
-        "out of my mind", "i'm gonna snap", "about to snap", "psycho", "maniac", "lunatic",
-        "unhinged", "feral",
-    ];
-    if UNHINGED_MARKERS.iter().any(|w| low.contains(w)) {
-        return LineMood::Unhinged;
-    }
-    const ANGRY_MARKERS: &[&str] = &[
-        "go to hell", "burn in hell", "rot in hell", "drop dead", "i'll kill you", "how dare you",
-        "get your hands off", "hands off", "shut your mouth", "shut your trap", "you'll pay for this",
-        "don't mess with me", "i've had enough", "last straw", "out of your mind",
-        "what the hell is wrong with you", "piece of shit", "son of a bitch", "bastard",
-        "fuck off", "fuck you", "shut the fuck up", "get the fuck out", "piss off",
-    ];
-    if ANGRY_MARKERS.iter().any(|w| low.contains(w)) {
-        return LineMood::Angry;
-    }
-    let alpha_cnt = orig.chars().filter(|c| c.is_ascii_alphabetic()).count();
-    let upper_cnt = orig.chars().filter(|c| c.is_ascii_uppercase()).count();
-    if alpha_cnt >= 8 && upper_cnt * 10 >= alpha_cnt * 8 && orig.contains('!') {
-        return LineMood::Angry;
-    }
-    const COLD_MARKERS: &[&str] = &[
-        "irrelevant", "don't waste my time", "doesn't concern", "not my problem",
-        "as you wish", "if you insist", "move along", "step aside", "spare me",
-        "how pathetic", "watch your tone", "know your place", "you bore me",
-        "don't test me", "none of your business", "stay out of this", "dismissed",
-    ];
-    if COLD_MARKERS.iter().any(|w| low.contains(w)) {
-        return LineMood::Cold;
-    }
-    const WARM_MARKERS: &[&str] = &[
-        "i'm here for you", "count on me", "you got this", "you've got this",
-        "hang in there", "cheer up", "it'll be okay", "everything will be okay",
-        "thank goodness", "so proud of you", "don't beat yourself up", "means a lot to me",
-        "glad you're okay", "take care of yourself", "sweetheart", "darling",
-    ];
-    if WARM_MARKERS.iter().any(|w| low.contains(w)) {
-        return LineMood::Warm;
-    }
-    if detect_line_playful_signal(orig) {
-        return LineMood::Playful;
-    }
-    LineMood::Neutral
-}
-
 fn apply_angry_unhinged_ru(orig: &str, text: &str, colloquial: bool) -> String {
     let mut s = text.to_string();
     let low = orig.to_ascii_lowercase();
@@ -2693,36 +2944,84 @@ fn apply_angry_unhinged_ru(orig: &str, text: &str, colloquial: bool) -> String {
     s
 }
 
-fn apply_situational_tone_ru(orig: &str, text: &str, speaker_tone: SpeakerTone, colloquial: bool) -> String {
+fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial: bool) -> String {
+    let mut s = text.to_string();
+    match mood {
+        LineMood::Tsundere => {
+            for &(from, to) in &[
+                ("Не то чтобы я ", "Не подумай, что я "),
+                ("не то чтобы я ", "не подумай, что я "),
+                ("Не пойми неправильно", "Только не подумай лишнего"),
+                ("не пойми неправильно", "только не подумай лишнего"),
+                ("Заткнись, идиот", "Заткнись, придурок"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Quiet => {
+            for &(from, to) in &[
+                ("Извините, но", "Прости, но"),
+                ("Не смотрите на меня", "Не смотри на меня"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Masochist if colloquial => {
+            for &(from, to) in &[
+                ("Сделай мне больно", "Делай мне больно"),
+                ("Используй меня как хочешь", "Пользуйся мной как хочешь"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Nympho if colloquial => {
+            for &(from, to) in &[
+                ("Этого недостаточно", "Мне всё ещё мало"),
+                ("этого недостаточно", "мне всё ещё мало"),
+                ("Я не могу насытиться", "Мне всё мало и мало"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Dominant => {
+            for &(from, to) in &[
+                ("Встань на колени", "На колени"),
+                ("встань на колени", "на колени"),
+                ("Умоляй меня", "Умоляй"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Playful => {
+            s = apply_playful_tone_ru(orig, &s);
+        }
+        LineMood::Angry | LineMood::Unhinged => {
+            s = apply_angry_unhinged_ru(orig, &s, colloquial);
+        }
+        _ => {}
+    }
+    s
+}
+
+fn apply_mood_ru(orig: &str, text: &str, mood: LineMood, colloquial: bool) -> String {
     if !colloquial {
         return text.to_string();
     }
-    let mood = detect_line_mood(orig);
     let mut s = text.to_string();
-    match mood {
-        LineMood::Cold | LineMood::Warm => {
-            if speaker_tone != SpeakerTone::Formal {
-                s = fix_dialogue_ty(orig, &s);
-            }
-        }
-        LineMood::Angry | LineMood::Unhinged => {
-            s = fix_dialogue_ty(orig, &s);
-            s = apply_angry_unhinged_ru(orig, &s, colloquial);
-        }
-        LineMood::Playful => {
-            s = fix_dialogue_ty(orig, &s);
-            s = apply_playful_tone_ru(orig, &s);
-        }
-        LineMood::Neutral => {
-            if speaker_tone != SpeakerTone::Formal {
-                s = fix_dialogue_ty(orig, &s);
-            }
-            if speaker_tone == SpeakerTone::Playful {
-                s = apply_playful_tone_ru(orig, &s);
-            }
-        }
+    if mood != LineMood::Formal {
+        s = fix_dialogue_ty(orig, &s);
     }
-    s
+    apply_character_flavor_ru(orig, &s, mood, colloquial)
 }
 
 fn job_key(game: &Path) -> String {
@@ -4528,6 +4827,13 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("got a screw loose", "is crazy in the head"),
         ("i'm gonna snap", "I'm about to snap"),
         ("about to snap", "on the verge of snapping"),
+        ("don't get the wrong idea", "don't misunderstand me"),
+        ("it's not like i like you", "don't think that I like you"),
+        ("who gave you permission", "who allowed you to do that"),
+        ("speak when spoken to", "only speak when I talk to you"),
+        ("can't get enough of", "am endlessly craving"),
+        ("make me beg", "force me to beg"),
+        ("be rough with me", "handle me roughly"),
     ];
     for &(from, to) in IDIOM_REWRITES {
         s = replace_en_phrase(&s, from, to);
@@ -5361,7 +5667,7 @@ struct TodoItem {
     shielded: String,
     tokens: Vec<String>,
     gender: char,
-    tone: SpeakerTone,
+    mood: LineMood,
     kind: String,
 }
 
@@ -6162,7 +6468,7 @@ pub async fn lt_renpy_tl_start(
                             return ui.to_string();
                         }
                         let mut p = postprocess_ru(src, dst, cfg.colloquial);
-                        p = apply_situational_tone_ru(src, &p, SpeakerTone::Neutral, cfg.colloquial);
+                        p = apply_mood_ru(src, &p, detect_line_mood(src), cfg.colloquial);
                         p
                     },
                 )
@@ -6283,7 +6589,7 @@ pub async fn lt_renpy_tl_start(
                             cached_count += 1;
                         } else if let Some(hit) = tm_guard.get(s) {
                             let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
-                            fixed = apply_situational_tone_ru(s, &fixed, SpeakerTone::Neutral, cfg.colloquial);
+                            fixed = apply_mood_ru(s, &fixed, detect_line_mood(s), cfg.colloquial);
                             ru_map.insert(s.clone(), fixed);
                             cached_count += 1;
                         } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -6304,7 +6610,7 @@ pub async fn lt_renpy_tl_start(
                                 shielded,
                                 tokens,
                                 gender: 'U',
-                                tone: if detect_line_playful_signal(s) { SpeakerTone::Playful } else { SpeakerTone::Neutral },
+                                mood: detect_line_mood(s),
                                 kind: "say".into(),
                             });
                         }
@@ -6355,7 +6661,7 @@ pub async fn lt_renpy_tl_start(
                                             }
                                         }
                                         let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
-                                        let polished = apply_situational_tone_ru(&it.orig, &tm_val, it.tone, cfg_c.colloquial);
+                                        let polished = apply_mood_ru(&it.orig, &tm_val, it.mood, cfg_c.colloquial);
                                         finals.push((it.orig, tm_val, polished));
                                     }
                                     {
@@ -6525,18 +6831,15 @@ pub async fn lt_renpy_tl_start(
                 .unwrap_or_default()
             };
 
-            let speaker_tones = infer_speaker_tones(&items);
+            let dynamic_moods = infer_dynamic_moods(&items);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
                 let tm_guard = shared_tm.lock().unwrap();
-                for item in &items {
+                for (item_idx, item) in items.iter().enumerate() {
                     let s = &item.t;
                     let gender = speaker_gender(&item.w);
-                    let tone = speaker_tones
-                        .get(&item.w.trim().to_ascii_lowercase())
-                        .copied()
-                        .unwrap_or(SpeakerTone::Neutral);
+                    let mood = dynamic_moods[item_idx];
                     if let Some(ov_hit) = overrides.get(s) {
                         ru_map.insert(s.clone(), ov_hit.clone());
                         cached_count += 1;
@@ -6558,7 +6861,7 @@ pub async fn lt_renpy_tl_start(
                         if item.k == "menu" {
                             fixed = fix_menu_choice(s, &fixed);
                         } else {
-                            fixed = apply_situational_tone_ru(s, &fixed, tone, cfg.colloquial);
+                            fixed = apply_mood_ru(s, &fixed, mood, cfg.colloquial);
                         }
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
@@ -6580,7 +6883,7 @@ pub async fn lt_renpy_tl_start(
                             shielded,
                             tokens,
                             gender,
-                            tone,
+                            mood,
                             kind: item.k.clone(),
                         });
                     }
@@ -6648,7 +6951,7 @@ pub async fn lt_renpy_tl_start(
                                 let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
                                 let mut polished = tm_val.clone();
                                 if it.kind != "menu" {
-                                    polished = apply_situational_tone_ru(&it.orig, &polished, it.tone, cfg_c.colloquial);
+                                    polished = apply_mood_ru(&it.orig, &polished, it.mood, cfg_c.colloquial);
                                 }
                                 if it.gender == 'F' {
                                     polished = fix_female_first_person(&polished);
