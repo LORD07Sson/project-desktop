@@ -4434,7 +4434,8 @@ fn has_hard_nsfw_en(low: &str) -> bool {
         .replace("being a dick", "")
         .replace("what a dick", "")
         .replace("dick move", "")
-        .replace("dickhead", "");
+        .replace("dickhead", "")
+        .replace("embryo or sperm", "");
     const HARD_WORDS: &[&str] = &[
         "cock", "cocks", "dick", "dicks", "dicking", "pussy", "pussies", "clit", "clitoris", "tits", "titties", "boobs", "nipple", "nipples",
         "orgasm", "cum", "cumming", "cums", "precum", "sperm", "semen", "condom", "blowjob", "handjob",
@@ -4455,7 +4456,9 @@ fn has_hard_nsfw_en(low: &str) -> bool {
         "tight hole", "leak out", "come on my face", "come on my tits", "cum inside", "suck my",
         "suck his", "suck your", "lick my pussy", "ride my", "ride me", "fucking me", "fuck me",
         "don't stop fucking", "dont stop fucking", "fucking us", "fucking her", "fucking him",
-        "moan escaped", "moan tore", "into my crack", "pre-cum",
+        "moan escaped", "moan tore", "into my crack", "pre-cum", "spit or swallow",
+        "squeeze my ass", "grab my ass", "slap my ass", "fill my ass", "in my ass",
+        "into my ass", "intimate touch",
     ];
     HARD_PHRASES.iter().any(|p| cleaned.contains(p))
 }
@@ -4513,7 +4516,7 @@ fn count_soft_nsfw_en(low: &str) -> usize {
     const SOFT_WORDS: &[&str] = &[
         "wet", "moan", "moans", "moaning", "pant", "panting", "harder", "faster", "deeper", "tight",
         "throbbing", "aching", "suck", "sucking", "lick", "licking", "stroke", "stroking",
-        "swallow", "kneel",
+        "swallow", "kneel", "quivering", "breathless", "needy",
     ];
     for &w in SOFT_WORDS {
         if contains_en_word(s, w) {
@@ -4524,9 +4527,11 @@ fn count_soft_nsfw_en(low: &str) -> usize {
         "on your knees", "spread your legs", "fill me up", "fill me", "put it in", "take it all",
         "so big", "won't fit", "don't stop", "i'm close", "almost there", "feels so good",
         "feel so good", "right there", "touch me", "inside me", "between my legs",
-        "rubbing it", "rubbing against", "grinding on", "soft moan",
+        "rubbing it", "rubbing against", "grinding on", "grinding against", "soft moan",
         "hah...", "hah..", "ahh...", "ahh!", "aah...", "aah!", "ah...", "ohh...",
         "mm...", "mmm...", "mmph", "ngh", "hngh", "so huge", "mhm...",
+        "my breasts", "her breasts", "your breasts", "her tongue", "his tongue", "my tongue",
+        "sliding in", "slide it in", "grab it harder", "squeeze it",
     ];
     for &p in SOFT_PHRASES {
         if s.contains(p) {
@@ -4572,6 +4577,7 @@ fn ctx_has_hard_nsfw(emo: &str, ctx: &str) -> bool {
         "sex", "hentai", "lewd", "nsfw", "blowjob", "handjob", "titjob", "anal",
         "creampie", "ahegao", "orgasm", "cum", "nude", "naked", "hscene", "h_scene",
         "cg_sex", "fuck", "horny", "dildo", "doggy", "pussy", "cock", "dick", "xxx", "lwd",
+        "_bj", "pgbj", "zoebj", "quickie",
     ];
     CTX_NSFW.iter().any(|t| combined.contains(t))
 }
