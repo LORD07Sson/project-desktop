@@ -1717,7 +1717,7 @@ fn convert_vy_clauses_to_ty(text: &str) -> String {
                     tokens[j].0 = sg;
                     let mut s_scan = j + 1;
                     let mut s_steps = 0usize;
-                    while s_scan < n && s_steps < 4 {
+                    while s_scan < n && s_steps < 6 {
                         if !tokens[s_scan].1 {
                             if has_clause_break_punct(&tokens[s_scan].0) {
                                 break;
@@ -1725,8 +1725,31 @@ fn convert_vy_clauses_to_ty(text: &str) -> String {
                             s_scan += 1;
                             continue;
                         }
-                        if tokens[s_scan].0.to_lowercase() == "сами" {
+                        let slw = tokens[s_scan].0.to_lowercase();
+                        if slw == "сами" {
                             tokens[s_scan].0 = match_case(&tokens[s_scan].0, "сам");
+                        } else if slw == "и" {
+                            let mut c_scan = s_scan + 1;
+                            let mut c_steps = 0usize;
+                            while c_scan < n && c_steps < 3 {
+                                if !tokens[c_scan].1 {
+                                    if has_clause_break_punct(&tokens[c_scan].0) {
+                                        break;
+                                    }
+                                    c_scan += 1;
+                                    continue;
+                                }
+                                let clw = tokens[c_scan].0.to_lowercase();
+                                if GAP.contains(&clw.as_str()) {
+                                    c_steps += 1;
+                                    c_scan += 1;
+                                    continue;
+                                }
+                                if let Some(csg) = conjugate_vy_verb_to_ty(&tokens[c_scan].0) {
+                                    tokens[c_scan].0 = csg;
+                                }
+                                break;
+                            }
                             break;
                         }
                         s_steps += 1;
@@ -2079,6 +2102,7 @@ fn singularize_mixed_imperatives_ru(text: &str) -> String {
         out = replace_ru_word(&out, "ваша", "твоя");
         out = replace_ru_word(&out, "ваше", "твоё");
         out = replace_ru_word(&out, "ваши", "твои");
+        out = out.replace("быть слепыми", "быть слепым");
     }
     out
 }
