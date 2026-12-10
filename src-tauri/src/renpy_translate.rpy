@@ -794,6 +794,86 @@ init 998 python hide:
                 return cand
         return FALLBACK_FONT
 
+    def _measure_px(text, font_name, sz):
+        if not text or not font_name or not sz:
+            return None
+        try:
+            f = renpy.text.font.get_font(font_name, int(sz), False, False, 0, True, False, "auto", 1.0)
+            gs = f.glyphs(text)
+            return float(sum(g.advance for g in gs))
+        except Exception:
+            try:
+                f = renpy.text.font.get_font(font_name, int(sz), False, False, 0, True, False, "auto")
+                gs = f.glyphs(text)
+                return float(sum(g.advance for g in gs))
+            except Exception:
+                return None
+
+    def _calibrate_scale(pairs, orig_font, repl_font, base_sz, lo, hi, fallback):
+        if not orig_font or not repl_font or not base_sz:
+            return fallback
+        en_sum = 0.0
+        ru_sum = 0.0
+        cnt = 0
+        for en, ru in pairs:
+            we = _measure_px(en, orig_font, base_sz)
+            wr = _measure_px(ru, repl_font, base_sz)
+            if we and wr and we > 1.0 and wr > 1.0:
+                en_sum += we
+                ru_sum += wr
+                cnt += 1
+        if cnt == 0 or ru_sum <= 0.0:
+            return fallback
+        ratio = en_sum / ru_sum
+        if ratio < lo:
+            return lo
+        if ratio > hi:
+            return hi
+        return ratio
+
+    def _scale_nav_xoffsets(scale_k):
+        if scale_k >= 0.88:
+            return
+        try:
+            factor = max(0.35, scale_k * 0.65)
+            stack = []
+            for nm in ("navigation", "main_menu"):
+                sc = renpy.display.screen.get_screen_variant(nm)
+                ast_n = getattr(getattr(sc, "function", None), "ast", None) or getattr(sc, "ast", None)
+                if ast_n is not None:
+                    stack.append(ast_n)
+            while stack:
+                node = stack.pop()
+                if node is None:
+                    continue
+                if node.__class__.__name__ == "SLDisplayable":
+                    disp = getattr(node, "displayable", None)
+                    dname = getattr(disp, "__name__", "").lower() if disp is not None else ""
+                    if dname in ("_textbutton", "textbutton"):
+                        kws = getattr(node, "keyword", None)
+                        if hasattr(kws, "__setitem__"):
+                            for idx, pair in enumerate(kws):
+                                if pair[0] == "xoffset":
+                                    raw = str(pair[1]).strip()
+                                    if raw.lstrip("-").isdigit():
+                                        val = int(raw)
+                                        if abs(val) >= 40:
+                                            kws[idx] = ("xoffset", str(int(round(val * factor))))
+                for attr in ("children", "block"):
+                    ch = getattr(node, attr, None)
+                    if hasattr(ch, "__iter__") and not isinstance(ch, (str, text_type)):
+                        for c in ch:
+                            stack.append(c)
+                    elif ch is not None:
+                        stack.append(ch)
+                ent = getattr(node, "entries", None)
+                if ent:
+                    for e in ent:
+                        if len(e) >= 2:
+                            stack.append(e[1])
+        except Exception:
+            pass
+
     def _scaled_px(base_sz, factor):
         if not isinstance(base_sz, (int, float)) or base_sz <= 16:
             return base_sz
@@ -821,12 +901,66 @@ init 998 python hide:
                     if hasattr(gui_ns, attr):
                         if attr not in ORIG_FONTS:
                             ORIG_FONTS[attr] = getattr(gui_ns, attr)
-            orig_dlg_font = ORIG_FONTS.get("text_font") or ORIG_FONTS.get("interface_text_font") or ORIG_FONTS["default"]
+                for gattr in (
+                    "navigation_text_size",
+                    "button_text_size",
+                    "quick_button_text_size",
+                    "choice_button_text_size",
+                    "text_size",
+                    "interface_text_size",
+                    "label_text_size",
+                ):
+                    if hasattr(gui_ns, gattr) and gattr not in ORIG_GUI_SIZES:
+                        ORIG_GUI_SIZES[gattr] = getattr(gui_ns, gattr)
+
+            orig_btn_font = ORIG_FONTS.get("button_text_font") or ORIG_FONTS.get("interface_text_font") or ORIG_FONTS.get("text_font") or ORIG_FONTS["default"]
+            repl_btn_font = _match_cyr_font(orig_btn_font) if use_cyr else orig_btn_font
+            orig_dlg_font = ORIG_FONTS.get("text_font") or orig_btn_font
             repl_dlg_font = _match_cyr_font(orig_dlg_font) if use_cyr else orig_dlg_font
-            nav_factor = 0.78
-            btn_factor = 0.80
-            lbl_factor = 0.84
-            dlg_factor = 0.86
+
+            gui_btn_base = ORIG_GUI_SIZES.get("button_text_size") or ORIG_GUI_SIZES.get("interface_text_size") or 36
+            gui_nav_base = ORIG_GUI_SIZES.get("navigation_text_size") or gui_btn_base
+            gui_dlg_base = ORIG_GUI_SIZES.get("text_size") or 32
+            gui_ch_base = ORIG_GUI_SIZES.get("choice_button_text_size") or gui_dlg_base
+            gui_lbl_base = ORIG_GUI_SIZES.get("label_text_size") or gui_btn_base
+            gui_q_base = ORIG_GUI_SIZES.get("quick_button_text_size")
+
+            nav_pairs = (
+                (u"Start", u"Начать"),
+                (u"Load", u"Загрузить"),
+                (u"Preferences", u"Настройки"),
+                (u"Gallery", u"Галерея"),
+                (u"Help", u"Помощь"),
+                (u"Quit", u"Выход"),
+            )
+            pref_pairs = (
+                (u"Display", u"Экран"),
+                (u"Window", u"В окне"),
+                (u"Fullscreen", u"Полный экран"),
+                (u"Unseen Text", u"Непрочитанный текст"),
+                (u"After Choices", u"После выборов"),
+                (u"Transitions", u"Переходы"),
+            )
+            dlg_pairs = []
+            for k, v in list(TL_MAP.items()):
+                if len(dlg_pairs) >= 16:
+                    break
+                if 20 <= len(k) <= 90 and u"{" not in k and u"[" not in k and u"\n" not in k:
+                    dlg_pairs.append((k, v))
+            if not dlg_pairs:
+                dlg_pairs = [
+                    (u"Are you sure you want to quit?", u"Вы уверены, что хотите выйти?"),
+                    (u"The dialogue history is empty.", u"История диалогов пуста."),
+                ]
+
+            nav_factor = _calibrate_scale(nav_pairs, orig_btn_font, repl_btn_font, gui_nav_base, 0.56, 0.92, 0.78)
+            btn_factor = _calibrate_scale(pref_pairs, orig_btn_font, repl_btn_font, gui_btn_base, 0.54, 0.92, 0.78)
+            lbl_factor = _calibrate_scale(pref_pairs, orig_btn_font, repl_btn_font, gui_lbl_base, 0.62, 0.94, 0.84)
+            dlg_factor = _calibrate_scale(dlg_pairs, orig_dlg_font, repl_dlg_font, gui_dlg_base, 0.64, 0.96, 0.86)
+
+            if use_tl and not TL_META.get("xoff_scaled"):
+                _scale_nav_xoffsets(nav_factor)
+                TL_META["xoff_scaled"] = 1
 
             if use_cyr:
                 style.default.font = repl_dlg_font if _to_text(ORIG_FONTS["default"]).lower().endswith("dejavusans.ttf") else _match_cyr_font(ORIG_FONTS["default"])
@@ -849,15 +983,13 @@ init 998 python hide:
                 for gattr, factor in (
                     ("navigation_text_size", nav_factor),
                     ("button_text_size", btn_factor),
-                    ("quick_button_text_size", 0.82),
-                    ("choice_button_text_size", lbl_factor),
+                    ("quick_button_text_size", btn_factor),
+                    ("choice_button_text_size", dlg_factor),
                     ("text_size", dlg_factor),
                     ("interface_text_size", lbl_factor),
                     ("label_text_size", lbl_factor),
                 ):
-                    if hasattr(gui_ns, gattr):
-                        if gattr not in ORIG_GUI_SIZES:
-                            ORIG_GUI_SIZES[gattr] = getattr(gui_ns, gattr)
+                    if gattr in ORIG_GUI_SIZES:
                         og = ORIG_GUI_SIZES[gattr]
                         if use_tl and isinstance(og, (int, float)) and og > 16:
                             setattr(gui_ns, gattr, _scaled_px(og, factor))
@@ -878,24 +1010,18 @@ init 998 python hide:
                         sobj.font = _match_cyr_font(of) if use_cyr else of
 
             try:
-                gui_btn_base = ORIG_GUI_SIZES.get("button_text_size") or ORIG_GUI_SIZES.get("interface_text_size")
-                gui_nav_base = ORIG_GUI_SIZES.get("navigation_text_size") or gui_btn_base
-                gui_dlg_base = ORIG_GUI_SIZES.get("text_size")
-                gui_ch_base = ORIG_GUI_SIZES.get("choice_button_text_size") or gui_dlg_base
-                gui_lbl_base = ORIG_GUI_SIZES.get("label_text_size") or gui_btn_base
-                gui_q_base = ORIG_GUI_SIZES.get("quick_button_text_size")
                 for st_name, gui_base, factor in (
-                    ("say_dialogue", gui_dlg_base, dlg_factor),
-                    ("choice_button_text", gui_ch_base, lbl_factor),
-                    ("navigation_button_text", gui_nav_base, nav_factor),
-                    ("main_menu_button_text", gui_nav_base, nav_factor),
-                    ("game_menu_button_text", gui_nav_base, nav_factor),
-                    ("radio_button_text", gui_btn_base, btn_factor),
-                    ("check_button_text", gui_btn_base, btn_factor),
-                    ("pref_button_text", gui_btn_base, btn_factor),
-                    ("button_text", gui_btn_base, btn_factor),
-                    ("quick_button_text", gui_q_base, 0.82),
-                    ("pref_label_text", gui_lbl_base, lbl_factor),
+                    ("say_dialogue", ORIG_GUI_SIZES.get("text_size"), dlg_factor),
+                    ("choice_button_text", ORIG_GUI_SIZES.get("choice_button_text_size") or ORIG_GUI_SIZES.get("text_size"), dlg_factor),
+                    ("navigation_button_text", ORIG_GUI_SIZES.get("navigation_text_size") or ORIG_GUI_SIZES.get("button_text_size"), nav_factor),
+                    ("main_menu_button_text", ORIG_GUI_SIZES.get("navigation_text_size") or ORIG_GUI_SIZES.get("button_text_size"), nav_factor),
+                    ("game_menu_button_text", ORIG_GUI_SIZES.get("navigation_text_size") or ORIG_GUI_SIZES.get("button_text_size"), nav_factor),
+                    ("radio_button_text", ORIG_GUI_SIZES.get("button_text_size"), btn_factor),
+                    ("check_button_text", ORIG_GUI_SIZES.get("button_text_size"), btn_factor),
+                    ("pref_button_text", ORIG_GUI_SIZES.get("button_text_size"), btn_factor),
+                    ("button_text", ORIG_GUI_SIZES.get("button_text_size"), btn_factor),
+                    ("quick_button_text", gui_q_base, btn_factor),
+                    ("pref_label_text", ORIG_GUI_SIZES.get("label_text_size"), lbl_factor),
                 ):
                     st_obj = getattr(style, st_name, None)
                     if st_obj is not None:
@@ -1096,7 +1222,7 @@ init 998 python hide:
             dname = getattr(disp, "__name__", "").lower() if disp is not None else ""
             if dname in ("imagebutton", "sl2imagebutton"):
                 kws = getattr(node, "keyword", None)
-                if isinstance(kws, list):
+                if hasattr(kws, "append"):
                     ru = _infer_imgbtn_label(kws)
                     if ru:
                         kws.append(("tooltip", repr(u"PD_IMG:" + ru)))
