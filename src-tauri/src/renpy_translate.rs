@@ -246,6 +246,7 @@ impl VoiceRegister {
     }
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 struct SpeakerProfile {
     register: VoiceRegister,
@@ -4991,6 +4992,141 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
     if colloquial {
         s = restore_en_stretch_ru(orig, &s);
         s = restore_en_stutter_ru(orig, &s);
+        s = fix_intonation_ru(orig, &s);
+    }
+    s
+}
+
+fn uppercase_cyrillic_outside_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut in_curly = false;
+    let mut in_sq = false;
+    for ch in s.chars() {
+        if ch == '{' {
+            in_curly = true;
+            out.push(ch);
+            continue;
+        }
+        if in_curly {
+            if ch == '}' {
+                in_curly = false;
+            }
+            out.push(ch);
+            continue;
+        }
+        if ch == '[' {
+            in_sq = true;
+            out.push(ch);
+            continue;
+        }
+        if in_sq {
+            if ch == ']' {
+                in_sq = false;
+            }
+            out.push(ch);
+            continue;
+        }
+        if is_cyrillic_char(ch) {
+            for up in ch.to_uppercase() {
+                out.push(up);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn fix_intonation_ru(orig: &str, text: &str) -> String {
+    let mut s = text.to_string();
+    let en_low = en_lower(orig);
+
+    for &(bad, good) in &[
+        ("*Приглушить*", "*Приглушённо*"),
+        ("*Вздох*", "*Вздыхает*"),
+        ("*Хихиканье*", "*Хихикает*"),
+        ("*Румянец*", "*Краснеет*"),
+        ("*Кашель*", "*Кашляет*"),
+    ] {
+        if s.contains(bad) {
+            s = s.replace(bad, good);
+        }
+    }
+
+    let has_ru_stut = s.split(|c: char| !is_cyrillic_char(c) && c != '-').any(|tok| {
+        let chs: Vec<char> = tok.chars().collect();
+        chs.len() >= 4 && is_cyrillic_char(chs[0]) && chs[1] == '-' && chs[2].to_lowercase().next() == chs[0].to_lowercase().next()
+    });
+    if !has_ru_stut && orig.contains('-') {
+        for &(en_stut, ru_word, ru_stut) in &[
+            ("Y-yes", "Да", "Д-да"),
+            ("y-yes", "да", "д-да"),
+            ("N-no", "Нет", "Н-нет"),
+            ("n-no", "нет", "н-нет"),
+            ("O-oh", "Ох", "О-ох"),
+            ("o-oh", "ох", "о-ох"),
+            ("D-damn", "Блин", "Б-блин"),
+            ("d-damn", "блин", "б-блин"),
+            ("D-damn", "Чёрт", "Ч-чёрт"),
+            ("d-damn", "чёрт", "ч-чёрт"),
+            ("F-fuck", "Блядь", "Б-блядь"),
+            ("f-fuck", "блядь", "б-блядь"),
+            ("J-just", "Просто", "П-просто"),
+            ("j-just", "просто", "п-просто"),
+            ("W-wait", "Подожди", "П-подожди"),
+            ("w-wait", "подожди", "п-подожди"),
+            ("S-stop", "Стой", "С-стой"),
+            ("s-stop", "стой", "с-стой"),
+            ("P-please", "Пожалуйста", "П-пожалуйста"),
+            ("p-please", "пожалуйста", "п-пожалуйста"),
+            ("A-are", "Ты", "Т-ты"),
+            ("a-are", "ты", "т-ты"),
+        ] {
+            if orig.contains(en_stut) {
+                let mut replaced = false;
+                let mut out = String::with_capacity(s.len() + 4);
+                let mut rest = s.as_str();
+                while let Some(idx) = rest.find(ru_word) {
+                    let left_ok = !prev_is_letter(&out, &rest[..idx]);
+                    let after = &rest[idx + ru_word.len()..];
+                    let right_ok = !after.chars().next().map(is_cyrillic_char).unwrap_or(false);
+                    if left_ok && right_ok {
+                        out.push_str(&rest[..idx]);
+                        out.push_str(ru_stut);
+                        out.push_str(after);
+                        replaced = true;
+                        break;
+                    }
+                    out.push_str(&rest[..idx + ru_word.len()]);
+                    rest = after;
+                }
+                if replaced {
+                    s = out;
+                    break;
+                }
+            }
+        }
+    }
+
+    let orig_no_tags = {
+        let mut out = String::new();
+        let mut in_c = false;
+        let mut in_s = false;
+        for ch in orig.chars() {
+            if ch == '{' { in_c = true; continue; }
+            if in_c { if ch == '}' { in_c = false; } continue; }
+            if ch == '[' { in_s = true; continue; }
+            if in_s { if ch == ']' { in_s = false; } continue; }
+            out.push(ch);
+        }
+        out
+    };
+    if orig_no_tags.trim_end().ends_with('~') && !s.trim_end().ends_with('~') {
+        s.push('~');
+    }
+    let o_alpha: Vec<char> = orig_no_tags.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+    if o_alpha.len() >= 6 && o_alpha.iter().all(|c| c.is_uppercase()) {
+        s = uppercase_cyrillic_outside_tags(&s);
     }
     s
 }

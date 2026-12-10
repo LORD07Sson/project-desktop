@@ -304,6 +304,23 @@ fn voice_profile_invariants() {
 }
 
 #[test]
+fn intonation_invariants() {
+    let gg = HashMap::new();
+    assert_eq!(
+        polish_cached_line("FUCK THEM!!", "К черту их!!", "say", LineMood::Angry, 'M', 'U', &gg, true),
+        "К ЧЕРТУ ИХ!!"
+    );
+    assert_eq!(
+        polish_cached_line("Ahh... D-damn... mhm...", "Аххх... Блин... угу...", "say", LineMood::Aroused, 'F', 'M', &gg, true),
+        "Аххх... Б-блин... угу..."
+    );
+    assert_eq!(
+        polish_cached_line("See ya~", "Увидимся", "say", LineMood::Playful, 'F', 'M', &gg, true),
+        "Увидимся~"
+    );
+}
+
+#[test]
 #[ignore = "поиск частых калек по ru.json реальных игр"]
 fn find_calques() {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("не задана переменная {k}"));
