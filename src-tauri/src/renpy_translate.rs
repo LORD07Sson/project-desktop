@@ -248,7 +248,7 @@ impl VoiceRegister {
 
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
-struct SpeakerProfile {
+pub(crate) struct SpeakerProfile {
     register: VoiceRegister,
     profanity: u8,
     slang: u8,
@@ -710,7 +710,7 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
-struct GameTerm {
+pub(crate) struct GameTerm {
     #[serde(default)]
     ru: String,
     #[serde(default)]
@@ -981,7 +981,7 @@ fn load_game_genders(game_dir: &Path) -> HashMap<String, char> {
     out
 }
 
-fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, char>) -> char {
+pub(crate) fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, char>) -> char {
     let trimmed = who.trim();
     if trimmed.is_empty() {
         return 'U';
@@ -7327,11 +7327,11 @@ fn glossary_exact_match_filtered<'a>(s: &str, glossary: &'a [GlossaryEntry], wan
     None
 }
 
-fn glossary_exact_match<'a>(s: &str, glossary: &'a [GlossaryEntry]) -> Option<&'a str> {
+pub(crate) fn glossary_exact_match<'a>(s: &str, glossary: &'a [GlossaryEntry]) -> Option<&'a str> {
     glossary_exact_match_filtered(s, glossary, false)
 }
 
-fn tm_lookup<'a>(tm: &'a HashMap<String, String>, s: &str) -> Option<&'a String> {
+pub(crate) fn tm_lookup<'a>(tm: &'a HashMap<String, String>, s: &str) -> Option<&'a String> {
     tm.get(s).or_else(|| {
         if s.contains(['’', '‘']) {
             tm.get(&s.replace(['’', '‘'], "'"))
@@ -8897,7 +8897,7 @@ pub(crate) fn is_vocative_name(text: &str, name: &str) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AddressRegister {
+pub(crate) enum AddressRegister {
     Ty,
     Vy,
     VyPlural,
@@ -9013,7 +9013,7 @@ fn apply_address_register_ru(orig: &str, text: &str, reg: AddressRegister) -> St
     }
 }
 
-fn has_direct_plural_address_en(orig: &str) -> bool {
+pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
     let low = en_lower(orig);
     for ph in [
         "you two", "you both", "you three", "you guys", "all of you",
@@ -9063,7 +9063,7 @@ fn has_vocative_title_prefix(low: &str, title: &str) -> bool {
     low.contains(&format!(", {title}"))
 }
 
-fn has_direct_formal_address_en(orig: &str, speaker: &str) -> bool {
+pub(crate) fn has_direct_formal_address_en(orig: &str, speaker: &str) -> bool {
     let low = en_lower(orig);
     for w in ["sir", "ma'am", "madam"] {
         if contains_en_word(&low, w) {
@@ -10072,7 +10072,7 @@ fn read_json_map(path: &Path) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-fn write_json_atomic<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
+pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
     static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -11566,7 +11566,7 @@ pub fn lt_renpy_tl_edit(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn polish_line_full(
+pub(crate) fn polish_line_full(
     orig: &str,
     hit: &str,
     kind: &str,
@@ -12089,17 +12089,20 @@ pub async fn lt_renpy_tl_start(
             }
             let game_genders = Arc::new(gg_map);
             let game_voices = load_game_voices(&game_bg);
-            let (dynamic_moods, scene_nsfw_flags, listener_names) = if !script.is_empty() {
-                let s_moods = crate::tl_script::infer_dynamic_moods_from_script(&script);
-                let s_nsfw = crate::tl_script::infer_scene_nsfw_from_script(&script);
-                let s_listeners = crate::tl_script::infer_listeners_from_script(&script);
-                (
-                    crate::tl_script::project_moods_to_items(&items, &script, &s_moods),
-                    crate::tl_script::project_nsfw_to_items(&items, &script, &s_nsfw),
-                    crate::tl_script::project_listeners_to_items(&items, &script, &s_listeners),
-                )
+            let game_edits = crate::tl_edits::load_game_edits(&app_bg, &game_bg);
+            let edit_index = crate::tl_edits::EditIndex::build(&game_edits);
+            let (s_moods, s_listeners, dynamic_moods, scene_nsfw_flags, listener_names) = if !script.is_empty() {
+                let sm = crate::tl_script::infer_dynamic_moods_from_script(&script);
+                let sn = crate::tl_script::infer_scene_nsfw_from_script(&script);
+                let sl = crate::tl_script::infer_listeners_from_script(&script);
+                let dm = crate::tl_script::project_moods_to_items(&items, &script, &sm);
+                let ns = crate::tl_script::project_nsfw_to_items(&items, &script, &sn);
+                let ln = crate::tl_script::project_listeners_to_items(&items, &script, &sl);
+                (sm, sl, dm, ns, ln)
             } else {
                 (
+                    Vec::new(),
+                    Vec::new(),
                     infer_dynamic_moods(&items),
                     infer_scene_nsfw(&items),
                     infer_listeners(&items),
@@ -12124,6 +12127,9 @@ pub async fn lt_renpy_tl_start(
                     let listener = listener_flags[item_idx];
                     if let Some(ov_hit) = overrides.get(s) {
                         ru_map.insert(s.clone(), ov_hit.clone());
+                        cached_count += 1;
+                    } else if let Some(ed_hit) = edit_index.lookup_any(s) {
+                        ru_map.insert(s.clone(), ed_hit.to_string());
                         cached_count += 1;
                     } else if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
                         ru_map.insert(s.clone(), gl_hit.to_string());
@@ -12212,6 +12218,28 @@ pub async fn lt_renpy_tl_start(
             emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
 
             if todo.is_empty() {
+                let at_path = game_bg.join(crate::tl_edits::RENPY_TL_AT);
+                let tm_snap = shared_tm.lock().unwrap().clone();
+                let at_map = crate::tl_edits::build_ru_and_at_maps(
+                    &script,
+                    &s_moods,
+                    &s_listeners,
+                    &overrides,
+                    &edit_index,
+                    &glossary,
+                    &tm_snap,
+                    &mut ru_map,
+                    &game_genders,
+                    &game_terms,
+                    &game_voices.address,
+                    &speaker_profiles,
+                    cfg.colloquial,
+                );
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    let _ = write_json_atomic(&ru_path, &ru_map);
+                    let _ = write_json_atomic(&at_path, &at_map);
+                })
+                .await;
                 continue;
             }
 
@@ -12320,9 +12348,27 @@ pub async fn lt_renpy_tl_start(
                 let _ = h.await;
             }
 
-            let final_ru = shared_ru.lock().unwrap().clone();
+            let mut final_ru = shared_ru.lock().unwrap().clone();
+            let at_path = game_bg.join(crate::tl_edits::RENPY_TL_AT);
+            let tm_snap = shared_tm.lock().unwrap().clone();
+            let at_map = crate::tl_edits::build_ru_and_at_maps(
+                &script,
+                &s_moods,
+                &s_listeners,
+                &overrides,
+                &edit_index,
+                &glossary,
+                &tm_snap,
+                &mut final_ru,
+                &game_genders,
+                &game_terms,
+                &game_voices.address,
+                &speaker_profiles,
+                cfg.colloquial,
+            );
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 let _ = write_json_atomic(&ru_path, &final_ru);
+                let _ = write_json_atomic(&at_path, &at_map);
             })
             .await;
         }

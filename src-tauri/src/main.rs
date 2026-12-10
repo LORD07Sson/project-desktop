@@ -21,6 +21,7 @@ mod luatools;
 mod trainer;
 mod renpy_translate;
 mod tl_script;
+mod tl_edits;
 mod game_translate_engines;
 
 use std::collections::HashSet;
@@ -2071,6 +2072,8 @@ fn main() {
             renpy_translate::lt_renpy_tl_words,
             renpy_translate::lt_renpy_tl_search,
             renpy_translate::lt_renpy_tl_edit,
+            tl_edits::lt_renpy_tl_import_edits,
+            tl_edits::lt_renpy_tl_edits_stats,
             luatools::lt_ost_config_read,
             luatools::lt_ost_config_write,
             luatools::lt_check_mode_update,

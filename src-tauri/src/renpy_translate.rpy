@@ -568,6 +568,7 @@ init 998 python hide:
     GAME_DIR = os.path.join(config.basedir, "game")
     STRINGS_PATH = os.path.join(GAME_DIR, "zz_pd_translate.strings.json")
     RU_PATH = os.path.join(GAME_DIR, "zz_pd_translate.ru.json")
+    AT_PATH = os.path.join(GAME_DIR, "zz_pd_translate.at.json")
     STATUS_PATH = os.path.join(GAME_DIR, "zz_pd_translate.status")
     EXTRACT_FLAG = os.path.join(GAME_DIR, "zz_pd_translate.extract")
 
@@ -743,7 +744,8 @@ init 998 python hide:
     }
 
     TL_MAP = json.loads("{}")
-    TL_META = json.loads('{"extracted": 0, "translated": 0, "mtime": 0.0, "checked": 0.0}')
+    AT_MAP = json.loads("{}")
+    TL_META = json.loads('{"extracted": 0, "translated": 0, "mtime": 0.0, "at_mtime": 0.0, "checked": 0.0}')
     ORIG_FONTS = json.loads("{}")
     ORIG_STYLE_FONTS = json.loads("{}")
     ORIG_SIZES = json.loads("{}")
@@ -787,8 +789,16 @@ init 998 python hide:
             except Exception:
                 pass
 
+    def _fmt_node_id(name):
+        if name is None:
+            return u""
+        if isinstance(name, tuple):
+            return u"|".join(_to_text(x) for x in name)
+        return _to_text(name)
+
     def _load_tl():
         TL_MAP.clear()
+        AT_MAP.clear()
         if os.path.exists(RU_PATH):
             try:
                 TL_META["mtime"] = float(os.path.getmtime(RU_PATH))
@@ -798,6 +808,20 @@ init 998 python hide:
                     for k, v in raw.items():
                         if v and isinstance(v, (str, text_type)):
                             TL_MAP[_to_text(k)] = _to_text(v)
+            except Exception:
+                pass
+        if os.path.exists(AT_PATH):
+            try:
+                TL_META["at_mtime"] = float(os.path.getmtime(AT_PATH))
+                with io.open(AT_PATH, "r", encoding="utf-8") as f:
+                    araw = json.load(f)
+                if hasattr(araw, "items"):
+                    for k, v in araw.items():
+                        if hasattr(v, "get"):
+                            vt = v.get("t")
+                            vr = v.get("ru")
+                            if vt and vr and isinstance(vt, (str, text_type)) and isinstance(vr, (str, text_type)):
+                                AT_MAP[_to_text(k)] = (_to_text(vt), _to_text(vr))
             except Exception:
                 pass
         TL_META["checked"] = time.time()
@@ -810,12 +834,52 @@ init 998 python hide:
             return
         TL_META["checked"] = now
         try:
+            need = False
             if os.path.exists(RU_PATH):
                 mt = float(os.path.getmtime(RU_PATH))
                 if mt != TL_META["mtime"] or not TL_MAP:
-                    _load_tl()
+                    need = True
+            if os.path.exists(AT_PATH):
+                amt = float(os.path.getmtime(AT_PATH))
+                if amt != TL_META.get("at_mtime", 0.0):
+                    need = True
+            if need:
+                _load_tl()
         except Exception:
             pass
+
+    def _lookup_at(s):
+        if not s or not AT_MAP:
+            return None
+        try:
+            ctx = renpy.game.context()
+            cur = getattr(ctx, "current", None) if ctx is not None else None
+            if cur is None:
+                return None
+            cid = _fmt_node_id(cur)
+            if not cid:
+                return None
+            t = _to_text(s)
+            rec = AT_MAP.get(cid)
+            if rec is not None and rec[0] == t:
+                return rec[1]
+            mrec = AT_MAP.get(cid + u"\t" + t)
+            if mrec is not None and mrec[0] == t:
+                return mrec[1]
+            st = t.strip()
+            if st != t:
+                if rec is not None and rec[0] == st:
+                    lpad = t[: len(t) - len(t.lstrip())]
+                    rpad = t[len(t.rstrip()) :]
+                    return lpad + rec[1] + rpad
+                smrec = AT_MAP.get(cid + u"\t" + st)
+                if smrec is not None and smrec[0] == st:
+                    lpad = t[: len(t) - len(t.lstrip())]
+                    rpad = t[len(t.rstrip()) :]
+                    return lpad + smrec[1] + rpad
+        except Exception:
+            pass
+        return None
 
     def _lookup_builtin(t):
         hit = BUILTIN_UI.get(t)
@@ -1301,6 +1365,10 @@ init 998 python hide:
                 pass
         if getattr(persistent, "pd_tl_off", False):
             return s
+        _maybe_reload_tl()
+        at_hit = _lookup_at(s)
+        if at_hit is not None:
+            return at_hit
         return _lookup(s)
 
     config.say_menu_text_filter = _pd_say_filter
