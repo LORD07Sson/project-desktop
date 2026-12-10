@@ -271,7 +271,7 @@ fn name_dict_lookup(s: &str) -> Option<String> {
     }
 }
 
-fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> {
+fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) -> Option<String> {
     let trimmed = s.trim();
     if trimmed.len() > 64 {
         return None;
@@ -319,7 +319,8 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "ride me" if colloquial => "Оседлай меня",
         "suck it" if colloquial => "Соси",
         "lick it" if colloquial => "Лижи",
-        "swallow it" if colloquial => "Глотай",
+        "swallow it" if colloquial && scene_nsfw => "Глотай",
+        "swallow it" => "Проглоти это",
         "good slut" | "good little slut" if colloquial => "Хорошая шлюшка",
         "naughty girl" => "Непослушная девочка",
         "bad girl" => "Плохая девочка",
@@ -336,7 +337,7 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "suck my dick" | "suck my cock" | "blow me" if colloquial => "Отсоси мне",
         "cum inside me" | "cum in me" if colloquial => "Кончи в меня",
         "don't pull out" | "dont pull out" if colloquial => "Не вытаскивай",
-        "pull out" if colloquial => "Вытаскивай",
+        "pull out" if colloquial && scene_nsfw => "Вытаскивай",
         "cum for me" if colloquial => "Кончи для меня",
         "cum with me" if colloquial => "Кончи со мной",
         "cum on my face" if colloquial => "Кончи мне на лицо",
@@ -477,11 +478,13 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char) -> Option<String> 
         "look out" => "Берегись",
         "come on" | "c'mon" => "Давай же",
         "give me a break" => "Да ну тебя",
-        "i'm close" | "im close" if colloquial => "Я сейчас кончу",
+        "i'm close" | "im close" if colloquial && scene_nsfw => "Я сейчас кончу",
+        "i'm close" | "im close" => "Я уже близко",
         "i'm cumming" | "im cumming" if colloquial => "Я кончаю",
-        "i came" if colloquial => if fem { "Я кончила" } else { "Я кончил" },
-        "i'm wet" | "im wet" if colloquial => "Я вся мокрая",
-        "i'm so wet" | "im so wet" if colloquial => "Я вся такая мокрая",
+        "i came" if colloquial && scene_nsfw => if fem { "Я кончила" } else { "Я кончил" },
+        "i came" => if fem { "Я пришла" } else { "Я пришёл" },
+        "i'm wet" | "im wet" if colloquial && scene_nsfw => "Я вся мокрая",
+        "i'm so wet" | "im so wet" if colloquial && scene_nsfw => "Я вся такая мокрая",
         "i'm horny" | "im horny" if colloquial => if fem { "Я вся горю" } else { "Я возбуждён" },
         "i'm hard" | "im hard" | "i'm so hard" if colloquial => "У меня так стоит",
         "i'm ready" | "im ready" => if fem { "Я готова" } else { "Я готов" },
@@ -4350,7 +4353,164 @@ fn rewrite_verbed_noun_jokes(text: &str) -> String {
     out
 }
 
-fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool) -> String {
+fn has_hard_nsfw_en(low: &str) -> bool {
+    const HARD_WORDS: &[&str] = &[
+        "cock", "dick", "pussy", "clit", "clitoris", "tits", "titties", "boobs", "nipple", "nipples",
+        "orgasm", "cum", "cumming", "cums", "sperm", "semen", "condom", "blowjob", "handjob",
+        "footjob", "titjob", "boobjob", "rimjob", "deepthroat", "dildo", "vibrator", "anal",
+        "vagina", "penis", "erection", "boner", "horny", "honry", "horni", "masturbate",
+        "masturbating", "fingering", "cunnilingus", "creampie", "bukkake", "gangbang", "threesome",
+        "hentai", "lewd", "slut", "whore", "naked", "nude", "undress", "panties", "crotch",
+        "groin", "shaft", "glans", "vulva", "labia", "pegging", "ahegao", "thrusting", "thrust",
+    ];
+    if HARD_WORDS.iter().any(|w| contains_en_word(low, w)) {
+        return true;
+    }
+    const HARD_PHRASES: &[&str] = &[
+        "balls deep", "pull out", "breed me", "rail me", "pound me", "eat me out", "eat her out",
+        "go down on", "give me head", "give him head", "giving head", "facesitting", "face-sitting",
+        "mating press", "reverse cowgirl", "came inside", "come inside me", "coming inside me",
+        "come on my face", "come on my tits", "cum inside", "suck my", "suck his", "suck your",
+        "lick my pussy", "ride my", "ride me",
+    ];
+    HARD_PHRASES.iter().any(|p| low.contains(p))
+}
+
+fn has_sfw_anchor_en(low: &str) -> bool {
+    const SFW_WORDS: &[&str] = &[
+        "rain", "raining", "umbrella", "puddle", "swim", "swimming", "jacket", "coat", "shoes",
+        "boots", "mud", "snow", "weather", "kitchen", "door", "doorbell", "stairs", "hallway",
+        "street", "sidewalk", "school", "classroom", "homework", "teacher", "office", "meeting",
+        "email", "report", "bus", "train", "subway", "car", "traffic", "airport", "store", "shop",
+        "grocery", "market", "pill", "medicine", "tablet", "vitamin", "cough", "soup", "coffee",
+        "tea", "popsicle", "lollipop", "cake", "pizza", "burger", "sandwich", "dinner", "breakfast",
+        "lunch", "suitcase", "backpack", "luggage", "box", "drawer", "closet", "shelf",
+        "basketball", "football", "soccer", "tennis", "golf", "bowling", "baseball", "volleyball",
+        "sword", "shield", "armor", "monster", "goblin", "dragon", "punch", "enemy", "battle",
+        "workout", "gym", "sprint", "race", "marathon", "bicycle", "bike", "motorcycle", "horse",
+        "rollercoaster", "wrench", "hammer", "screwdriver", "nail", "bolt", "engine",
+        "target", "run", "running", "jog", "jogging", "training", "practice", "knocked",
+    ];
+    if SFW_WORDS.iter().any(|w| contains_en_word(low, w)) {
+        return true;
+    }
+    const SFW_PHRASES: &[&str] = &[
+        "ice cream", "next morning", "the next day", "got dressed", "put on my clothes",
+        "pass me the", "at the door", "on my way", "be right there", "just a second",
+    ];
+    SFW_PHRASES.iter().any(|p| low.contains(p))
+}
+
+fn is_strong_sfw_reset_en(low: &str) -> bool {
+    const RESET_PHRASES: &[&str] = &[
+        "next morning", "the next day", "got dressed", "put on my clothes", "ice cream",
+        "at the door", "just a second", "on my way",
+    ];
+    if RESET_PHRASES.iter().any(|p| low.contains(p)) {
+        return true;
+    }
+    const RESET_WORDS: &[&str] = &[
+        "school", "classroom", "office", "meeting", "store", "street", "bus", "train",
+        "weather", "rain", "raining", "basketball", "football", "medicine", "pill",
+        "suitcase", "sword", "enemy", "battle", "breakfast", "homework", "door", "doorbell",
+        "knocked",
+    ];
+    RESET_WORDS.iter().any(|w| contains_en_word(low, w))
+}
+
+fn count_soft_nsfw_en(low: &str) -> usize {
+    let mut cnt = 0usize;
+    const SOFT_WORDS: &[&str] = &[
+        "wet", "moan", "moaning", "pant", "panting", "harder", "faster", "deeper", "tight",
+        "throbbing", "aching", "suck", "sucking", "lick", "licking", "stroke", "stroking",
+        "swallow", "kneel", "fuck", "fucking",
+    ];
+    for &w in SOFT_WORDS {
+        if contains_en_word(low, w) {
+            cnt += 1;
+        }
+    }
+    const SOFT_PHRASES: &[&str] = &[
+        "on your knees", "spread your legs", "fill me up", "fill me", "put it in", "take it all",
+        "so big", "won't fit", "don't stop", "i'm close", "almost there", "feels so good",
+        "feel so good", "right there", "touch me", "inside me", "between my legs",
+    ];
+    for &p in SOFT_PHRASES {
+        if low.contains(p) {
+            cnt += 1;
+        }
+    }
+    cnt
+}
+
+fn has_ambiguous_come_en(low: &str) -> bool {
+    const COME_PHRASES: &[&str] = &[
+        "i'm gonna come", "im gonna come", "i'm going to come", "i am going to come",
+        "i'm about to come", "i'm coming", "im coming", "make me come", "makes me come",
+        "made me come", "making me come", "make you come", "made you come", "making you come",
+        "make her come", "made her come", "making her come", "don't come inside",
+        "dont come inside", "don't come yet", "dont come yet", "did you just come",
+        "did you come", "i came", "i'm close", "im close",
+    ];
+    COME_PHRASES.iter().any(|p| low.contains(p))
+}
+
+fn classify_single_line_nsfw(low: &str, tokens: &[String]) -> bool {
+    if has_hard_nsfw_en(low) {
+        return true;
+    }
+    if has_sfw_anchor_en(low) {
+        return false;
+    }
+    let has_moan = tokens.iter().any(|t| {
+        matches!(
+            t.as_str(),
+            "аххх" | "Аххх" | "оххх" | "Оххх" | "ооох" | "Ооох"
+                | "мммф" | "Мммф" | "хнгх" | "Хнгх" | "мнгх" | "Мнгх"
+        )
+    });
+    let soft = count_soft_nsfw_en(low) + usize::from(has_moan);
+    soft >= 2
+}
+
+fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
+    let mut out = Vec::with_capacity(items.len());
+    let mut heat: u8 = 0;
+    for it in items {
+        let low = it.t.to_ascii_lowercase();
+        if has_hard_nsfw_en(&low) {
+            heat = 6;
+            out.push(true);
+            continue;
+        }
+        if has_sfw_anchor_en(&low) {
+            if is_strong_sfw_reset_en(&low) {
+                heat = 0;
+            } else {
+                heat = heat.saturating_sub(2);
+            }
+            out.push(false);
+            continue;
+        }
+        let soft = count_soft_nsfw_en(&low);
+        if soft >= 2 {
+            heat = (heat + 3).min(6);
+            out.push(true);
+        } else if soft == 1 && heat >= 2 {
+            heat = (heat + 1).min(6);
+            out.push(true);
+        } else if heat >= 3 && has_ambiguous_come_en(&low) {
+            heat = heat.saturating_sub(1);
+            out.push(true);
+        } else {
+            heat = heat.saturating_sub(1);
+            out.push(false);
+        }
+    }
+    out
+}
+
+fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool, scene_nsfw: bool) -> String {
     let mut s = normalize_en_tokens(shielded, tokens);
     let low = s.to_ascii_lowercase();
 
@@ -4358,27 +4518,19 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         if ["cock", "dick", "deepthroat", "throat", "suck", "sucking", "mouth", "balls"]
             .iter()
             .any(|w| contains_en_word(&low, w))
+            && !has_sfw_anchor_en(&low)
         {
             s = replace_en_phrase(&s, "gagged", "choked");
             s = replace_en_phrase(&s, "gagging", "choking");
         }
 
-        let is_nsfw_ctx = [
-            "cock", "dick", "pussy", "clit", "tits", "fuck", "fucking", "suck",
-            "sucking", "lick", "licking", "stroke", "stroking", "thrust", "thrusting",
-            "deeper", "harder", "faster", "moan", "moaning", "pant", "panting",
-            "wet", "horny", "naked", "orgasm", "cum", "cumming", "sperm", "condom",
-        ]
-        .iter()
-        .any(|w| contains_en_word(&low, w))
-            || low.contains("pull out")
-            || tokens.iter().any(|t| {
-                matches!(
-                    t.as_str(),
-                    "аххх" | "Аххх" | "оххх" | "Оххх" | "ооох" | "Ооох"
-                        | "мммф" | "Мммф" | "хнгх" | "Хнгх" | "мнгх" | "Мнгх"
-                )
-            });
+        let is_nsfw_ctx = if has_hard_nsfw_en(&low) {
+            true
+        } else if has_sfw_anchor_en(&low) {
+            false
+        } else {
+            scene_nsfw || classify_single_line_nsfw(&low, tokens)
+        };
         if is_nsfw_ctx {
             for &(from, to) in &[
                 ("i'm gonna come", "I'm about to cum"),
@@ -6595,7 +6747,7 @@ pub async fn lt_renpy_tl_start(
                         } else if let Some(name_hit) = name_dict_lookup(s) {
                             ru_map.insert(s.clone(), name_hit);
                             cached_count += 1;
-                        } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, 'U') {
+                        } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, 'U', classify_single_line_nsfw(&s.to_ascii_lowercase(), &[])) {
                             ru_map.insert(s.clone(), phrase_hit);
                             cached_count += 1;
                         } else if let Some(base_hit) = base_dict_lookup(s) {
@@ -6604,7 +6756,7 @@ pub async fn lt_renpy_tl_start(
                         } else {
                             let (mut shielded, mut tokens) = shield_text(s);
                             shielded = shield_glossary(&shielded, &mut tokens, &glossary);
-                            shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial);
+                            shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, false);
                             todo.push(TodoItem {
                                 orig: s.clone(),
                                 shielded,
@@ -6832,6 +6984,7 @@ pub async fn lt_renpy_tl_start(
             };
 
             let dynamic_moods = infer_dynamic_moods(&items);
+            let scene_nsfw_flags = infer_scene_nsfw(&items);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
@@ -6840,6 +6993,7 @@ pub async fn lt_renpy_tl_start(
                     let s = &item.t;
                     let gender = speaker_gender(&item.w);
                     let mood = dynamic_moods[item_idx];
+                    let scene_nsfw = scene_nsfw_flags[item_idx];
                     if let Some(ov_hit) = overrides.get(s) {
                         ru_map.insert(s.clone(), ov_hit.clone());
                         cached_count += 1;
@@ -6868,7 +7022,7 @@ pub async fn lt_renpy_tl_start(
                     } else if let Some(name_hit) = name_dict_lookup(s) {
                         ru_map.insert(s.clone(), name_hit);
                         cached_count += 1;
-                    } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender) {
+                    } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
                         ru_map.insert(s.clone(), phrase_hit);
                         cached_count += 1;
                     } else if let Some(base_hit) = base_dict_lookup(s) {
@@ -6877,7 +7031,7 @@ pub async fn lt_renpy_tl_start(
                     } else {
                         let (mut shielded, mut tokens) = shield_text(s);
                         shielded = shield_glossary(&shielded, &mut tokens, &glossary);
-                        shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial);
+                        shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw);
                         todo.push(TodoItem {
                             orig: s.clone(),
                             shielded,
