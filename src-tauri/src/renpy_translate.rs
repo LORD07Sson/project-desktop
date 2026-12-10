@@ -199,8 +199,33 @@ fn names_dict() -> &'static HashMap<&'static str, (&'static str, char)> {
     })
 }
 
+fn fold_latin(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => 'A',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'È' | 'É' | 'Ê' | 'Ë' => 'E',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'Ì' | 'Í' | 'Î' | 'Ï' => 'I',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => 'o',
+            'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' => 'O',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'Ù' | 'Ú' | 'Û' | 'Ü' => 'U',
+            'ý' | 'ÿ' => 'y',
+            'Ý' => 'Y',
+            'ñ' => 'n',
+            'Ñ' => 'N',
+            'ç' => 'c',
+            'Ç' => 'C',
+            _ => c,
+        })
+        .collect()
+}
+
 fn speaker_gender(who: &str) -> char {
-    let w = who.trim();
+    let folded = fold_latin(who.trim());
+    let w = folded.as_str();
     if w.is_empty() {
         return 'U';
     }
@@ -740,110 +765,166 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
 }
 
 fn apply_first_person_gender(text: &str, female: bool) -> String {
-    const PAIRS: &[(&str, &str)] = &[
-        ("Я был ", "Я была "), ("я был ", "я была "),
-        ("Я устал", "Я устала"), ("я устал", "я устала"),
-        ("Я рад ", "Я рада "), ("я рад ", "я рада "),
-        ("Я рад,", "Я рада,"), ("Я рад.", "Я рада."), ("Я рад!", "Я рада!"),
-        ("я рад,", "я рада,"), ("я рад.", "я рада."), ("я рад!", "я рада!"),
-        ("Я готов ", "Я готова "), ("я готов ", "я готова "),
-        ("Я готов.", "Я готова."), ("Я готов!", "Я готова!"),
-        ("Я уверен", "Я уверена"), ("я уверен", "я уверена"),
-        ("Я знал", "Я знала"), ("я знал", "я знала"),
-        ("Я думал", "Я думала"), ("я думал", "я думала"),
-        ("Я хотел", "Я хотела"), ("я хотел", "я хотела"),
-        ("Я сделал", "Я сделала"), ("я сделал", "я сделала"),
-        ("Я сказал", "Я сказала"), ("я сказал", "я сказала"),
-        ("Я видел", "Я видела"), ("я видел", "я видела"),
-        ("Я слышал", "Я слышала"), ("я слышал", "я слышала"),
-        ("Я понял", "Я поняла"), ("я понял", "я поняла"),
-        ("Я пришёл", "Я пришла"), ("я пришёл", "я пришла"),
-        ("Я ушёл", "Я ушла"), ("я ушёл", "я ушла"),
-        ("Я пошёл", "Я пошла"), ("я пошёл", "я пошла"),
-        ("Я нашёл", "Я нашла"), ("я нашёл", "я нашла"),
-        ("Я кончил", "Я кончила"), ("я кончил", "я кончила"),
-        ("Я возбуждён", "Я возбуждена"), ("я возбуждён", "я возбуждена"),
-        ("Я смущён", "Я смущена"), ("я смущён", "я смущена"),
-        ("Я удивлён", "Я удивлена"), ("я удивлён", "я удивлена"),
-        ("Я влюблён", "Я влюблена"), ("я влюблён", "я влюблена"),
-        ("Я пьян", "Я пьяна"), ("я пьян", "я пьяна"),
-        ("Я свободен", "Я свободна"), ("я свободен", "я свободна"),
-        ("Я счастлив", "Я счастлива"), ("я счастлив", "я счастлива"),
-        ("Я должен", "Я должна"), ("я должен", "я должна"),
-        ("Я скучал", "Я скучала"), ("я скучал", "я скучала"),
-        ("Я ждал", "Я ждала"), ("я ждал", "я ждала"),
-        ("Я пытался", "Я пыталась"), ("я пытался", "я пыталась"),
-        ("Я старался", "Я старалась"), ("я старался", "я старалась"),
-        ("Я боялся", "Я боялась"), ("я боялся", "я боялась"),
-        ("Я надеялся", "Я надеялась"), ("я надеялся", "я надеялась"),
-        ("Я решил", "Я решила"), ("я решил", "я решила"),
-        ("Я забыл", "Я забыла"), ("я забыл", "я забыла"),
-        ("Я потерял", "Я потеряла"), ("я потерял", "я потеряла"),
-        ("Я чувствовал", "Я чувствовала"), ("я чувствовал", "я чувствовала"),
-        ("Я любил", "Я любила"), ("я любил", "я любила"),
-        ("Я верил", "Я верила"), ("я верил", "я верила"),
-        ("Я обещал", "Я обещала"), ("я обещал", "я обещала"),
-        ("Я просил", "Я просила"), ("я просил", "я просила"),
-        ("Я занят", "Я занята"), ("я занят", "я занята"),
-        ("Я согласен", "Я согласна"), ("я согласен", "я согласна"),
-        ("Я виноват", "Я виновата"), ("я виноват", "я виновата"),
-        ("Я благодарен", "Я благодарна"), ("я благодарен", "я благодарна"),
-        ("Я прав.", "Я права."), ("Я прав,", "Я права,"), ("Я прав!", "Я права!"),
-        ("я прав.", "я права."), ("я прав,", "я права,"), ("я прав!", "я права!"),
-        ("Я мокрый", "Я мокрая"), ("я мокрый", "я мокрая"),
-        ("Я голый", "Я голая"), ("я голый", "я голая"),
-        ("Я не был", "Я не была"), ("я не был", "я не была"),
-        ("Я не знал", "Я не знала"), ("я не знал", "я не знала"),
-        ("Я не хотел", "Я не хотела"), ("я не хотел", "я не хотела"),
-        ("Я не думал", "Я не думала"), ("я не думал", "я не думала"),
-        ("Я не делал", "Я не делала"), ("я не делал", "я не делала"),
-        ("Я не видел", "Я не видела"), ("я не видел", "я не видела"),
-        ("Я не уверен", "Я не уверена"), ("я не уверен", "я не уверена"),
-        ("Я не готов", "Я не готова"), ("я не готов", "я не готова"),
-        ("Я не должен", "Я не должна"), ("я не должен", "я не должна"),
-        ("Я не мог", "Я не могла"), ("я не мог", "я не могла"),
-        ("Я смог", "Я смогла"), ("я смог", "я смогла"),
-        ("Я просто хотел", "Я просто хотела"), ("я просто хотел", "я просто хотела"),
-        ("Я просто пошутил", "Я просто пошутила"), ("я просто пошутил", "я просто пошутила"),
-        ("Я уже был", "Я уже была"), ("я уже был", "я уже была"),
-        ("Я так устал", "Я так устала"), ("я так устал", "я так устала"),
-        ("Я очень рад", "Я очень рада"), ("я очень рад", "я очень рада"),
-        ("Я почти кончил", "Я почти кончила"), ("я почти кончил", "я почти кончила"),
-        ("Я так близок", "Я так близка"), ("я так близок", "я так близка"),
-        ("Я близок ", "Я близка "), ("я близок ", "я близка "),
-        ("Я спал", "Я спала"), ("я спал", "я спала"),
-        ("Я лежал", "Я лежала"), ("я лежал", "я лежала"),
-        ("Я сидел", "Я сидела"), ("я сидел", "я сидела"),
-        ("Я стоял", "Я стояла"), ("я стоял", "я стояла"),
-        ("Я смотрел", "Я смотрела"), ("я смотрел", "я смотрела"),
-        ("Я слушал", "Я слушала"), ("я слушал", "я слушала"),
-        ("Я говорил", "Я говорила"), ("я говорил", "я говорила"),
-        ("Я спросил", "Я спросила"), ("я спросил", "я спросила"),
-        ("Я ответил", "Я ответила"), ("я ответил", "я ответила"),
-        ("Я заметил", "Я заметила"), ("я заметил", "я заметила"),
-        ("Я встретил", "Я встретила"), ("я встретил", "я встретила"),
-        ("Я взял", "Я взяла"), ("я взял", "я взяла"),
-        ("Я дал", "Я дала"), ("я дал", "я дала"),
-        ("Я начал", "Я начала"), ("я начал", "я начала"),
-        ("Я закончил", "Я закончила"), ("я закончил", "я закончила"),
-        ("Я вернулся", "Я вернулась"), ("я вернулся", "я вернулась"),
-        ("Я проснулся", "Я проснулась"), ("я проснулся", "я проснулась"),
-        ("Я оделся", "Я оделась"), ("я оделся", "я оделась"),
-        ("Я разделся", "Я разделась"), ("я разделся", "я разделась"),
-        ("Я ошибся", "Я ошиблась"), ("я ошибся", "я ошиблась"),
-        ("Я испугался", "Я испугалась"), ("я испугался", "я испугалась"),
-        ("Я согласился", "Я согласилась"), ("я согласился", "я согласилась"),
-        ("Я отказался", "Я отказалась"), ("я отказался", "я отказалась"),
-        ("Я влюбился", "Я влюбилась"), ("я влюбился", "я влюбилась"),
-        ("Я напился", "Я напилась"), ("я напился", "я напилась"),
-        ("Я голоден", "Я голодна"), ("я голоден", "я голодна"),
-        ("Я стонал", "Я стонала"), ("я стонал", "я стонала"),
-        ("Я дрожал", "Я дрожала"), ("я дрожал", "я дрожала"),
-        ("Я сосал", "Я сосала"), ("я сосал", "я сосала"),
-        ("Я сам ", "Я сама "), ("я сам ", "я сама "),
-    ];
+    swap_gender_pairs(text, FIRST_PERSON_PAIRS.iter().copied(), female)
+}
+
+fn apply_second_person_gender(text: &str, female: bool) -> String {
+    let pairs = FIRST_PERSON_PAIRS.iter().filter_map(|&(m, f)| {
+        let (head, m_rest, f_rest) = if let (Some(a), Some(b)) = (m.strip_prefix("Я "), f.strip_prefix("Я ")) {
+            ("Ты ", a, b)
+        } else if let (Some(a), Some(b)) = (m.strip_prefix("я "), f.strip_prefix("я ")) {
+            ("ты ", a, b)
+        } else {
+            return None;
+        };
+        let tail = |s: &str| s.trim_end_matches([' ', '.', ',', '!']).to_string();
+        Some((format!("{head}{}", tail(m_rest)), format!("{head}{}", tail(f_rest))))
+    });
+    let mut owned: Vec<(String, String)> = Vec::new();
+    for p in pairs {
+        if !owned.contains(&p) {
+            owned.push(p);
+        }
+    }
+    let mut out = swap_gender_pairs(text, owned.iter().map(|(a, b)| (a.as_str(), b.as_str())), female);
+    if female {
+        out = feminize_ty_takoy(&out);
+        out = feminize_byla_instrumental(&out);
+    }
+    out
+}
+
+fn next_cyr_word_is_noun(rest: &str) -> bool {
+    let rest = rest.trim_start_matches(' ');
+    let w: String = rest.chars().take_while(|c| is_cyrillic_char(*c)).collect();
+    if w.chars().count() < 2 {
+        return false;
+    }
+    let lw = w.to_lowercase();
+    const ADJ_END: &[&str] = &["ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие", "ым", "им", "ом", "ем", "ую", "юю"];
+    const NOT_NOUN: &[&str] = &["и", "а", "но", "же", "ли", "бы", "как", "что", "чтобы", "если", "когда", "то", "так", "уже", "ещё", "тоже", "даже", "вообще", "сейчас", "сегодня", "тогда", "раньше", "потом"];
+    !ADJ_END.iter().any(|e| lw.ends_with(e)) && !NOT_NOUN.contains(&lw.as_str())
+}
+
+fn feminize_byla_instrumental(text: &str) -> String {
+    const ADVERBS: &[&str] = &["довольно", "очень", "слишком", "совсем", "так", "реально", "ужасно", "просто", "всегда", "немного", "вполне", "настолько"];
     let mut out = text.to_string();
-    for &(male, fem) in PAIRS {
+    for head in ["Ты была ", "ты была "] {
+        let mut res = String::with_capacity(out.len() + 8);
+        let mut rest = out.as_str();
+        while let Some(idx) = rest.find(head) {
+            let glued_left = prev_is_letter(&res, &rest[..idx]);
+            res.push_str(&rest[..idx + head.len()]);
+            let mut after = &rest[idx + head.len()..];
+            if glued_left {
+                rest = after;
+                continue;
+            }
+            let mut pre_orig = String::new();
+            let mut pre_fem = String::new();
+            loop {
+                let w: String = after.chars().take_while(|c| is_cyrillic_char(*c)).collect();
+                let lw = w.to_lowercase();
+                let tail = &after[w.len()..];
+                if !w.is_empty() && ADVERBS.contains(&lw.as_str()) && tail.starts_with(' ') {
+                    pre_orig.push_str(&w);
+                    pre_orig.push(' ');
+                    pre_fem.push_str(&w);
+                    pre_fem.push(' ');
+                    after = &tail[1..];
+                } else if lw == "таким" && tail.starts_with(' ') {
+                    pre_orig.push_str(&w);
+                    pre_orig.push(' ');
+                    pre_fem.push_str(&w[..w.len() - "им".len()]);
+                    pre_fem.push_str("ой ");
+                    after = &tail[1..];
+                } else {
+                    break;
+                }
+            }
+            let w: String = after.chars().take_while(|c| is_cyrillic_char(*c)).collect();
+            let tail = &after[w.len()..];
+            if w.chars().count() >= 5 && w.ends_with("ым") && !next_cyr_word_is_noun(tail) {
+                res.push_str(&pre_fem);
+                res.push_str(&w[..w.len() - "ым".len()]);
+                res.push_str("ой");
+                after = tail;
+            } else {
+                res.push_str(&pre_orig);
+            }
+            rest = after;
+        }
+        res.push_str(rest);
+        out = res;
+    }
+    out
+}
+
+fn feminize_ty_takoy(text: &str) -> String {
+    const NOUN_STOP: &[&str] = &["гений", "герой", "злодей", "лентяй", "негодяй", "чародей"];
+    let mut out = text.to_string();
+    for (from, to) in [("Ты такой", "Ты такая"), ("ты такой", "ты такая")] {
+        let mut res = String::with_capacity(out.len() + 8);
+        let mut rest = out.as_str();
+        while let Some(idx) = rest.find(from) {
+            res.push_str(&rest[..idx]);
+            let after = &rest[idx + from.len()..];
+            if prev_is_letter(&res, "") || after.chars().next().map(is_cyrillic_char).unwrap_or(false) {
+                res.push_str(from);
+                rest = after;
+                continue;
+            }
+            let gap: String = after.chars().take_while(|c| *c == ' ').collect();
+            let word: String = after[gap.len()..].chars().take_while(|c| is_cyrillic_char(*c)).collect();
+            let lw = word.to_lowercase();
+            let noun_follows = next_cyr_word_is_noun(&after[gap.len() + word.len()..]);
+            let fem_word = if word.chars().count() >= 4 && !NOUN_STOP.contains(&lw.as_str()) && !noun_follows {
+                let stem: String = word.chars().take(word.chars().count() - 2).collect();
+                let last_stem = stem.chars().last().unwrap_or(' ');
+                if lw.ends_with("ый") || lw.ends_with("ой") {
+                    Some(format!("{stem}ая"))
+                } else if lw.ends_with("ий") {
+                    if matches!(last_stem, 'к' | 'г' | 'х' | 'ж' | 'ш' | 'щ' | 'ч') {
+                        Some(format!("{stem}ая"))
+                    } else {
+                        Some(format!("{stem}яя"))
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            match fem_word {
+                Some(fw) => {
+                    res.push_str(to);
+                    res.push_str(&gap);
+                    res.push_str(&fw);
+                    rest = &after[gap.len() + word.len()..];
+                }
+                None if word.is_empty() || lw == "же" => {
+                    res.push_str(to);
+                    rest = after;
+                }
+                None => {
+                    res.push_str(from);
+                    rest = after;
+                }
+            }
+        }
+        res.push_str(rest);
+        out = res;
+    }
+    out
+}
+
+fn prev_is_letter(done: &str, before: &str) -> bool {
+    before.chars().last().or_else(|| done.chars().last()).map(|c| c.is_alphabetic()).unwrap_or(false)
+}
+
+fn swap_gender_pairs<'a>(text: &str, pairs: impl Iterator<Item = (&'a str, &'a str)>, female: bool) -> String {
+    let mut out = text.to_string();
+    for (male, fem) in pairs {
         let (from, to) = if female { (male, fem) } else { (fem, male) };
         if out.contains(from) {
             let mut res = String::with_capacity(out.len() + 8);
@@ -852,7 +933,8 @@ fn apply_first_person_gender(text: &str, female: bool) -> String {
                 res.push_str(&rest[..idx]);
                 let after = &rest[idx + from.len()..];
                 let next_is_cyr = after.chars().next().map(is_cyrillic_char).unwrap_or(false);
-                if next_is_cyr && !from.ends_with(' ') && !from.ends_with('.') && !from.ends_with(',') && !from.ends_with('!') {
+                let glued_left = prev_is_letter(&res, &rest[..idx]);
+                if glued_left || (next_is_cyr && !from.ends_with(' ') && !from.ends_with('.') && !from.ends_with(',') && !from.ends_with('!')) {
                     res.push_str(from);
                 } else {
                     res.push_str(to);
@@ -865,6 +947,110 @@ fn apply_first_person_gender(text: &str, female: bool) -> String {
     }
     out
 }
+
+const FIRST_PERSON_PAIRS: &[(&str, &str)] = &[
+    ("Я был ", "Я была "), ("я был ", "я была "),
+    ("Я устал", "Я устала"), ("я устал", "я устала"),
+    ("Я рад ", "Я рада "), ("я рад ", "я рада "),
+    ("Я рад,", "Я рада,"), ("Я рад.", "Я рада."), ("Я рад!", "Я рада!"),
+    ("я рад,", "я рада,"), ("я рад.", "я рада."), ("я рад!", "я рада!"),
+    ("Я готов ", "Я готова "), ("я готов ", "я готова "),
+    ("Я готов.", "Я готова."), ("Я готов!", "Я готова!"),
+    ("Я уверен", "Я уверена"), ("я уверен", "я уверена"),
+    ("Я знал", "Я знала"), ("я знал", "я знала"),
+    ("Я думал", "Я думала"), ("я думал", "я думала"),
+    ("Я хотел", "Я хотела"), ("я хотел", "я хотела"),
+    ("Я сделал", "Я сделала"), ("я сделал", "я сделала"),
+    ("Я сказал", "Я сказала"), ("я сказал", "я сказала"),
+    ("Я видел", "Я видела"), ("я видел", "я видела"),
+    ("Я слышал", "Я слышала"), ("я слышал", "я слышала"),
+    ("Я понял", "Я поняла"), ("я понял", "я поняла"),
+    ("Я пришёл", "Я пришла"), ("я пришёл", "я пришла"),
+    ("Я ушёл", "Я ушла"), ("я ушёл", "я ушла"),
+    ("Я пошёл", "Я пошла"), ("я пошёл", "я пошла"),
+    ("Я нашёл", "Я нашла"), ("я нашёл", "я нашла"),
+    ("Я кончил", "Я кончила"), ("я кончил", "я кончила"),
+    ("Я возбуждён", "Я возбуждена"), ("я возбуждён", "я возбуждена"),
+    ("Я смущён", "Я смущена"), ("я смущён", "я смущена"),
+    ("Я удивлён", "Я удивлена"), ("я удивлён", "я удивлена"),
+    ("Я влюблён", "Я влюблена"), ("я влюблён", "я влюблена"),
+    ("Я пьян", "Я пьяна"), ("я пьян", "я пьяна"),
+    ("Я свободен", "Я свободна"), ("я свободен", "я свободна"),
+    ("Я счастлив", "Я счастлива"), ("я счастлив", "я счастлива"),
+    ("Я должен", "Я должна"), ("я должен", "я должна"),
+    ("Я скучал", "Я скучала"), ("я скучал", "я скучала"),
+    ("Я ждал", "Я ждала"), ("я ждал", "я ждала"),
+    ("Я пытался", "Я пыталась"), ("я пытался", "я пыталась"),
+    ("Я старался", "Я старалась"), ("я старался", "я старалась"),
+    ("Я боялся", "Я боялась"), ("я боялся", "я боялась"),
+    ("Я надеялся", "Я надеялась"), ("я надеялся", "я надеялась"),
+    ("Я решил", "Я решила"), ("я решил", "я решила"),
+    ("Я забыл", "Я забыла"), ("я забыл", "я забыла"),
+    ("Я потерял", "Я потеряла"), ("я потерял", "я потеряла"),
+    ("Я чувствовал", "Я чувствовала"), ("я чувствовал", "я чувствовала"),
+    ("Я любил", "Я любила"), ("я любил", "я любила"),
+    ("Я верил", "Я верила"), ("я верил", "я верила"),
+    ("Я обещал", "Я обещала"), ("я обещал", "я обещала"),
+    ("Я просил", "Я просила"), ("я просил", "я просила"),
+    ("Я занят", "Я занята"), ("я занят", "я занята"),
+    ("Я согласен", "Я согласна"), ("я согласен", "я согласна"),
+    ("Я виноват", "Я виновата"), ("я виноват", "я виновата"),
+    ("Я благодарен", "Я благодарна"), ("я благодарен", "я благодарна"),
+    ("Я прав.", "Я права."), ("Я прав,", "Я права,"), ("Я прав!", "Я права!"),
+    ("я прав.", "я права."), ("я прав,", "я права,"), ("я прав!", "я права!"),
+    ("Я мокрый", "Я мокрая"), ("я мокрый", "я мокрая"),
+    ("Я голый", "Я голая"), ("я голый", "я голая"),
+    ("Я не был", "Я не была"), ("я не был", "я не была"),
+    ("Я не знал", "Я не знала"), ("я не знал", "я не знала"),
+    ("Я не хотел", "Я не хотела"), ("я не хотел", "я не хотела"),
+    ("Я не думал", "Я не думала"), ("я не думал", "я не думала"),
+    ("Я не делал", "Я не делала"), ("я не делал", "я не делала"),
+    ("Я не видел", "Я не видела"), ("я не видел", "я не видела"),
+    ("Я не уверен", "Я не уверена"), ("я не уверен", "я не уверена"),
+    ("Я не готов", "Я не готова"), ("я не готов", "я не готова"),
+    ("Я не должен", "Я не должна"), ("я не должен", "я не должна"),
+    ("Я не мог", "Я не могла"), ("я не мог", "я не могла"),
+    ("Я смог", "Я смогла"), ("я смог", "я смогла"),
+    ("Я мог", "Я могла"), ("я мог", "я могла"),
+    ("Я просто хотел", "Я просто хотела"), ("я просто хотел", "я просто хотела"),
+    ("Я просто пошутил", "Я просто пошутила"), ("я просто пошутил", "я просто пошутила"),
+    ("Я уже был", "Я уже была"), ("я уже был", "я уже была"),
+    ("Я так устал", "Я так устала"), ("я так устал", "я так устала"),
+    ("Я очень рад", "Я очень рада"), ("я очень рад", "я очень рада"),
+    ("Я почти кончил", "Я почти кончила"), ("я почти кончил", "я почти кончила"),
+    ("Я так близок", "Я так близка"), ("я так близок", "я так близка"),
+    ("Я близок ", "Я близка "), ("я близок ", "я близка "),
+    ("Я спал", "Я спала"), ("я спал", "я спала"),
+    ("Я лежал", "Я лежала"), ("я лежал", "я лежала"),
+    ("Я сидел", "Я сидела"), ("я сидел", "я сидела"),
+    ("Я стоял", "Я стояла"), ("я стоял", "я стояла"),
+    ("Я смотрел", "Я смотрела"), ("я смотрел", "я смотрела"),
+    ("Я слушал", "Я слушала"), ("я слушал", "я слушала"),
+    ("Я говорил", "Я говорила"), ("я говорил", "я говорила"),
+    ("Я спросил", "Я спросила"), ("я спросил", "я спросила"),
+    ("Я ответил", "Я ответила"), ("я ответил", "я ответила"),
+    ("Я заметил", "Я заметила"), ("я заметил", "я заметила"),
+    ("Я встретил", "Я встретила"), ("я встретил", "я встретила"),
+    ("Я взял", "Я взяла"), ("я взял", "я взяла"),
+    ("Я дал", "Я дала"), ("я дал", "я дала"),
+    ("Я начал", "Я начала"), ("я начал", "я начала"),
+    ("Я закончил", "Я закончила"), ("я закончил", "я закончила"),
+    ("Я вернулся", "Я вернулась"), ("я вернулся", "я вернулась"),
+    ("Я проснулся", "Я проснулась"), ("я проснулся", "я проснулась"),
+    ("Я оделся", "Я оделась"), ("я оделся", "я оделась"),
+    ("Я разделся", "Я разделась"), ("я разделся", "я разделась"),
+    ("Я ошибся", "Я ошиблась"), ("я ошибся", "я ошиблась"),
+    ("Я испугался", "Я испугалась"), ("я испугался", "я испугалась"),
+    ("Я согласился", "Я согласилась"), ("я согласился", "я согласилась"),
+    ("Я отказался", "Я отказалась"), ("я отказался", "я отказалась"),
+    ("Я влюбился", "Я влюбилась"), ("я влюбился", "я влюбилась"),
+    ("Я напился", "Я напилась"), ("я напился", "я напилась"),
+    ("Я голоден", "Я голодна"), ("я голоден", "я голодна"),
+    ("Я стонал", "Я стонала"), ("я стонал", "я стонала"),
+    ("Я дрожал", "Я дрожала"), ("я дрожал", "я дрожала"),
+    ("Я сосал", "Я сосала"), ("я сосал", "я сосала"),
+    ("Я сам ", "Я сама "), ("я сам ", "я сама "),
+];
 
 fn fix_female_first_person(text: &str) -> String {
     apply_first_person_gender(text, true)
@@ -4704,6 +4890,96 @@ fn ctx_has_sfw_reset(ctx: &str) -> bool {
     CTX_SFW.iter().any(|t| low.contains(t))
 }
 
+fn is_vocative_name(text: &str, name: &str) -> bool {
+    let mut start = 0;
+    while let Some(p) = text[start..].find(name) {
+        let pos = start + p;
+        let end = pos + name.len();
+        let before = text[..pos].trim_end_matches(' ');
+        let prev_ok = before.is_empty() || before.ends_with([',', '.', '!', '?']);
+        let after = text[end..].trim_start_matches(' ');
+        let next_punct = after.starts_with([',', '.', '!', '?', '…']);
+        let comma_tail = before.ends_with(',') && after.is_empty();
+        if (prev_ok && next_punct) || comma_tail {
+            return true;
+        }
+        start = pos + 1;
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+    }
+    false
+}
+
+fn infer_listener_genders(items: &[ExtractedItem]) -> Vec<char> {
+    const WINDOW: usize = 3;
+    let label = |it: &ExtractedItem| it.c.split_whitespace().last().unwrap_or("").to_string();
+    let mut genders: HashMap<String, char> = HashMap::new();
+    for it in items {
+        let w = it.w.trim();
+        if !w.is_empty() && !genders.contains_key(w) {
+            genders.insert(w.to_string(), speaker_gender(w));
+        }
+    }
+    let names: Vec<&String> = genders.keys().filter(|n| n.chars().count() >= 3 && !n.contains(' ')).collect();
+    let labels: Vec<String> = items.iter().map(label).collect();
+    let mut out = Vec::with_capacity(items.len());
+    for (i, it) in items.iter().enumerate() {
+        let who = it.w.trim();
+        if it.k != "say" || who.is_empty() {
+            out.push('U');
+            continue;
+        }
+        let voc: Vec<&&String> = names.iter().filter(|n| n.as_str() != who && is_vocative_name(&it.t, n)).collect();
+        if voc.len() == 1 {
+            out.push(*genders.get(voc[0].as_str()).unwrap_or(&'U'));
+            continue;
+        }
+        let mut others: HashSet<&str> = HashSet::new();
+        let mut seen = 0;
+        let mut j = i;
+        while j > 0 && seen < WINDOW {
+            j -= 1;
+            if labels[j] != labels[i] {
+                break;
+            }
+            let w = items[j].w.trim();
+            if !w.is_empty() {
+                seen += 1;
+                if w != who {
+                    others.insert(w);
+                }
+            }
+        }
+        seen = 0;
+        let mut j = i + 1;
+        while j < items.len() && seen < WINDOW && labels[j] == labels[i] {
+            let w = items[j].w.trim();
+            if !w.is_empty() {
+                seen += 1;
+                if w != who {
+                    others.insert(w);
+                }
+            }
+            j += 1;
+        }
+        let g = if others.len() == 1 {
+            others.iter().next().and_then(|o| genders.get(*o)).copied().unwrap_or('U')
+        } else {
+            'U'
+        };
+        out.push(g);
+    }
+    out
+}
+
+fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
+    if listener != 'F' || has_plural_or_formal_en(orig) {
+        return text.to_string();
+    }
+    apply_second_person_gender(text, true)
+}
+
 fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
     let mut out = Vec::with_capacity(items.len());
     let mut heat: u8 = 0;
@@ -6062,6 +6338,7 @@ struct TodoItem {
     shielded: String,
     tokens: Vec<String>,
     gender: char,
+    listener: char,
     mood: LineMood,
     kind: String,
 }
@@ -7005,6 +7282,7 @@ pub async fn lt_renpy_tl_start(
                                 shielded,
                                 tokens,
                                 gender: 'U',
+                                listener: 'U',
                                 mood: detect_line_mood(s),
                                 kind: "say".into(),
                             });
@@ -7228,6 +7506,7 @@ pub async fn lt_renpy_tl_start(
 
             let dynamic_moods = infer_dynamic_moods(&items);
             let scene_nsfw_flags = infer_scene_nsfw(&items);
+            let listener_flags = infer_listener_genders(&items);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
@@ -7237,6 +7516,7 @@ pub async fn lt_renpy_tl_start(
                     let gender = speaker_gender(&item.w);
                     let mood = dynamic_moods[item_idx];
                     let scene_nsfw = scene_nsfw_flags[item_idx];
+                    let listener = listener_flags[item_idx];
                     if let Some(ov_hit) = overrides.get(s) {
                         ru_map.insert(s.clone(), ov_hit.clone());
                         cached_count += 1;
@@ -7255,6 +7535,7 @@ pub async fn lt_renpy_tl_start(
                         } else if gender == 'M' {
                             fixed = fix_male_first_person(&fixed);
                         }
+                        fixed = fix_listener_gender(s, &fixed, listener);
                         if item.k == "menu" {
                             fixed = fix_menu_choice(s, &fixed);
                         } else {
@@ -7280,6 +7561,7 @@ pub async fn lt_renpy_tl_start(
                             shielded,
                             tokens,
                             gender,
+                            listener,
                             mood,
                             kind: item.k.clone(),
                         });
@@ -7355,6 +7637,7 @@ pub async fn lt_renpy_tl_start(
                                 } else if it.gender == 'M' {
                                     polished = fix_male_first_person(&polished);
                                 }
+                                polished = fix_listener_gender(&it.orig, &polished, it.listener);
                                 if it.kind == "menu" {
                                     polished = fix_menu_choice(&it.orig, &polished);
                                 }
