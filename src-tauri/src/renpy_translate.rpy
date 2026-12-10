@@ -794,42 +794,19 @@ init 998 python hide:
                 return cand
         return FALLBACK_FONT
 
-    def _font_width_scale(orig_font, repl_font):
-        if not orig_font or orig_font == repl_font:
-            return 1.0
-        _, _, r_orig = _inspect_font(orig_font)
-        _, _, r_repl = _inspect_font(repl_font)
-        if r_orig and r_repl and r_repl > 0.0:
-            ratio = r_orig / r_repl
-            if ratio < 0.55:
-                return 0.55
-            if ratio > 1.0:
-                return 1.0
-            return ratio
-        return 0.88
-
-    def _scaled_px(base_sz, factor, sw, min_rel, max_rel):
-        if not isinstance(base_sz, (int, float)) or base_sz <= 14:
+    def _scaled_px(base_sz, factor):
+        if not isinstance(base_sz, (int, float)) or base_sz <= 16:
             return base_sz
-        val = int(round(float(base_sz) * factor))
-        lo = max(14, int(round(sw * min_rel)))
-        hi = max(lo, int(round(sw * max_rel)))
-        if val < lo:
-            val = min(int(base_sz), lo)
-        if val > hi:
-            val = hi
-        return val
+        return max(14, int(round(float(base_sz) * factor)))
 
     def _apply_font():
         use_tl = not getattr(persistent, "pd_tl_off", False)
         use_cyr = use_tl and (not getattr(persistent, "pd_tl_keep_font", False))
         try:
-            sw = float(getattr(config, "screen_width", 1280) or 1280)
             if "default" not in ORIG_FONTS:
                 ORIG_FONTS["default"] = getattr(style.default, "font", None)
             def_size = getattr(style.default, "size", 22)
             gui_ns = getattr(store, "gui", None)
-            orig_ui_font = ORIG_FONTS.get("button_text_font") or ORIG_FONTS.get("interface_text_font") or ORIG_FONTS.get("text_font") or ORIG_FONTS["default"]
             if gui_ns is not None:
                 for attr in (
                     "text_font",
@@ -844,16 +821,12 @@ init 998 python hide:
                     if hasattr(gui_ns, attr):
                         if attr not in ORIG_FONTS:
                             ORIG_FONTS[attr] = getattr(gui_ns, attr)
-                orig_ui_font = ORIG_FONTS.get("button_text_font") or ORIG_FONTS.get("interface_text_font") or ORIG_FONTS.get("text_font") or ORIG_FONTS["default"]
-            repl_ui_font = _match_cyr_font(orig_ui_font) if use_cyr else orig_ui_font
-            orig_dlg_font = ORIG_FONTS.get("text_font") or orig_ui_font
+            orig_dlg_font = ORIG_FONTS.get("text_font") or ORIG_FONTS.get("interface_text_font") or ORIG_FONTS["default"]
             repl_dlg_font = _match_cyr_font(orig_dlg_font) if use_cyr else orig_dlg_font
-            ui_w_scale = _font_width_scale(orig_ui_font, repl_ui_font)
-            dlg_w_scale = _font_width_scale(orig_dlg_font, repl_dlg_font)
-            nav_factor = min(0.90, ui_w_scale * 0.86)
-            btn_factor = min(0.92, ui_w_scale * 0.88)
-            lbl_factor = min(0.94, ui_w_scale * 0.92)
-            dlg_factor = min(0.96, dlg_w_scale * 0.94)
+            nav_factor = 0.78
+            btn_factor = 0.80
+            lbl_factor = 0.84
+            dlg_factor = 0.86
 
             if use_cyr:
                 style.default.font = repl_dlg_font if _to_text(ORIG_FONTS["default"]).lower().endswith("dejavusans.ttf") else _match_cyr_font(ORIG_FONTS["default"])
@@ -873,21 +846,21 @@ init 998 python hide:
                     if attr in ORIG_FONTS:
                         orig_f = ORIG_FONTS[attr]
                         setattr(gui_ns, attr, _match_cyr_font(orig_f) if use_cyr else orig_f)
-                for gattr, factor, lo_r, hi_r in (
-                    ("navigation_text_size", nav_factor, 0.017, 0.025),
-                    ("button_text_size", btn_factor, 0.017, 0.026),
-                    ("quick_button_text_size", btn_factor, 0.014, 0.022),
-                    ("choice_button_text_size", lbl_factor, 0.017, 0.028),
-                    ("text_size", dlg_factor, 0.017, 0.030),
-                    ("interface_text_size", lbl_factor, 0.017, 0.028),
-                    ("label_text_size", lbl_factor, 0.017, 0.028),
+                for gattr, factor in (
+                    ("navigation_text_size", nav_factor),
+                    ("button_text_size", btn_factor),
+                    ("quick_button_text_size", 0.82),
+                    ("choice_button_text_size", lbl_factor),
+                    ("text_size", dlg_factor),
+                    ("interface_text_size", lbl_factor),
+                    ("label_text_size", lbl_factor),
                 ):
                     if hasattr(gui_ns, gattr):
                         if gattr not in ORIG_GUI_SIZES:
                             ORIG_GUI_SIZES[gattr] = getattr(gui_ns, gattr)
                         og = ORIG_GUI_SIZES[gattr]
-                        if use_tl and isinstance(og, (int, float)) and og > 14:
-                            setattr(gui_ns, gattr, _scaled_px(og, factor, sw, lo_r, hi_r))
+                        if use_tl and isinstance(og, (int, float)) and og > 16:
+                            setattr(gui_ns, gattr, _scaled_px(og, factor))
                         elif not use_tl:
                             setattr(gui_ns, gattr, og)
 
@@ -911,28 +884,27 @@ init 998 python hide:
                 gui_ch_base = ORIG_GUI_SIZES.get("choice_button_text_size") or gui_dlg_base
                 gui_lbl_base = ORIG_GUI_SIZES.get("label_text_size") or gui_btn_base
                 gui_q_base = ORIG_GUI_SIZES.get("quick_button_text_size")
-                for st_name, gui_base, factor, lo_r, hi_r in (
-                    ("say_dialogue", gui_dlg_base, dlg_factor, 0.017, 0.030),
-                    ("choice_button_text", gui_ch_base, lbl_factor, 0.017, 0.028),
-                    ("navigation_button_text", gui_nav_base, nav_factor, 0.017, 0.024),
-                    ("main_menu_button_text", gui_nav_base, nav_factor, 0.017, 0.024),
-                    ("game_menu_button_text", gui_nav_base, nav_factor, 0.017, 0.025),
-                    ("radio_button_text", gui_btn_base, btn_factor, 0.017, 0.025),
-                    ("check_button_text", gui_btn_base, btn_factor, 0.017, 0.025),
-                    ("pref_button_text", gui_btn_base, btn_factor, 0.017, 0.025),
-                    ("button_text", gui_btn_base, btn_factor, 0.017, 0.026),
-                    ("quick_button_text", gui_q_base, btn_factor, 0.014, 0.022),
-                    ("pref_label_text", gui_lbl_base, lbl_factor, 0.017, 0.028),
+                for st_name, gui_base, factor in (
+                    ("say_dialogue", gui_dlg_base, dlg_factor),
+                    ("choice_button_text", gui_ch_base, lbl_factor),
+                    ("navigation_button_text", gui_nav_base, nav_factor),
+                    ("main_menu_button_text", gui_nav_base, nav_factor),
+                    ("game_menu_button_text", gui_nav_base, nav_factor),
+                    ("radio_button_text", gui_btn_base, btn_factor),
+                    ("check_button_text", gui_btn_base, btn_factor),
+                    ("pref_button_text", gui_btn_base, btn_factor),
+                    ("button_text", gui_btn_base, btn_factor),
+                    ("quick_button_text", gui_q_base, 0.82),
+                    ("pref_label_text", gui_lbl_base, lbl_factor),
                 ):
                     st_obj = getattr(style, st_name, None)
                     if st_obj is not None:
                         if st_name not in ORIG_SIZES:
-                            cur_sz = getattr(st_obj, "size", None)
-                            ORIG_SIZES[st_name] = cur_sz
+                            ORIG_SIZES[st_name] = getattr(st_obj, "size", None)
                         orig_sz = ORIG_SIZES[st_name]
                         base_sz = gui_base if (gui_base is not None and (orig_sz is None or orig_sz == def_size)) else orig_sz
-                        if use_tl and isinstance(base_sz, (int, float)) and base_sz > 14:
-                            st_obj.size = _scaled_px(base_sz, factor, sw, lo_r, hi_r)
+                        if use_tl and isinstance(base_sz, (int, float)) and base_sz > 16:
+                            st_obj.size = _scaled_px(base_sz, factor)
                         elif not use_tl:
                             st_obj.size = orig_sz
             except Exception:
