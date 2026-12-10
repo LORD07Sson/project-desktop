@@ -224,6 +224,70 @@ fn fold_latin(s: &str) -> String {
         .collect()
 }
 
+fn load_game_genders(game_dir: &Path) -> HashMap<String, char> {
+    let mut out = HashMap::new();
+    let p = game_dir.join("zz_pd_translate.genders.json");
+    let Ok(raw) = fs::read_to_string(&p) else { return out };
+    let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&raw) else { return out };
+    for (k, v) in map {
+        if let Some(ch) = v.trim().chars().next().map(|c| c.to_ascii_uppercase()) {
+            if matches!(ch, 'F' | 'M' | 'U') {
+                out.insert(k.trim().to_ascii_lowercase(), ch);
+            }
+        }
+    }
+    out
+}
+
+fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, char>) -> char {
+    let trimmed = who.trim();
+    if trimmed.is_empty() {
+        return 'U';
+    }
+    let low = trimmed.to_ascii_lowercase();
+    if let Some(&g) = game_genders.get(&low) {
+        return g;
+    }
+    if low == "your thoughts" || low == "thoughts" || low == "mc" {
+        return 'M';
+    }
+    speaker_gender(trimmed)
+}
+
+fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char>) -> String {
+    if game_genders.is_empty() {
+        return text.to_string();
+    }
+    let dict = names_dict();
+    let mut out = text.to_string();
+    for (k, &g) in game_genders {
+        if g != 'F' {
+            continue;
+        }
+        let mut ru_name: Option<String> = None;
+        if k.chars().any(is_cyrillic_char) {
+            let mut chs = k.chars();
+            if let Some(first) = chs.next() {
+                ru_name = Some(format!("{}{}", first.to_uppercase(), chs.as_str()));
+            }
+        } else {
+            let mut chs = k.chars();
+            if let Some(first) = chs.next() {
+                let key = format!("{}{}", first.to_ascii_uppercase(), chs.as_str());
+                if let Some(&(ru, _)) = dict.get(key.as_str()) {
+                    ru_name = Some(ru.to_string());
+                }
+            }
+        }
+        if let Some(rn) = ru_name {
+            if out.contains(&rn) {
+                out = adjust_pronoun_clauses(&out, &[rn.as_str()], true);
+            }
+        }
+    }
+    out
+}
+
 fn speaker_gender(who: &str) -> char {
     let folded = fold_latin(who.trim());
     let w = folded.as_str();
@@ -816,6 +880,16 @@ fn adjust_short_pred_gender_ru(word: &str, female: bool) -> Option<String> {
         ("склонен", "склонна"), ("способен", "способна"), ("достоин", "достойна"),
         ("знаком", "знакома"), ("незнаком", "незнакома"),
         ("связан", "связана"), ("одет", "одета"), ("раздет", "раздета"),
+        ("тупой", "тупая"), ("глупый", "глупая"), ("такой", "такая"),
+        ("лучший", "лучшая"), ("первый", "первая"), ("первым", "первой"),
+        ("один", "одна"), ("пьяный", "пьяная"), ("сильный", "сильная"),
+        ("слабый", "слабая"), ("злой", "злая"), ("добрый", "добрая"),
+        ("милый", "милая"), ("красивый", "красивая"), ("усталый", "усталая"),
+        ("взрослый", "взрослая"), ("мёртвый", "мёртвая"), ("мертвый", "мёртвая"),
+        ("живой", "живая"), ("счастливый", "счастливая"), ("одинокий", "одинокая"),
+        ("грустный", "грустная"), ("свободный", "свободная"),
+        ("серьёзный", "серьёзная"), ("серьезный", "серьёзная"),
+        ("честный", "честная"), ("плохой", "плохая"), ("хороший", "хорошая"),
     ];
     for &(m, f) in SHORT_PRED {
         if female && low == m {
@@ -1053,11 +1127,27 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                     matches!(wlow.as_str(), "он" | "она" | "оно" | "они" | "мы" | "вы" | "ты" | "я")
                         || w.chars().next().map(|c| c.is_uppercase()).unwrap_or(false)
                 };
-                if let Some(adj) = adjust_past_verb_gender_ru(&tokens[j].0, female) {
-                    tokens[j].0 = adj;
-                    matched_verb = true;
-                } else if adjust_past_verb_gender_ru(&tokens[j].0, !female).is_some() {
-                    matched_verb = true;
+                let is_full_adj = lw.ends_with("ый")
+                    || lw.ends_with("ий")
+                    || lw.ends_with("ой")
+                    || lw == "один";
+                let adj_modifies_noun = is_full_adj && {
+                    let mut p = j + 1;
+                    while p < n && !tokens[p].1 && tokens[p].0.chars().all(|c| c == ' ') {
+                        p += 1;
+                    }
+                    p < n
+                        && tokens[p].1
+                        && tokens[p].0.to_lowercase() != "неряха"
+                        && next_cyr_word_is_noun(&tokens[p].0)
+                };
+                if !adj_modifies_noun {
+                    if let Some(adj) = adjust_past_verb_gender_ru(&tokens[j].0, female) {
+                        tokens[j].0 = adj;
+                        matched_verb = true;
+                    } else if adjust_past_verb_gender_ru(&tokens[j].0, !female).is_some() {
+                        matched_verb = true;
+                    }
                 }
                 if matched_verb {
                     if matches!(lw.as_str(), "был" | "была" | "стал" | "стала" | "оказался" | "оказалась") {
@@ -1554,10 +1644,10 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
         ("не трогайте меня", "не трогай меня"),
         ("Вы шутите", "Ты шутишь"),
         ("вы шутите", "ты шутишь"),
-        ("Вы уверены?", "Точно?"),
-        ("вы уверены?", "точно?"),
-        ("Вы уверены", "Ты точно знаешь"),
-        ("вы уверены", "ты точно знаешь"),
+        ("Вы уверены?", "Ты уверен?"),
+        ("вы уверены?", "ты уверен?"),
+        ("Вы уверены", "Ты уверен"),
+        ("вы уверены", "ты уверен"),
         ("Вы в порядке", "Ты в порядке"),
         ("вы в порядке", "ты в порядке"),
         ("Вы издеваетесь", "Ты издеваешься"),
@@ -1720,6 +1810,23 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
         ("подготовьте своё", "подготовь своё"),
         ("Подготовьте свой", "Подготовь свой"),
         ("подготовьте свой", "подготовь свой"),
+        ("Не судите меня", "Не суди меня"),
+        ("не судите меня", "не суди меня"),
+        ("Не обольщайтесь", "Не обольщайся"),
+        ("не обольщайтесь", "не обольщайся"),
+        ("Закончите это предложение", "Договаривай"),
+        ("Не делайте это странным", "Не нагнетай"),
+        ("не делайте это странным", "не нагнетай"),
+        ("Присядьте", "Присаживайся"),
+        ("присядьте", "присаживайся"),
+        ("Лягте ", "Ложись "),
+        ("лягте ", "ложись "),
+        ("Нажмите на спусковой крючок", "Нажми на курок"),
+        ("нажмите на спусковой крючок", "нажми на курок"),
+        ("Вы помните", "Ты помнишь"),
+        ("вы помните", "ты помнишь"),
+        ("от вас", "от тебя"),
+        ("От вас", "От тебя"),
         ("Не бойтесь", "Не бойся"),
         ("не бойтесь", "не бойся"),
         ("Не уходите", "Не уходи"),
@@ -1835,6 +1942,21 @@ fn singularize_mixed_imperatives_ru(text: &str) -> String {
         } else {
             out.push(c);
         }
+    }
+    let has_ty = ["ты", "тебя", "тебе", "твой", "твоя", "твоё", "твои", "давай", "следуй", "расслабься", "перестань", "попробуй", "садись", "ложись"]
+        .iter()
+        .any(|w| {
+            out.split(|c: char| !is_cyrillic_char(c))
+                .any(|tok| tok.eq_ignore_ascii_case(w) || tok.to_lowercase() == *w)
+        });
+    if has_ty {
+        out = replace_ru_word(&out, "вам", "тебе");
+        out = replace_ru_word(&out, "вас", "тебя");
+        out = replace_ru_word(&out, "вы", "ты");
+        out = replace_ru_word(&out, "ваш", "твой");
+        out = replace_ru_word(&out, "ваша", "твоя");
+        out = replace_ru_word(&out, "ваше", "твоё");
+        out = replace_ru_word(&out, "ваши", "твои");
     }
     out
 }
@@ -2872,6 +2994,117 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
             .replace("я имею в виду на сегодняшний день.", "в смысле, за сегодня.");
     }
 
+    if en_low.contains("piece of work") {
+        out = out
+            .replace("Я проделал настоящую работу", "Я был тем ещё подарком")
+            .replace("проделал настоящую работу", "был тем ещё подарком");
+    }
+    if en_low.contains("sleep on it") {
+        out = out
+            .replace("я буду спать на этом", "утро вечера мудренее")
+            .replace("Я буду спать на этом", "Утро вечера мудренее")
+            .replace("посплю на этом", "пересплю с этой мыслью");
+    }
+    if en_low.contains("walking on eggshells") {
+        out = out
+            .replace("по яичной скорлупе", "на цыпочках")
+            .replace("по скорлупе", "на цыпочках");
+    }
+    if en_low.contains("amateur hour") {
+        out = out
+            .replace("Что за чёрт, это любительский час?", "Это что ещё за детский сад?")
+            .replace("любительский час", "детский сад");
+    }
+    if en_low.contains("hit the spot") {
+        out = out
+            .replace("это попало в точку", "вот это то, что надо")
+            .replace("попало в точку", "то, что надо");
+    }
+    if en_low.contains("your call") {
+        let repl = if formal { "решать вам" } else { "решать тебе" };
+        out = out
+            .replace("ваш звонок", repl)
+            .replace("твой звонок", repl);
+    }
+    if en_low.contains("what goes around comes around") {
+        out = out
+            .replace("что происходит, то и происходит", "что посеешь, то и пожнёшь")
+            .replace("Что происходит, то и происходит", "Что посеешь, то и пожнёшь");
+    }
+    if en_low.contains("stay low") {
+        out = out
+            .replace("оставайся на низком уровне", "не высовывайся")
+            .replace("Оставайся на низком уровне", "Не высовывайся");
+    }
+    if en_low.contains("hell of a lot of nerve") || en_low.contains("lot of nerve") {
+        out = out
+            .replace("у тебя чертовски много нервов", "ну и наглости у тебя")
+            .replace("У тебя чертовски много нервов", "Ну и наглости у тебя");
+    }
+    if en_low.contains("more your speed") {
+        out = out
+            .replace("больше для тебя скорости", "как раз твой уровень")
+            .replace("больше твоя скорость", "как раз твой уровень");
+    }
+    if en_low.contains("snuck a little taste") {
+        out = out.replace("украл немного вкуса", "втихаря попробовал");
+    }
+    if en_low.contains("pretends to give a fuck about me") {
+        out = out.replace("притворяется, что мне плевать на меня", "делает вид, что ему на меня не плевать");
+    }
+    if en_low.contains("give. it. back.") {
+        out = out.replace("Давать. Это. Назад.", "От-дай. Сю-да.");
+    }
+    if en_trim.starts_with("used to?") && out.starts_with("Привыкший?") {
+        out = format!("Был?{}", &out["Привыкший?".len()..]);
+    }
+    if en_low.contains("which one?!") || en_low.contains("which one?") {
+        out = out
+            .replace("Который из?!", "Кто именно?!")
+            .replace("Который из?", "Кто именно?");
+    }
+    if en_low.contains("you little shit") {
+        out = out
+            .replace("маленькое дерьмо", "засранец")
+            .replace("Маленькое дерьмо", "Засранец");
+    }
+    if en_low.contains("eyes up") {
+        out = out
+            .replace("глаза вверх", "внимание сюда")
+            .replace("Глаза вверх", "Внимание сюда");
+    }
+    if en_low.contains("that's on you") {
+        out = out
+            .replace("Это на тебе.", "Это на твоей совести.")
+            .replace("это на тебе.", "это на твоей совести.");
+    }
+    if contains_en_word(&en_low, "dumbdumb") {
+        out = replace_ru_word(&out, "тупой", "балда");
+    }
+    if contains_en_word(&en_low, "wasted") && (drink_ctx || en_low.contains("who said i'm wasted") || en_low.contains("i'm wasted")) {
+        out = out
+            .replace("я впустую", "я пьяный")
+            .replace("Я впустую", "Я пьяный");
+    }
+    if contains_en_word(&en_low, "hmph") {
+        let repl = if hash % 2 == 0 { "Хмф" } else { "Пф" };
+        out = out
+            .replace("Хм!", &format!("{repl}!"))
+            .replace("Хм.", &format!("{repl}."))
+            .replace("Хм...", &format!("{repl}..."));
+    }
+    if en_low.contains("hah... hah") || en_low.contains("hah.. hah") {
+        out = out
+            .replace("Ха... ха...", "Хах... хах...")
+            .replace("Ха... Ха...", "Хах... Хах...")
+            .replace("Ха.. ха..", "Хах.. хах..");
+    }
+    if en_low.contains("sigh") {
+        out = out
+            .replace("Вздох...", "Эх...")
+            .replace("Вздох.", "Эх.");
+    }
+
     out
 }
 
@@ -3283,6 +3516,28 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("Shoot!", " Стрелять!", " Стреляй!"),
             ("Smile.", " Улыбаться.", " Улыбнись."),
             ("Smile!", " Улыбаться!", " Улыбнись!"),
+            ("Smile.", " Улыбка.", " Улыбнись."),
+            ("Smile!", " Улыбка!", " Улыбнись!"),
+            ("Relax.", " Расслабляться.", " Расслабься."),
+            ("Relax!", " Расслабляться!", " Расслабься!"),
+            ("See?", " Видеть?", " Видишь?"),
+            ("Wait?", " Ждать?", " Погоди?"),
+            ("Sit.", " Сидеть.", " Садись."),
+            ("Sit!", " Сидеть!", " Садись!"),
+            ("Read.", " Читать.", " Читай."),
+            ("Read!", " Читать!", " Читай!"),
+            ("Go.", " Идти.", " Иди."),
+            ("Go on.", " Продолжать.", " Продолжай."),
+            ("Go on!", " Продолжать!", " Давай!"),
+            ("Hurry up.", " Торопиться.", " Живее."),
+            ("Hurry up!", " Торопиться!", " Живее!"),
+            ("Hurry up.", " Поторопиться.", " Живее."),
+            ("Hurry up!", " Поторопиться!", " Живее!"),
+            ("Catch.", " Ловить.", " Лови."),
+            ("Catch!", " Ловить!", " Лови!"),
+            ("Catch.", " Поймать.", " Лови."),
+            ("Catch!", " Поймать!", " Лови!"),
+            ("Fuck!", " Ебать!", " Блядь!"),
         ] {
             if orig_trim.ends_with(en_end) {
                 let bare_bad = ru_bad.trim_start();
@@ -3316,8 +3571,30 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             }
         }
         if contains_en_word(&en_low, "bullshit") || contains_en_word(&en_low, "horseshit") {
-            for &from in &["чушь", "ерунда", "чепуха", "фигня", "бред"] {
-                s = replace_ru_word(&s, from, "хуйня");
+            for &(from, to) in &[
+                ("нести чушь", "нести хуйню"),
+                ("несёт чушь", "несёт хуйню"),
+                ("несёшь чушь", "несёшь хуйню"),
+                ("пороть чушь", "пороть хуйню"),
+                ("говорить чушь", "говорить хуйню"),
+                ("нести бред", "нести хуйню"),
+                ("пороть бред", "пороть хуйню"),
+                ("чушью", "хуйнёй"),
+                ("ерунду", "хуйню"),
+                ("ерундой", "хуйнёй"),
+                ("чепуху", "хуйню"),
+                ("фигню", "хуйню"),
+                ("чушь", "хуйня"),
+                ("ерунда", "хуйня"),
+                ("чепуха", "хуйня"),
+                ("фигня", "хуйня"),
+                ("бред", "хуйня"),
+            ] {
+                if from.contains(' ') {
+                    s = s.replace(from, to);
+                } else {
+                    s = replace_ru_word(&s, from, to);
+                }
             }
         }
         if contains_en_word(&en_low, "shit") {
@@ -6124,14 +6401,14 @@ fn is_vocative_name(text: &str, name: &str) -> bool {
     false
 }
 
-fn infer_listener_genders(items: &[ExtractedItem]) -> Vec<char> {
+fn infer_listener_genders(items: &[ExtractedItem], game_genders: &HashMap<String, char>) -> Vec<char> {
     const WINDOW: usize = 3;
     let label = |it: &ExtractedItem| it.c.split_whitespace().last().unwrap_or("").to_string();
     let mut genders: HashMap<String, char> = HashMap::new();
     for it in items {
         let w = it.w.trim();
         if !w.is_empty() && !genders.contains_key(w) {
-            genders.insert(w.to_string(), speaker_gender(w));
+            genders.insert(w.to_string(), resolve_speaker_gender(w, game_genders));
         }
     }
     let names: Vec<&String> = genders.keys().filter(|n| n.chars().count() >= 3).collect();
@@ -6187,10 +6464,25 @@ fn infer_listener_genders(items: &[ExtractedItem]) -> Vec<char> {
 }
 
 fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
-    if listener != 'F' || has_plural_or_formal_en(orig) {
+    if has_plural_or_formal_en(orig) {
         return text.to_string();
     }
-    apply_second_person_gender(text, true)
+    if listener == 'F' {
+        return apply_second_person_gender(text, true);
+    }
+    if listener == 'M' {
+        let en_low = en_lower(orig);
+        let mut out = text.to_string();
+        if ["darling", "dear", "sweetie", "honey", "babe", "baby"]
+            .iter()
+            .any(|w| contains_en_word(&en_low, w))
+        {
+            out = replace_ru_word(&out, "дорогая", "дорогой");
+            out = replace_ru_word(&out, "милая", "милый");
+        }
+        return out;
+    }
+    text.to_string()
 }
 
 fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
@@ -6539,6 +6831,16 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("drove me nuts", "drove me crazy"),
         ("that's nuts", "that's insane"),
         ("this is nuts", "this is insane"),
+        ("a real piece of work", "a real handful and troublemaker"),
+        ("sleep on it", "think about it overnight"),
+        ("walking on eggshells", "walking on tiptoes carefully"),
+        ("amateur hour", "total amateur nonsense"),
+        ("hit the spot", "hit just right"),
+        ("what goes around comes around", "karma comes back around"),
+        ("stay low", "lay low and don't draw attention"),
+        ("hell of a lot of nerve", "a lot of audacity"),
+        ("more your speed", "more your style"),
+        ("snuck a little taste", "secretly took a little taste"),
         ("sorry to burst your bubble", "sorry to ruin your illusions"),
         ("burst your bubble", "ruin your illusions"),
         ("actually gave a damn", "actually cared"),
@@ -8885,9 +9187,10 @@ pub async fn lt_renpy_tl_start(
                 .unwrap_or_default()
             };
 
+            let game_genders = Arc::new(load_game_genders(&game_bg));
             let dynamic_moods = infer_dynamic_moods(&items);
             let scene_nsfw_flags = infer_scene_nsfw(&items);
-            let listener_flags = infer_listener_genders(&items);
+            let listener_flags = infer_listener_genders(&items, &game_genders);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
@@ -8898,7 +9201,7 @@ pub async fn lt_renpy_tl_start(
                         cached_count += 1;
                         continue;
                     }
-                    let gender = speaker_gender(&item.w);
+                    let gender = resolve_speaker_gender(&item.w, &game_genders);
                     let mood = dynamic_moods[item_idx];
                     let scene_nsfw = scene_nsfw_flags[item_idx];
                     let listener = listener_flags[item_idx];
@@ -8924,6 +9227,7 @@ pub async fn lt_renpy_tl_start(
                             fixed = fix_male_first_person(&fixed);
                         }
                         fixed = fix_listener_gender(s, &fixed, listener);
+                        fixed = fix_named_third_person_gender(&fixed, &game_genders);
                         if item.k == "menu" {
                             fixed = fix_menu_choice(s, &fixed);
                         }
@@ -8988,6 +9292,7 @@ pub async fn lt_renpy_tl_start(
                 let new_tm_c = new_tm.clone();
                 let done_c = batches_done.clone();
                 let rp_c = ru_path.clone();
+                let gg_c = game_genders.clone();
                 let app_c = app_bg.clone();
                 let key_c = key_bg.clone();
 
@@ -9026,6 +9331,7 @@ pub async fn lt_renpy_tl_start(
                                     polished = fix_male_first_person(&polished);
                                 }
                                 polished = fix_listener_gender(&it.orig, &polished, it.listener);
+                                polished = fix_named_third_person_gender(&polished, &gg_c);
                                 if it.kind == "menu" {
                                     polished = fix_menu_choice(&it.orig, &polished);
                                 }
