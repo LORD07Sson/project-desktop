@@ -2567,6 +2567,11 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
         out = replace_ru_word(&out, "определенно", "точно");
     }
 
+    if en_low.contains("r-really?") {
+        out = out
+            .replace("Д-действительно?", "П-правда?")
+            .replace("д-действительно?", "п-правда?");
+    }
     if en_low.contains("really?") && !out.contains("-действительно") && !out.contains("-Действительно") {
         if out == "Действительно?" {
             out = "Правда?".to_string();
@@ -2651,10 +2656,12 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
             };
             out = out.replace("Чёрт возьми", cap).replace("чёрт возьми", low);
         }
-        if en_low.contains("fucking hell")
-            || en_low.contains("for fuck's sake")
-            || en_low.contains("for fucks sake")
-        {
+        if en_low.contains("for fuck's sake") || en_low.contains("for fucks sake") {
+            out = out
+                .replace("Чёрт возьми", "Твою ж мать")
+                .replace("чёрт возьми", "твою ж мать");
+        }
+        if en_low.contains("fucking hell") {
             let cap = if hash % 2 == 0 { "Блядь" } else { "Твою мать" };
             let low = if hash % 2 == 0 { "блядь" } else { "твою мать" };
             out = out.replace("Чёрт возьми", cap).replace("чёрт возьми", low);
