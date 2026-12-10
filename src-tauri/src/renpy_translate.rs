@@ -6090,14 +6090,21 @@ fn ensure_mod_installed(game: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(mod_path.with_extension("rpyc"));
         std::fs::write(&mod_path, body).map_err(|e| e.to_string())?;
     }
-    let font_dst = game.join(RENPY_TL_FONT);
-    if !font_dst.is_file() {
-        let win_dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_string());
-        let fonts_dir = PathBuf::from(win_dir).join("Fonts");
-        for name in ["segoeui.ttf", "calibri.ttf", "tahoma.ttf", "arial.ttf"] {
-            let src = fonts_dir.join(name);
-            if src.is_file() {
-                if std::fs::copy(&src, &font_dst).is_ok() {
+    let win_dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let fonts_dir = PathBuf::from(win_dir).join("Fonts");
+    for (dst_name, candidates) in [
+        (RENPY_TL_FONT, &["segoeui.ttf", "calibri.ttf", "tahoma.ttf", "arial.ttf"][..]),
+        ("zz_pd_translate.font.bold.ttf", &["segoeuib.ttf", "calibrib.ttf", "arialbd.ttf"][..]),
+        ("zz_pd_translate.font.soft.ttf", &["candara.ttf", "corbel.ttf"][..]),
+        ("zz_pd_translate.font.comic.ttf", &["comic.ttf", "candara.ttf"][..]),
+        ("zz_pd_translate.font.serif.ttf", &["georgia.ttf", "times.ttf"][..]),
+        ("zz_pd_translate.font.mono.ttf", &["consola.ttf", "cour.ttf"][..]),
+    ] {
+        let font_dst = game.join(dst_name);
+        if !font_dst.is_file() {
+            for name in candidates {
+                let src = fonts_dir.join(name);
+                if src.is_file() && std::fs::copy(&src, &font_dst).is_ok() {
                     break;
                 }
             }

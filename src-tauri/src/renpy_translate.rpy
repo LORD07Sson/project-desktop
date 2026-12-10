@@ -655,16 +655,21 @@ init 998 python hide:
                 return lpad + shit + rpad
         return s
 
-    def _font_has_cyrillic(font_name):
+    def _inspect_font(font_name):
         if not font_name or not isinstance(font_name, (str, text_type)):
-            return False
+            return (False, "sans")
         key = _to_text(font_name)
         if key in CYR_FONT_CACHE:
             return CYR_FONT_CACHE[key]
-        if key.lower().endswith("dejavusans.ttf") or key == FALLBACK_FONT:
-            CYR_FONT_CACHE[key] = True
-            return True
-        ok = False
+        low = key.lower()
+        if low.endswith("dejavusans.ttf") or low.startswith("zz_pd_translate.font"):
+            CYR_FONT_CACHE[key] = (True, "sans")
+            return (True, "sans")
+        has_cyr = False
+        kind = "sans"
+        weight = 400
+        fam_cls = 0
+        is_fixed = False
         try:
             import struct
             f = renpy.loader.load(key)
@@ -678,13 +683,28 @@ init 998 python hide:
             if len(data) >= 12:
                 num_tables = struct.unpack(">H", data[4:6])[0]
                 cmap_off = None
+                os2_off = None
+                post_off = None
                 for ti in range(num_tables):
                     rec = 12 + ti * 16
                     if rec + 16 > len(data):
                         break
-                    if data[rec : rec + 4] == b"cmap":
-                        cmap_off = struct.unpack(">I", data[rec + 8 : rec + 12])[0]
-                        break
+                    tag = data[rec : rec + 4]
+                    toff = struct.unpack(">I", data[rec + 8 : rec + 12])[0]
+                    if tag == b"cmap":
+                        cmap_off = toff
+                    elif tag == b"OS/2":
+                        os2_off = toff
+                    elif tag == b"post":
+                        post_off = toff
+                if os2_off is not None and os2_off + 42 <= len(data):
+                    weight = struct.unpack(">H", data[os2_off + 4 : os2_off + 6])[0]
+                    fam_cls = struct.unpack(">H", data[os2_off + 30 : os2_off + 32])[0] >> 8
+                    if data[os2_off + 35] == 9 or data[os2_off + 35] == b"\x09":
+                        is_fixed = True
+                if post_off is not None and post_off + 16 <= len(data):
+                    if struct.unpack(">I", data[post_off + 12 : post_off + 16])[0] != 0:
+                        is_fixed = True
                 if cmap_off is not None and cmap_off + 4 <= len(data):
                     num_sub = struct.unpack(">H", data[cmap_off + 2 : cmap_off + 4])[0]
                     samples = (0x0410, 0x042F, 0x0430, 0x044F, 0x0434, 0x0436)
@@ -724,7 +744,7 @@ init 998 python hide:
                                         hits += 1
                                     break
                             if hits == len(samples):
-                                ok = True
+                                has_cyr = True
                                 break
                         elif fmt == 12 and sub_off + 16 <= len(data):
                             ng = struct.unpack(">I", data[sub_off + 12 : sub_off + 16])[0]
@@ -739,12 +759,32 @@ init 998 python hide:
                                         hits += 1
                                         break
                             if hits == len(samples):
-                                ok = True
+                                has_cyr = True
                                 break
         except Exception:
-            ok = False
-        CYR_FONT_CACHE[key] = ok
-        return ok
+            has_cyr = False
+        if is_fixed or any(w in low for w in ("mono", "code", "console", "courier", "pixel", "8bit", "retro", "term")):
+            kind = "mono"
+        elif any(w in low for w in ("comic", "hand", "script", "brush", "cursive", "marker", "crayon", "bubble", "cartoon", "anime")):
+            kind = "comic"
+        elif fam_cls in (1, 2, 3, 4, 5, 7) or any(w in low for w in ("serif", "times", "garamond", "georgia", "playfair", "merriweather", "lora", "crimson", "cinzel", "baskerville", "palatino", "book", "roman")):
+            kind = "serif"
+        elif fam_cls == 10 or any(w in low for w in ("round", "fredoka", "quicksand", "nunito", "comfortaa", "varela", "baloo", "rubik", "poppins", "cute", "soft", "sweet")):
+            kind = "soft"
+        elif weight >= 600 or any(w in low for w in ("bold", "heavy", "black", "extra", "thick", "display", "title")):
+            kind = "bold"
+        CYR_FONT_CACHE[key] = (has_cyr, kind)
+        return (has_cyr, kind)
+
+    def _match_cyr_font(orig_font):
+        has_cyr, kind = _inspect_font(orig_font)
+        if has_cyr:
+            return orig_font
+        if kind != "sans":
+            cand = "zz_pd_translate.font." + kind + ".ttf"
+            if os.path.exists(os.path.join(GAME_DIR, cand)):
+                return cand
+        return FALLBACK_FONT
 
     def _style_scale_for(name):
         low = name.lower()
@@ -768,10 +808,7 @@ init 998 python hide:
         try:
             if "default" not in ORIG_FONTS:
                 ORIG_FONTS["default"] = getattr(style.default, "font", None)
-            if use_cyr and not _font_has_cyrillic(ORIG_FONTS["default"]):
-                style.default.font = FALLBACK_FONT
-            else:
-                style.default.font = ORIG_FONTS["default"]
+            style.default.font = _match_cyr_font(ORIG_FONTS["default"]) if use_cyr else ORIG_FONTS["default"]
             gui_ns = getattr(store, "gui", None)
             if gui_ns is not None:
                 for attr in (
@@ -788,10 +825,7 @@ init 998 python hide:
                         if attr not in ORIG_FONTS:
                             ORIG_FONTS[attr] = getattr(gui_ns, attr)
                         orig_f = ORIG_FONTS[attr]
-                        if use_cyr and not _font_has_cyrillic(orig_f):
-                            setattr(gui_ns, attr, FALLBACK_FONT)
-                        else:
-                            setattr(gui_ns, attr, orig_f)
+                        setattr(gui_ns, attr, _match_cyr_font(orig_f) if use_cyr else orig_f)
                 for gattr, gscale in (
                     ("navigation_text_size", 0.74),
                     ("button_text_size", 0.78),
@@ -822,10 +856,7 @@ init 998 python hide:
                 for sn, sobj in style_items:
                     if sn in ORIG_STYLE_FONTS:
                         of = ORIG_STYLE_FONTS[sn]
-                        if use_cyr and not _font_has_cyrillic(of):
-                            sobj.font = FALLBACK_FONT
-                        else:
-                            sobj.font = of
+                        sobj.font = _match_cyr_font(of) if use_cyr else of
                     sc = _style_scale_for(sn)
                     if sc is not None and sn in ORIG_SIZES:
                         orig_sz = ORIG_SIZES[sn]
