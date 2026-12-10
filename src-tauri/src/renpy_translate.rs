@@ -2284,11 +2284,11 @@ fn match_case(orig: &str, ru: &str) -> String {
     if trimmed.is_empty() || ru.is_empty() {
         return ru.to_string();
     }
-    let alpha: Vec<char> = trimmed.chars().filter(|c| c.is_ascii_alphabetic()).collect();
-    if !alpha.is_empty() && alpha.iter().all(|c| c.is_ascii_uppercase()) && alpha.len() >= 2 {
+    let alpha: Vec<char> = trimmed.chars().filter(|c| c.is_alphabetic()).collect();
+    if !alpha.is_empty() && alpha.iter().all(|c| c.is_uppercase()) && alpha.len() >= 2 {
         return ru.to_uppercase();
     }
-    if alpha.first().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
+    if alpha.first().map(|c| c.is_uppercase()).unwrap_or(false) {
         let mut chs = ru.chars();
         if let Some(first) = chs.next() {
             let mut out = String::with_capacity(ru.len() + 2);
@@ -3367,6 +3367,18 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
             .replace("Вздох...", "Эх...")
             .replace("Вздох.", "Эх.");
     }
+    if en_low.ends_with(" it is!") || en_low.ends_with(" it is.") {
+        let punct = if en_low.ends_with('!') { "!" } else { "." };
+        for tail in [" это да!", " это да.", ", это да!", ", это да.", " — это да!", " — это да."] {
+            if let Some(stem) = out.strip_suffix(tail) {
+                let stem = stem.trim();
+                if !stem.is_empty() {
+                    out = format!("Значит, {stem}{punct}");
+                    break;
+                }
+            }
+        }
+    }
 
     out
 }
@@ -4095,12 +4107,18 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         s.push('?');
     }
 
-    if orig.contains("Street Kombat") {
-        s = s
-            .replace("уличный бой", "Стрит Комбат")
-            .replace("Уличный бой", "Стрит Комбат")
-            .replace("уличного боя", "Стрит Комбат")
-            .replace("уличном бое", "Стрит Комбат");
+    if orig.to_ascii_lowercase().contains("street kombat") {
+        if orig.trim().eq_ignore_ascii_case("street kombat") {
+            s = "Стрит Комбат".to_string();
+        } else {
+            s = s
+                .replace("уличный бой", "Стрит Комбат")
+                .replace("Уличный бой", "Стрит Комбат")
+                .replace("уличного боя", "Стрит Комбат")
+                .replace("уличном бое", "Стрит Комбат")
+                .replace("уличные бои", "Стрит Комбат")
+                .replace("Уличные бои", "Стрит Комбат");
+        }
     }
 
     let first_visible_en = {
