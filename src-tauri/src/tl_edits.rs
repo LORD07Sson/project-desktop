@@ -103,16 +103,24 @@ pub(crate) fn normalize_game_key(path: &Path) -> String {
         if let Some(pos) = s.rfind(|c: char| c == '-' || c == '_' || c == ' ') {
             let tail = &s[pos + 1..];
             let tlow = tail.to_ascii_lowercase();
-            let looks_ver = (!tail.is_empty()
-                && tail
-                    .chars()
-                    .all(|c| c.is_ascii_digit() || c == '.' || c == 'v' || c == 'V' || c == 'a' || c == 'b' || c == 'r'))
-                && tail.chars().any(|c| c.is_ascii_digit());
+            let has_digit = tail.chars().any(|c| c.is_ascii_digit());
+            let ver_chars_only = !tail.is_empty()
+                && tail.chars().all(|c| {
+                    c.is_ascii_digit() || c == '.' || c == 'v' || c == 'V' || c == 'a' || c == 'b' || c == 'r'
+                });
+            let starts_with_v_digit = tlow.starts_with('v')
+                && tail.len() >= 2
+                && tail.as_bytes()[1].is_ascii_digit();
+            let looks_ver = ver_chars_only && has_digit && (tail.contains('.') || starts_with_v_digit);
             let looks_ch = tlow.starts_with("ch.")
-                || tlow.starts_with("ch") && tail[2..].chars().all(|c| c.is_ascii_digit() || c == '.') && tail.len() > 2
+                || (tlow.starts_with("ch")
+                    && tail.len() > 2
+                    && tail[2..].chars().all(|c| c.is_ascii_digit() || c == '.'))
                 || tlow.starts_with("ep.")
-                || tlow.starts_with("ep") && tail[2..].chars().all(|c| c.is_ascii_digit() || c == '.') && tail.len() > 2
-                || tlow.starts_with("ver") && tail[3..].chars().any(|c| c.is_ascii_digit());
+                || (tlow.starts_with("ep")
+                    && tail.len() > 2
+                    && tail[2..].chars().all(|c| c.is_ascii_digit() || c == '.'))
+                || (tlow.starts_with("ver") && tail[3..].chars().any(|c| c.is_ascii_digit()));
             if (looks_ver || looks_ch) && pos > 0 {
                 s.truncate(pos);
                 continue;
@@ -180,14 +188,40 @@ fn parse_edits_text(raw: &str) -> Result<(Vec<EditEntry>, usize), String> {
     Ok((out, bad))
 }
 
-pub(crate) fn load_game_edits(app: &AppHandle, game_path: &Path) -> Vec<EditEntry> {
+pub(crate) fn load_game_edits(app: &AppHandle, game_path: &Path) -> Result<Vec<EditEntry>, String> {
     let Some((_, file)) = edits_file_path(app, game_path) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let Ok(raw) = std::fs::read_to_string(&file) else {
-        return Vec::new();
-    };
-    parse_edits_text(&raw).map(|(v, _)| v).unwrap_or_default()
+    if !file.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = std::fs::read_to_string(&file)
+        .map_err(|e| format!("Не удалось прочитать файл правок {}: {e}", file.display()))?;
+    let (entries, bad) = parse_edits_text(&raw)
+        .map_err(|e| format!("Ошибка чтения файла правок {}: {e}", file.display()))?;
+    if bad > 0 {
+        return Err(format!(
+            "Файл правок {} повреждён: {} некорректных строк",
+            file.display(),
+            bad
+        ));
+    }
+    Ok(entries)
+}
+
+pub(crate) fn remove_at_entries_for_text(at_path: &Path, orig: &str) -> Result<(), String> {
+    if !at_path.is_file() {
+        return Ok(());
+    }
+    let raw = std::fs::read_to_string(at_path).map_err(|e| e.to_string())?;
+    let mut map: HashMap<String, AtEntry> =
+        serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let before = map.len();
+    map.retain(|_, v| v.t != orig);
+    if map.len() != before {
+        write_json_atomic(at_path, &map)?;
+    }
+    Ok(())
 }
 
 fn extract_tag_multiset(s: &str) -> HashMap<String, usize> {
@@ -254,7 +288,7 @@ impl EditIndex {
             let w = e.w.trim().to_ascii_lowercase();
             let s = e.s.trim().to_ascii_lowercase();
             let prev = e.prev.clone();
-            if !w.is_empty() && !s.is_empty() && !prev.is_empty() {
+            if !s.is_empty() && !prev.is_empty() {
                 let k = (e.t.clone(), w, s, prev);
                 if let Some(old) = l4.get(&k) {
                     if old.ru != e.ru {
@@ -267,7 +301,7 @@ impl EditIndex {
                 } else {
                     l4.insert(k, e.clone());
                 }
-            } else if !w.is_empty() && !s.is_empty() {
+            } else if !s.is_empty() {
                 let k = (e.t.clone(), w, s);
                 if let Some(old) = l3.get(&k) {
                     if old.ru != e.ru {
@@ -329,9 +363,15 @@ impl EditIndex {
         if !vl.is_empty() && vl != wl {
             who_keys.push(&vl);
         }
+        if who_keys.is_empty() {
+            who_keys.push("");
+        }
         if !sl.is_empty() && !prev.is_empty() {
             for &wk in &who_keys {
-                if let Some(e) = self.l4.get(&(t.to_string(), wk.to_string(), sl.clone(), prev.to_string())) {
+                if let Some(e) =
+                    self.l4
+                        .get(&(t.to_string(), wk.to_string(), sl.clone(), prev.to_string()))
+                {
                     return Some(e.ru.as_str());
                 }
             }
@@ -344,8 +384,10 @@ impl EditIndex {
             }
         }
         for &wk in &who_keys {
-            if let Some(e) = self.l2.get(&(t.to_string(), wk.to_string())) {
-                return Some(e.ru.as_str());
+            if !wk.is_empty() {
+                if let Some(e) = self.l2.get(&(t.to_string(), wk.to_string())) {
+                    return Some(e.ru.as_str());
+                }
             }
         }
         if let Some(e) = self.l1_any.get(t) {
@@ -375,7 +417,10 @@ fn prev_en_for_script(script: &[ScriptEntry]) -> Vec<String> {
             if cur == 0 {
                 break;
             }
-            let p = parent_of.get(&(e.f.as_str(), e.s.as_str(), cur)).copied().unwrap_or(0);
+            let p = parent_of
+                .get(&(e.f.as_str(), e.s.as_str(), cur))
+                .copied()
+                .unwrap_or(0);
             if anc.contains(&p) {
                 break;
             }
@@ -429,6 +474,24 @@ fn infer_address_register_one(
     }
 }
 
+#[derive(Clone, Hash, PartialEq, Eq)]
+struct PolishCacheKey {
+    t: String,
+    w: String,
+    listener: char,
+    mood: u8,
+    addr: u8,
+    is_menu: bool,
+}
+
+fn addr_to_u8(a: AddressRegister) -> u8 {
+    match a {
+        AddressRegister::Ty => 0,
+        AddressRegister::Vy => 1,
+        AddressRegister::VyPlural => 2,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_ru_and_at_maps(
     script: &[ScriptEntry],
@@ -459,60 +522,130 @@ pub(crate) fn build_ru_and_at_maps(
 
     let prevs = prev_en_for_script(script);
     let mut per_show: Vec<Option<String>> = vec![None; script.len()];
-    let mut freq: HashMap<&str, Vec<(String, usize)>> = HashMap::new();
+    let mut pending_indices: Vec<(usize, usize)> = Vec::new();
+    let mut key_to_job: HashMap<PolishCacheKey, usize> = HashMap::new();
+    struct PolishJob<'a> {
+        t: &'a str,
+        raw_hit: &'a str,
+        kind: &'static str,
+        mood: LineMood,
+        gender: char,
+        listener: char,
+        speaker: &'a str,
+        addr_reg: AddressRegister,
+    }
+    let mut jobs: Vec<PolishJob<'_>> = Vec::new();
 
     for (i, entry) in script.iter().enumerate() {
         if entry.x != 0 {
             continue;
         }
         let t = entry.t.as_str();
-        let resolved = if let Some(ov) = overrides.get(t) {
-            Some(ov.clone())
+        if let Some(ov) = overrides.get(t) {
+            per_show[i] = Some(ov.clone());
         } else if let Some(ed) = edit_index.lookup(t, &entry.w, &entry.v, &entry.s, &prevs[i]) {
-            Some(ed.to_string())
+            per_show[i] = Some(ed.to_string());
         } else if let Some(gl) = glossary_exact_match(t, glossary) {
-            Some(gl.to_string())
-        } else {
-            let base = tm_lookup(tm_map, t)
-                .map(|s| s.as_str())
-                .or_else(|| ru_map.get(t).map(|s| s.as_str()));
-            base.map(|raw_hit| {
-                let gender = resolve_speaker_gender(&entry.w, game_genders);
-                let lst_name = s_listeners.get(i).map(|s| s.as_str()).unwrap_or("");
-                let listener = if lst_name.is_empty() {
-                    'U'
-                } else {
-                    resolve_speaker_gender(lst_name, game_genders)
-                };
-                let mood = s_moods.get(i).copied().unwrap_or(LineMood::Neutral);
-                let addr_reg = infer_address_register_one(t, &entry.w, lst_name, address_overrides);
-                let spk_prof = speaker_profiles.get(&entry.w.trim().to_ascii_lowercase());
-                let kind = if entry.k == "menu" { "menu" } else { "say" };
-                polish_line_full(
+            per_show[i] = Some(gl.to_string());
+        } else if let Some(raw_hit) = tm_lookup(tm_map, t)
+            .map(|s| s.as_str())
+            .or_else(|| ru_map.get(t).map(|s| s.as_str()))
+        {
+            let gender = resolve_speaker_gender(&entry.w, game_genders);
+            let lst_name = s_listeners.get(i).map(|s| s.as_str()).unwrap_or("");
+            let listener = if lst_name.is_empty() {
+                'U'
+            } else {
+                resolve_speaker_gender(lst_name, game_genders)
+            };
+            let mood = s_moods.get(i).copied().unwrap_or(LineMood::Neutral);
+            let addr_reg = infer_address_register_one(t, &entry.w, lst_name, address_overrides);
+            let is_menu = entry.k == "menu";
+            let key = PolishCacheKey {
+                t: t.to_string(),
+                w: entry.w.clone(),
+                listener,
+                mood: mood as u8,
+                addr: addr_to_u8(addr_reg),
+                is_menu,
+            };
+            let job_idx = if let Some(&existing) = key_to_job.get(&key) {
+                existing
+            } else {
+                let idx = jobs.len();
+                key_to_job.insert(key, idx);
+                jobs.push(PolishJob {
                     t,
                     raw_hit,
-                    kind,
+                    kind: if is_menu { "menu" } else { "say" },
                     mood,
                     gender,
                     listener,
-                    &entry.w,
+                    speaker: entry.w.as_str(),
                     addr_reg,
-                    spk_prof,
-                    game_genders,
-                    game_terms,
-                    colloquial,
-                )
-            })
-        };
+                });
+                idx
+            };
+            pending_indices.push((i, job_idx));
+        }
+    }
 
-        if let Some(ru) = resolved {
-            let list = freq.entry(t).or_default();
-            if let Some(pair) = list.iter_mut().find(|(r, _)| r == &ru) {
+    if !jobs.is_empty() {
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(1, 12)
+            .min(jobs.len());
+        let chunk_size = (jobs.len() + threads - 1) / threads;
+        let mut results: Vec<String> = vec![String::new(); jobs.len()];
+        std::thread::scope(|s| {
+            let mut rest_res = results.as_mut_slice();
+            let mut offset = 0usize;
+            while offset < jobs.len() {
+                let end = (offset + chunk_size).min(jobs.len());
+                let slice_jobs = &jobs[offset..end];
+                let (slice_res, tail) = rest_res.split_at_mut(end - offset);
+                rest_res = tail;
+                offset = end;
+                s.spawn(move || {
+                    for (job, slot) in slice_jobs.iter().zip(slice_res.iter_mut()) {
+                        let spk_prof =
+                            speaker_profiles.get(&job.speaker.trim().to_ascii_lowercase());
+                        *slot = polish_line_full(
+                            job.t,
+                            job.raw_hit,
+                            job.kind,
+                            job.mood,
+                            job.gender,
+                            job.listener,
+                            job.speaker,
+                            job.addr_reg,
+                            spk_prof,
+                            game_genders,
+                            game_terms,
+                            colloquial,
+                        );
+                    }
+                });
+            }
+        });
+        for (show_idx, job_idx) in pending_indices {
+            per_show[show_idx] = Some(results[job_idx].clone());
+        }
+    }
+
+    let mut freq: HashMap<&str, Vec<(String, usize)>> = HashMap::new();
+    for (i, entry) in script.iter().enumerate() {
+        if entry.x != 0 {
+            continue;
+        }
+        if let Some(ref ru) = per_show[i] {
+            let list = freq.entry(entry.t.as_str()).or_default();
+            if let Some(pair) = list.iter_mut().find(|(r, _)| r == ru) {
                 pair.1 += 1;
             } else {
                 list.push((ru.clone(), 1));
             }
-            per_show[i] = Some(ru);
         }
     }
 
@@ -570,17 +703,19 @@ pub fn lt_renpy_tl_import_edits(
 ) -> Result<ImportEditsReport, String> {
     let game_path = PathBuf::from(&path);
     let src_path = PathBuf::from(&file);
-    let raw = std::fs::read_to_string(&src_path).map_err(|e| format!("Не удалось прочитать {file}: {e}"))?;
+    let raw = std::fs::read_to_string(&src_path)
+        .map_err(|e| format!("Не удалось прочитать {file}: {e}"))?;
     let (incoming, parse_bad) = parse_edits_text(&raw)?;
 
     let Some((game_key, dst_path)) = edits_file_path(&app, &game_path) else {
         return Err("Не удалось определить папку данных приложения".into());
     };
+
+    let existing = load_game_edits(&app, &game_path)?;
+
     if let Some(parent) = dst_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-
-    let existing = load_game_edits(&app, &game_path);
     if dst_path.is_file() {
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -617,6 +752,11 @@ pub fn lt_renpy_tl_import_edits(
         if e.ru.trim().is_empty() {
             rejected += 1;
             *reasons.entry("empty_ru".into()).or_insert(0) += 1;
+            continue;
+        }
+        if e.w.trim().is_empty() && e.s.trim().is_empty() && e.any == 0 {
+            rejected += 1;
+            *reasons.entry("no_scope".into()).or_insert(0) += 1;
             continue;
         }
         let src_tags = extract_tag_multiset(&e.t);
@@ -661,7 +801,7 @@ pub fn lt_renpy_tl_edits_stats(app: AppHandle, path: String) -> Result<EditsStat
         return Err("Не удалось определить папку данных приложения".into());
     };
     let exists = dst_path.is_file();
-    let entries = load_game_edits(&app, &game_path);
+    let entries = load_game_edits(&app, &game_path)?;
     let idx = EditIndex::build(&entries);
     let mut by_why: HashMap<String, usize> = HashMap::new();
     let mut by_speaker: HashMap<String, usize> = HashMap::new();

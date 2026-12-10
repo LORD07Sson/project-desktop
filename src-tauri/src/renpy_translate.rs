@@ -11541,6 +11541,10 @@ pub fn lt_renpy_tl_edit(
                 let mut map = read_json_map(&rp);
                 map.insert(orig.clone(), trimmed_new.clone());
                 write_json_atomic(&rp, &map)?;
+                let _ = crate::tl_edits::remove_at_entries_for_text(
+                    &g.join(crate::tl_edits::RENPY_TL_AT),
+                    &orig,
+                );
             }
         }
         crate::game_translate_engines::GameEngine::Unity { root, .. } => {
@@ -12089,7 +12093,16 @@ pub async fn lt_renpy_tl_start(
             }
             let game_genders = Arc::new(gg_map);
             let game_voices = load_game_voices(&game_bg);
-            let game_edits = crate::tl_edits::load_game_edits(&app_bg, &game_bg);
+            let game_edits = match crate::tl_edits::load_game_edits(&app_bg, &game_bg) {
+                Ok(v) => v,
+                Err(e) => {
+                    *tracker_bg.phase.lock().unwrap() = "error".into();
+                    *tracker_bg.error.lock().unwrap() = Some(e);
+                    tracker_bg.running.store(false, Ordering::Relaxed);
+                    emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+                    return;
+                }
+            };
             let edit_index = crate::tl_edits::EditIndex::build(&game_edits);
             let (s_moods, s_listeners, dynamic_moods, scene_nsfw_flags, listener_names) = if !script.is_empty() {
                 let sm = crate::tl_script::infer_dynamic_moods_from_script(&script);
@@ -12218,24 +12231,33 @@ pub async fn lt_renpy_tl_start(
             emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
 
             if todo.is_empty() {
+                *tracker_bg.phase.lock().unwrap() = "finalizing".into();
+                emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
                 let at_path = game_bg.join(crate::tl_edits::RENPY_TL_AT);
                 let tm_snap = shared_tm.lock().unwrap().clone();
-                let at_map = crate::tl_edits::build_ru_and_at_maps(
-                    &script,
-                    &s_moods,
-                    &s_listeners,
-                    &overrides,
-                    &edit_index,
-                    &glossary,
-                    &tm_snap,
-                    &mut ru_map,
-                    &game_genders,
-                    &game_terms,
-                    &game_voices.address,
-                    &speaker_profiles,
-                    cfg.colloquial,
-                );
+                let ov_c = overrides.clone();
+                let gl_c = glossary.clone();
+                let gg_c = game_genders.clone();
+                let gt_c = game_terms.clone();
+                let sp_c = speaker_profiles.clone();
+                let addr_c = game_voices.address.clone();
+                let col_c = cfg.colloquial;
                 let _ = tauri::async_runtime::spawn_blocking(move || {
+                    let at_map = crate::tl_edits::build_ru_and_at_maps(
+                        &script,
+                        &s_moods,
+                        &s_listeners,
+                        &ov_c,
+                        &edit_index,
+                        &gl_c,
+                        &tm_snap,
+                        &mut ru_map,
+                        &gg_c,
+                        &gt_c,
+                        &addr_c,
+                        &sp_c,
+                        col_c,
+                    );
                     let _ = write_json_atomic(&ru_path, &ru_map);
                     let _ = write_json_atomic(&at_path, &at_map);
                 })
@@ -12348,25 +12370,34 @@ pub async fn lt_renpy_tl_start(
                 let _ = h.await;
             }
 
+            *tracker_bg.phase.lock().unwrap() = "finalizing".into();
+            emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
             let mut final_ru = shared_ru.lock().unwrap().clone();
             let at_path = game_bg.join(crate::tl_edits::RENPY_TL_AT);
             let tm_snap = shared_tm.lock().unwrap().clone();
-            let at_map = crate::tl_edits::build_ru_and_at_maps(
-                &script,
-                &s_moods,
-                &s_listeners,
-                &overrides,
-                &edit_index,
-                &glossary,
-                &tm_snap,
-                &mut final_ru,
-                &game_genders,
-                &game_terms,
-                &game_voices.address,
-                &speaker_profiles,
-                cfg.colloquial,
-            );
+            let ov_c = overrides.clone();
+            let gl_c = glossary.clone();
+            let gg_c = game_genders.clone();
+            let gt_c = game_terms.clone();
+            let sp_c = speaker_profiles.clone();
+            let addr_c = game_voices.address.clone();
+            let col_c = cfg.colloquial;
             let _ = tauri::async_runtime::spawn_blocking(move || {
+                let at_map = crate::tl_edits::build_ru_and_at_maps(
+                    &script,
+                    &s_moods,
+                    &s_listeners,
+                    &ov_c,
+                    &edit_index,
+                    &gl_c,
+                    &tm_snap,
+                    &mut final_ru,
+                    &gg_c,
+                    &gt_c,
+                    &addr_c,
+                    &sp_c,
+                    col_c,
+                );
                 let _ = write_json_atomic(&ru_path, &final_ru);
                 let _ = write_json_atomic(&at_path, &at_map);
             })
