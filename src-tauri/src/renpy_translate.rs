@@ -4427,8 +4427,17 @@ fn rewrite_verbed_noun_jokes(text: &str) -> String {
     out
 }
 
+fn norm_en_punct(low: &str) -> std::borrow::Cow<'_, str> {
+    if low.contains('…') || low.contains('’') || low.contains('‘') {
+        std::borrow::Cow::Owned(low.replace('…', "...").replace(['’', '‘'], "'"))
+    } else {
+        std::borrow::Cow::Borrowed(low)
+    }
+}
+
 fn has_hard_nsfw_en(low: &str) -> bool {
-    let cleaned = low
+    let norm = norm_en_punct(low);
+    let cleaned = norm
         .replace("such a dick", "")
         .replace("be a dick", "")
         .replace("being a dick", "")
@@ -4458,7 +4467,7 @@ fn has_hard_nsfw_en(low: &str) -> bool {
         "don't stop fucking", "dont stop fucking", "fucking us", "fucking her", "fucking him",
         "moan escaped", "moan tore", "into my crack", "pre-cum", "spit or swallow",
         "squeeze my ass", "grab my ass", "slap my ass", "fill my ass", "in my ass",
-        "into my ass", "intimate touch",
+        "into my ass", "intimate touch", "slick folds", "wet folds",
     ];
     HARD_PHRASES.iter().any(|p| cleaned.contains(p))
 }
@@ -4506,17 +4515,14 @@ fn is_strong_sfw_reset_en(low: &str) -> bool {
 }
 
 fn count_soft_nsfw_en(low: &str) -> usize {
-    let norm = if low.contains('…') {
-        std::borrow::Cow::Owned(low.replace('…', "..."))
-    } else {
-        std::borrow::Cow::Borrowed(low)
-    };
+    let norm = norm_en_punct(low);
     let s = norm.as_ref();
     let mut cnt = 0usize;
     const SOFT_WORDS: &[&str] = &[
-        "wet", "moan", "moans", "moaning", "pant", "panting", "harder", "faster", "deeper", "tight",
-        "throbbing", "aching", "suck", "sucking", "lick", "licking", "stroke", "stroking",
-        "swallow", "kneel", "quivering", "breathless", "needy",
+        "wet", "moan", "moans", "moaned", "moaning", "pant", "panted", "panting", "harder",
+        "faster", "deeper", "tight", "throbbing", "aching", "suck", "sucked", "sucking", "lick",
+        "licked", "licking", "stroke", "stroked", "stroking", "swallow", "swallowed", "kneel",
+        "quivering", "breathless", "needy", "squeeze",
     ];
     for &w in SOFT_WORDS {
         if contains_en_word(s, w) {
@@ -4526,12 +4532,12 @@ fn count_soft_nsfw_en(low: &str) -> usize {
     const SOFT_PHRASES: &[&str] = &[
         "on your knees", "spread your legs", "fill me up", "fill me", "put it in", "take it all",
         "so big", "won't fit", "don't stop", "i'm close", "almost there", "feels so good",
-        "feel so good", "right there", "touch me", "inside me", "between my legs",
+        "feel so good", "right there", "touch me", "touched here", "inside me", "between my legs",
         "rubbing it", "rubbing against", "grinding on", "grinding against", "soft moan",
         "hah...", "hah..", "ahh...", "ahh!", "aah...", "aah!", "ah...", "ohh...",
         "mm...", "mmm...", "mmph", "ngh", "hngh", "so huge", "mhm...",
         "my breasts", "her breasts", "your breasts", "her tongue", "his tongue", "my tongue",
-        "sliding in", "slide it in", "grab it harder", "squeeze it",
+        "sliding in", "slide it in", "grab it harder", "you like that", "what's left",
     ];
     for &p in SOFT_PHRASES {
         if s.contains(p) {
@@ -4542,6 +4548,8 @@ fn count_soft_nsfw_en(low: &str) -> usize {
 }
 
 fn has_ambiguous_come_en(low: &str) -> bool {
+    let norm = norm_en_punct(low);
+    let s = norm.as_ref();
     const COME_PHRASES: &[&str] = &[
         "i'm gonna come", "im gonna come", "i'm going to come", "i am going to come",
         "i'm about to come", "i'm coming", "im coming", "make me come", "makes me come",
@@ -4550,7 +4558,7 @@ fn has_ambiguous_come_en(low: &str) -> bool {
         "dont come inside", "don't come yet", "dont come yet", "did you just come",
         "did you come", "i came", "i'm close", "im close",
     ];
-    COME_PHRASES.iter().any(|p| low.contains(p))
+    COME_PHRASES.iter().any(|p| s.contains(p))
 }
 
 fn classify_single_line_nsfw(low: &str, tokens: &[String]) -> bool {
