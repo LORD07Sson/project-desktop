@@ -780,8 +780,20 @@ fn apply_second_person_gender(text: &str, female: bool) -> String {
         let tail = |s: &str| s.trim_end_matches([' ', '.', ',', '!']).to_string();
         Some((format!("{head}{}", tail(m_rest)), format!("{head}{}", tail(f_rest))))
     });
+    const GAP: &[&str] = &[
+        "себя", "бы", "же", "ведь", "уже", "ещё", "тоже", "даже", "просто", "так", "всё", "никогда",
+    ];
     let mut owned: Vec<(String, String)> = Vec::new();
-    for p in pairs {
+    for (m, f) in pairs {
+        let (head, m_rest) = m.split_at(m.find(' ').map(|i| i + 1).unwrap_or(0));
+        let f_rest = &f[head.len()..];
+        for gap in GAP {
+            let p = (format!("{head}{gap} {m_rest}"), format!("{head}{gap} {f_rest}"));
+            if !owned.contains(&p) {
+                owned.push(p);
+            }
+        }
+        let p = (m, f);
         if !owned.contains(&p) {
             owned.push(p);
         }
@@ -801,15 +813,25 @@ fn next_cyr_word_is_noun(rest: &str) -> bool {
         return false;
     }
     let lw = w.to_lowercase();
-    const ADJ_END: &[&str] = &["ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие", "ым", "им", "ом", "ем", "ую", "юю"];
+    const ADJ_END: &[&str] = &["ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие", "ым", "им", "ую", "юю"];
     const NOT_NOUN: &[&str] = &["и", "а", "но", "же", "ли", "бы", "как", "что", "чтобы", "если", "когда", "то", "так", "уже", "ещё", "тоже", "даже", "вообще", "сейчас", "сегодня", "тогда", "раньше", "потом"];
     !ADJ_END.iter().any(|e| lw.ends_with(e)) && !NOT_NOUN.contains(&lw.as_str())
 }
 
 fn feminize_byla_instrumental(text: &str) -> String {
     const ADVERBS: &[&str] = &["довольно", "очень", "слишком", "совсем", "так", "реально", "ужасно", "просто", "всегда", "немного", "вполне", "настолько"];
+    const MIDDLE: &[&str] = &[
+        "", "не ", "никогда не ", "уже ", "всегда ", "же ", "ведь ", "тоже ", "даже ", "просто ", "так ",
+        "бы ", "уже не ", "ещё не ", "же не ",
+    ];
+    let mut heads: Vec<String> = Vec::new();
+    for ty in ["Ты ", "ты "] {
+        for mid in MIDDLE {
+            heads.push(format!("{ty}{mid}была "));
+        }
+    }
     let mut out = text.to_string();
-    for head in ["Ты была ", "ты была "] {
+    for head in heads.iter().map(|h| h.as_str()) {
         let mut res = String::with_capacity(out.len() + 8);
         let mut rest = out.as_str();
         while let Some(idx) = rest.find(head) {
@@ -844,10 +866,20 @@ fn feminize_byla_instrumental(text: &str) -> String {
             }
             let w: String = after.chars().take_while(|c| is_cyrillic_char(*c)).collect();
             let tail = &after[w.len()..];
-            if w.chars().count() >= 5 && w.ends_with("ым") && !next_cyr_word_is_noun(tail) {
+            let fem_end = if w.chars().count() < 5 || next_cyr_word_is_noun(tail) {
+                None
+            } else if w.ends_with("ым") {
+                Some("ой")
+            } else if w.ends_with("им") {
+                let stem_last = w[..w.len() - "им".len()].chars().last().unwrap_or(' ');
+                Some(if matches!(stem_last, 'г' | 'к' | 'х') { "ой" } else { "ей" })
+            } else {
+                None
+            };
+            if let Some(end) = fem_end {
                 res.push_str(&pre_fem);
                 res.push_str(&w[..w.len() - "ым".len()]);
-                res.push_str("ой");
+                res.push_str(end);
                 after = tail;
             } else {
                 res.push_str(&pre_orig);
@@ -1012,6 +1044,8 @@ const FIRST_PERSON_PAIRS: &[(&str, &str)] = &[
     ("Я не мог", "Я не могла"), ("я не мог", "я не могла"),
     ("Я смог", "Я смогла"), ("я смог", "я смогла"),
     ("Я мог", "Я могла"), ("я мог", "я могла"),
+    ("Я вёл", "Я вела"), ("я вёл", "я вела"),
+    ("Я вел", "Я вела"), ("я вел", "я вела"),
     ("Я просто хотел", "Я просто хотела"), ("я просто хотел", "я просто хотела"),
     ("Я просто пошутил", "Я просто пошутила"), ("я просто пошутил", "я просто пошутила"),
     ("Я уже был", "Я уже была"), ("я уже был", "я уже была"),
@@ -1195,6 +1229,8 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
         ("вы знаете,", "ты знаешь,"),
         ("Вы думаете ", "Ты думаешь "),
         ("вы думаете ", "ты думаешь "),
+        ("Вы думаете,", "Ты думаешь,"),
+        ("вы думаете,", "ты думаешь,"),
         ("Вы помните ", "Ты помнишь "),
         ("вы помните ", "ты помнишь "),
         ("Вы понимаете", "Ты понимаешь"),
@@ -1235,6 +1271,8 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
         ("я вам ", "я тебе "),
         ("Посмотрите ", "Посмотри "),
         ("посмотрите ", "посмотри "),
+        ("Посмотрите,", "Посмотри,"),
+        ("посмотрите,", "посмотри,"),
         ("Скажите мне", "Скажи мне"),
         ("скажите мне", "скажи мне"),
         ("Помогите мне", "Помоги мне"),
@@ -1273,6 +1311,9 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
                 w.to_lowercase().as_str(),
                 "ты" | "тебя" | "тебе" | "тобой" | "тобою" | "твой" | "твоя" | "твоё" | "твое"
                     | "твои" | "твоего" | "твоей" | "твоему" | "твою" | "твоим" | "твоих" | "твоими"
+                    | "перестань" | "послушай" | "посмотри" | "смотри" | "скажи" | "подожди" | "возьми"
+                    | "сделай" | "отойди" | "отпусти" | "прекрати" | "поверь" | "прости" | "извини"
+                    | "успокойся" | "расслабься" | "заткнись" | "убирайся" | "шевелись" | "забудь" | "попробуй"
             )
         });
     if has_ty {
@@ -1299,8 +1340,68 @@ fn fix_dialogue_ty(orig: &str, text: &str) -> String {
                 }
             }
         }
+        s = singularize_mixed_imperatives_ru(&s);
     }
     s
+}
+
+fn singularize_mixed_imperatives_ru(text: &str) -> String {
+    const NOUN_STOP: &[&str] = &["сайте", "байте", "лайте", "файте", "кайте", "тайте"];
+    const TE_VERBS: &[&str] = &[
+        "отправьте", "забудьте", "будьте", "верьте", "ставьте", "оставьте",
+        "приготовьте", "поправьте", "добавьте", "представьте", "проверьте",
+        "поверьте", "поставьте", "доставьте", "уберите", "пощадите", "посмотрите",
+        "скажите", "помогите", "подождите", "возьмите", "идите", "пойдите",
+        "приходите", "уходите", "заходите", "выходите", "позвоните", "напишите",
+        "покажите", "расскажите", "держите", "живите", "говорите",
+    ];
+    const TES_SOFT: &[&str] = &["готовьтесь", "избавьтесь", "расслабьтесь", "подвиньтесь"];
+    const TES_I: &[&str] = &[
+        "остановитесь", "садитесь", "ложитесь", "повернитесь", "улыбнитесь",
+        "присоединитесь", "оглянитесь", "отвернитесь",
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.char_indices().peekable();
+    while let Some((start, c)) = chars.next() {
+        if is_cyrillic_char(c) {
+            let mut end = start + c.len_utf8();
+            while let Some(&(idx, nc)) = chars.peek() {
+                if is_cyrillic_char(nc) {
+                    end = idx + nc.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            let w = &text[start..end];
+            let lw = w.to_lowercase();
+            let clen = lw.chars().count();
+            if !NOUN_STOP.contains(&lw.as_str())
+                && clen >= 6
+                && (lw.ends_with("айте") || lw.ends_with("яйте") || lw.ends_with("уйте") || lw.ends_with("ейте"))
+            {
+                out.push_str(&w[..w.len() - "те".len()]);
+            } else if clen >= 8
+                && (lw.ends_with("айтесь") || lw.ends_with("яйтесь") || lw.ends_with("уйтесь") || lw.ends_with("ейтесь"))
+            {
+                out.push_str(&w[..w.len() - "тесь".len()]);
+                out.push_str("ся");
+            } else if TE_VERBS.contains(&lw.as_str()) {
+                out.push_str(&w[..w.len() - "те".len()]);
+            } else if TES_SOFT.contains(&lw.as_str()) {
+                out.push_str(&w[..w.len() - "тесь".len()]);
+                out.push_str("ся");
+            } else if TES_I.contains(&lw.as_str()) {
+                out.push_str(&w[..w.len() - "тесь".len()]);
+                out.push_str("сь");
+            } else {
+                out.push_str(w);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn fix_menu_choice(orig: &str, text: &str) -> String {
@@ -1685,20 +1786,36 @@ fn contains_en_word(haystack_lower: &str, word: &str) -> bool {
     false
 }
 
+fn drop_dot_comma_unless_abbrev(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(idx) = rest.find(".,") {
+        let before = &rest[..idx];
+        let token: String = before.chars().rev().take_while(|c| c.is_alphanumeric() || *c == '.').collect();
+        let last_seg = token.split('.').next().unwrap_or("");
+        let abbrev = !last_seg.is_empty() && (last_seg.chars().count() <= 2 || token.contains('.'));
+        out.push_str(before);
+        out.push_str(if abbrev { ".," } else { "." });
+        rest = &rest[idx + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn fix_ru_punctuation(text: &str) -> String {
     let mut s = text.to_string();
     for (bad, good) in [
         (",.", "."),
-        (".,", "."),
         (",!", "!"),
         (",?", "?"),
         (",,", ","),
-        (" ...", "..."),
     ] {
         if s.contains(bad) {
             s = s.replace(bad, good);
         }
     }
+    s = drop_dot_comma_unless_abbrev(&s);
+    s = drop_space_before_closing_punct(&s);
 
     let chars: Vec<char> = s.chars().collect();
     let mut spaced = String::with_capacity(s.len() + 8);
@@ -1780,12 +1897,14 @@ fn fix_ru_punctuation(text: &str) -> String {
                 "чтобы" => !matches!(
                     prev_word.as_str(),
                     "для" | "того" | "так" | "то" | "да" | "и" | "а" | "но" | "или" | "лишь" | "не" | "ради"
+                        | "просто" | "только" | "именно" | "даже" | "хотя"
                 ),
                 "потому" => {
                     rest.to_lowercase().starts_with("потому что")
                         && !matches!(
                             prev_word.as_str(),
-                            "и" | "а" | "но" | "не" | "просто" | "лишь" | "только" | "именно"
+                            "и" | "а" | "но" | "не" | "просто" | "лишь" | "только" | "именно" | "это"
+                                | "основном" | "отчасти" | "частично" | "всё" | "все" | "раз" | "даже"
                         )
                 }
                 "который" | "которая" | "которое" | "которые" | "которого" | "которой"
@@ -1822,6 +1941,95 @@ fn fix_ru_punctuation(text: &str) -> String {
     out
 }
 
+fn sentence_start_at(s: &str, idx: usize) -> bool {
+    let before = s[..idx].trim_end_matches(' ');
+    before.is_empty() || (before.len() < idx && before.ends_with(['.', '!', '?', '…']))
+}
+
+fn has_sentence(text: &str, sentence: &str) -> bool {
+    let mut start = 0;
+    while let Some(p) = text[start..].find(sentence) {
+        let idx = start + p;
+        let end = idx + sentence.len();
+        let next_ok = end == text.len() || text[end..].starts_with(' ');
+        if sentence_start_at(text, idx) && next_ok {
+            return true;
+        }
+        start = idx + 1;
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+    }
+    false
+}
+
+fn replace_sentence(text: &str, bad: &str, good: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest_start = 0;
+    let mut start = 0;
+    while let Some(p) = text[start..].find(bad) {
+        let idx = start + p;
+        let end = idx + bad.len();
+        let next_ok = end == text.len() || text[end..].starts_with(' ');
+        if sentence_start_at(text, idx) && next_ok {
+            out.push_str(&text[rest_start..idx]);
+            out.push_str(good);
+            rest_start = end;
+            start = end;
+        } else {
+            start = idx + bad.chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+        }
+    }
+    out.push_str(&text[rest_start..]);
+    out
+}
+
+fn replace_before_punct(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(idx) = rest.find(from) {
+        let after = &rest[idx + from.len()..];
+        out.push_str(&rest[..idx]);
+        if after.starts_with([',', '.', '…', '-', '—', '!', '?']) || after.is_empty() {
+            out.push_str(to);
+        } else {
+            out.push_str(from);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn drop_space_before_closing_punct(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == ' ' {
+            if let Some(&p) = chars.get(i + 1) {
+                if matches!(p, ',' | '.' | '!' | '?' | ':' | ';' | '…') {
+                    let mut j = i + 1;
+                    while j < chars.len() && matches!(chars[j], '.' | '…') {
+                        j += 1;
+                    }
+                    let after_punct = j > i + 1 && out.chars().last().map(|b| !b.is_alphanumeric() && !matches!(b, '"' | '»' | ')' | '*')).unwrap_or(true);
+                    let opens_fragment = after_punct || (j > i + 1 && chars.get(j).map(|n| n.is_alphabetic()).unwrap_or(false));
+                    let emoticon = p == ':' && chars.get(i + 2).map(|n| matches!(n, 'D' | 'P' | 'S' | 'O' | '(' | ')' | '3' | '*' | '|')).unwrap_or(false);
+                    if !opens_fragment && !emoticon {
+                        i += 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
     let mut s = tr.trim().to_string();
     if s.is_empty() {
@@ -1830,13 +2038,8 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
     while s.contains("  ") {
         s = s.replace("  ", " ");
     }
+    s = drop_space_before_closing_punct(&s);
     for (bad, good) in [
-        (" ,", ","),
-        (" .", "."),
-        (" !", "!"),
-        (" ?", "?"),
-        (" :", ":"),
-        (" ;", ";"),
         (" . . .", "..."),
         (" -- ", " — "),
         (" - ", " — "),
@@ -2045,7 +2248,6 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("святое дерьмо", "охуеть"),
             ("Хороший. Пойдём.", "Отлично. Пойдём."),
             ("Хороший. Давай", "Отлично. Давай"),
-            ("Сделайте мне одолжение", "Сделай мне одолжение"),
             ("Что бы ни.", "Плевать."),
             ("что бы ни.", "плевать."),
         ];
@@ -2075,6 +2277,44 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         }
         if orig_low_calq.contains("my pleasure") {
             s = s.replace("Моё удовольствие", "Всегда пожалуйста").replace("моё удовольствие", "всегда пожалуйста");
+        }
+        if s.contains("Сделайте мне одолжение") {
+            let rest = s.replacen("Сделайте мне одолжение", "", 1);
+            let plural_elsewhere = rest
+                .split(|c: char| !is_cyrillic_char(c))
+                .any(|w| matches!(w.to_lowercase().as_str(), "вы" | "вас" | "вам" | "вами" | "ваш" | "ваша" | "ваше" | "ваши") || (w.chars().count() > 4 && w.ends_with("ите")));
+            if !plural_elsewhere {
+                s = s.replacen("Сделайте мне одолжение", "Сделай мне одолжение", 1);
+            }
+        }
+        let en_start = orig.trim_start();
+        if en_start.get(..3).map(|h| h.eq_ignore_ascii_case("hey")).unwrap_or(false)
+            && en_start.get(3..).map(|t| t.starts_with(['!', '-', '—'])).unwrap_or(false)
+            && s.starts_with("Привет")
+        {
+            s = format!("Эй{}", &s["Привет".len()..]);
+        }
+        if ["i mean,", "i mean.", "i mean-", "i mean…", "i mean—"].iter().any(|p| orig_low_calq.contains(p)) {
+            s = s.replace("Я имею в виду, что ", "То есть ").replace("я имею в виду, что ", "то есть ");
+            s = replace_before_punct(&s, "Я имею в виду", "В смысле");
+            s = replace_before_punct(&s, "я имею в виду", "в смысле");
+        }
+        for &(en_ph, ru_cap, ru_low) in &[
+            ("good fuck", "Хороший трах", "хороший трах"),
+            ("great fuck", "Отличный трах", "отличный трах"),
+            ("nice fuck", "Классный трах", "классный трах"),
+            ("best fuck", "Лучший трах", "лучший трах"),
+            ("hard fuck", "Жёсткий трах", "жёсткий трах"),
+            ("rough fuck", "Грубый трах", "грубый трах"),
+            ("quick fuck", "Быстрый трах", "быстрый трах"),
+        ] {
+            if contains_en_word(&orig_low_calq, en_ph) {
+                s = s
+                    .replace("Чёрт возьми", ru_cap)
+                    .replace("Черт возьми", ru_cap)
+                    .replace("чёрт возьми", ru_low)
+                    .replace("черт возьми", ru_low);
+            }
         }
         let orig_trim = orig.trim();
         for &(en_exact, ru_bad, ru_good) in &[
@@ -2129,6 +2369,9 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
                 } else if s == bare_bad {
                     s = ru_good.trim_start().to_string();
                 }
+            }
+            if has_sentence(orig_trim, en_end) {
+                s = replace_sentence(&s, ru_bad.trim_start(), ru_good.trim_start());
             }
         }
 
@@ -2342,7 +2585,7 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
     s = fix_ru_punctuation(&s);
 
     let orig_trim_end = orig.trim_end();
-    if orig_trim_end.ends_with('?') && !orig_trim_end.ends_with("?\"") && s.ends_with('.') && !s.ends_with("...") {
+    if orig_trim_end.ends_with('?') && !orig_trim_end.ends_with("?\"") && s.ends_with('.') && !s.ends_with("..") {
         s.pop();
         s.push('?');
     }
@@ -2712,7 +2955,7 @@ fn detect_en_leading_stutter(orig: &str) -> usize {
             k += 1;
             continue;
         }
-        if seg.len() >= 2 && seg.starts_with(p1.as_str()) {
+        if seg.len() >= 2 && seg.len() > p1.len() && seg.starts_with(p1.as_str()) {
             return (count + 1).min(2);
         }
         break;
@@ -4921,7 +5164,7 @@ fn infer_listener_genders(items: &[ExtractedItem]) -> Vec<char> {
             genders.insert(w.to_string(), speaker_gender(w));
         }
     }
-    let names: Vec<&String> = genders.keys().filter(|n| n.chars().count() >= 3 && !n.contains(' ')).collect();
+    let names: Vec<&String> = genders.keys().filter(|n| n.chars().count() >= 3).collect();
     let labels: Vec<String> = items.iter().map(label).collect();
     let mut out = Vec::with_capacity(items.len());
     for (i, it) in items.iter().enumerate() {
