@@ -1230,8 +1230,8 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                             continue;
                         }
                         let sw = tokens[s_idx].0.to_lowercase();
-                        if saw_comma && ((sw == "что" && saw_degree) || sw == "чтобы") {
-                            sub_target = Some(s_idx + 1);
+                        if saw_comma && ((sw == "что" && saw_degree) || sw == "чтобы" || sw == "когда") {
+                            sub_target = Some((s_idx + 1, sw == "когда"));
                             break;
                         }
                         if saw_comma {
@@ -1246,7 +1246,7 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                         s_words += 1;
                         s_idx += 1;
                     }
-                    if let Some(next_j) = sub_target {
+                    if let Some((next_j, is_kogda)) = sub_target {
                         let mut q = next_j;
                         let mut qsteps = 0usize;
                         while q < n && qsteps < 5 {
@@ -1263,7 +1263,27 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                                 q += 1;
                                 continue;
                             }
-                            if !next_word_is_subject(q, &tokens) {
+                            let has_sub = next_word_is_subject(q, &tokens) || (is_kogda && {
+                                let mut p = q + 1;
+                                while p < n && !tokens[p].1 && tokens[p].0.chars().all(|c| c == ' ') {
+                                    p += 1;
+                                }
+                                if p < n && tokens[p].1 {
+                                    let nw = tokens[p].0.to_lowercase();
+                                    let is_inf_or_prep = nw.ends_with("ть")
+                                        || nw.ends_with("ться")
+                                        || nw.ends_with("ти")
+                                        || nw.ends_with("чь")
+                                        || matches!(
+                                            nw.as_str(),
+                                            "в" | "к" | "с" | "у" | "о" | "об" | "на" | "по" | "за" | "из" | "от" | "до" | "про" | "под" | "над" | "через" | "перед" | "его" | "её" | "ее" | "их" | "меня" | "тебя" | "себя" | "это"
+                                        );
+                                    !is_inf_or_prep && next_cyr_word_is_noun(&tokens[p].0)
+                                } else {
+                                    false
+                                }
+                            });
+                            if !has_sub {
                                 if let Some(qadj) = adjust_past_verb_gender_ru(&tokens[q].0, female) {
                                     tokens[q].0 = qadj;
                                 }
@@ -1340,6 +1360,19 @@ fn next_cyr_word_is_noun(rest: &str) -> bool {
         return false;
     }
     let lw = w.to_lowercase();
+    if lw.ends_with("ски")
+        || lw.ends_with("но")
+        || lw.ends_with("ьно")
+        || matches!(
+            lw.as_str(),
+            "очень" | "слишком" | "совсем" | "просто" | "реально" | "прямо"
+                | "довольно" | "весьма" | "крайне" | "жутко" | "ужасно" | "страшно"
+                | "безумно" | "дико" | "немного" | "чуть" | "почти" | "едва"
+                | "такой" | "такая"
+        )
+    {
+        return false;
+    }
     const ADJ_END: &[&str] = &["ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие", "ым", "им", "ую", "юю"];
     const NOT_NOUN: &[&str] = &["и", "а", "но", "же", "ли", "бы", "как", "что", "чтобы", "если", "когда", "то", "так", "уже", "ещё", "тоже", "даже", "вообще", "сейчас", "сегодня", "тогда", "раньше", "потом"];
     !ADJ_END.iter().any(|e| lw.ends_with(e)) && !NOT_NOUN.contains(&lw.as_str())
@@ -3414,6 +3447,105 @@ fn naturalize_tag_question_ru(orig: &str, text: &str) -> String {
     out
 }
 
+fn fix_dialogue_imperatives(orig: &str, text: &str) -> String {
+    let mut s = text.to_string();
+    let orig_trim = orig.trim();
+    let plural = has_plural_or_formal_en(orig);
+    let pairs: &[(&str, &str, &str, &str)] = &[
+        ("Move.", " Двигаться.", " Шевелись.", " Шевелитесь."),
+        ("Move!", " Двигаться!", " Шевелись!", " Шевелитесь!"),
+        ("Move it.", " Двигаться.", " Шевелись.", " Шевелитесь."),
+        ("Move it!", " Двигаться!", " Шевелись!", " Шевелитесь!"),
+        ("Stop.", " Остановиться.", " Стой.", " Стойте."),
+        ("Stop!", " Остановиться!", " Стой!", " Стойте!"),
+        ("Stop.", " Останавливаться.", " Стой.", " Стойте."),
+        ("Stop!", " Останавливаться!", " Стой!", " Стойте!"),
+        ("Come.", " Приходить.", " Иди сюда.", " Идите сюда."),
+        ("Come!", " Приходить!", " Иди сюда!", " Идите сюда!"),
+        ("Come.", " Прийти.", " Иди сюда.", " Идите сюда."),
+        ("Come!", " Прийти!", " Иди сюда!", " Идите сюда!"),
+        ("Promise.", " Обещать.", " Обещаю.", " Обещаю."),
+        ("Promise!", " Обещать!", " Обещаю!", " Обещаю!"),
+        ("Remember.", " Помнить.", " Помни.", " Помните."),
+        ("Remember!", " Помнить!", " Помни!", " Помните!"),
+        ("Remember.", " Запомнить.", " Запомни.", " Запомните."),
+        ("Remember!", " Запомнить!", " Запомни!", " Запомните!"),
+        ("See.", " Видеть.", " Видишь.", " Видите."),
+        ("See!", " Видеть!", " Видишь!", " Видите!"),
+        ("Wait.", " Ждать.", " Подожди.", " Подождите."),
+        ("Wait!", " Ждать!", " Подожди!", " Подождите!"),
+        ("Look.", " Смотреть.", " Смотри.", " Смотрите."),
+        ("Look!", " Смотреть!", " Смотри!", " Смотрите!"),
+        ("Look.", " Посмотреть.", " Смотри.", " Смотрите."),
+        ("Look!", " Посмотреть!", " Смотри!", " Смотрите!"),
+        ("Listen.", " Слушать.", " Слушай.", " Слушайте."),
+        ("Listen!", " Слушать!", " Слушай!", " Слушайте!"),
+        ("Run.", " Бежать.", " Беги.", " Бегите."),
+        ("Run!", " Бежать!", " Беги!", " Бегите!"),
+        ("Run.", " Бегать.", " Беги.", " Бегите."),
+        ("Run!", " Бегать!", " Беги!", " Бегите!"),
+        ("Go!", " Идти!", " Вперёд!", " Вперёд!"),
+        ("Die!", " Умереть!", " Сдохни!", " Сдохните!"),
+        ("Stay.", " Остаться.", " Останься.", " Оставайтесь."),
+        ("Stay!", " Остаться!", " Останься!", " Оставайтесь!"),
+        ("Jump.", " Прыгать.", " Прыгай.", " Прыгайте."),
+        ("Jump!", " Прыгать!", " Прыгай!", " Прыгайте!"),
+        ("Shoot.", " Стрелять.", " Стреляй.", " Стреляйте."),
+        ("Shoot!", " Стрелять!", " Стреляй!", " Стреляйте!"),
+        ("Smile.", " Улыбаться.", " Улыбнись.", " Улыбнитесь."),
+        ("Smile!", " Улыбаться!", " Улыбнись!", " Улыбнитесь!"),
+        ("Smile.", " Улыбка.", " Улыбнись.", " Улыбнитесь."),
+        ("Smile!", " Улыбка!", " Улыбнись!", " Улыбнитесь!"),
+        ("Relax.", " Расслабляться.", " Расслабься.", " Расслабьтесь."),
+        ("Relax!", " Расслабляться!", " Расслабься!", " Расслабьтесь!"),
+        ("See?", " Видеть?", " Видишь?", " Видите?"),
+        ("Wait?", " Ждать?", " Погоди?", " Погодите?"),
+        ("Sit.", " Сидеть.", " Садись.", " Садитесь."),
+        ("Sit!", " Сидеть!", " Садись!", " Садитесь!"),
+        ("Read.", " Читать.", " Читай.", " Читайте."),
+        ("Read!", " Читать!", " Читай!", " Читайте!"),
+        ("Go.", " Идти.", " Иди.", " Идите."),
+        ("Go on.", " Продолжать.", " Продолжай.", " Продолжайте."),
+        ("Go on!", " Продолжать!", " Давай!", " Давайте!"),
+        ("Hurry up.", " Торопиться.", " Живее.", " Живее."),
+        ("Hurry up!", " Торопиться!", " Живее!", " Живее!"),
+        ("Hurry up.", " Поторопиться.", " Живее.", " Живее."),
+        ("Hurry up!", " Поторопиться!", " Живее!", " Живее!"),
+        ("Catch.", " Ловить.", " Лови.", " Ловите."),
+        ("Catch!", " Ловить!", " Лови!", " Ловите!"),
+        ("Catch.", " Поймать.", " Лови.", " Ловите."),
+        ("Catch!", " Поймать!", " Лови!", " Ловите!"),
+        ("Illuminate!", " Осветить!", " Свет!", " Свет!"),
+        ("Illuminate.", " Осветить.", " Свет!", " Свет!"),
+        ("Illuminate.", " Освещать.", " Свет!", " Свет!"),
+        ("Fuck!", " Ебать!", " Блядь!", " Блядь!"),
+    ];
+    for &(en_end, ru_bad, ru_sg, ru_pl) in pairs {
+        let ru_good = if plural { ru_pl } else { ru_sg };
+        if orig_trim.ends_with(en_end) {
+            let bare_bad = ru_bad.trim_start();
+            if s.ends_with(ru_bad) {
+                let cut = s.len() - ru_bad.len();
+                s = format!("{}{}", &s[..cut], ru_good);
+            } else if s == bare_bad {
+                s = ru_good.trim_start().to_string();
+            }
+        }
+        if has_sentence(orig_trim, en_end) {
+            s = replace_sentence(&s, ru_bad.trim_start(), ru_good.trim_start());
+        }
+    }
+    if plural {
+        if has_sentence(orig_trim, "Stop.") {
+            s = replace_sentence(&s, "Стой.", "Стойте.");
+        }
+        if has_sentence(orig_trim, "Stop!") {
+            s = replace_sentence(&s, "Стой!", "Стойте!");
+        }
+    }
+    s
+}
+
 fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
     let mut s = tr.trim().to_string();
     if s.is_empty() {
@@ -3710,92 +3842,17 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ("Back!", "Спина!", "Назад!"),
             ("Leave.", "Лист.", "Уходи."),
             ("Leave!", "Лист!", "Уходи!"),
+            ("Easy!", "Лёгкий!", "Легко!"),
+            ("Easy!", "Легкий!", "Легко!"),
+            ("Easy.", "Лёгкий.", "Легко."),
+            ("Easy.", "Легкий.", "Легко."),
         ] {
             if orig_trim.eq_ignore_ascii_case(en_exact) && s == ru_bad {
                 s = ru_good.to_string();
             }
         }
-        for &(en_end, ru_bad, ru_good) in &[
-            ("Move.", " Двигаться.", " Шевелись."),
-            ("Move!", " Двигаться!", " Шевелись!"),
-            ("Move it.", " Двигаться.", " Шевелись."),
-            ("Move it!", " Двигаться!", " Шевелись!"),
-            ("Stop.", " Остановиться.", " Стой."),
-            ("Stop!", " Остановиться!", " Стой!"),
-            ("Stop.", " Останавливаться.", " Стой."),
-            ("Stop!", " Останавливаться!", " Стой!"),
-            ("Come.", " Приходить.", " Иди сюда."),
-            ("Come!", " Приходить!", " Иди сюда!"),
-            ("Come.", " Прийти.", " Иди сюда."),
-            ("Come!", " Прийти!", " Иди сюда!"),
-            ("Promise.", " Обещать.", " Обещаю."),
-            ("Promise!", " Обещать!", " Обещаю!"),
-            ("Remember.", " Помнить.", " Помни."),
-            ("Remember!", " Помнить!", " Помни!"),
-            ("Remember.", " Запомнить.", " Запомни."),
-            ("Remember!", " Запомнить!", " Запомни!"),
-            ("See.", " Видеть.", " Видишь."),
-            ("See!", " Видеть!", " Видишь!"),
-            ("Wait.", " Ждать.", " Подожди."),
-            ("Wait!", " Ждать!", " Подожди!"),
-            ("Look.", " Смотреть.", " Смотри."),
-            ("Look!", " Смотреть!", " Смотри!"),
-            ("Look.", " Посмотреть.", " Смотри."),
-            ("Look!", " Посмотреть!", " Смотри!"),
-            ("Listen.", " Слушать.", " Слушай."),
-            ("Listen!", " Слушать!", " Слушай!"),
-            ("Run.", " Бежать.", " Беги."),
-            ("Run!", " Бежать!", " Беги!"),
-            ("Run.", " Бегать.", " Беги."),
-            ("Run!", " Бегать!", " Беги!"),
-            ("Go!", " Идти!", " Вперёд!"),
-            ("Die!", " Умереть!", " Сдохни!"),
-            ("Stay.", " Остаться.", " Останься."),
-            ("Stay!", " Остаться!", " Останься!"),
-            ("Jump.", " Прыгать.", " Прыгай."),
-            ("Jump!", " Прыгать!", " Прыгай!"),
-            ("Shoot.", " Стрелять.", " Стреляй."),
-            ("Shoot!", " Стрелять!", " Стреляй!"),
-            ("Smile.", " Улыбаться.", " Улыбнись."),
-            ("Smile!", " Улыбаться!", " Улыбнись!"),
-            ("Smile.", " Улыбка.", " Улыбнись."),
-            ("Smile!", " Улыбка!", " Улыбнись!"),
-            ("Relax.", " Расслабляться.", " Расслабься."),
-            ("Relax!", " Расслабляться!", " Расслабься!"),
-            ("See?", " Видеть?", " Видишь?"),
-            ("Wait?", " Ждать?", " Погоди?"),
-            ("Sit.", " Сидеть.", " Садись."),
-            ("Sit!", " Сидеть!", " Садись!"),
-            ("Read.", " Читать.", " Читай."),
-            ("Read!", " Читать!", " Читай!"),
-            ("Go.", " Идти.", " Иди."),
-            ("Go on.", " Продолжать.", " Продолжай."),
-            ("Go on!", " Продолжать!", " Давай!"),
-            ("Hurry up.", " Торопиться.", " Живее."),
-            ("Hurry up!", " Торопиться!", " Живее!"),
-            ("Hurry up.", " Поторопиться.", " Живее."),
-            ("Hurry up!", " Поторопиться!", " Живее!"),
-            ("Catch.", " Ловить.", " Лови."),
-            ("Catch!", " Ловить!", " Лови!"),
-            ("Catch.", " Поймать.", " Лови."),
-            ("Catch!", " Поймать!", " Лови!"),
-            ("Illuminate!", " Осветить!", " Свет!"),
-            ("Illuminate.", " Осветить.", " Свет!"),
-            ("Illuminate.", " Освещать.", " Свет!"),
-            ("Fuck!", " Ебать!", " Блядь!"),
-        ] {
-            if orig_trim.ends_with(en_end) {
-                let bare_bad = ru_bad.trim_start();
-                if s.ends_with(ru_bad) {
-                    let cut = s.len() - ru_bad.len();
-                    s = format!("{}{}", &s[..cut], ru_good);
-                } else if s == bare_bad {
-                    s = ru_good.trim_start().to_string();
-                }
-            }
-            if has_sentence(orig_trim, en_end) {
-                s = replace_sentence(&s, ru_bad.trim_start(), ru_good.trim_start());
-            }
+        if orig_trim.eq_ignore_ascii_case("fuck!") && s == "Ебать!" {
+            s = "Блядь!".to_string();
         }
 
         let en_low = en_lower(orig);
@@ -4143,12 +4200,13 @@ impl LineMood {
     }
 }
 
-fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize) -> Option<String> {
+fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize, occ_idx: usize) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let n = chars.len();
     let mut i = 0usize;
     let mut b_depth = 0usize;
     let mut k_depth = 0usize;
+    let mut matches: Vec<(usize, usize, String, char)> = Vec::new();
     while i < n {
         let ch = chars[i];
         if ch == '{' {
@@ -4178,70 +4236,82 @@ fn stretch_ru_word_once(text: &str, targets: &[(&str, char)], extra: usize) -> O
             }
             let word: String = chars[start..i].iter().collect();
             let low = word.to_lowercase();
-            let already_stretched = {
-                let mut run = 1usize;
-                let mut prev = '\0';
-                let mut found = false;
-                for c in low.chars() {
-                    if c == prev {
-                        run += 1;
-                        if run >= 3 {
-                            found = true;
-                            break;
-                        }
-                    } else {
-                        prev = c;
-                        run = 1;
+            let mut collapsed = String::with_capacity(low.len());
+            let mut run = 1usize;
+            let mut prev = '\0';
+            let mut already_stretched = false;
+            for c in low.chars() {
+                if c == prev {
+                    run += 1;
+                    if run >= 3 {
+                        already_stretched = true;
                     }
+                } else {
+                    collapsed.push(c);
+                    prev = c;
+                    run = 1;
                 }
-                found
-            };
-            if already_stretched {
-                continue;
             }
             for &(target, vowel) in targets {
-                if low == target {
-                    let wchars: Vec<char> = word.chars().collect();
-                    let v_pos = wchars.iter().rposition(|c| c.to_lowercase().next() == Some(vowel));
-                    if let Some(vp) = v_pos {
-                        let is_all_upper = wchars.len() > 1 && wchars.iter().all(|c| !c.is_lowercase());
-                        let rep_ch = if is_all_upper {
-                            vowel.to_uppercase().next().unwrap_or(vowel)
-                        } else {
-                            vowel
-                        };
-                        let mut out = String::with_capacity(text.len() + extra * 2);
-                        for &c in &chars[..start] {
-                            out.push(c);
+                if already_stretched {
+                    let mut t_col = String::with_capacity(target.len());
+                    let mut tp = '\0';
+                    for tc in target.chars() {
+                        if tc != tp {
+                            t_col.push(tc);
+                            tp = tc;
                         }
-                        for (idx, &c) in wchars.iter().enumerate() {
-                            out.push(c);
-                            if idx == vp {
-                                for _ in 0..extra {
-                                    out.push(rep_ch);
-                                }
-                            }
-                        }
-                        for &c in &chars[i..] {
-                            out.push(c);
-                        }
-                        return Some(out);
                     }
+                    if collapsed == t_col {
+                        return None;
+                    }
+                }
+                if low == target {
+                    matches.push((start, i, word.clone(), vowel));
+                    break;
                 }
             }
             continue;
         }
         i += 1;
     }
-    None
+    if matches.is_empty() {
+        return None;
+    }
+    let pick = occ_idx.min(matches.len() - 1);
+    let (start, end, ref word, vowel) = matches[pick];
+    let wchars: Vec<char> = word.chars().collect();
+    let vp = wchars.iter().rposition(|c| c.to_lowercase().next() == Some(vowel))?;
+    let is_all_upper = wchars.len() > 1 && wchars.iter().all(|c| !c.is_lowercase());
+    let rep_ch = if is_all_upper {
+        vowel.to_uppercase().next().unwrap_or(vowel)
+    } else {
+        vowel
+    };
+    let mut out = String::with_capacity(text.len() + extra * 2);
+    for &c in &chars[..start] {
+        out.push(c);
+    }
+    for (idx, &c) in wchars.iter().enumerate() {
+        out.push(c);
+        if idx == vp {
+            for _ in 0..extra {
+                out.push(rep_ch);
+            }
+        }
+    }
+    for &c in &chars[end..] {
+        out.push(c);
+    }
+    Some(out)
 }
 
-fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize)> {
+fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize, usize)> {
     let mut in_tag = false;
     let mut in_var = false;
     let mut cur = String::new();
-    let check_word = |w: &str| -> Option<(String, usize)> {
-        if w.len() < 4 || !w.is_ascii() {
+    let classify_key = |w: &str| -> Option<(&'static str, usize)> {
+        if w.len() < 2 || !w.is_ascii() {
             return None;
         }
         let low = w.to_ascii_lowercase();
@@ -4257,9 +4327,6 @@ fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize)> {
             } else {
                 run = 1;
             }
-        }
-        if max_run < 3 {
-            return None;
         }
         let mut collapsed = String::with_capacity(low.len());
         let mut prev = 0u8;
@@ -4289,7 +4356,19 @@ fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize)> {
             "fun" => "fun",
             _ => return None,
         };
-        Some((key.to_string(), (max_run - 1).clamp(2, 6)))
+        Some((key, max_run))
+    };
+
+    let mut counts: HashMap<&'static str, usize> = HashMap::new();
+    let mut process = |w: &str| -> Option<(String, usize, usize)> {
+        if let Some((key, max_run)) = classify_key(w) {
+            let idx = *counts.get(key).unwrap_or(&0);
+            counts.insert(key, idx + 1);
+            if w.len() >= 4 && max_run >= 3 {
+                return Some((key.to_string(), (max_run - 1).clamp(2, 6), idx));
+            }
+        }
+        None
     };
 
     for ch in orig.chars() {
@@ -4317,14 +4396,14 @@ fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize)> {
         if ch.is_ascii_alphabetic() {
             cur.push(ch);
         } else if !cur.is_empty() {
-            if let Some(hit) = check_word(&cur) {
+            if let Some(hit) = process(&cur) {
                 return Some(hit);
             }
             cur.clear();
         }
     }
     if !cur.is_empty() {
-        if let Some(hit) = check_word(&cur) {
+        if let Some(hit) = process(&cur) {
             return Some(hit);
         }
     }
@@ -4332,7 +4411,7 @@ fn find_en_stretched_trigger(orig: &str) -> Option<(String, usize)> {
 }
 
 fn restore_en_stretch_ru(orig: &str, text: &str) -> String {
-    let Some((key, extra)) = find_en_stretched_trigger(orig) else {
+    let Some((key, extra, occ_idx)) = find_en_stretched_trigger(orig) else {
         return text.to_string();
     };
     let targets: &[(&str, char)] = match key.as_str() {
@@ -4355,7 +4434,7 @@ fn restore_en_stretch_ru(orig: &str, text: &str) -> String {
         "fun" => &[("весело", 'е'), ("кайф", 'а')],
         _ => return text.to_string(),
     };
-    stretch_ru_word_once(text, targets, extra).unwrap_or_else(|| text.to_string())
+    stretch_ru_word_once(text, targets, extra, occ_idx).unwrap_or_else(|| text.to_string())
 }
 
 fn detect_en_leading_stutter(orig: &str) -> usize {
@@ -6780,9 +6859,64 @@ fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
     out
 }
 
+fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
+    const STOP: &[&str] = &[
+        "the", "this", "that", "these", "those", "you", "your", "our", "his", "her", "its", "their",
+        "what", "why", "how", "when", "where", "who", "wait", "stop", "hey", "well", "yes", "nah",
+        "yeah", "okay", "sure", "fine", "just", "now", "here", "there", "come", "look", "listen",
+        "please", "sorry", "thanks", "hello", "good", "very", "really", "actually", "maybe", "never",
+    ];
+    let is_title_word = |w: &str| -> bool {
+        let mut chs = w.chars();
+        let Some(first) = chs.next() else { return false };
+        first.is_ascii_uppercase()
+            && w.len() >= 3
+            && chs.all(|c| c.is_ascii_lowercase())
+            && !STOP.contains(&w.to_ascii_lowercase().as_str())
+    };
+    let bytes = text.as_bytes();
+    let n = bytes.len();
+    let mut out = String::with_capacity(n);
+    let mut i = 0usize;
+    while i < n {
+        if bytes[i].is_ascii_uppercase() && (i == 0 || !bytes[i - 1].is_ascii_alphabetic()) {
+            let mut j = i;
+            while j < n && bytes[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            let w1 = &text[i..j];
+            if is_title_word(w1) && j + 1 < n && bytes[j] == b' ' && bytes[j + 1].is_ascii_uppercase() {
+                let mut k = j + 1;
+                while k < n && bytes[k].is_ascii_alphabetic() {
+                    k += 1;
+                }
+                let w2 = &text[j + 1..k];
+                if is_title_word(w2) {
+                    let l1 = w1.to_ascii_lowercase();
+                    let l2 = w2.to_ascii_lowercase();
+                    let non_dict = !is_in_base_dict_or_inflected(&l1) || !is_in_base_dict_or_inflected(&l2);
+                    let not_person = !names_dict().contains_key(w1) && !names_dict().contains_key(w2);
+                    if non_dict && not_person {
+                        let idx = tokens.len();
+                        tokens.push(text[i..k].to_string());
+                        out.push_str(&format!("⟦{idx}⟧"));
+                        i = k;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = text[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool, scene_nsfw: bool) -> String {
     let straight = shielded.replace(['’', '‘'], "'");
-    let mut s = normalize_en_tokens(&straight, tokens);
+    let mut s = shield_title_case_brands(&straight, tokens);
+    s = normalize_en_tokens(&s, tokens);
     let low = s.to_ascii_lowercase();
 
     if colloquial {
@@ -9464,6 +9598,9 @@ pub async fn lt_renpy_tl_start(
                         cached_count += 1;
                     } else if let Some(hit) = tm_lookup(&tm_guard, s) {
                         let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
+                        if item.k == "say" && cfg.colloquial {
+                            fixed = fix_dialogue_imperatives(s, &fixed);
+                        }
                         if item.k != "menu" {
                             fixed = apply_mood_ru(s, &fixed, mood, cfg.colloquial);
                         }
@@ -9568,6 +9705,9 @@ pub async fn lt_renpy_tl_start(
                                 let save_to_tm = candidate != it.orig && !translation_is_suspect(&it.orig, &candidate);
                                 let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
                                 let mut polished = tm_val.clone();
+                                if it.kind == "say" && cfg_c.colloquial {
+                                    polished = fix_dialogue_imperatives(&it.orig, &polished);
+                                }
                                 if it.kind != "menu" {
                                     polished = apply_mood_ru(&it.orig, &polished, it.mood, cfg_c.colloquial);
                                 }
