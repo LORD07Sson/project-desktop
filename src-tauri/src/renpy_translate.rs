@@ -2468,6 +2468,11 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
         "носители", "мстители", "предатели", "создатели", "писатели", "читатели",
         "покупатели", "обитатели", "приятели", "свидетели", "нарушители", "разрушители",
         "искатели", "спасатели", "двигатели", "носители",
+        "выберите", "заберите", "подберите", "соберите", "уберите",
+        "возьмите", "примите", "снимите", "поднимите", "обнимите",
+        "найдите", "подойдите", "идите", "пойдите", "скажите", "помогите",
+        "подождите", "напишите", "покажите", "расскажите", "запишите",
+        "принесите", "отнесите", "позовите", "сожгите", "подожгите", "прочтите", "живите",
     ];
     if NOUN_STOP.contains(&low.as_str()) {
         return None;
@@ -2549,6 +2554,80 @@ fn is_second_person_pl_present_ru(word: &str) -> bool {
         || low.ends_with("ётесь")
 }
 
+fn singularize_pl_short_pred_ru(word: &str, female: bool) -> Option<String> {
+    let low = word.to_lowercase();
+    const PL_SHORT_PRED: &[(&str, &str, &str)] = &[
+        ("виноваты", "виноват", "виновата"),
+        ("готовы", "готов", "готова"),
+        ("должны", "должен", "должна"),
+        ("уверены", "уверен", "уверена"),
+        ("согласны", "согласен", "согласна"),
+        ("правы", "прав", "права"),
+        ("рады", "рад", "рада"),
+        ("свободны", "свободен", "свободна"),
+        ("заняты", "занят", "занята"),
+        ("счастливы", "счастлив", "счастлива"),
+        ("благодарны", "благодарен", "благодарна"),
+        ("живы", "жив", "жива"),
+        ("больны", "болен", "больна"),
+        ("голодны", "голоден", "голодна"),
+        ("довольны", "доволен", "довольна"),
+        ("знакомы", "знаком", "знакома"),
+        ("способны", "способен", "способна"),
+        ("достойны", "достоин", "достойна"),
+        ("нужны", "нужен", "нужна"),
+        ("похожи", "похож", "похожа"),
+        ("связаны", "связан", "связана"),
+        ("одеты", "одет", "одета"),
+        ("раздеты", "раздет", "раздета"),
+        ("пьяны", "пьян", "пьяна"),
+        ("серьёзны", "серьёзен", "серьёзна"),
+        ("серьезны", "серьёзен", "серьёзна"),
+        ("спокойны", "спокоен", "спокойна"),
+        ("одиноки", "одинок", "одинока"),
+        ("обижены", "обижен", "обижена"),
+        ("расстроены", "расстроен", "расстроена"),
+        ("испуганы", "испуган", "испугана"),
+        ("напуганы", "напуган", "напугана"),
+        ("удивлены", "удивлён", "удивлена"),
+        ("разочарованы", "разочарован", "разочарована"),
+        ("заинтересованы", "заинтересован", "заинтересована"),
+    ];
+    for &(pl, m, f) in PL_SHORT_PRED {
+        if low == pl {
+            return Some(match_case(word, if female { f } else { m }));
+        }
+    }
+    None
+}
+
+fn has_plural_subject_before(tokens: &[(String, bool)], verb_idx: usize) -> bool {
+    const PLURAL_SUBJ: &[&str] = &[
+        "они", "мы", "люди", "родители", "друзья", "ребята", "парни",
+        "девушки", "девочки", "мальчики", "дети", "враги", "студенты", "учителя",
+        "солдаты", "охранники", "стражники", "монстры", "гости", "соседи",
+        "коллеги", "родственники", "братья", "сёстры", "сестры", "мужчины",
+        "женщины", "остальные", "многие", "некоторые", "оба", "обе",
+    ];
+    let mut k = verb_idx;
+    let mut steps = 0usize;
+    while k > 0 && steps < 5 {
+        k -= 1;
+        if !tokens[k].1 {
+            if has_clause_break_punct(&tokens[k].0) {
+                break;
+            }
+            continue;
+        }
+        let lw = tokens[k].0.to_lowercase();
+        if PLURAL_SUBJ.contains(&lw.as_str()) || (steps == 0 && lw == "все") {
+            return true;
+        }
+        steps += 1;
+    }
+    false
+}
+
 fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: char) -> String {
     let fem = listener == 'F';
     const GAP: &[&str] = &[
@@ -2583,6 +2662,27 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
     let n = tokens.len();
     for i in 0..n {
         if tokens[i].1 && matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ" | "ты" | "Ты" | "ТЫ") {
+            let ends_phrase = if i + 1 >= n {
+                true
+            } else if !tokens[i + 1].1 {
+                let after = tokens[i + 1].0.trim();
+                (after.is_empty() && i + 2 >= n)
+                    || after.starts_with('.')
+                    || after.starts_with(',')
+                    || after.starts_with('!')
+                    || after.starts_with('?')
+                    || after.starts_with(';')
+                    || after.starts_with(':')
+                    || after.starts_with('—')
+                    || after.starts_with('{')
+                    || after.starts_with('[')
+                    || after.starts_with('»')
+                    || after.starts_with('"')
+                    || after.starts_with(')')
+                    || after.contains('\n')
+            } else {
+                false
+            };
             let mut back = i;
             let mut bsteps = 0usize;
             let mut saw_particle = false;
@@ -2602,11 +2702,34 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                     bsteps += 1;
                     continue;
                 }
-                if saw_particle {
+                let allow_back = saw_particle || (ends_phrase && !has_plural_subject_before(&tokens, back));
+                if allow_back {
                     if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[back].0, fem) {
                         tokens[back].0 = sg;
                         if matches!(tokens[i].0.as_str(), "вы" | "Вы" | "ВЫ") {
                             tokens[i].0 = match_case(&tokens[i].0, "ты");
+                        }
+                        if matches!(blw.as_str(), "будете" | "были") {
+                            let mut p = back;
+                            let mut psteps = 0usize;
+                            while p > 0 && psteps < 2 {
+                                p -= 1;
+                                if !tokens[p].1 {
+                                    if has_clause_break_punct(&tokens[p].0) {
+                                        break;
+                                    }
+                                    continue;
+                                }
+                                let plw = tokens[p].0.to_lowercase();
+                                if matches!(plw.as_str(), "не" | "же" | "бы" | "ли") {
+                                    psteps += 1;
+                                    continue;
+                                }
+                                if let Some(sp) = singularize_pl_short_pred_ru(&tokens[p].0, fem) {
+                                    tokens[p].0 = sp;
+                                }
+                                break;
+                            }
                         }
                     }
                 }

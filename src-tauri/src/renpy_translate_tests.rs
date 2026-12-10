@@ -644,6 +644,43 @@ fn full_path_address_and_voice_regressions() {
     assert!(has_direct_plural_address_en("Clone...? Oh, you magic users are so fucking annoying!"));
     assert!(has_direct_plural_address_en("You bastards won't get away with this!"));
     assert!(has_direct_plural_address_en("You people never learn."));
+
+    assert_eq!(
+        convert_vy_clauses_to_ty("Не представляю, через что прошли ты.", true, 'M'),
+        "Не представляю, через что прошёл ты."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Не представляю, через что прошли ты.", true, 'F'),
+        "Не представляю, через что прошла ты."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Но этим... человеком... были ты.", true, 'M'),
+        "Но этим... человеком... был ты."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Но этим... человеком... были ты{/i}", true, 'F'),
+        "Но этим... человеком... была ты{/i}"
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("В этом виноваты будете ты.", true, 'M'),
+        "В этом виноват будешь ты."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("В этом виноваты будете ты, и никто другой.", true, 'F'),
+        "В этом виновата будешь ты, и никто другой."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Они были... ты хотела сказать.", true, 'F'),
+        "Они были... ты хотела сказать."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Мы ушли... ты.", true, 'M'),
+        "Мы ушли... ты."
+    );
+    assert_eq!(
+        convert_vy_clauses_to_ty("Люди говорили... ты.", true, 'F'),
+        "Люди говорили... ты."
+    );
 }
 
 #[test]
