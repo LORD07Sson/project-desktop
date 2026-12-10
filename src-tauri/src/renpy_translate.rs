@@ -9155,6 +9155,37 @@ pub fn lt_renpy_tl_edit(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn polish_cached_line(
+    orig: &str,
+    hit: &str,
+    kind: &str,
+    mood: LineMood,
+    gender: char,
+    listener: char,
+    game_genders: &HashMap<String, char>,
+    colloquial: bool,
+) -> String {
+    let mut fixed = postprocess_ru(orig, hit, colloquial);
+    if kind == "say" && colloquial {
+        fixed = fix_dialogue_imperatives(orig, &fixed);
+    }
+    if kind != "menu" {
+        fixed = apply_mood_ru(orig, &fixed, mood, colloquial);
+    }
+    if gender == 'F' {
+        fixed = fix_female_first_person(&fixed);
+    } else if gender == 'M' {
+        fixed = fix_male_first_person(&fixed);
+    }
+    fixed = fix_listener_gender(orig, &fixed, listener);
+    fixed = fix_named_third_person_gender(&fixed, game_genders);
+    if kind == "menu" {
+        fixed = fix_menu_choice(orig, &fixed);
+    }
+    fixed
+}
+
 #[tauri::command]
 pub async fn lt_renpy_tl_start(
     app: AppHandle,
@@ -9641,23 +9672,16 @@ pub async fn lt_renpy_tl_start(
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;
                     } else if let Some(hit) = tm_lookup(&tm_guard, s) {
-                        let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
-                        if item.k == "say" && cfg.colloquial {
-                            fixed = fix_dialogue_imperatives(s, &fixed);
-                        }
-                        if item.k != "menu" {
-                            fixed = apply_mood_ru(s, &fixed, mood, cfg.colloquial);
-                        }
-                        if gender == 'F' {
-                            fixed = fix_female_first_person(&fixed);
-                        } else if gender == 'M' {
-                            fixed = fix_male_first_person(&fixed);
-                        }
-                        fixed = fix_listener_gender(s, &fixed, listener);
-                        fixed = fix_named_third_person_gender(&fixed, &game_genders);
-                        if item.k == "menu" {
-                            fixed = fix_menu_choice(s, &fixed);
-                        }
+                        let fixed = polish_cached_line(
+                            s,
+                            hit,
+                            &item.k,
+                            mood,
+                            gender,
+                            listener,
+                            &game_genders,
+                            cfg.colloquial,
+                        );
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -9837,3 +9861,7 @@ pub async fn lt_renpy_tl_start(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "renpy_translate_tests.rs"]
+mod tests;
