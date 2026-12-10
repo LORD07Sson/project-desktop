@@ -335,8 +335,7 @@ init -1999 python:
         by_file = {}
         for idx, fn, stmt in filtered_stmts:
             if id(stmt) not in child_ids:
-                ln = int(getattr(stmt, "linenumber", 0) or 0)
-                by_file.setdefault(fn, []).append((ln, idx, stmt))
+                by_file.setdefault(fn, []).append((idx, stmt))
 
         visited = set()
         walk_state = {
@@ -348,14 +347,10 @@ init -1999 python:
             "branch_id": 0,
         }
 
-        def walk_block(block_stmts, fn, cur_b):
+        def walk_block(block_stmts, fn, cur_b, parent_b):
             if not block_stmts:
                 return
-            ordered = []
-            for pos, st in enumerate(block_stmts):
-                ordered.append((int(getattr(st, "linenumber", 0) or 0), pos, st))
-            ordered.sort(key=lambda x: (x[0], x[1]))
-            for _, _, stmt in ordered:
+            for stmt in block_stmts:
                 sid = id(stmt)
                 if sid in visited:
                     continue
@@ -365,7 +360,7 @@ init -1999 python:
                     walk_state["label"] = lbl
                     walk_state["label_low"] = lbl.lower()
                     walk_state["sprites"] = {}
-                    walk_block(getattr(stmt, "block", None), fn, 0)
+                    walk_block(getattr(stmt, "block", None), fn, 0, 0)
                 elif isinstance(stmt, ast.Scene):
                     parts = imspec_parts(stmt)
                     walk_state["sprites"] = {}
@@ -412,6 +407,7 @@ init -1999 python:
                         "m": 0,
                         "n": 0,
                         "b": cur_b,
+                        "pb": parent_b,
                     }
                     if not is_translatable(what):
                         sentry["x"] = 1
@@ -470,6 +466,7 @@ init -1999 python:
                                     "m": my_m,
                                     "n": 0,
                                     "b": cur_b,
+                                    "pb": parent_b,
                                 }
                                 if not is_translatable(ctext):
                                     sentry["x"] = 1
@@ -491,6 +488,7 @@ init -1999 python:
                                     "m": my_m,
                                     "n": choice_n,
                                     "b": cur_b,
+                                    "pb": parent_b,
                                 }
                                 if not is_translatable(ctext):
                                     sentry["x"] = 1
@@ -498,7 +496,7 @@ init -1999 python:
                             walk_state["branch_id"] += 1
                             cb = walk_state["branch_id"]
                             walk_state["sprites"] = dict(base_sprites)
-                            walk_block(cblock, fn, cb)
+                            walk_block(cblock, fn, cb, cur_b)
                     walk_state["sprites"] = base_sprites
                 elif isinstance(stmt, ast.If):
                     base_sprites = dict(walk_state["sprites"])
@@ -507,7 +505,7 @@ init -1999 python:
                             walk_state["branch_id"] += 1
                             cb = walk_state["branch_id"]
                             walk_state["sprites"] = dict(base_sprites)
-                            walk_block(entry[1], fn, cb)
+                            walk_block(entry[1], fn, cb, cur_b)
                     walk_state["sprites"] = base_sprites
                 elif isinstance(stmt, ast.Screen):
                     tmp = []
@@ -527,11 +525,36 @@ init -1999 python:
                 else:
                     blk = getattr(stmt, "block", None)
                     if isinstance(blk, tuple) or hasattr(blk, "append"):
-                        walk_block(blk, fn, cur_b)
+                        walk_block(blk, fn, cur_b, parent_b)
 
         for fn in sorted(by_file.keys()):
-            roots = [x[2] for x in sorted(by_file[fn], key=lambda x: (x[0], x[1]))]
-            walk_block(roots, fn, 0)
+            root_list = by_file[fn]
+            menu_lines = {}
+            for _, s_obj in root_list:
+                if isinstance(s_obj, ast.Menu):
+                    menu_lines[id(s_obj)] = int(getattr(s_obj, "linenumber", 0) or 0)
+            adj_menu_ln = {}
+            for rpos in range(len(root_list) - 1):
+                s_cur = root_list[rpos][1]
+                s_nxt = root_list[rpos + 1][1]
+                if isinstance(s_cur, ast.Say) and isinstance(s_nxt, ast.Menu):
+                    mln = int(getattr(s_nxt, "linenumber", 0) or 0)
+                    if mln < int(getattr(s_cur, "linenumber", 0) or 0):
+                        adj_menu_ln[id(s_cur)] = mln
+
+            def _root_key(pair):
+                ridx, s_obj = pair
+                ln = int(getattr(s_obj, "linenumber", 0) or 0)
+                if isinstance(s_obj, ast.Say):
+                    nxt = getattr(s_obj, "next", None)
+                    if nxt is not None and id(nxt) in menu_lines and menu_lines[id(nxt)] < ln:
+                        return (menu_lines[id(nxt)], -1, ridx)
+                    if id(s_obj) in adj_menu_ln:
+                        return (adj_menu_ln[id(s_obj)], -1, ridx)
+                return (ln, 0, ridx)
+
+            roots = [x[1] for x in sorted(root_list, key=_root_key)]
+            walk_block(roots, fn, 0, 0)
 
         for nm in char_names.values():
             add(nm, u"", u"name")

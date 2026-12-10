@@ -36,6 +36,8 @@ pub(crate) struct ScriptEntry {
     #[serde(default)]
     pub(crate) b: u32,
     #[serde(default)]
+    pub(crate) pb: u32,
+    #[serde(default)]
     pub(crate) x: u8,
     #[serde(rename = "dyn", default)]
     pub(crate) dyn_name: u8,
@@ -43,77 +45,315 @@ pub(crate) struct ScriptEntry {
     pub(crate) th: u8,
 }
 
-fn same_scope(a: &ScriptEntry, b: &ScriptEntry) -> bool {
-    a.f == b.f && a.s == b.s && a.b == b.b
+fn detect_kinship_vocative(text: &str, who: &str) -> Option<&'static str> {
+    const KINSHIP: &[(&str, &str)] = &[
+        ("mom", "Mom"),
+        ("mommy", "Mom"),
+        ("mama", "Mom"),
+        ("mother", "Mom"),
+        ("dad", "Dad"),
+        ("daddy", "Dad"),
+        ("papa", "Dad"),
+        ("father", "Dad"),
+        ("sis", "Sister"),
+        ("sister", "Sister"),
+        ("bro", "Brother"),
+        ("brother", "Brother"),
+    ];
+    for &(kw, canonical) in KINSHIP {
+        if !who.eq_ignore_ascii_case(canonical) && is_vocative_name(text, kw) {
+            return Some(canonical);
+        }
+    }
+    None
+}
+
+fn branch_ancestors(parent_of: &HashMap<(&str, &str, u32), u32>, f: &str, s: &str, b: u32) -> Vec<u32> {
+    let mut res = Vec::with_capacity(4);
+    res.push(b);
+    let mut cur = b;
+    for _ in 0..32 {
+        if cur == 0 {
+            break;
+        }
+        let p = parent_of.get(&(f, s, cur)).copied().unwrap_or(0);
+        if res.contains(&p) {
+            break;
+        }
+        res.push(p);
+        cur = p;
+    }
+    res
 }
 
 pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String> {
     const WINDOW: usize = 3;
+    const EXT_WINDOW: usize = 8;
     let mut speaker_set: HashSet<String> = HashSet::new();
+    let mut dyn_counts: HashMap<&str, usize> = HashMap::new();
+    let mut parent_of: HashMap<(&str, &str, u32), u32> = HashMap::new();
     for entry in script {
-        if entry.k != "say" || entry.x != 0 || entry.th != 0 {
+        if entry.b != 0 {
+            parent_of.insert((entry.f.as_str(), entry.s.as_str(), entry.b), entry.pb);
+        }
+        if entry.k != "say" || entry.th != 0 {
             continue;
         }
         let w = entry.w.trim();
         if !w.is_empty() {
             speaker_set.insert(w.to_string());
+            if entry.dyn_name != 0 {
+                *dyn_counts.entry(w).or_insert(0) += 1;
+            }
         }
     }
+    let protag: String = dyn_counts
+        .into_iter()
+        .max_by_key(|&(_, cnt)| cnt)
+        .map(|(w, _)| w.to_string())
+        .unwrap_or_default();
     let names: Vec<&String> = speaker_set.iter().filter(|n| n.chars().count() >= 3).collect();
-    let mut out = Vec::with_capacity(script.len());
+
+    let mut out = vec![String::new(); script.len()];
+    let mut multi: Vec<(usize, Option<String>, Option<String>, Vec<u32>, Option<u32>)> = Vec::new();
+
     for (i, entry) in script.iter().enumerate() {
         let who = entry.w.trim();
         if entry.k != "say" || entry.x != 0 || entry.th != 0 || who.is_empty() {
-            out.push(String::new());
             continue;
         }
         let voc: Vec<&&String> = names
             .iter()
-            .filter(|n| n.as_str() != who && is_vocative_name(&entry.t, n))
+            .filter(|n| !n.eq_ignore_ascii_case(who) && is_vocative_name(&entry.t, n))
             .collect();
         if voc.len() == 1 {
-            out.push(voc[0].to_string());
+            out[i] = voc[0].to_string();
             continue;
         }
-        let mut others: HashSet<&str> = HashSet::new();
-        let mut seen = 0usize;
+        if !protag.is_empty()
+            && !who.eq_ignore_ascii_case(&protag)
+            && ["[name]", "[profn]", "[proln]"]
+                .iter()
+                .any(|tok| is_vocative_name(&entry.t, tok))
+        {
+            out[i] = protag.clone();
+            continue;
+        }
+        if let Some(kin) = detect_kinship_vocative(&entry.t, who) {
+            out[i] = kin.to_string();
+            continue;
+        }
+
+        let f = entry.f.as_str();
+        let s = entry.s.as_str();
+        let b = entry.b;
+        let anc = branch_ancestors(&parent_of, f, s, b);
+
+        let mut allow_back_b: Option<u32> = None;
         let mut j = i;
-        while j > 0 && seen < WINDOW {
+        while j > 0 {
             j -= 1;
-            if !same_scope(&script[j], entry) {
+            let ej = &script[j];
+            if ej.f != f || ej.s != s {
                 break;
             }
-            if script[j].k != "say" || script[j].x != 0 || script[j].th != 0 {
-                continue;
-            }
-            let w = script[j].w.trim();
-            if !w.is_empty() {
-                seen += 1;
-                if w != who {
-                    others.insert(w);
-                }
-            }
-        }
-        seen = 0;
-        let mut j = i + 1;
-        while j < script.len() && seen < WINDOW && same_scope(&script[j], entry) {
-            if script[j].k == "say" && script[j].x == 0 && script[j].th == 0 {
-                let w = script[j].w.trim();
-                if !w.is_empty() {
-                    seen += 1;
-                    if w != who {
-                        others.insert(w);
+            if ej.k == "say" && ej.th == 0 && !ej.w.trim().is_empty() {
+                let pb_cand = ej.b;
+                if pb_cand != b && !anc.contains(&pb_cand) {
+                    let cand_anc = branch_ancestors(&parent_of, f, s, pb_cand);
+                    if cand_anc.contains(&b) {
+                        let mut branch_speakers: HashSet<&str> = HashSet::new();
+                        let mut k = j;
+                        let mut cnt = 0usize;
+                        loop {
+                            let ek = &script[k];
+                            if ek.f != f || ek.s != s || ek.b != pb_cand {
+                                break;
+                            }
+                            if ek.k == "say" && ek.th == 0 {
+                                let w = ek.w.trim();
+                                if !w.is_empty() {
+                                    branch_speakers.insert(w);
+                                    cnt += 1;
+                                    if cnt >= 6 {
+                                        break;
+                                    }
+                                }
+                            }
+                            if k == 0 {
+                                break;
+                            }
+                            k -= 1;
+                        }
+                        if branch_speakers.contains(who) || branch_speakers.len() <= 1 {
+                            allow_back_b = Some(pb_cand);
+                        }
                     }
                 }
+                break;
+            }
+        }
+
+        let mut allow_fwd_child = false;
+        let mut j = i + 1;
+        while j < script.len() {
+            let ej = &script[j];
+            if ej.f != f || ej.s != s {
+                break;
+            }
+            if ej.k == "say" && ej.th == 0 && !ej.w.trim().is_empty() {
+                if ej.b != b && !anc.contains(&ej.b) {
+                    let cand_anc = branch_ancestors(&parent_of, f, s, ej.b);
+                    if cand_anc.contains(&b) {
+                        allow_fwd_child = true;
+                    }
+                }
+                break;
             }
             j += 1;
         }
+
+        let scan_window = |win: usize| -> (HashSet<&str>, Option<&str>, Option<&str>) {
+            let mut others: HashSet<&str> = HashSet::new();
+            let mut prev_other: Option<&str> = None;
+            let mut next_other: Option<&str> = None;
+            let mut seen = 0usize;
+            let mut jj = i;
+            while jj > 0 && seen < win {
+                jj -= 1;
+                let ej = &script[jj];
+                if ej.f != f || ej.s != s {
+                    break;
+                }
+                if ej.k == "say" && ej.th == 0 {
+                    if anc.contains(&ej.b) || allow_back_b == Some(ej.b) {
+                        let w = ej.w.trim();
+                        if !w.is_empty() {
+                            seen += 1;
+                            if w != who {
+                                others.insert(w);
+                                if prev_other.is_none() {
+                                    prev_other = Some(w);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            seen = 0;
+            let mut jj = i + 1;
+            while jj < script.len() && seen < win {
+                let ej = &script[jj];
+                if ej.f != f || ej.s != s {
+                    break;
+                }
+                if ej.k == "say" && ej.th == 0 {
+                    let fwd_ok = anc.contains(&ej.b)
+                        || (allow_fwd_child
+                            && branch_ancestors(&parent_of, f, s, ej.b).contains(&b));
+                    if fwd_ok {
+                        let w = ej.w.trim();
+                        if !w.is_empty() {
+                            seen += 1;
+                            if w != who {
+                                others.insert(w);
+                                if next_other.is_none() {
+                                    next_other = Some(w);
+                                }
+                            }
+                        }
+                    }
+                }
+                jj += 1;
+            }
+            (others, prev_other, next_other)
+        };
+
+        let (mut others, mut prev_other, mut next_other) = scan_window(WINDOW);
+        if others.is_empty() {
+            let ext = scan_window(EXT_WINDOW);
+            others = ext.0;
+            prev_other = ext.1;
+            next_other = ext.2;
+        }
         if others.len() == 1 {
-            out.push(others.iter().next().unwrap().to_string());
-        } else {
-            out.push(String::new());
+            out[i] = others.iter().next().unwrap().to_string();
+        } else if others.len() > 1 {
+            multi.push((
+                i,
+                prev_other.map(|s| s.to_string()),
+                next_other.map(|s| s.to_string()),
+                anc,
+                allow_back_b,
+            ));
         }
     }
+
+    for _ in 0..3 {
+        let mut changed = false;
+        for &(i, ref prev_other, ref next_other, ref anc, allow_back_b) in &multi {
+            if !out[i].is_empty() {
+                continue;
+            }
+            let entry = &script[i];
+            let f = entry.f.as_str();
+            let s = entry.s.as_str();
+            let who = entry.w.trim();
+            let mut adj_listeners: HashSet<String> = HashSet::new();
+
+            let mut j = i;
+            let mut steps = 0usize;
+            while j > 0 && steps < 8 {
+                j -= 1;
+                let ej = &script[j];
+                if ej.f != f || ej.s != s {
+                    break;
+                }
+                if ej.k == "say" && ej.th == 0 && (anc.contains(&ej.b) || allow_back_b == Some(ej.b)) {
+                    steps += 1;
+                    if ej.w.trim() == who && !out[j].is_empty() {
+                        adj_listeners.insert(out[j].clone());
+                        break;
+                    }
+                }
+            }
+
+            let mut j = i + 1;
+            let mut steps = 0usize;
+            while j < script.len() && steps < 8 {
+                let ej = &script[j];
+                if ej.f != f || ej.s != s {
+                    break;
+                }
+                if ej.k == "say" && ej.th == 0 && anc.contains(&ej.b) {
+                    steps += 1;
+                    if ej.w.trim() == who && !out[j].is_empty() {
+                        adj_listeners.insert(out[j].clone());
+                        break;
+                    }
+                }
+                j += 1;
+            }
+
+            if let Some(p) = prev_other {
+                if adj_listeners.contains(p) {
+                    out[i] = p.clone();
+                    changed = true;
+                    continue;
+                }
+            }
+            if let Some(n) = next_other {
+                if adj_listeners.contains(n) {
+                    out[i] = n.clone();
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
     out
 }
 

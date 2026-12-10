@@ -2545,6 +2545,15 @@ fn is_second_person_pl_present_ru(word: &str) -> bool {
     if low.chars().count() < 5 || NOUN_STOP.contains(&low.as_str()) {
         return false;
     }
+    const EXTRA_2PL: &[&str] = &[
+        "выглядите", "хотите", "захотите", "видите", "помните", "слышите",
+        "можете", "сможете", "будете", "расскажете",
+        "уйдете", "уйдёте", "вдохнете", "вдохнёте", "дадите", "верите", "любите",
+        "терпите", "носите",
+    ];
+    if EXTRA_2PL.contains(&low.as_str()) {
+        return true;
+    }
     low.ends_with("уете")
         || low.ends_with("аете")
         || low.ends_with("яете")
@@ -2639,6 +2648,9 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
         "кого", "кому", "кем", "нибудь", "чего", "чему", "чем",
         "когда", "каждый", "день", "раз", "год", "вечер", "утро", "ночь",
         "постоянно", "вечно", "обычно", "часто", "редко", "иногда", "вообще", "совсем", "почти",
+        "теперь", "никому", "никого", "ничем", "обязательно", "также", "потом", "тогда",
+        "дальше", "скоро", "пока", "наконец", "кстати", "поэтому", "значит", "наверняка",
+        "возможно", "видимо", "кажется", "добровольно", "лично",
     ];
     let mut tokens: Vec<(String, bool)> = Vec::new();
     let mut cur = String::new();
@@ -2772,13 +2784,16 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                 if matched_verb || already_ty_verb {
                     let mut s_scan = j + 1;
                     let mut s_steps = 0usize;
-                    while s_scan < n && s_steps < 6 {
+                    while s_scan < n && s_steps < 12 {
                         if !tokens[s_scan].1 {
                             if has_clause_break_punct(&tokens[s_scan].0) {
                                 let comma_alt = tokens[s_scan].0.trim() == ","
                                     && s_scan + 1 < n
                                     && tokens[s_scan + 1].1
-                                    && matches!(tokens[s_scan + 1].0.to_lowercase().as_str(), "либо" | "или" | "когда");
+                                    && matches!(
+                                        tokens[s_scan + 1].0.to_lowercase().as_str(),
+                                        "либо" | "или" | "когда" | "и" | "а" | "но" | "что" | "сколько" | "чтобы"
+                                    );
                                 if !comma_alt {
                                     break;
                                 }
@@ -2789,11 +2804,13 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                         let slw = tokens[s_scan].0.to_lowercase();
                         if slw == "сами" {
                             tokens[s_scan].0 = match_case(&tokens[s_scan].0, if fem { "сама" } else { "сам" });
-                        } else if matches!(slw.as_str(), "и" | "либо" | "или" | "когда") {
-                            let is_kogda = slw == "когда";
+                        } else if matches!(
+                            slw.as_str(),
+                            "и" | "а" | "но" | "либо" | "или" | "когда" | "что" | "сколько" | "чтобы"
+                        ) {
                             let mut c_scan = s_scan + 1;
                             let mut c_steps = 0usize;
-                            while c_scan < n && c_steps < 4 {
+                            while c_scan < n && c_steps < 5 {
                                 if !tokens[c_scan].1 {
                                     if has_clause_break_punct(&tokens[c_scan].0) {
                                         break;
@@ -2802,12 +2819,10 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                                     continue;
                                 }
                                 let clw = tokens[c_scan].0.to_lowercase();
-                                if is_kogda
-                                    && matches!(
-                                        clw.as_str(),
-                                        "меня" | "нас" | "его" | "её" | "ее" | "их" | "они" | "мы" | "он" | "она" | "я" | "все" | "люди" | "родители"
-                                    )
-                                {
+                                if matches!(
+                                    clw.as_str(),
+                                    "меня" | "нас" | "его" | "её" | "ее" | "их" | "они" | "мы" | "он" | "она" | "я" | "вы" | "все" | "люди" | "родители" | "другой"
+                                ) {
                                     break;
                                 }
                                 if GAP.contains(&clw.as_str()) {
@@ -2873,10 +2888,24 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
         i += 1;
     }
     if force_standalone_vy {
-        for k in 0..n {
-            if tokens[k].1 && is_second_person_pl_present_ru(&tokens[k].0) {
-                if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[k].0, fem) {
-                    tokens[k].0 = sg;
+        let has_ty_and = (0..n).any(|k| {
+            tokens[k].1
+                && matches!(tokens[k].0.to_lowercase().as_str(), "ты")
+                && k + 2 < n
+                && !tokens[k + 1].1
+                && !has_clause_break_punct(&tokens[k + 1].0)
+                && tokens[k + 2].1
+                && tokens[k + 2].0.eq_ignore_ascii_case("и")
+        });
+        if !has_ty_and {
+            for k in 0..n {
+                if tokens[k].1
+                    && is_second_person_pl_present_ru(&tokens[k].0)
+                    && !has_plural_subject_before(&tokens, k)
+                {
+                    if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[k].0, fem) {
+                        tokens[k].0 = sg;
+                    }
                 }
             }
         }
@@ -3373,11 +3402,25 @@ fn singularize_mixed_imperatives_ru(text: &str, force_ty: bool, replace_vash: bo
         "соберите", "примите", "снимите", "поднимите", "обнимите", "принесите",
         "отнесите", "положите", "позовите", "отпустите", "пустите", "пропустите",
         "запомните", "вспомните", "напомните", "подожгите", "запишите", "прочтите",
+        "проглотите", "переместите", "выведите", "обратите", "цените", "тратьте", "поймите",
+        "извините", "пришлите", "позвольте", "назовите", "посетите", "заслужите",
+        "продолжите", "закончите", "повторите", "простите", "закройте", "откройте",
+        "укройте", "помойте", "вымойте", "спойте", "налейте", "разбейте", "убейте",
+        "выпейте", "ответьте", "встретьте", "заметьте", "бросьте", "сядьте", "встаньте",
+        "достаньте", "перестаньте", "учтите", "почтите", "схватите", "впустите",
+        "включите", "выключите", "изучите", "научите", "попросите", "спросите",
     ];
-    const TES_SOFT: &[&str] = &["готовьтесь", "избавьтесь", "расслабьтесь", "подвиньтесь", "сосредоточьтесь", "приготовьтесь"];
+    const TES_SOFT: &[&str] = &[
+        "готовьтесь", "избавьтесь", "расслабьтесь", "подвиньтесь", "сосредоточьтесь", "приготовьтесь",
+        "прославьтесь", "останьтесь", "двиньтесь", "оденьтесь", "разденьтесь", "устройтесь",
+        "успокойтесь", "бойтесь", "познакомьтесь",
+    ];
     const TES_I: &[&str] = &[
         "остановитесь", "садитесь", "ложитесь", "повернитесь", "улыбнитесь",
         "присоединитесь", "оглянитесь", "отвернитесь",
+        "притворитесь", "откажитесь", "относитесь", "молитесь", "заткнитесь",
+        "держитесь", "вернитесь", "согласитесь", "убедитесь", "разберитесь",
+        "поторопитесь", "торопитесь",
     ];
     let pre_converted = if force_ty {
         convert_vy_clauses_to_ty(text, true, listener)
@@ -8780,12 +8823,18 @@ pub(crate) fn is_vocative_name(text: &str, name: &str) -> bool {
     const LEAD_INS: &[&str] = &[
         "hey", "hi", "yo", "oh", "ah", "uh", "um", "wait", "well", "listen",
         "look", "sorry", "thanks", "please", "ok", "okay", "bye", "hello",
+        "and", "but", "so", "now", "then",
     ];
+    let text_low = text.to_lowercase();
+    let name_low = name.to_lowercase();
+    if name_low.is_empty() {
+        return false;
+    }
     let mut start = 0;
-    while let Some(p) = text[start..].find(name) {
+    while let Some(p) = text_low[start..].find(&name_low) {
         let pos = start + p;
-        let end = pos + name.len();
-        let before = text[..pos].trim_end_matches(' ');
+        let end = pos + name_low.len();
+        let before = text_low[..pos].trim_end_matches(' ');
         let prev_word = before.rsplit(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("");
         let before_lead = !prev_word.is_empty()
             && LEAD_INS.iter().any(|w| prev_word.eq_ignore_ascii_case(w))
@@ -8796,14 +8845,14 @@ pub(crate) fn is_vocative_name(text: &str, name: &str) -> bool {
         let prev_ok = before.is_empty()
             || before.ends_with([',', '.', '!', '?', '…', '—', '-', '"'])
             || before_lead;
-        let after = text[end..].trim_start_matches(' ');
+        let after = text_low[end..].trim_start_matches(' ');
         let next_punct = after.starts_with([',', '.', '!', '?', '…', '—', '-']);
         let comma_tail = before.ends_with(',') && after.is_empty();
         if (prev_ok && next_punct) || comma_tail {
             return true;
         }
         start = pos + 1;
-        while !text.is_char_boundary(start) {
+        while !text_low.is_char_boundary(start) {
             start += 1;
         }
     }
@@ -9058,7 +9107,10 @@ fn infer_listener_genders(items: &[ExtractedItem], listeners: &[String], game_ge
             if l.is_empty() {
                 'U'
             } else {
-                *genders.get(l.as_str()).unwrap_or(&'U')
+                genders
+                    .get(l.as_str())
+                    .copied()
+                    .unwrap_or_else(|| resolve_speaker_gender(l, game_genders))
             }
         })
         .collect()
