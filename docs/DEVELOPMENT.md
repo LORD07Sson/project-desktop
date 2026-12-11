@@ -96,6 +96,10 @@ Windows через `vpk`:
 | `src-tauri/src/file_scope.rs` | Какие файлы вебвью вправе читать и перезаписывать |
 | `src-tauri/src/media_tools.rs` | Операции ffmpeg |
 | `src-tauri/src/board.rs` | Раскладка доски |
+| `src-tauri/src/translate/` | Перевод игр, `mod.rs` узнаёт движок игры |
+| `src-tauri/src/translate/renpy/` | Ren'Py: черновик, правила, паспорт героев; словари в `data/`, моды для игры в `game/` |
+| `src-tauri/src/translate/unity/` | Unity: BepInEx и XUnity.AutoTranslator |
+| `src-tauri/src/translate/unreal/` | Unreal Engine 4 и 5: строки `.locres`, патч `.pak` |
 | `src-tauri/binaries/` | Плейсхолдеры `ffmpeg.exe`, `ffprobe.exe` (в CI подменяются shared-сборкой с `.dll`) |
 | `scripts/` | Служебные скрипты: `verify-modules.mjs`, `set-server.mjs`, `debug-launch.ps1` |
 | `docs/API.md` | Эндпоинты сервера |

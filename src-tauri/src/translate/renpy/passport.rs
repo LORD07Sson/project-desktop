@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::tl_gender::strip_tags;
-use crate::tl_script::ScriptEntry;
+use crate::translate::renpy::gender::strip_tags;
+use crate::translate::renpy::script::ScriptEntry;
 
 /// С этой уверенности пол принимается без проверки.
 const SURE: f64 = 0.9;
@@ -316,7 +316,7 @@ pub async fn lt_renpy_tl_passport(path: String) -> Result<Vec<HeroGuess>, String
         let raw = std::fs::read_to_string(&file).map_err(|e| format!("Сначала запустите перевод игры, сценарий ещё не прочитан ({e})"))?;
         let mut data: serde_json::Value = serde_json::from_str(&raw).map_err(|e| format!("Повреждён {}: {e}", file.display()))?;
         let script: Vec<ScriptEntry> = serde_json::from_value(data["script"].take()).map_err(|e| format!("Неверный сценарий: {e}"))?;
-        Ok(heroes(&script, crate::renpy_translate::speaker_gender))
+        Ok(heroes(&script, crate::translate::renpy::engine::speaker_gender))
     })
     .await
     .map_err(|e| e.to_string())?

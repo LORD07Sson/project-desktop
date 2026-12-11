@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use crate::renpy_translate::{replace_ru_word, GameTerm};
+use crate::translate::renpy::engine::{replace_ru_word, GameTerm};
 
 /// Русская буква, набранная вместо похожей латинской внутри английского слова: «Оh?» → «Oh?».
 /// Слово из одних русских букв не трогаем: это настоящий русский текст.

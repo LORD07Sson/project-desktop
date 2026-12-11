@@ -4,8 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::tl_script::ScriptEntry;
-use crate::renpy_translate::{adjust_past_verb_gender_ru, resolve_speaker_gender, singularize_pl_short_pred_ru};
+use crate::translate::renpy::script::ScriptEntry;
+use crate::translate::renpy::engine::{adjust_past_verb_gender_ru, resolve_speaker_gender, singularize_pl_short_pred_ru};
 
 /// Слова, которые бывают подлежащим вместо «я».
 pub(crate) const OTHER_SUBJECT: &[&str] = &[

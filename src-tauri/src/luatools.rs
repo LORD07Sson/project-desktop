@@ -658,7 +658,7 @@ pub fn lt_game_install_path(app_id: u64) -> GameInstallInfo {
     GameInstallInfo { installed: false, path: None, size_on_disk: 0 }
 }
 
-const RENPY_HINTS_MOD: &str = include_str!("renpy_choice_hints.rpy");
+const RENPY_HINTS_MOD: &str = include_str!("translate/renpy/game/choice_hints.rpy");
 const RENPY_HINTS_FILE: &str = "zz_pd_choice_hints.rpy";
 
 pub(crate) fn renpy_game_dirs_in(root: &Path) -> Vec<PathBuf> {
@@ -947,7 +947,7 @@ pub struct RenpyManualGame {
 
 fn renpy_manual_entry(app: &tauri::AppHandle, path: &str) -> RenpyManualGame {
     let root = PathBuf::from(path);
-    let eng = crate::game_translate_engines::detect_engine(&root);
+    let eng = crate::translate::detect_engine(&root);
     let game = renpy_root_game(&root);
     let enabled = game.as_ref().map(|g| g.join(RENPY_HINTS_FILE).exists()).unwrap_or(false);
     if let (Some(g), true) = (&game, enabled) {
@@ -979,9 +979,9 @@ pub fn lt_renpy_manual_add(app: tauri::AppHandle) -> Result<Option<RenpyManualGa
     let Some(picked) = app.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) else {
         return Ok(None);
     };
-    let (root, eng) = crate::game_translate_engines::find_supported_game_root(&picked)
+    let (root, eng) = crate::translate::find_supported_game_root(&picked)
         .ok_or("В этой папке не найдена игра на Ren'Py, Unity или Unreal Engine")?;
-    if matches!(eng, crate::game_translate_engines::GameEngine::RenPy { .. }) {
+    if matches!(eng, crate::translate::GameEngine::RenPy { .. }) {
         if let Some(game) = renpy_root_game(&root) {
             renpy_enable(&app, &game, true)?;
         }
@@ -1014,7 +1014,7 @@ pub fn lt_renpy_manual_set(app: tauri::AppHandle, path: String, enable: bool) ->
 #[tauri::command]
 pub fn lt_renpy_manual_remove(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let root = renpy_manual_known(&app, &path)?;
-    let _ = crate::renpy_translate::lt_renpy_tl_clear(app.clone(), None, Some(path.clone()));
+    let _ = crate::translate::renpy::engine::lt_renpy_tl_clear(app.clone(), None, Some(path.clone()));
     if let Some(game) = renpy_root_game(&root) {
         renpy_enable(&app, &game, false)?;
     }

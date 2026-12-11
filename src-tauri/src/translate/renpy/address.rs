@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use crate::renpy_translate::{conjugate_vy_verb_to_ty_gender, AddressRegister};
-use crate::tl_gender::{split, Kind, OTHER_SUBJECT};
+use crate::translate::renpy::engine::{conjugate_vy_verb_to_ty_gender, AddressRegister};
+use crate::translate::renpy::gender::{split, Kind, OTHER_SUBJECT};
 
 /// Правило из паспорта: `rumi->kor`, `adele->*`, `*->adele`. Сцена уточняет пару:
 /// `ggname->adele@scene_prologue*`. Чем точнее запись, тем она важнее.
@@ -43,7 +43,7 @@ pub(crate) fn register(v: &str) -> Option<AddressRegister> {
 }
 
 fn plain(name: &str) -> String {
-    crate::tl_gender::strip_tags(name).trim().to_ascii_lowercase()
+    crate::translate::renpy::gender::strip_tags(name).trim().to_ascii_lowercase()
 }
 
 /// К человеку или группе обращаются («Girls, wait!», «Hello everyone.», «Captain Smith, sit down»),

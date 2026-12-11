@@ -5,12 +5,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-use crate::renpy_translate::{
+use crate::translate::renpy::engine::{
     glossary_exact_match, has_direct_formal_address_en, has_direct_plural_address_en,
     polish_line_full, resolve_speaker_gender, tm_lookup, write_json_atomic, AddressRegister,
     GameTerm, GlossaryEntry, LineMood, SpeakerProfile,
 };
-use crate::tl_script::ScriptEntry;
+use crate::translate::renpy::script::ScriptEntry;
 
 pub(crate) const RENPY_TL_AT: &str = "zz_pd_translate.at.json";
 
@@ -453,7 +453,7 @@ fn infer_address_register_one(
     if has_direct_plural_address_en(orig) {
         return AddressRegister::VyPlural;
     }
-    if let Some(r) = crate::tl_address::from_passport(overrides, speaker, listener, scene) {
+    if let Some(r) = crate::translate::renpy::address::from_passport(overrides, speaker, listener, scene) {
         return r;
     }
     if has_direct_formal_address_en(orig, speaker) {
@@ -536,7 +536,7 @@ pub(crate) fn build_ru_and_at_maps(
             per_show[i] = Some(ed.to_string());
         } else if let Some(gl) = glossary_exact_match(t, glossary) {
             per_show[i] = Some(gl.to_string());
-        } else if let Some(raw_hit) = tm_lookup(tm_map, &crate::tl_terms::hint_source(t, game_terms))
+        } else if let Some(raw_hit) = tm_lookup(tm_map, &crate::translate::renpy::terms::hint_source(t, game_terms))
             .map(|s| s.as_str())
             .or_else(|| ru_map.get(t).map(|s| s.as_str()))
         {
@@ -792,7 +792,7 @@ pub fn lt_renpy_tl_import_genders(path: String, file: String) -> Result<usize, S
     }
     let raw = std::fs::read_to_string(&file).map_err(|e| format!("Не удалось прочитать {file}: {e}"))?;
     let incoming: HashMap<String, String> = serde_json::from_str(&raw).map_err(|e| format!("Неверный файл пола героев: {e}"))?;
-    let dst = game_dir.join(crate::renpy_translate::RENPY_TL_GENDERS);
+    let dst = game_dir.join(crate::translate::renpy::engine::RENPY_TL_GENDERS);
     let mut merged: HashMap<String, String> = match std::fs::read_to_string(&dst) {
         Ok(old) => serde_json::from_str(&old).map_err(|e| format!("Повреждён {}: {e}", dst.display()))?,
         Err(_) => HashMap::new(),
@@ -829,7 +829,7 @@ pub fn lt_renpy_tl_import_terms(path: String, file: String) -> Result<usize, Str
     for (term, v) in &incoming {
         serde_json::from_value::<GameTerm>(v.clone()).map_err(|e| format!("Неверный термин «{term}»: {e}"))?;
     }
-    let dst = game_dir.join(crate::renpy_translate::RENPY_TL_TERMS);
+    let dst = game_dir.join(crate::translate::renpy::engine::RENPY_TL_TERMS);
     let mut merged: HashMap<String, serde_json::Value> = match std::fs::read_to_string(&dst) {
         Ok(old) => serde_json::from_str(&old).map_err(|e| format!("Повреждён {}: {e}", dst.display()))?,
         Err(_) => HashMap::new(),
@@ -854,11 +854,11 @@ pub fn lt_renpy_tl_import_address(path: String, file: String) -> Result<usize, S
         return Err("В файле нет ни одного правила обращения".into());
     }
     for (pair, v) in &incoming {
-        if !pair.contains("->") || crate::tl_address::register(v).is_none() {
+        if !pair.contains("->") || crate::translate::renpy::address::register(v).is_none() {
             return Err(format!("Неверное правило «{pair}»: «{v}»"));
         }
     }
-    let dst = game_dir.join(crate::renpy_translate::RENPY_TL_VOICES);
+    let dst = game_dir.join(crate::translate::renpy::engine::RENPY_TL_VOICES);
     let mut voices: serde_json::Map<String, serde_json::Value> = match std::fs::read_to_string(&dst) {
         Ok(old) => serde_json::from_str(&old).map_err(|e| format!("Повреждён {}: {e}", dst.display()))?,
         Err(_) => serde_json::Map::new(),

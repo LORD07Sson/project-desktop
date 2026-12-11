@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use crate::renpy_translate::{
+use crate::translate::renpy::engine::{
     apply_sprite_emotion_scores, best_mood_from_scores, count_soft_nsfw_en, ctx_has_hard_nsfw,
     ctx_has_sfw_reset, has_ambiguous_come_en, has_hard_nsfw_en, has_sfw_anchor_en,
     is_strong_sfw_reset_en, is_vocative_name, score_line_moods, ExtractedItem, LineMood,

@@ -19,15 +19,7 @@ mod token_store;
 mod upscale;
 mod luatools;
 mod trainer;
-mod renpy_translate;
-mod tl_script;
-mod tl_address;
-mod tl_passport;
-mod tl_terms;
-mod tl_edits;
-mod tl_gender;
-mod tl_learned;
-mod game_translate_engines;
+mod translate;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -2062,27 +2054,27 @@ fn main() {
             luatools::lt_renpy_manual_add,
             luatools::lt_renpy_manual_set,
             luatools::lt_renpy_manual_remove,
-            renpy_translate::lt_renpy_tl_state,
-            renpy_translate::lt_renpy_tl_set,
-            renpy_translate::lt_renpy_tl_start,
-            renpy_translate::lt_renpy_tl_cancel,
-            renpy_translate::lt_renpy_tl_clear,
-            renpy_translate::lt_renpy_tl_clear_tm,
-            renpy_translate::lt_renpy_tl_config_get,
-            renpy_translate::lt_renpy_tl_config_set,
-            renpy_translate::lt_renpy_tl_glossary_get,
-            renpy_translate::lt_renpy_tl_glossary_set,
-            renpy_translate::lt_renpy_tl_glossary_apply,
-            renpy_translate::lt_renpy_tl_auto_glossary,
-            renpy_translate::lt_renpy_tl_words,
-            renpy_translate::lt_renpy_tl_search,
-            renpy_translate::lt_renpy_tl_edit,
-            tl_edits::lt_renpy_tl_import_edits,
-            tl_edits::lt_renpy_tl_import_genders,
-            tl_edits::lt_renpy_tl_import_terms,
-            tl_edits::lt_renpy_tl_import_address,
-            tl_passport::lt_renpy_tl_passport,
-            tl_edits::lt_renpy_tl_edits_stats,
+            translate::renpy::engine::lt_renpy_tl_state,
+            translate::renpy::engine::lt_renpy_tl_set,
+            translate::renpy::engine::lt_renpy_tl_start,
+            translate::renpy::engine::lt_renpy_tl_cancel,
+            translate::renpy::engine::lt_renpy_tl_clear,
+            translate::renpy::engine::lt_renpy_tl_clear_tm,
+            translate::renpy::engine::lt_renpy_tl_config_get,
+            translate::renpy::engine::lt_renpy_tl_config_set,
+            translate::renpy::engine::lt_renpy_tl_glossary_get,
+            translate::renpy::engine::lt_renpy_tl_glossary_set,
+            translate::renpy::engine::lt_renpy_tl_glossary_apply,
+            translate::renpy::engine::lt_renpy_tl_auto_glossary,
+            translate::renpy::engine::lt_renpy_tl_words,
+            translate::renpy::engine::lt_renpy_tl_search,
+            translate::renpy::engine::lt_renpy_tl_edit,
+            translate::renpy::edits::lt_renpy_tl_import_edits,
+            translate::renpy::edits::lt_renpy_tl_import_genders,
+            translate::renpy::edits::lt_renpy_tl_import_terms,
+            translate::renpy::edits::lt_renpy_tl_import_address,
+            translate::renpy::passport::lt_renpy_tl_passport,
+            translate::renpy::edits::lt_renpy_tl_edits_stats,
             luatools::lt_ost_config_read,
             luatools::lt_ost_config_write,
             luatools::lt_check_mode_update,

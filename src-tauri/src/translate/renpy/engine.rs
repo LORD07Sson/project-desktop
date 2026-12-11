@@ -7,9 +7,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-const RENPY_TL_MOD: &str = include_str!("renpy_translate.rpy");
-const RENPY_BASE_DICT: &str = include_str!("renpy_base_dict.tsv");
-const RENPY_NAMES_DICT: &str = include_str!("renpy_names_dict.tsv");
+const RENPY_TL_MOD: &str = include_str!("game/translate.rpy");
+const RENPY_BASE_DICT: &str = include_str!("data/base_dict.tsv");
+const RENPY_NAMES_DICT: &str = include_str!("data/names_dict.tsv");
 const RENPY_TL_FILE: &str = "zz_pd_translate.rpy";
 const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
@@ -898,7 +898,7 @@ fn apply_game_terms_ru(orig: &str, text: &str, speaker: &str, terms: &HashMap<St
     }
     let en_low = en_lower(orig);
     let spk_low = speaker.trim().to_ascii_lowercase();
-    let mut s = crate::tl_terms::fix_forms(orig, text, terms);
+    let mut s = crate::translate::renpy::terms::fix_forms(orig, text, terms);
     let mut keys: Vec<&String> = terms.keys().collect();
     keys.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     for key in keys {
@@ -992,7 +992,7 @@ fn load_game_genders(game_dir: &Path) -> HashMap<String, char> {
 
 pub(crate) fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, char>) -> char {
     // Имя бывает в тегах: «{b}Zima{/b}».
-    let bare = crate::tl_gender::strip_tags(who);
+    let bare = crate::translate::renpy::gender::strip_tags(who);
     let trimmed = bare.trim();
     if trimmed.is_empty() {
         // Меню, подсказки и мысли без имени — от лица героя.
@@ -1031,12 +1031,12 @@ fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char
                 if let Some(&(ru, _)) = dict.get(key.as_str()) {
                     ru_name = Some(ru.to_string());
                 } else {
-                    ru_name = crate::tl_gender::sounds_like(&key);
+                    ru_name = crate::translate::renpy::gender::sounds_like(&key);
                 }
             }
         }
         if let Some(rn) = ru_name {
-            if out.contains(&rn) && !crate::tl_gender::name_is_not_subject(&out, &rn) {
+            if out.contains(&rn) && !crate::translate::renpy::gender::name_is_not_subject(&out, &rn) {
                 out = adjust_pronoun_clauses(&out, &[rn.as_str()], true);
             }
         }
@@ -2461,7 +2461,7 @@ pub(crate) fn has_plural_or_formal_en(orig: &str) -> bool {
         "professor", "officer", "detective", "dean", "principal", "doctor", "boss", "master", "mistress", "teacher",
         "captain", "commander", "director",
     ] {
-        if crate::tl_address::is_called(&low, w) {
+        if crate::translate::renpy::address::is_called(&low, w) {
             return true;
         }
     }
@@ -2480,11 +2480,11 @@ pub(crate) fn has_plural_or_formal_en(orig: &str) -> bool {
         ", judge", "yes, judge", "no, judge",
         "i assure you", "terms of the agreement", "appreciate your concern",
     ] {
-        if crate::tl_address::has_phrase(&low, ph) {
+        if crate::translate::renpy::address::has_phrase(&low, ph) {
             return true;
         }
     }
-    has_direct_plural_address_en(orig) || crate::tl_address::you_and_someone(&low)
+    has_direct_plural_address_en(orig) || crate::translate::renpy::address::you_and_someone(&low)
 }
 
 fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
@@ -3673,7 +3673,7 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
             return format!("{to}{rest}");
         }
     }
-    crate::tl_learned::order_to_action(text).unwrap_or_else(|| text.to_string())
+    crate::translate::renpy::learned::order_to_action(text).unwrap_or_else(|| text.to_string())
 }
 
 fn translation_is_suspect(orig: &str, tr: &str) -> bool {
@@ -6130,7 +6130,7 @@ fn fix_title_case_ui_ru(text: &str) -> String {
 fn idioms_ru_table() -> &'static Vec<(String, String, String)> {
     static TABLE: OnceLock<Vec<(String, String, String)>> = OnceLock::new();
     TABLE.get_or_init(|| {
-        const RAW: &str = include_str!("renpy_idioms_ru.tsv");
+        const RAW: &str = include_str!("data/idioms_ru.tsv");
         let mut out = Vec::new();
         for line in RAW.lines() {
             let l = line.trim_end_matches('\r');
@@ -9065,11 +9065,11 @@ pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
         "you assholes", "you motherfuckers", "you bitches", "you sluts",
         "you losers", "you kids", "you girls", "you boys", "you humans", "you mortals",
     ] {
-        if crate::tl_address::has_phrase(&low, ph) {
+        if crate::translate::renpy::address::has_phrase(&low, ph) {
             return true;
         }
     }
-    if crate::tl_address::you_all(&low) {
+    if crate::translate::renpy::address::you_all(&low) {
         return true;
     }
     for voc in [
@@ -9144,7 +9144,7 @@ fn infer_address_registers(
         }
         let lst = listeners.get(i).map(|s| s.as_str()).unwrap_or("");
         let scene = it.c.split_whitespace().last().unwrap_or("");
-        if let Some(r) = crate::tl_address::from_passport(overrides, &it.w, lst, scene) {
+        if let Some(r) = crate::translate::renpy::address::from_passport(overrides, &it.w, lst, scene) {
             out.push(r);
             continue;
         }
@@ -10118,7 +10118,7 @@ fn resolve_engine(
     app: &AppHandle,
     app_id: Option<u64>,
     path: Option<String>,
-) -> Result<(PathBuf, crate::game_translate_engines::GameEngine), String> {
+) -> Result<(PathBuf, crate::translate::GameEngine), String> {
     let root = if let Some(id) = app_id {
         let info = crate::luatools::lt_game_install_path(id);
         PathBuf::from(info.path.ok_or("Игра не установлена")?)
@@ -10127,7 +10127,7 @@ fn resolve_engine(
     } else {
         return Err("Не указана игра".into());
     };
-    let eng = crate::game_translate_engines::detect_engine(&root)
+    let eng = crate::translate::detect_engine(&root)
         .ok_or("Движок не поддерживается (нужен Ren'Py, Unity или Unreal Engine)")?;
     Ok((root, eng))
 }
@@ -10258,7 +10258,7 @@ fn is_translatable_line(s: &str) -> bool {
     if st.is_empty() || st.len() > 4000 {
         return false;
     }
-    let clean = crate::tl_terms::latin_lookalikes(st);
+    let clean = crate::translate::renpy::terms::latin_lookalikes(st);
     let st: &str = &clean;
     if st.chars().any(|c| ('А'..='я').contains(&c) || c == 'Ё' || c == 'ё') {
         return false;
@@ -10401,7 +10401,7 @@ struct ExtractedStringsFile {
     #[serde(default)]
     items: Vec<ExtractedItem>,
     #[serde(default)]
-    script: Vec<crate::tl_script::ScriptEntry>,
+    script: Vec<crate::translate::renpy::script::ScriptEntry>,
 }
 
 fn load_extracted_strings(game: &Path) -> Vec<String> {
@@ -10414,7 +10414,7 @@ fn load_extracted_strings(game: &Path) -> Vec<String> {
     Vec::new()
 }
 
-fn load_extracted_data(game: &Path) -> (Vec<ExtractedItem>, Vec<crate::tl_script::ScriptEntry>) {
+fn load_extracted_data(game: &Path) -> (Vec<ExtractedItem>, Vec<crate::translate::renpy::script::ScriptEntry>) {
     let p = game.join(RENPY_TL_STRINGS);
     if let Ok(text) = std::fs::read_to_string(&p) {
         if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
@@ -10856,7 +10856,7 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
     let engine_kind = eng.kind().to_string();
     let engine_label = eng.label();
     match eng {
-        crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
+        crate::translate::GameEngine::RenPy { game_dirs: dirs } => {
             let key = job_key(&dirs[0]);
             let enabled = dirs.iter().any(|g| g.join(RENPY_TL_FILE).exists());
             if enabled {
@@ -10901,9 +10901,9 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
                 engine_label,
             })
         }
-        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
+        crate::translate::GameEngine::Unity { root, .. } => {
             let key = job_key(&root);
-            let (enabled, translated, total) = crate::game_translate_engines::unity_state(&root);
+            let (enabled, translated, total) = crate::translate::unity::unity_state(&root);
             if let Ok(map) = jobs_map().lock() {
                 if let Some(tracker) = map.get(&key) {
                     if tracker.running.load(Ordering::Relaxed) || tracker.error.lock().ok().and_then(|e| e.clone()).is_some() {
@@ -10927,9 +10927,9 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
                 engine_label,
             })
         }
-        crate::game_translate_engines::GameEngine::Unreal { root, paks_dir, .. } => {
+        crate::translate::GameEngine::Unreal { root, paks_dir, .. } => {
             let key = job_key(&root);
-            let (enabled, translated, total) = crate::game_translate_engines::unreal_state(&paks_dir);
+            let (enabled, translated, total) = crate::translate::unreal::unreal_state(&paks_dir);
             if let Ok(map) = jobs_map().lock() {
                 if let Some(tracker) = map.get(&key) {
                     if tracker.running.load(Ordering::Relaxed) || tracker.error.lock().ok().and_then(|e| e.clone()).is_some() {
@@ -10961,7 +10961,7 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
 pub fn lt_renpy_tl_set(app: AppHandle, app_id: Option<u64>, path: Option<String>, enable: bool) -> Result<(), String> {
     let (_root, eng) = resolve_engine(&app, app_id, path)?;
     match eng {
-        crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
+        crate::translate::GameEngine::RenPy { game_dirs: dirs } => {
             for game in dirs {
                 if enable {
                     ensure_mod_installed(&game)?;
@@ -10976,11 +10976,11 @@ pub fn lt_renpy_tl_set(app: AppHandle, app_id: Option<u64>, path: Option<String>
             }
             Ok(())
         }
-        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
-            crate::game_translate_engines::unity_set(&root, enable)
+        crate::translate::GameEngine::Unity { root, .. } => {
+            crate::translate::unity::unity_set(&root, enable)
         }
-        crate::game_translate_engines::GameEngine::Unreal { paks_dir, .. } => {
-            crate::game_translate_engines::unreal_set(&paks_dir, enable)
+        crate::translate::GameEngine::Unreal { paks_dir, .. } => {
+            crate::translate::unreal::unreal_set(&paks_dir, enable)
         }
     }
 }
@@ -10990,7 +10990,7 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
     let (_root, eng) = resolve_engine(&app, app_id, path)?;
     let mut purge_keys: HashSet<String> = HashSet::new();
     let res = match eng {
-        crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
+        crate::translate::GameEngine::RenPy { game_dirs: dirs } => {
             let key = job_key(&dirs[0]);
             if let Ok(mut map) = jobs_map().lock() {
                 if let Some(tracker) = map.remove(&key) {
@@ -11014,29 +11014,29 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
             }
             Ok(())
         }
-        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
+        crate::translate::GameEngine::Unity { root, .. } => {
             let key = job_key(&root);
             if let Ok(mut map) = jobs_map().lock() {
                 if let Some(tracker) = map.remove(&key) {
                     tracker.cancel.store(true, Ordering::Relaxed);
                 }
             }
-            for (k, _) in crate::game_translate_engines::unity_read_translations(&root) {
+            for (k, _) in crate::translate::unity::unity_read_translations(&root) {
                 purge_keys.insert(k);
             }
-            crate::game_translate_engines::unity_clear(&root)
+            crate::translate::unity::unity_clear(&root)
         }
-        crate::game_translate_engines::GameEngine::Unreal { root, paks_dir, .. } => {
+        crate::translate::GameEngine::Unreal { root, paks_dir, .. } => {
             let key = job_key(&root);
             if let Ok(mut map) = jobs_map().lock() {
                 if let Some(tracker) = map.remove(&key) {
                     tracker.cancel.store(true, Ordering::Relaxed);
                 }
             }
-            for k in read_json_map(&crate::game_translate_engines::unreal_ru_path(&paks_dir)).into_keys() {
+            for k in read_json_map(&crate::translate::unreal::unreal_ru_path(&paks_dir)).into_keys() {
                 purge_keys.insert(k);
             }
-            crate::game_translate_engines::unreal_clear(&paks_dir)
+            crate::translate::unreal::unreal_clear(&paks_dir)
         }
     };
     if let Some(tp) = tm_path(&app) {
@@ -11065,9 +11065,9 @@ pub fn lt_renpy_tl_clear_tm(app: AppHandle) -> Result<usize, String> {
 pub fn lt_renpy_tl_cancel(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<(), String> {
     let (_root, eng) = resolve_engine(&app, app_id, path)?;
     let key = match eng {
-        crate::game_translate_engines::GameEngine::RenPy { game_dirs } => job_key(&game_dirs[0]),
-        crate::game_translate_engines::GameEngine::Unity { root, .. } => job_key(&root),
-        crate::game_translate_engines::GameEngine::Unreal { root, .. } => job_key(&root),
+        crate::translate::GameEngine::RenPy { game_dirs } => job_key(&game_dirs[0]),
+        crate::translate::GameEngine::Unity { root, .. } => job_key(&root),
+        crate::translate::GameEngine::Unreal { root, .. } => job_key(&root),
     };
     if let Ok(map) = jobs_map().lock() {
         if let Some(tracker) = map.get(&key) {
@@ -11494,7 +11494,7 @@ pub fn lt_renpy_tl_search(
         hits.len() >= max_hits
     };
     match eng {
-        crate::game_translate_engines::GameEngine::RenPy { game_dirs } => {
+        crate::translate::GameEngine::RenPy { game_dirs } => {
             'outer_rp: for g in game_dirs {
                 let map = read_json_map(&g.join(RENPY_TL_RU));
                 for (k, v) in map {
@@ -11504,15 +11504,15 @@ pub fn lt_renpy_tl_search(
                 }
             }
         }
-        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
-            for (k, v) in crate::game_translate_engines::unity_read_translations(&root) {
+        crate::translate::GameEngine::Unity { root, .. } => {
+            for (k, v) in crate::translate::unity::unity_read_translations(&root) {
                 if push_if(k, v) {
                     break;
                 }
             }
         }
-        crate::game_translate_engines::GameEngine::Unreal { paks_dir, .. } => {
-            let game_ru = read_json_map(&crate::game_translate_engines::unreal_ru_path(&paks_dir));
+        crate::translate::GameEngine::Unreal { paks_dir, .. } => {
+            let game_ru = read_json_map(&crate::translate::unreal::unreal_ru_path(&paks_dir));
             if !game_ru.is_empty() {
                 for (k, v) in game_ru {
                     if push_if(k, v) {
@@ -11566,23 +11566,23 @@ pub fn lt_renpy_tl_edit(
         merge_and_save_tm(&tp, &one);
     }
     match eng {
-        crate::game_translate_engines::GameEngine::RenPy { game_dirs } => {
+        crate::translate::GameEngine::RenPy { game_dirs } => {
             for g in game_dirs {
                 let rp = g.join(RENPY_TL_RU);
                 let mut map = read_json_map(&rp);
                 map.insert(orig.clone(), trimmed_new.clone());
                 write_json_atomic(&rp, &map)?;
-                let _ = crate::tl_edits::remove_at_entries_for_text(
-                    &g.join(crate::tl_edits::RENPY_TL_AT),
+                let _ = crate::translate::renpy::edits::remove_at_entries_for_text(
+                    &g.join(crate::translate::renpy::edits::RENPY_TL_AT),
                     &orig,
                 );
             }
         }
-        crate::game_translate_engines::GameEngine::Unity { root, .. } => {
-            crate::game_translate_engines::unity_edit_translation(&root, &orig, &trimmed_new)?;
+        crate::translate::GameEngine::Unity { root, .. } => {
+            crate::translate::unity::unity_edit_translation(&root, &orig, &trimmed_new)?;
         }
-        crate::game_translate_engines::GameEngine::Unreal { paks_dir, game_dir, .. } => {
-            let ru_path = crate::game_translate_engines::unreal_ru_path(&paks_dir);
+        crate::translate::GameEngine::Unreal { paks_dir, game_dir, .. } => {
+            let ru_path = crate::translate::unreal::unreal_ru_path(&paks_dir);
             let mut merged = read_json_map(&ru_path);
             if merged.is_empty() {
                 merged = tm_path(&app).as_deref().map(read_json_map).unwrap_or_default();
@@ -11592,8 +11592,8 @@ pub fn lt_renpy_tl_edit(
             }
             merged.insert(orig, trimmed_new);
             let _ = write_json_atomic(&ru_path, &merged);
-            if let Ok(locres_files) = crate::game_translate_engines::extract_unreal_locres(&paks_dir, &game_dir) {
-                let _ = crate::game_translate_engines::write_unreal_patch_pak(&paks_dir, &locres_files, &merged);
+            if let Ok(locres_files) = crate::translate::unreal::extract_unreal_locres(&paks_dir, &game_dir) {
+                let _ = crate::translate::unreal::write_unreal_patch_pak(&paks_dir, &locres_files, &merged);
             }
         }
     }
@@ -11627,16 +11627,16 @@ pub(crate) fn polish_line_full(
             apply_mood_ru(orig, &fixed, mood, colloquial, force_ty, listener)
         };
         if force_ty && colloquial && !has_plural_or_formal_en(orig) {
-            fixed = crate::tl_address::finish_ty(&fixed, listener);
+            fixed = crate::translate::renpy::address::finish_ty(&fixed, listener);
         }
     }
     if gender == 'F' {
         fixed = fix_female_first_person(&fixed);
-        fixed = crate::tl_gender::fix_far_first_person(orig, &fixed);
+        fixed = crate::translate::renpy::gender::fix_far_first_person(orig, &fixed);
     } else if gender == 'M' {
         fixed = fix_male_first_person(&fixed);
     }
-    fixed = crate::tl_gender::singular_after_ty(&fixed, listener);
+    fixed = crate::translate::renpy::gender::singular_after_ty(&fixed, listener);
     fixed = fix_listener_gender(orig, &fixed, listener);
     fixed = fix_named_third_person_gender(&fixed, game_genders);
     if kind == "menu" {
@@ -11655,7 +11655,7 @@ pub(crate) fn polish_line_full(
     }
     fixed = apply_game_terms_ru(orig, &fixed, speaker, game_terms);
     if colloquial {
-        fixed = crate::tl_learned::apply_learned_ru(orig, &fixed, kind);
+        fixed = crate::translate::renpy::learned::apply_learned_ru(orig, &fixed, kind);
     }
     fixed
 }
@@ -11672,7 +11672,7 @@ pub async fn lt_renpy_tl_start(
     let engine_label = eng.label();
 
     match eng {
-        crate::game_translate_engines::GameEngine::Unity { root, il2cpp, x64 } => {
+        crate::translate::GameEngine::Unity { root, il2cpp, x64 } => {
             let key = job_key(&root);
             let tracker = {
                 let mut map = jobs_map().lock().map_err(|_| "lock poisoned")?;
@@ -11723,7 +11723,7 @@ pub async fn lt_renpy_tl_start(
                         seed_pairs.push((key_ui.to_string(), ru_ui.to_string()));
                     }
                 }
-                let res = crate::game_translate_engines::unity_install_and_sync(
+                let res = crate::translate::unity::unity_install_and_sync(
                     &app_bg,
                     &client,
                     &root,
@@ -11771,7 +11771,7 @@ pub async fn lt_renpy_tl_start(
             });
             return Ok(initial);
         }
-        crate::game_translate_engines::GameEngine::Unreal { root, paks_dir, game_dir } => {
+        crate::translate::GameEngine::Unreal { root, paks_dir, game_dir } => {
             let key = job_key(&root);
             let tracker = {
                 let mut map = jobs_map().lock().map_err(|_| "lock poisoned")?;
@@ -11796,7 +11796,7 @@ pub async fn lt_renpy_tl_start(
                 let extracted = tauri::async_runtime::spawn_blocking({
                     let pd = paks_dir.clone();
                     let gd = game_dir.clone();
-                    move || crate::game_translate_engines::extract_unreal_locres(&pd, &gd)
+                    move || crate::translate::unreal::extract_unreal_locres(&pd, &gd)
                 })
                 .await
                 .unwrap_or_else(|e| Err(e.to_string()));
@@ -11984,9 +11984,9 @@ pub async fn lt_renpy_tl_start(
                         merge_and_save_tm(&tp, &tm_updates);
                     }
                     if !final_ru.is_empty() {
-                        let _ = write_json_atomic(&crate::game_translate_engines::unreal_ru_path(&paks_dir), &final_ru);
-                        crate::game_translate_engines::write_unreal_patch_pak(&paks_dir, &locres_files, &final_ru)?;
-                        crate::game_translate_engines::unreal_save_meta(&paks_dir, total_all, final_ru.len(), locres_files.len());
+                        let _ = write_json_atomic(&crate::translate::unreal::unreal_ru_path(&paks_dir), &final_ru);
+                        crate::translate::unreal::write_unreal_patch_pak(&paks_dir, &locres_files, &final_ru)?;
+                        crate::translate::unreal::unreal_save_meta(&paks_dir, total_all, final_ru.len(), locres_files.len());
                     }
                     Ok::<(), String>(())
                 })
@@ -12006,7 +12006,7 @@ pub async fn lt_renpy_tl_start(
             });
             return Ok(initial);
         }
-        crate::game_translate_engines::GameEngine::RenPy { game_dirs: dirs } => {
+        crate::translate::GameEngine::RenPy { game_dirs: dirs } => {
             for g in &dirs {
                 ensure_mod_installed(g)?;
             }
@@ -12036,7 +12036,7 @@ pub async fn lt_renpy_tl_start(
             let tracker_bg = tracker.clone();
 
             tauri::async_runtime::spawn(async move {
-                let per_dir: Vec<(PathBuf, Vec<ExtractedItem>, Vec<crate::tl_script::ScriptEntry>)> = tauri::async_runtime::spawn_blocking({
+                let per_dir: Vec<(PathBuf, Vec<ExtractedItem>, Vec<crate::translate::renpy::script::ScriptEntry>)> = tauri::async_runtime::spawn_blocking({
                     let ds = dirs_bg.clone();
                     move || {
                         let mut res = Vec::new();
@@ -12135,13 +12135,13 @@ pub async fn lt_renpy_tl_start(
                     }
                 }
             }
-            crate::tl_gender::add_titled_speakers(&mut gg_map, &script, speaker_gender);
-            crate::tl_passport::add_sure_genders(&mut gg_map, &script, speaker_gender);
-            crate::tl_gender::add_heroine_names(&mut gg_map, items.iter().map(|it| it.w.as_str()), speaker_gender);
-            crate::tl_gender::add_hero(&mut gg_map, &script);
+            crate::translate::renpy::gender::add_titled_speakers(&mut gg_map, &script, speaker_gender);
+            crate::translate::renpy::passport::add_sure_genders(&mut gg_map, &script, speaker_gender);
+            crate::translate::renpy::gender::add_heroine_names(&mut gg_map, items.iter().map(|it| it.w.as_str()), speaker_gender);
+            crate::translate::renpy::gender::add_hero(&mut gg_map, &script);
             let game_genders = Arc::new(gg_map);
             let game_voices = load_game_voices(&game_bg);
-            let game_edits = match crate::tl_edits::load_game_edits(&app_bg, &game_bg) {
+            let game_edits = match crate::translate::renpy::edits::load_game_edits(&app_bg, &game_bg) {
                 Ok(v) => v,
                 Err(e) => {
                     *tracker_bg.phase.lock().unwrap() = "error".into();
@@ -12151,14 +12151,14 @@ pub async fn lt_renpy_tl_start(
                     return;
                 }
             };
-            let edit_index = crate::tl_edits::EditIndex::build(&game_edits);
+            let edit_index = crate::translate::renpy::edits::EditIndex::build(&game_edits);
             let (s_moods, s_listeners, dynamic_moods, scene_nsfw_flags, listener_names) = if !script.is_empty() {
-                let sm = crate::tl_script::infer_dynamic_moods_from_script(&script);
-                let sn = crate::tl_script::infer_scene_nsfw_from_script(&script);
-                let sl = crate::tl_script::infer_listeners_from_script(&script);
-                let dm = crate::tl_script::project_moods_to_items(&items, &script, &sm);
-                let ns = crate::tl_script::project_nsfw_to_items(&items, &script, &sn);
-                let ln = crate::tl_script::project_listeners_to_items(&items, &script, &sl);
+                let sm = crate::translate::renpy::script::infer_dynamic_moods_from_script(&script);
+                let sn = crate::translate::renpy::script::infer_scene_nsfw_from_script(&script);
+                let sl = crate::translate::renpy::script::infer_listeners_from_script(&script);
+                let dm = crate::translate::renpy::script::project_moods_to_items(&items, &script, &sm);
+                let ns = crate::translate::renpy::script::project_nsfw_to_items(&items, &script, &sn);
+                let ln = crate::translate::renpy::script::project_listeners_to_items(&items, &script, &sl);
                 (sm, sl, dm, ns, ln)
             } else {
                 (
@@ -12186,7 +12186,7 @@ pub async fn lt_renpy_tl_start(
                     let mood = dynamic_moods[item_idx];
                     let scene_nsfw = scene_nsfw_flags[item_idx];
                     let listener = listener_flags[item_idx];
-                    let source = crate::tl_terms::hint_source(s, &game_terms);
+                    let source = crate::translate::renpy::terms::hint_source(s, &game_terms);
                     let hinted = matches!(source, std::borrow::Cow::Owned(_));
                     if let Some(ov_hit) = overrides.get(s) {
                         ru_map.insert(s.clone(), ov_hit.clone());
@@ -12239,7 +12239,7 @@ pub async fn lt_renpy_tl_start(
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else if let Some(name_hit) = name_dict_lookup(s) {
-                        ru_map.insert(s.clone(), crate::tl_terms::fix_forms(s, &name_hit, &game_terms));
+                        ru_map.insert(s.clone(), crate::translate::renpy::terms::fix_forms(s, &name_hit, &game_terms));
                         cached_count += 1;
                     } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
                         ru_map.insert(s.clone(), phrase_hit);
@@ -12249,7 +12249,7 @@ pub async fn lt_renpy_tl_start(
                         if item.k == "say" && cfg.colloquial {
                             fixed = fix_dialogue_imperatives(s, &fixed);
                         }
-                        fixed = crate::tl_terms::fix_forms(s, &fixed, &game_terms);
+                        fixed = crate::translate::renpy::terms::fix_forms(s, &fixed, &game_terms);
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else {
@@ -12285,7 +12285,7 @@ pub async fn lt_renpy_tl_start(
             if todo.is_empty() {
                 *tracker_bg.phase.lock().unwrap() = "finalizing".into();
                 emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
-                let at_path = game_bg.join(crate::tl_edits::RENPY_TL_AT);
+                let at_path = game_bg.join(crate::translate::renpy::edits::RENPY_TL_AT);
                 let tm_snap = shared_tm.lock().unwrap().clone();
                 let ov_c = overrides.clone();
                 let gl_c = glossary.clone();
@@ -12295,7 +12295,7 @@ pub async fn lt_renpy_tl_start(
                 let addr_c = game_voices.address.clone();
                 let col_c = cfg.colloquial;
                 let _ = tauri::async_runtime::spawn_blocking(move || {
-                    let at_map = crate::tl_edits::build_ru_and_at_maps(
+                    let at_map = crate::translate::renpy::edits::build_ru_and_at_maps(
                         &script,
                         &s_moods,
                         &s_listeners,
@@ -12425,7 +12425,7 @@ pub async fn lt_renpy_tl_start(
             *tracker_bg.phase.lock().unwrap() = "finalizing".into();
             emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
             let mut final_ru = shared_ru.lock().unwrap().clone();
-            let at_path = game_bg.join(crate::tl_edits::RENPY_TL_AT);
+            let at_path = game_bg.join(crate::translate::renpy::edits::RENPY_TL_AT);
             let tm_snap = shared_tm.lock().unwrap().clone();
             let ov_c = overrides.clone();
             let gl_c = glossary.clone();
@@ -12435,7 +12435,7 @@ pub async fn lt_renpy_tl_start(
             let addr_c = game_voices.address.clone();
             let col_c = cfg.colloquial;
             let _ = tauri::async_runtime::spawn_blocking(move || {
-                let at_map = crate::tl_edits::build_ru_and_at_maps(
+                let at_map = crate::translate::renpy::edits::build_ru_and_at_maps(
                     &script,
                     &s_moods,
                     &s_listeners,
