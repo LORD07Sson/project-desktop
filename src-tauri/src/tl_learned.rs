@@ -115,6 +115,153 @@ fn next_word_idx(toks: &[Tok], i: usize) -> Option<usize> {
     matches!(toks.get(j), Some(Tok::Word(_))).then_some(j)
 }
 
+/// Фраза стоит отдельно: после неё знак или конец строки, а не продолжение.
+fn phrase_closed(toks: &[Tok], phrase: &[&str]) -> bool {
+    (0..toks.len()).any(|i| {
+        match_seq(toks, i, phrase).is_some_and(|end| {
+            toks.get(end + 1)
+                .and_then(|t| t.as_str().chars().next())
+                .map_or(true, |c| matches!(c, '.' | '!' | '?' | ',' | '…' | '{' | ')'))
+        })
+    })
+}
+
+/// Слова `seq` подряд через пробелы, начиная с `i`. Возвращает место последнего.
+fn match_seq(toks: &[Tok], i: usize, seq: &[&str]) -> Option<usize> {
+    let mut at = i;
+    for (k, w) in seq.iter().enumerate() {
+        if k > 0 {
+            at = next_word_idx(toks, at)?;
+        }
+        if !matches!(toks.get(at), Some(Tok::Word(_))) || word_low(toks, at).replace('’', "'") != *w {
+            return None;
+        }
+    }
+    Some(at)
+}
+
+fn replace_seq(toks: &mut Vec<Tok>, seq: &[&str], repl: &str) {
+    let mut i = 0;
+    while i < toks.len() {
+        if let Some(end) = match_seq(toks, i, seq) {
+            let src = toks[i].as_str().to_string();
+            toks.splice(i..=end, [Tok::Word(with_case(&src, repl))]);
+        }
+        i += 1;
+    }
+}
+
+/// Слово открывает фразу: перед ним начало строки или знак конца фразы.
+fn opens_clause(toks: &[Tok], i: usize) -> bool {
+    toks[..i]
+        .iter()
+        .rev()
+        .filter(|t| !t.as_str().starts_with(['{', '[']))
+        .filter_map(|t| t.as_str().chars().last())
+        .find(|c| !c.is_whitespace())
+        .map_or(true, |c| matches!(c, '.' | '!' | '?' | '…' | '(' | '*' | '—' | '«'))
+}
+
+fn next_char(toks: &[Tok], i: usize) -> Option<char> {
+    toks.get(i + 1).and_then(|t| t.as_str().chars().next())
+}
+
+/// «Я думаю, что пора» → «Думаю, пора». «Что я думаю» и «как я думаю» не трогаем.
+fn fix_i_think(toks: &mut Vec<Tok>, verbs: &[&str], repl: &str) {
+    let mut i = 0;
+    while i < toks.len() {
+        let hit = verbs.iter().find_map(|v| match_seq(toks, i, &["я", v]));
+        if let Some(end) = hit {
+            let prev = toks[..i].iter().rev().find(|t| !t.as_str().trim().is_empty());
+            let free = match prev {
+                Some(Tok::Word(w)) => matches!(w.to_lowercase().as_str(), "и" | "но" | "а" | "ну" | "да"),
+                _ => true,
+            };
+            if free {
+                let src = toks[i].as_str().to_string();
+                let loud = with_case(toks[end].as_str(), repl);
+                let new = if loud == repl.to_uppercase() { loud } else { with_first(&src, repl) };
+                toks.splice(i..=end, [Tok::Word(new)]);
+                let comma = toks.get(i + 1).is_some_and(|t| t.as_str() == ",");
+                let space = toks.get(i + 2).is_some_and(|t| t.as_str() == " ");
+                if comma && space && word_low(toks, i + 3) == "что" && toks.get(i + 4).is_some_and(|t| t.as_str() == " ") {
+                    toks.drain(i + 3..=i + 4);
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Заглавная по первой букве: у слова «Я» она есть всегда, КАПС по нему не узнать.
+fn with_first(src: &str, repl: &str) -> String {
+    if src.chars().next().is_some_and(char::is_uppercase) {
+        capitalize(repl)
+    } else {
+        repl.to_string()
+    }
+}
+
+/// Обороты, где русское слово зависит от английского.
+fn fix_phrases(en: &[String], en_toks: &[Tok], toks: &mut Vec<Tok>) {
+    let has = |w: &str| en.iter().any(|x| x == w);
+    if has_phrase(en, &["is", "everything"]) {
+        for all in ["все", "всё"] {
+            replace_seq(toks, &[all, "ли", "в", "порядке"], "всё в порядке");
+        }
+    }
+    if has_phrase(en, &["trick", "or", "treat"]) {
+        for purse in ["кошелек", "кошелёк"] {
+            replace_seq(toks, &[purse, "или", "жизнь"], "сладость или гадость");
+        }
+    }
+    if phrase_closed(en_toks, &["come", "in"]) {
+        replace_seq(toks, &["войди"], "заходи");
+        replace_seq(toks, &["войдите"], "заходите");
+    }
+    if has_phrase(en, &["speaking", "of"]) {
+        for what in ["чем", "чём"] {
+            replace_seq(toks, &["говоря", "о", what], "кстати об этом");
+        }
+        for prep in ["о", "об"] {
+            replace_seq(toks, &["говоря", prep], &format!("кстати {prep}"));
+        }
+    }
+    if has_phrase(en, &["fucking", "hell"]) {
+        for adj in ["чёртов", "чертов", "ёбаный", "грёбаный", "гребаный"] {
+            replace_seq(toks, &[adj, "ад"], "пиздец");
+        }
+    }
+    if has_phrase(en, &["i", "bet"]) {
+        for seq in [&["я", "могу", "поспорить"][..], &["могу", "поспорить"], &["я", "держу", "пари"], &["держу", "пари"]] {
+            replace_seq(toks, seq, "спорю");
+        }
+    }
+    if has_phrase(en, &["shut", "up"]) {
+        replace_seq(toks, &["замолчи"], "заткнись");
+    }
+    if phrase_closed(en_toks, &["it's", "fine"]) || phrase_closed(en_toks, &["that's", "fine"]) {
+        if let Some(i) = (0..toks.len()).find(|&i| {
+            opens_clause(toks, i) && match_seq(toks, i, &["это", "нормально"]).is_some_and(|e| matches!(next_char(toks, e), Some('.' | '!' | '…') | None))
+        }) {
+            let end = match_seq(toks, i, &["это", "нормально"]).unwrap_or(i);
+            let src = toks[i].as_str().to_string();
+            toks.splice(i..=end, [Tok::Word(with_case(&src, "ничего страшного"))]);
+        }
+    }
+    if phrase_closed(en_toks, &["i", "mean", "it"]) || phrase_closed(en_toks, &["i", "mean", "that"]) {
+        replace_seq(toks, &["имею", "в", "виду", "это"], "серьёзно");
+        replace_seq(toks, &["имею", "в", "виду", "именно", "это"], "серьёзно");
+    }
+    if has_phrase(en, &["i", "think"]) {
+        fix_i_think(toks, &["думаю"], "думаю");
+    }
+    if has_phrase(en, &["i", "guess"]) && !has("think") {
+        fix_i_think(toks, &["думаю", "полагаю"], "наверное");
+    }
+    replace_seq(toks, &["конечно", "же"], "конечно");
+}
+
 fn word_low(toks: &[Tok], i: usize) -> String {
     toks.get(i).map(|t| t.as_str().to_lowercase()).unwrap_or_default()
 }
@@ -133,8 +280,12 @@ fn short_moan(low: &str) -> Option<&'static str> {
     if n >= 4 && low.starts_with('а') && low.chars().skip(1).all(|c| c == 'х') {
         return Some("ахх");
     }
-    if n >= 3 && low.chars().all(|c| c == 'м') {
+    let hyphens = low.matches('-').count();
+    if n >= 3 && hyphens != 1 && low.chars().all(|c| matches!(c, 'м' | '-')) {
         return Some("мм");
+    }
+    if n >= 2 && low.chars().all(|c| c == 'э') {
+        return Some("э-э");
     }
     None
 }
@@ -149,21 +300,39 @@ fn stage_direction(en: &str) -> Option<&'static str> {
     Some(match en {
         "sigh" | "sighs" => "вздыхает",
         "chuckle" | "chuckles" => "усмехается",
-        "giggle" | "giggles" => "хихикает",
+        "soft chuckle" => "тихо усмехается",
+        "mischievous chuckle" => "лукаво усмехается",
+        "giggle" | "giggles" | "giggling" | "snicker" | "snickers" => "хихикает",
         "exhale" | "exhales" => "выдыхает",
+        "deep exhale" => "глубоко выдыхает",
         "inhale" | "inhales" => "вдыхает",
-        "snort" | "snorts" | "scoff" | "scoffs" => "фыркает",
+        "deep inhale" | "deep breath" => "глубоко вдыхает",
+        "huffs" | "huffing" => "пыхтит",
+        "snort" | "snorts" | "scoff" | "scoffs" | "chuffs" => "фыркает",
         "gasp" | "gasps" => "ахает",
-        "ahem" => "откашливается",
-        "cough" | "coughs" => "кашляет",
-        "groan" | "groans" | "moan" | "moans" => "стонет",
-        "grunt" | "grunts" => "кряхтит",
+        "ahem" | "clears throat" => "откашливается",
+        "cough" | "coughs" | "cough cough" => "кашляет",
+        "groan" | "groans" | "moan" | "moans" | "moaning" => "стонет",
+        "grunt" | "grunts" | "grunting" => "кряхтит",
         "whimper" | "whimpers" => "скулит",
+        "bark" | "barks" => "лает",
+        "howl" | "howls" => "воет",
+        "growl" | "growls" => "рычит",
+        "hiss" | "hisses" => "шипит",
+        "shriek" | "shrieks" | "shrieking" => "визжит",
+        "snore" | "snores" | "snoring" => "храпит",
+        "sniffing" => "принюхивается",
+        "whisper" | "whispers" => "шёпотом",
+        "mumbling" | "mumbles" => "бормочет",
+        "fast mumbling" => "быстро бормочет",
+        "cheering" | "cheers" => "радостные крики",
+        "phew" => "фух",
         "snivel" | "snivels" => "шмыгает носом",
         "sob" | "sobs" => "всхлипывает",
         "sobbing" => "рыдает",
         "yawn" | "yawns" => "зевает",
         "laugh" | "laughs" => "смеётся",
+        "muffled laughter" => "приглушённо смеётся",
         "ugh" => "угх",
         _ => return None,
     })
@@ -226,17 +395,34 @@ fn fix_stage_directions(orig: &str, text: &str) -> String {
 
 /// Пункт меню — действие, а не приказ.
 fn menu_choice(orig: &str) -> Option<&'static str> {
-    Some(match orig.trim().to_lowercase().as_str() {
+    let key = orig.trim().trim_end_matches(['.', '!', '…']).to_lowercase();
+    Some(match key.as_str() {
         "say nothing" => "Промолчать",
-        "joke" => "Отшутиться",
-        "flirt" => "Пофлиртовать",
+        "joke" | "funny response" => "Отшутиться",
+        "flirt" | "be flirty" | "flirty response" => "Пофлиртовать",
         "tease her" => "Поддразнить её",
         "check her out" => "Оценить её",
+        "turn her down" => "Отказать ей",
+        "decline" | "decline offer" => "Отказаться",
+        "apologize" => "Извиниться",
+        "play along" => "Подыграть",
+        "be cordial" | "cordial" => "Вежливо",
+        "give in" => "Сдаться",
+        "hold out" => "Держаться",
+        "maybe not" => "Пожалуй, нет",
+        "maybe next time" => "В другой раз",
+        "better not" | "i'd better not" => "Лучше не надо",
+        "pet" => "Погладить",
         "cum" => "Кончить",
         "cum inside" => "Кончить внутрь",
         "cum outside" => "Кончить наружу",
+        "pull out" => "Вытащить",
+        "just the tip" => "На полшишечки",
+        "doggy" | "doggystyle" | "doggy style" => "Раком",
+        "anal" => "Анал",
         "leave" => "Уйти",
         "stay" => "Остаться",
+        "do you want to save?" => "Сохранить игру?",
         _ => return None,
     })
 }
@@ -343,7 +529,9 @@ fn fix_cut_off(orig: &str, text: &str) -> String {
 pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     if kind == "menu" {
         if let Some(v) = menu_choice(orig) {
-            return v.to_string();
+            let tail = text.trim_end_matches(['.', '!', '…']);
+            let end = if v.ends_with('?') { "" } else { &text[tail.len()..] };
+            return format!("{v}{end}");
         }
     }
     if kind == "ui" || text.trim().is_empty() {
@@ -354,7 +542,18 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     let en_has = |w: &str| en.iter().any(|x| x == w);
     let mut toks = tokenize(&staged);
 
+    let en_toks = tokenize(orig);
     let moaning = en.iter().any(|w| is_moan_en(w));
+    let all_of = |w: &str, first: char, rest: char| {
+        w.len() >= 2 && w.starts_with(first) && w[1..].chars().all(|c| c == rest)
+    };
+    let umm = en.iter().any(|w| all_of(w, 'u', 'm')) && !en.iter().any(|w| all_of(w, 'h', 'm') || w.starts_with("uh") || w.starts_with("mhm"));
+    let great = phrase_closed(&en_toks, &["great"]);
+    let right = has_phrase(&en, &["oh", "right"]) || (en.first().is_some_and(|w| w == "right") && first_word_with_next(&en_toks).is_some_and(|(_, c)| matches!(c, '.' | '!' | ',' | '…')));
+    let possible = en.iter().any(|w| w.starts_with("possib"));
+    let maybe = en_has("maybe") && !possible;
+    let probably = en_has("probably") && !en_has("maybe") && !possible;
+    let en_ooh = en.iter().any(|w| w.len() >= 3 && w.starts_with("oo") && w.chars().all(|c| matches!(c, 'o' | 'h')));
     for i in 0..toks.len() {
         let Tok::Word(src) = &toks[i] else { continue };
         let src = src.clone();
@@ -370,15 +569,26 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
                 "х-хм" if en_has("h-huh") => Some("ч-что".into()),
                 "вау" if en_has("wow") => Some("ого".into()),
                 "дерьмо" if en_has("shit") => {
-                    let next = toks.get(i + 1).and_then(|t| t.as_str().chars().next());
-                    let opens = toks[..i]
-                        .iter()
-                        .rev()
-                        .flat_map(|t| if t.as_str().starts_with(['{', '[']) { None } else { t.as_str().chars().last() })
-                        .find(|c| !c.is_whitespace())
-                        .map_or(true, |c| matches!(c, '.' | '!' | '?' | '…' | '(' | '*' | '—'));
-                    (opens && matches!(next, Some('.' | '!' | ',' | '?' | '…' | ')') | None)).then(|| "чёрт".into())
+                    let closed = matches!(next_char(&toks, i), Some('.' | '!' | ',' | '?' | '…' | ')') | None);
+                    (closed && opens_clause(&toks, i)).then(|| "чёрт".into())
                 }
+                "большой" | "великолепно" | "здорово" if great => {
+                    let closed = matches!(next_char(&toks, i), Some('.' | '!' | ',' | '…'));
+                    (closed && opens_clause(&toks, i)).then(|| "отлично".into())
+                }
+                "хм" | "хмм" | "хммм" | "гм" if umm => Some("эм".into()),
+                "верно" if right && next_char(&toks, i) != Some('?') => Some("точно".into()),
+                "ой" | "оу" if en_has("ow") => Some("ай".into()),
+                "нет" if en_has("nope") && matches!(next_char(&toks, i), Some('.' | '!' | ',' | '…')) => Some("неа".into()),
+                "все-таки" => Some("всё-таки".into()),
+                "возможно" | "вероятно" if probably => Some("наверное".into()),
+                "возможно" if maybe => {
+                    let fixed = toks[..i].iter().rev().find(|t| !t.as_str().trim().is_empty()).is_some_and(
+                        |t| matches!(t.as_str().to_lowercase().as_str(), "это" | "если" | "как" | "насколько" | "не" | "вполне" | "всё" | "все"),
+                    );
+                    (!fixed).then(|| "может".into())
+                }
+                w if en_ooh && w.chars().count() >= 3 && w.trim_end_matches('х').chars().all(|c| c == 'о') => Some("о-о".into()),
                 _ => None,
             }
         };
@@ -400,18 +610,19 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
         }
     }
 
-    let en_toks = tokenize(orig);
     if let (Some((ei, enext)), Some((ri, _))) = (first_word_with_next(&en_toks), first_word_with_next(&toks)) {
         let lead = word_low(&en_toks, ei);
         let ru_low = word_low(&toks, ri);
         let agree = matches!(lead.as_str(), "alright" | "okay" | "ok") && ru_low == "хорошо";
         let fine = lead == "fine" && !enext.is_whitespace() && matches!(ru_low.as_str(), "отлично" | "хорошо" | "прекрасно");
-        if agree || fine {
+        let nah = lead == "nah" && ru_low == "нет" && matches!(next_char(&toks, ri), Some('.' | ',' | '…'));
+        if agree || fine || nah {
             let src = toks[ri].as_str().to_string();
-            toks[ri] = Tok::Word(with_case(&src, "ладно"));
+            toks[ri] = Tok::Word(with_case(&src, if nah { "не" } else { "ладно" }));
         }
     }
 
+    fix_phrases(&en, &en_toks, &mut toks);
     fix_vsyo(&en, &mut toks);
     fix_yo(&mut toks);
     fix_cut_off(orig, &join(&toks))
