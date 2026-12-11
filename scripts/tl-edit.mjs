@@ -10,8 +10,8 @@ const VALID_WHYS = new Set(["смысл", "калька", "голос", "род"
 const RE_ALIEN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0600-\u06ff\u0590-\u05ff]/;
 const RE_TAG = /\{[^{}]*\}/g;
 const RE_VAR = /\[[^[\]]*\]/g;
-const RE_TY = /\b(ты|тебя|тебе|тобой|твой|твоя|твоё|твои)\b/i;
-const RE_VY = /\b(вы|вас|вам|вами|ваш|ваша|ваше|ваши)\b/i;
+const RE_TY = /(?<![а-яё])(ты|тебя|тебе|тобой|тобою|твой|твоя|твоё|твое|твои|твоего|твоему|твоей|твою|твоим|твоём|твоем|твоих|твоими)(?![а-яё])/iu;
+const RE_VY = /(?<![а-яё])(вы|вас|вам|вами|ваш|ваша|ваше|ваши|вашего|вашему|вашей|вашу|вашим|вашем|ваших|вашими)(?![а-яё])/iu;
 
 function readJsonSafe(filePath, fallback = null) {
   try {
@@ -497,6 +497,11 @@ function cmdCheck(outFileArg) {
       okCount++;
       okStreak++;
       if (okStreak > maxOkStreak) maxOkStreak = okStreak;
+      if (!row.ru_now || !String(row.ru_now).trim()) {
+        errors.push(`n=${obj.n}: нельзя ставить ok, текущий ru пустой`);
+      } else if (!tagsMatch(row.t, row.ru_now)) {
+        errors.push(`n=${obj.n}: нельзя ставить ok, в текущем ru потеряны или изменены теги`);
+      }
       const cKey = `${row.w}::${row.s}::${row.t}`;
       const existing = consistency.get(cKey);
       if (existing && existing.ru !== row.ru_now && !obj.diff_ok) {
@@ -575,7 +580,10 @@ function cmdPack(gameArg) {
   if (!fs.existsSync(chunksDir)) throw new Error(`Нет папки кусков: ${chunksDir}`);
   const accFiles = fs.readdirSync(chunksDir).filter((f) => f.endsWith(".accepted.json")).sort();
   const edits = [];
+  const seenKeys = new Map();
+  let okPacked = 0;
   let skips = 0;
+  let conflicts = 0;
   const today = new Date().toISOString().slice(0, 10);
 
   for (const af of accFiles) {
@@ -591,16 +599,30 @@ function cmdPack(gameArg) {
         skips++;
         continue;
       }
-      if (obj.ok === 1 || typeof obj.ru !== "string") continue;
       const row = rowByN.get(obj.n);
       if (!row) continue;
+      const isOk = obj.ok === 1;
+      const ruVal = isOk ? row.ru_now : obj.ru;
+      if (typeof ruVal !== "string" || !ruVal.trim()) continue;
+      if (isOk) okPacked++;
+      const wVal = row.k === "menu" || row.k === "narr" ? "" : row.w;
+      const sVal = row.s || row.f;
+      const prevVal = row.prev || "";
+      const key = `${row.t}\0${wVal.toLowerCase()}\0${sVal.toLowerCase()}\0${prevVal}`;
+      const prevRec = seenKeys.get(key);
+      if (prevRec && prevRec.ru !== ruVal) {
+        conflicts++;
+        console.warn(`CONFLICT (${base}#${obj.n} vs ${prevRec.loc}): t=${JSON.stringify(row.t)} w=${JSON.stringify(wVal)} s=${JSON.stringify(sVal)} | "${prevRec.ru}" != "${ruVal}"`);
+      } else if (!prevRec) {
+        seenKeys.set(key, { ru: ruVal, loc: `${base}#${obj.n}` });
+      }
       edits.push({
         t: row.t,
-        w: row.k === "menu" || row.k === "narr" ? "" : row.w,
-        s: row.s || row.f,
-        prev: row.prev || "",
-        ru: obj.ru,
-        why: obj.why || "смысл",
+        w: wVal,
+        s: sVal,
+        prev: prevVal,
+        ru: ruVal,
+        why: isOk ? "ok" : (obj.why || "смысл"),
         by: "editor",
         at: today,
       });
@@ -609,7 +631,7 @@ function cmdPack(gameArg) {
 
   const outFile = path.join(info.workDir, "packed_edits.json");
   fs.writeFileSync(outFile, JSON.stringify(edits, null, 2), "utf8");
-  console.log(`Собрано правок: ${edits.length} из ${accFiles.length} принятых кусков (пропусков: ${skips})`);
+  console.log(`Собрано записей: ${edits.length} (правок: ${edits.length - okPacked}, ok: ${okPacked}, пропусков: ${skips}, конфликтов: ${conflicts}) из ${accFiles.length} принятых кусков`);
   console.log(`Файл для импорта: ${outFile}`);
 }
 
