@@ -176,6 +176,7 @@ function checkHardErrors(en, ru) {
   }
   if (!tagsMatch(en, ru)) errs.push("tags");
   if (RE_ALIEN.test(ru) && !RE_ALIEN.test(en)) errs.push("alien");
+  if (ru.includes("___") && !en.includes("___")) errs.push("stub");
   const enPlain = stripTagsVars(en);
   const ruPlain = stripTagsVars(ru);
   if (enPlain.length >= 25 && ruPlain.length < enPlain.length * 0.35) errs.push("length_short");

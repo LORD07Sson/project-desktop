@@ -9115,7 +9115,7 @@ pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
         "you people", "you magic users", "you bastards", "you idiots",
         "you fools", "you freaks", "you cowards", "you monsters",
         "you assholes", "you motherfuckers", "you bitches", "you sluts",
-        "you losers", "you kids", "you girls", "you boys", "you humans", "you mortals", "you ladies", "yourselves",
+        "two of you", "three of you", "you losers", "you kids", "you girls", "you boys", "you humans", "you mortals", "you ladies", "yourselves",
     ] {
         if crate::translate::renpy::address::has_phrase(&low, ph) {
             return true;

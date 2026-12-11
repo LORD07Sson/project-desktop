@@ -387,6 +387,15 @@ fn fix_teasing(en: &[String], toks: &mut Vec<Tok>) {
             }
         }
     }
+    if has_phrase(en, &["sensitive", "subject"]) || has_phrase(en, &["sensitive", "topic"]) {
+        for (from, to) in [(["щекотливая", "тема"], "больная тема"), (["щекотливую", "тему"], "больную тему"), (["щекотливой", "теме"], "больной теме"), (["щекотливой", "темы"], "больной темы")] {
+            replace_seq(toks, &from, to);
+        }
+    }
+    if has_phrase(en, &["goes", "off"]) || has_phrase(en, &["going", "off"]) {
+        replace_seq(toks, &["сирена", "выключается"], "срабатывает сирена");
+        replace_seq(toks, &["сигнализация", "выключается"], "срабатывает сигнализация");
+    }
     if en.iter().any(|w| w == "chop-chop") {
         replace_seq(toks, &["чоп-чоп"], "живо");
     }
@@ -492,6 +501,20 @@ const LITERAL: &[(&[&str], &[&str], &str)] = &[
     (&["i'm", "here", "for", "training"], &["я", "здесь", "на", "тренировке"], "я на тренировку"),
     (&["call", "it", "a", "draw"], &["назовем", "это", "ничьей"], "объявим ничью"),
     (&["call", "it", "a", "draw"], &["назовём", "это", "ничьей"], "объявим ничью"),
+    (&["i", "got", "this"], &["я", "понял", "это"], "я справлюсь"),
+    (&["i", "got", "this"], &["я", "поняла", "это"], "я справлюсь"),
+    (&["i", "got", "this"], &["я", "понял"], "я справлюсь"),
+    (&["i", "got", "this"], &["я", "поняла"], "я справлюсь"),
+    (&["i've", "got", "this"], &["я", "понял", "это"], "я справлюсь"),
+    (&["i've", "got", "this"], &["я", "поняла", "это"], "я справлюсь"),
+    (&["i", "hear", "you"], &["я", "слышу", "тебя"], "ясно"),
+    (&["i", "hear", "you"], &["я", "тебя", "слышу"], "ясно"),
+    (&["silly"], &["глупо"], "глупышка"),
+    (&["silly"], &["глупый"], "глупышка"),
+    (&["silly"], &["глупая"], "глупышка"),
+    (&["shall", "we"], &["мы", "будем"], "начнём"),
+    (&["gah"], &["га"], "кха"),
+    (&["gah"], &["ага"], "кха"),
     (&["i'm", "sorry"], &["мне", "очень", "жаль"], "прости"),
     (&["i'm", "sorry"], &["мне", "жаль"], "прости"),
     (&["i'm", "so", "sorry"], &["мне", "очень", "жаль"], "прости, пожалуйста"),
@@ -1002,6 +1025,15 @@ const VSYO_NEXT: &[&str] = &[
     "случилось", "изменилось", "стало", "кончено",
 ];
 
+/// «всё моё», «всё пойдёт», «всё сложилось»: дальше слово в единственном числе.
+fn neuter_next(w: &str) -> bool {
+    const NOT: &[&str] = &["более", "далее", "менее", "нет", "лет", "привет", "совет", "ответ", "свет", "двое", "трое", "вместе", "мое", "ее", "её", "уже", "вроде"];
+    if w == "моё" || w == "твоё" || w == "наше" || w == "возможное" || w == "такое" {
+        return true;
+    }
+    w.chars().count() >= 4 && !NOT.contains(&w) && ["ое", "ет", "ёт", "ит", "ется", "ётся", "ится", "лось"].iter().any(|e| w.ends_with(e))
+}
+
 fn looks_plural(w: &str) -> bool {
     const ENDS: &[&str] = &["ют", "ят", "ут", "ат", "ли", "лись", "те", "тесь", "тся", "ые", "ие", "ых", "их", "ем", "им", "ы", "и"];
     matches!(w, "мы" | "вы" | "они" | "те" | "кто" | "такие") || ENDS.iter().any(|e| w.ends_with(e))
@@ -1037,7 +1069,15 @@ fn fix_vsyo(en: &[String], toks: &mut [Tok]) {
         let fixed_next = VSYO_NEXT.contains(&next_low.as_str()) && !people_verb;
         let in_order = next_low == "в" && after == "порядке";
         let by_en = en_all && !en_people && !looks_plural(&next_low);
-        if fixed_next || in_order || by_en {
+        let prev = prev_word_low(toks, i);
+        let sign = next_char(toks, i);
+        let that = sign == Some(',') && toks.get(i + 2).is_some_and(|t| t.as_str() == " ") && word_low(toks, i + 3) == "что";
+        let closed = matches!(sign, None | Some('.' | '!' | '?' | ',' | '…' | ')'));
+        let doing = matches!(prev.as_str(), "сделаю" | "сделал" | "сделала" | "сделали" | "сделать" | "сделаем" | "сделает" | "сделай" | "делаю" | "делать" | "делает" | "делаешь" | "делал" | "делала" | "сделаешь") && (closed || next_low == "возможное");
+        let ended = closed && (prev == "и" && i.checked_sub(4).is_some_and(|k| word_low(toks, k) == "вот") || prev == "это");
+        let lone = closed && !that && sign != Some('?') && prev.is_empty() && opens_clause(toks, i) && !en_people;
+        let growing = matches!(prev.as_str(), "становится" | "стало" | "становилось" | "станет") && (next_low.ends_with("ее") || matches!(next_low.as_str(), "больше" | "меньше" | "хуже" | "лучше" | "тише" | "ближе" | "дальше" | "выше"));
+        if fixed_next || in_order || by_en || that || doing || ended || lone || growing || neuter_next(&next_low) {
             let src = toks[i].as_str().to_string();
             toks[i] = Tok::Word(with_case(&src, "всё"));
         }
@@ -1105,7 +1145,8 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     if kind == "ui" || text.trim().is_empty() {
         return text.to_string();
     }
-    let staged = fix_stage_directions(orig, text);
+    // «Shall we?» Google отдаёт с пропуском: «А не ___ ли нам?»
+    let staged = fix_stage_directions(orig, &text.replace("А не ___ ли нам", "Ну что, начнём"));
     let en = en_words(orig);
     let en_has = |w: &str| en.iter().any(|x| x == w);
     let mut toks = tokenize(&staged);
