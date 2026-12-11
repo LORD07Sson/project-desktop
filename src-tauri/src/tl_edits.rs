@@ -547,7 +547,7 @@ pub(crate) fn build_ru_and_at_maps(
             per_show[i] = Some(ed.to_string());
         } else if let Some(gl) = glossary_exact_match(t, glossary) {
             per_show[i] = Some(gl.to_string());
-        } else if let Some(raw_hit) = tm_lookup(tm_map, t)
+        } else if let Some(raw_hit) = tm_lookup(tm_map, &crate::tl_terms::hint_source(t, game_terms))
             .map(|s| s.as_str())
             .or_else(|| ru_map.get(t).map(|s| s.as_str()))
         {
@@ -820,6 +820,33 @@ pub fn lt_renpy_tl_import_genders(path: String, file: String) -> Result<usize, S
     if accepted == 0 {
         return Err("В файле нет ни одного героя с полом F, M или U".into());
     }
+    write_json_atomic(&dst, &merged)?;
+    Ok(accepted)
+}
+
+/// Термины из паспорта игры: `{"raid": {"en": "sortie", "fix": [["рейд", "вылазка"]]}}`.
+/// Новые записи важнее прежних, остальные термины игры остаются.
+#[tauri::command]
+pub fn lt_renpy_tl_import_terms(path: String, file: String) -> Result<usize, String> {
+    let game_dir = PathBuf::from(&path).join("game");
+    if !game_dir.is_dir() {
+        return Err(format!("Не найдена папка игры: {}", game_dir.display()));
+    }
+    let raw = std::fs::read_to_string(&file).map_err(|e| format!("Не удалось прочитать {file}: {e}"))?;
+    let incoming: HashMap<String, serde_json::Value> = serde_json::from_str(&raw).map_err(|e| format!("Неверный файл терминов: {e}"))?;
+    if incoming.is_empty() {
+        return Err("В файле нет ни одного термина".into());
+    }
+    for (term, v) in &incoming {
+        serde_json::from_value::<GameTerm>(v.clone()).map_err(|e| format!("Неверный термин «{term}»: {e}"))?;
+    }
+    let dst = game_dir.join(crate::renpy_translate::RENPY_TL_TERMS);
+    let mut merged: HashMap<String, serde_json::Value> = match std::fs::read_to_string(&dst) {
+        Ok(old) => serde_json::from_str(&old).map_err(|e| format!("Повреждён {}: {e}", dst.display()))?,
+        Err(_) => HashMap::new(),
+    };
+    let accepted = incoming.len();
+    merged.extend(incoming);
     write_json_atomic(&dst, &merged)?;
     Ok(accepted)
 }

@@ -14,6 +14,7 @@ const RENPY_TL_FILE: &str = "zz_pd_translate.rpy";
 const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
 pub(crate) const RENPY_TL_GENDERS: &str = "zz_pd_translate.genders.json";
+pub(crate) const RENPY_TL_TERMS: &str = "zz_pd_translate.terms.json";
 const RENPY_TL_RU: &str = "zz_pd_translate.ru.json";
 const RENPY_TL_EXTRACT: &str = "zz_pd_translate.extract";
 const RENPY_TL_FONT: &str = "zz_pd_translate.font.ttf";
@@ -728,11 +729,17 @@ pub(crate) struct GameTerm {
     speakers: Vec<String>,
     #[serde(default, rename = "else")]
     else_ru: String,
+    /// Чем заменить термин в английской строке перед Google.
+    #[serde(default)]
+    pub(crate) en: String,
+    /// Пары форм «как вышло» → «как надо».
+    #[serde(default)]
+    pub(crate) fix: Vec<(String, String)>,
 }
 
 fn load_game_terms(game_dir: &Path) -> HashMap<String, GameTerm> {
     let mut out = HashMap::new();
-    let p = game_dir.join("zz_pd_translate.terms.json");
+    let p = game_dir.join(RENPY_TL_TERMS);
     let Ok(raw) = std::fs::read_to_string(&p) else { return out };
     match serde_json::from_str::<HashMap<String, GameTerm>>(&raw) {
         Ok(map) => {
@@ -890,7 +897,7 @@ fn apply_game_terms_ru(orig: &str, text: &str, speaker: &str, terms: &HashMap<St
     }
     let en_low = en_lower(orig);
     let spk_low = speaker.trim().to_ascii_lowercase();
-    let mut s = text.to_string();
+    let mut s = crate::tl_terms::fix_forms(orig, text, terms);
     let mut keys: Vec<&String> = terms.keys().collect();
     keys.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     for key in keys {
@@ -983,9 +990,12 @@ fn load_game_genders(game_dir: &Path) -> HashMap<String, char> {
 }
 
 pub(crate) fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, char>) -> char {
-    let trimmed = who.trim();
+    // Имя бывает в тегах: «{b}Zima{/b}».
+    let bare = crate::tl_gender::strip_tags(who);
+    let trimmed = bare.trim();
     if trimmed.is_empty() {
-        return 'U';
+        // Меню, подсказки и мысли без имени — от лица героя.
+        return game_genders.get("").copied().unwrap_or('U');
     }
     let low = trimmed.to_ascii_lowercase();
     if let Some(&g) = game_genders.get(&low) {
@@ -2577,10 +2587,16 @@ fn is_second_person_pl_present_ru(word: &str) -> bool {
         || low.ends_with("ётесь")
 }
 
-fn singularize_pl_short_pred_ru(word: &str, female: bool) -> Option<String> {
+pub(crate) fn singularize_pl_short_pred_ru(word: &str, female: bool) -> Option<String> {
     let low = word.to_lowercase();
     const PL_SHORT_PRED: &[(&str, &str, &str)] = &[
         ("виноваты", "виноват", "виновата"),
+        ("обязаны", "обязан", "обязана"),
+        ("намерены", "намерен", "намерена"),
+        ("честны", "честен", "честна"),
+        ("красивы", "красив", "красива"),
+        ("сильны", "силён", "сильна"),
+        ("ранены", "ранен", "ранена"),
         ("готовы", "готов", "готова"),
         ("должны", "должен", "должна"),
         ("уверены", "уверен", "уверена"),
@@ -3868,7 +3884,7 @@ fn is_cyrillic_char(c: char) -> bool {
     ('\u{0400}'..='\u{04FF}').contains(&c)
 }
 
-fn replace_ru_word(text: &str, from: &str, to: &str) -> String {
+pub(crate) fn replace_ru_word(text: &str, from: &str, to: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let needle: Vec<char> = from.chars().collect();
     let nlen = needle.len();
@@ -10676,6 +10692,8 @@ async fn translate_batch_google(
 
 struct TodoItem {
     orig: String,
+    /// Ключ в памяти переводов: строка с подсказками терминов.
+    source: String,
     shielded: String,
     tokens: Vec<String>,
     gender: char,
@@ -11590,7 +11608,7 @@ pub(crate) fn polish_line_full(
         fixed = fix_dialogue_imperatives(orig, &fixed);
     }
     if kind != "menu" {
-        let force_ty = kind == "say" && address_reg == AddressRegister::Ty && (gender != 'U' || listener != 'U');
+        let force_ty = kind == "say" && address_reg == AddressRegister::Ty && ((gender != 'U' && !speaker.trim().is_empty()) || listener != 'U');
         fixed = apply_mood_ru(orig, &fixed, mood, colloquial, force_ty, listener);
     }
     if gender == 'F' {
@@ -11599,6 +11617,7 @@ pub(crate) fn polish_line_full(
     } else if gender == 'M' {
         fixed = fix_male_first_person(&fixed);
     }
+    fixed = crate::tl_gender::singular_after_ty(&fixed, listener);
     fixed = fix_listener_gender(orig, &fixed, listener);
     fixed = fix_named_third_person_gender(&fixed, game_genders);
     if kind == "menu" {
@@ -11845,6 +11864,7 @@ pub async fn lt_renpy_tl_start(
                             shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, line_nsfw);
                             todo.push(TodoItem {
                                 orig: s.clone(),
+                                source: s.clone(),
                                 shielded,
                                 tokens,
                                 gender: 'U',
@@ -12098,6 +12118,7 @@ pub async fn lt_renpy_tl_start(
             }
             crate::tl_gender::add_titled_speakers(&mut gg_map, &script, speaker_gender);
             crate::tl_gender::add_heroine_names(&mut gg_map, items.iter().map(|it| it.w.as_str()), speaker_gender);
+            crate::tl_gender::add_hero(&mut gg_map, &script);
             let game_genders = Arc::new(gg_map);
             let game_voices = load_game_voices(&game_bg);
             let game_edits = match crate::tl_edits::load_game_edits(&app_bg, &game_bg) {
@@ -12145,6 +12166,8 @@ pub async fn lt_renpy_tl_start(
                     let mood = dynamic_moods[item_idx];
                     let scene_nsfw = scene_nsfw_flags[item_idx];
                     let listener = listener_flags[item_idx];
+                    let source = crate::tl_terms::hint_source(s, &game_terms);
+                    let hinted = matches!(source, std::borrow::Cow::Owned(_));
                     if let Some(ov_hit) = overrides.get(s) {
                         ru_map.insert(s.clone(), ov_hit.clone());
                         cached_count += 1;
@@ -12159,7 +12182,7 @@ pub async fn lt_renpy_tl_start(
                         cached_count += 1;
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;
-                    } else if let Some(hit) = tm_lookup(&tm_guard, s) {
+                    } else if let Some(hit) = tm_lookup(&tm_guard, &source) {
                         let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
                         let fixed = polish_line_full(
                             s,
@@ -12177,7 +12200,7 @@ pub async fn lt_renpy_tl_start(
                         );
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
-                    } else if let Some(auto_gl) = glossary_exact_match_filtered(s, &glossary, true) {
+                    } else if let Some(auto_gl) = glossary_exact_match_filtered(s, &glossary, true).filter(|_| !hinted) {
                         let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
                         let fixed = polish_line_full(
                             s,
@@ -12201,19 +12224,21 @@ pub async fn lt_renpy_tl_start(
                     } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
                         ru_map.insert(s.clone(), phrase_hit);
                         cached_count += 1;
-                    } else if let Some(base_hit) = base_dict_lookup(s) {
+                    } else if let Some(base_hit) = base_dict_lookup(s).filter(|_| !hinted) {
                         let mut fixed = postprocess_ru(s, &base_hit, cfg.colloquial);
                         if item.k == "say" && cfg.colloquial {
                             fixed = fix_dialogue_imperatives(s, &fixed);
                         }
+                        fixed = crate::tl_terms::fix_forms(s, &fixed, &game_terms);
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else {
-                        let (mut shielded, mut tokens) = shield_text(s);
+                        let (mut shielded, mut tokens) = shield_text(&source);
                         shielded = shield_glossary(&shielded, &mut tokens, &glossary);
                         shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw);
                         todo.push(TodoItem {
                             orig: s.clone(),
+                            source: source.to_string(),
                             shielded,
                             tokens,
                             gender,
@@ -12306,7 +12331,7 @@ pub async fn lt_renpy_tl_start(
                     match translate_batch_with_retry(&client_c, &shielded_lines, &cfg_c, bidx, &tracker_c.cancel).await {
                         Ok(translated_lines) => {
                             let count = batch.len();
-                            let mut finals: Vec<(String, String, String, bool)> = Vec::with_capacity(count);
+                            let mut finals: Vec<(String, String, String, String, bool)> = Vec::with_capacity(count);
                             for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
                                 let mut candidate = unshield_text(&tr, &it.tokens, &it.orig);
                                 if translation_is_suspect(&it.orig, &candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
@@ -12337,16 +12362,16 @@ pub async fn lt_renpy_tl_start(
                                     &gt_c,
                                     cfg_c.colloquial,
                                 );
-                                finals.push((it.orig, tm_val, polished, save_to_tm));
+                                finals.push((it.orig, it.source, tm_val, polished, save_to_tm));
                             }
                             {
                                 let mut rm = ru_c.lock().unwrap();
                                 let mut tm = tm_c.lock().unwrap();
                                 let mut ntm = new_tm_c.lock().unwrap();
-                                for (orig, tm_val, polished, save_to_tm) in finals {
+                                for (orig, source, tm_val, polished, save_to_tm) in finals {
                                     if save_to_tm {
-                                        tm.insert(orig.clone(), tm_val.clone());
-                                        ntm.insert(orig.clone(), tm_val);
+                                        tm.insert(source.clone(), tm_val.clone());
+                                        ntm.insert(source, tm_val);
                                     }
                                     rm.insert(orig, polished);
                                 }

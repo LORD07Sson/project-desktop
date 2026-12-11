@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::tl_script::ScriptEntry;
-use crate::renpy_translate::adjust_past_verb_gender_ru;
+use crate::renpy_translate::{adjust_past_verb_gender_ru, resolve_speaker_gender, singularize_pl_short_pred_ru};
 
 /// Слова, которые бывают подлежащим вместо «я».
 const OTHER_SUBJECT: &[&str] = &[
@@ -236,12 +236,64 @@ fn is_past(low: &str) -> bool {
 /// Женские имена героев в нижнем регистре: по ним правится «Киндра сказал».
 pub(crate) fn add_heroine_names<'a>(genders: &mut HashMap<String, char>, speakers: impl Iterator<Item = &'a str>, gender_of: impl Fn(&str) -> char) {
     for who in speakers {
+        let who = strip_tags(who);
         let who = who.trim();
         let single = who.len() >= 3 && who.chars().all(char::is_alphabetic);
         if single && !genders.contains_key(&who.to_ascii_lowercase()) && gender_of(who) == 'F' {
             genders.insert(who.to_ascii_lowercase(), 'F');
         }
     }
+}
+
+/// Герой игры — кто говорит чаще всех. Ключ «» — реплики без имени: меню, подсказки, мысли.
+pub(crate) fn add_hero(genders: &mut HashMap<String, char>, script: &[ScriptEntry]) {
+    let mut lines: HashMap<&str, usize> = HashMap::new();
+    let said = script.iter().filter(|e| e.k == "say" && !e.w.trim().is_empty());
+    for e in said.clone() {
+        *lines.entry(e.w.as_str()).or_default() += 1;
+    }
+    let mut top: Vec<(&str, usize)> = lines.into_iter().collect();
+    top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    let Some(&(who, n)) = top.first() else { return };
+    let next = top.get(1).map_or(0, |t| t.1);
+    if n * 5 < said.count() || n * 2 < next * 3 {
+        return;
+    }
+    let sex = resolve_speaker_gender(who, genders);
+    if sex != 'U' {
+        genders.entry(String::new()).or_insert(sex);
+    }
+}
+
+/// «Ты готовы?», «Готовы ли ты» — после замены «вы» на «ты» остаётся множественное число.
+pub(crate) fn singular_after_ty(text: &str, listener: char) -> String {
+    let mut toks = split(text);
+    let mut changed = false;
+    let is_break = |t: &(String, Kind)| t.1 != Kind::Word && t.0.contains([',', '.', '!', '?', ';', ':', '—', '–', '…', '(', ')', '\n']);
+    for i in 0..toks.len() {
+        if toks[i].1 != Kind::Word || toks[i].0.to_lowercase() != "ты" {
+            continue;
+        }
+        let ahead: Vec<usize> = (i + 1..toks.len()).take_while(|&j| !is_break(&toks[j])).filter(|&j| toks[j].1 == Kind::Word).take(5).collect();
+        let back: Vec<usize> = (0..i).rev().take_while(|&j| !is_break(&toks[j])).filter(|&j| toks[j].1 == Kind::Word).take(3).collect();
+        for side in [ahead, back] {
+            for j in side {
+                let low = toks[j].0.to_lowercase();
+                if matches!(low.as_str(), "и" | "или" | "что" | "чтобы" | "кто" | "где" | "все") || OTHER_SUBJECT.contains(&low.as_str()) {
+                    break;
+                }
+                if let Some(one) = singularize_pl_short_pred_ru(&toks[j].0, listener == 'F') {
+                    toks[j].0 = one;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
 }
 
 /// «с Коко произошёл случай», «Пейдж нужен кофеин»: имя есть, но действует не героиня.
@@ -295,14 +347,14 @@ pub(crate) fn add_titled_speakers(genders: &mut HashMap<String, char>, script: &
     }
     for (who, (f, m)) in votes {
         let sex = if f >= 1 && f >= 4 * m { 'F' } else if m >= 1 && m >= 4 * f { 'M' } else { continue };
-        let key = who.to_ascii_lowercase();
+        let key = strip_tags(who).trim().to_ascii_lowercase();
         if name_gender(who) == 'U' {
             genders.entry(key).or_insert(sex);
         }
     }
 }
 
-fn strip_tags(s: &str) -> String {
+pub(crate) fn strip_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut depth = 0usize;
     for c in s.chars() {

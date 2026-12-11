@@ -431,7 +431,7 @@ export function loadRows(game, { draft = false, fill = false } = {}) {
     for (const r of JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")).rows) {
       const o = done.get(r.n);
       if (!o && !draft && !fill) continue;
-      rows.push({ c, n: r.n, f: r.f, s: r.s, w: r.w, k: r.k, th: r.th || /^\W*\(.*\)\W*$/.test(r.t), t: r.t, ru: (!draft && o?.ru) || r.ru_now || "" });
+      rows.push({ c, n: r.n, f: r.f, s: r.s, w: (r.w || "").replace(/\{[^}]*\}/g, "").trim(), k: r.k, th: r.th || /^\W*\(.*\)\W*$/.test(r.t), t: r.t, ru: (!draft && o?.ru) || r.ru_now || "" });
     }
   }
   return rows;

@@ -394,7 +394,8 @@ function cmdNext(gameArg, chunkNumArg) {
   mdLines.push("");
   if (speakersInChunk.length > 0) {
     const heroInfo = speakersInChunk.map((sp) => {
-      const g = ctx.genders[sp.toLowerCase()] || ctx.genders[sp] || "";
+      const bare = sp.replace(RE_TAG, "").trim();
+      const g = ctx.genders[bare] || ctx.genders[bare.toLowerCase()] || ctx.genders[sp.toLowerCase()] || ctx.genders[sp] || "";
       return g ? `${sp} (${g})` : sp;
     });
     mdLines.push(`**Герои:** ${heroInfo.join(", ")}`);
@@ -437,7 +438,7 @@ function cmdNext(gameArg, chunkNumArg) {
     mdLines.push("");
   }
 
-  const asRow = (e) => ({ f: e.f, s: e.s, w: e.k === "menu" || e.k === "narr" ? "" : e.w || "", k: e.k, th: e.th, t: e.t, ru: currentRuForShow(e, ctx.ruMap, ctx.atMap) });
+  const asRow = (e) => ({ f: e.f, s: e.s, w: e.k === "menu" || e.k === "narr" ? "" : (e.w || "").replace(RE_TAG, "").trim(), k: e.k, th: e.th, t: e.t, ru: currentRuForShow(e, ctx.ruMap, ctx.atMap) });
   const whole = ctx.script.filter((e) => !e.x && ["say", "narr", "menu"].includes(e.k)).map(asRow);
   const suspects = suspectNotes(checkRows(exampleRows.map(asRow), whole, loadOtherGames(info.workKey), passportGenders(info.workKey)).found);
   if (suspects.size > 0) {
@@ -739,6 +740,24 @@ function cmdGenders(gameArg) {
   console.log(`Героев с полом: ${Object.keys(genders).length}. Файл: ${outPath}`);
 }
 
+/** Таблица паспорта «EN | замена для Google | как вышло → как надо» в файл терминов для программы. */
+function cmdTerms(gameArg) {
+  const info = resolveGame(gameArg);
+  const passport = fs.readFileSync(path.join(info.workDir, "passport.md"), "utf8");
+  const table = passport.match(/^## Термины для черновика\r?\n([\s\S]*?)(?=\r?\n## |$(?![\s\S]))/m)?.[1];
+  if (!table) throw new Error(`В паспорте ${info.workKey} нет раздела «Термины для черновика»`);
+  const terms = {};
+  for (const line of table.split(/\r?\n/).filter((l) => l.startsWith("|")).slice(2)) {
+    const [names, en = "", pairs = ""] = line.split("|").slice(1, -1).map((c) => c.trim());
+    const fix = pairs.split(";").map((p) => p.split("→").map((x) => x.trim())).filter((p) => p.some(Boolean));
+    if (!names || (!en && fix.length === 0) || fix.some((p) => p.length !== 2 || !p[0] || !p[1])) throw new Error(`Не понял строку: ${line}`);
+    for (const name of names.split(" / ")) terms[name.trim()] = { en, fix };
+  }
+  const outPath = path.join(info.workDir, "terms.json");
+  fs.writeFileSync(outPath, JSON.stringify(terms, null, 2), "utf8");
+  console.log(`Терминов: ${Object.keys(terms).length}. Файл: ${outPath}`);
+}
+
 function cmdStatus(gameArg) {
   const info = resolveGame(gameArg);
   const chunksDir = path.join(info.workDir, "chunks");
@@ -824,6 +843,7 @@ try {
   else if (cmd === "check") cmdCheck(arg1);
   else if (cmd === "pack") cmdPack(arg1);
   else if (cmd === "genders") cmdGenders(arg1);
+  else if (cmd === "terms") cmdTerms(arg1);
   else if (cmd === "status") cmdStatus(arg1);
   else if (cmd === "sample") cmdSample(arg1, arg2);
   else {
