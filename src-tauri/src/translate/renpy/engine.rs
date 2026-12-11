@@ -9239,7 +9239,7 @@ fn infer_listener_genders(items: &[ExtractedItem], listeners: &[String], game_ge
             genders.insert(w.to_string(), resolve_speaker_gender(w, game_genders));
         }
     }
-    listeners
+    let mut out: Vec<char> = listeners
         .iter()
         .map(|l| {
             if l.is_empty() {
@@ -9251,23 +9251,69 @@ fn infer_listener_genders(items: &[ExtractedItem], listeners: &[String], game_ge
                     .unwrap_or_else(|| resolve_speaker_gender(l, game_genders))
             }
         })
-        .collect()
+        .collect();
+    // С кем герой говорит обычно: Люсия почти всегда — с героем, значит её «darling» без слушателя — «дорогой».
+    let mut usual: HashMap<&str, (u32, u32)> = HashMap::new();
+    for (it, &g) in items.iter().zip(&out) {
+        let e = usual.entry(it.w.trim()).or_default();
+        match g {
+            'M' => e.0 += 1,
+            'F' => e.1 += 1,
+            _ => {}
+        }
+    }
+    for (i, it) in items.iter().enumerate() {
+        if i >= out.len() || it.k != "say" {
+            continue;
+        }
+        // «Zima, darling!» — имя в обращении точнее сценария.
+        if let Some(g) = vocative_gender(&it.t, it.w.trim(), game_genders) {
+            out[i] = g;
+            continue;
+        }
+        let low = en_lower(&it.t);
+        let sweet = ["darling", "dear", "sweetie", "honey", "babe", "sweetheart"].iter().any(|w| contains_en_word(&low, w));
+        if out[i] == 'U' && sweet {
+            if let Some(&(m, f)) = usual.get(it.w.trim()) {
+                if m + f >= 6 && m * 4 >= (m + f) * 3 {
+                    out[i] = 'M';
+                } else if m + f >= 6 && f * 4 >= (m + f) * 3 {
+                    out[i] = 'F';
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Род того, к кому обращаются по имени: «Zima, darling!», «Thanks, Rumi.»
+fn vocative_gender(en: &str, speaker: &str, game_genders: &HashMap<String, char>) -> Option<char> {
+    let me = crate::translate::renpy::gender::strip_tags(speaker).trim().to_ascii_lowercase();
+    let clean = crate::translate::renpy::gender::strip_tags(en);
+    clean
+        .split([',', '!', '?', '.', '…'])
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s.len() >= 3 && *s != me && s.chars().all(|c| c.is_ascii_alphabetic()))
+        .find_map(|s| game_genders.get(&s).copied().filter(|g| matches!(g, 'M' | 'F')))
 }
 
 fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
     if has_plural_or_formal_en(orig) {
         return text.to_string();
     }
+    let en_low = en_lower(orig);
+    let sweet = ["darling", "dear", "sweetie", "honey", "babe", "baby"].iter().any(|w| contains_en_word(&en_low, w));
     if listener == 'F' {
-        return apply_second_person_gender(text, true);
+        let mut out = text.to_string();
+        if sweet {
+            out = replace_ru_word(&out, "дорогой", "дорогая");
+            out = replace_ru_word(&out, "милый", "милая");
+        }
+        return apply_second_person_gender(&out, true);
     }
     if listener == 'M' {
-        let en_low = en_lower(orig);
         let mut out = text.to_string();
-        if ["darling", "dear", "sweetie", "honey", "babe", "baby"]
-            .iter()
-            .any(|w| contains_en_word(&en_low, w))
-        {
+        if sweet {
             out = replace_ru_word(&out, "дорогая", "дорогой");
             out = replace_ru_word(&out, "милая", "милый");
         }
@@ -11762,6 +11808,8 @@ pub(crate) fn polish_line_full(
         if kind == "say" && address_reg == AddressRegister::Vy {
             fixed = crate::translate::renpy::address::finish_vy(&fixed, false);
         }
+        // «Y-you» → Google «Вы», заикание «В-вы», потом «вы» → «ты»: буква должна снова совпасть («Т-ты»).
+        fixed = restore_en_stutter_ru(orig, &fixed);
     }
     fixed
 }

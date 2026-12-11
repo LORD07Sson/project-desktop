@@ -456,6 +456,8 @@ const LITERAL: &[(&[&str], &[&str], &str)] = &[
     (&["here", "goes", "nothing"], &["тут", "ничего", "не", "выходит"], "была не была"),
     (&["here", "goes", "nothing"], &["здесь", "ничего", "не", "происходит"], "была не была"),
     (&["rise", "and", "shine"], &["восстань", "и", "сияй"], "подъём"),
+    (&["you're", "still", "hard"], &["тебе", "всё", "ещё", "тяжело"], "у тебя всё ещё стоит"),
+    (&["you're", "still", "hard"], &["тебе", "все", "еще", "тяжело"], "у тебя всё ещё стоит"),
     (&["rise", "and", "shine"], &["вставай", "и", "сияй"], "подъём"),
     (&["whenever", "you're", "ready"], &["всякий", "раз", "когда", "ты", "будешь", "готов"], "как будешь готов"),
     (&["whenever", "you're", "ready"], &["всякий", "раз", "когда", "ты", "будешь", "готова"], "как будешь готова"),
@@ -961,8 +963,9 @@ fn is_moan_en(w: &str) -> bool {
 
 fn stage_direction(en: &str) -> Option<&'static str> {
     Some(match en {
-        "sigh" | "sighs" => "вздыхает",
-        "chuckle" | "chuckles" => "усмехается",
+        // «sign», «chucke» — опечатки авторов.
+        "sigh" | "sighs" | "sign" | "signs" => "вздыхает",
+        "chuckle" | "chuckles" | "chucke" | "chukle" => "усмехается",
         "soft chuckle" => "тихо усмехается",
         "mischievous chuckle" => "лукаво усмехается",
         "giggle" | "giggles" | "giggling" | "snicker" | "snickers" => "хихикает",
@@ -1069,7 +1072,7 @@ fn menu_choice(orig: &str) -> Option<&'static str> {
         "tease her" => "Поддразнить её",
         "check her out" => "Оценить её",
         "turn her down" => "Отказать ей",
-        "decline" | "decline offer" => "Отказаться",
+        "decline" | "decline offer" | "refuse" => "Отказаться",
         "apologize" => "Извиниться",
         "play along" => "Подыграть",
         "be cordial" | "cordial" => "Вежливо",
@@ -1212,6 +1215,122 @@ fn fix_cut_off(orig: &str, text: &str) -> String {
 
 /// Правила черновика по принятым правкам редактора. `kind` — say, menu, ui, narr.
 /// Замены, найденные в правках трёх игр и проверенные на строках, которых не было при поиске.
+/// `master` / `mistress` в обращении («Yes, master~», «my master») — «господин» / «госпожа»,
+/// а не «хозяин», «мастер» или «любовница». «The master's», «Master Kor» не трогаем.
+fn fix_master(orig: &str, toks: &mut Vec<Tok>) {
+    let en = tokenize(orig);
+    let (mut he, mut she) = (false, false);
+    for i in 0..en.len() {
+        let w = match &en[i] {
+            Tok::Word(w) => w.to_lowercase(),
+            _ => continue,
+        };
+        if w != "master" && w != "mistress" {
+            continue;
+        }
+        let after = match en.get(i + 1) {
+            None => true,
+            Some(Tok::Other(s)) => s.trim_start().starts_with([',', '.', '!', '?', '~', '…']) || s.trim().is_empty() && i + 2 >= en.len(),
+            Some(Tok::Word(_)) => false,
+        };
+        let before = en[..i].iter().rev().find(|t| !t.as_str().trim().is_empty());
+        let mine = matches!(before, Some(Tok::Word(p)) if matches!(p.to_lowercase().as_str(), "my" | "your"));
+        if !after && !mine {
+            return;
+        }
+        if w == "master" {
+            he = true;
+        } else {
+            she = true;
+        }
+    }
+    const HE: &[(&str, &str)] = &[
+        ("хозяин", "господин"), ("хозяина", "господина"), ("хозяину", "господину"), ("хозяином", "господином"), ("хозяине", "господине"),
+        ("мастер", "господин"), ("мастера", "господина"), ("мастеру", "господину"), ("мастером", "господином"), ("мастере", "господине"),
+    ];
+    const SHE: &[(&str, &str)] = &[
+        ("любовница", "госпожа"), ("любовницу", "госпожу"), ("любовницей", "госпожой"), ("любовницы", "госпожи"), ("любовнице", "госпоже"),
+        ("хозяйка", "госпожа"), ("хозяйку", "госпожу"), ("хозяйкой", "госпожой"), ("хозяйки", "госпожи"), ("хозяйке", "госпоже"),
+    ];
+    for tok in toks.iter_mut() {
+        if let Tok::Word(w) = tok {
+            let low = w.to_lowercase();
+            let hit = he.then(|| HE.iter().find(|(a, _)| *a == low)).flatten().or_else(|| she.then(|| SHE.iter().find(|(a, _)| *a == low)).flatten());
+            if let Some((_, to)) = hit {
+                *w = with_first(w, to);
+            }
+        }
+    }
+}
+
+/// Одиночное «Fuck!» — «Блядь!», а не смягчённое «Чёрт!» или «Ебать!»; «Fu-u-uck…» — «Бля-я-ядь…».
+fn fix_fuck(orig: &str, toks: &mut Vec<Tok>) {
+    let is_fuck = |w: &str| {
+        let mut s = w.to_lowercase();
+        while s.starts_with("f-") {
+            s = s[2..].to_string();
+        }
+        let s: String = s.chars().filter(|&c| c != '-').collect();
+        let b = s.trim_start_matches('f');
+        let c = b.trim_start_matches('u');
+        let d = c.trim_start_matches('c');
+        s.starts_with('f') && b.starts_with('u') && d.starts_with('k') && d.trim_start_matches('k').is_empty()
+    };
+    let ends = |t: Option<&Tok>| match t {
+        None => true,
+        Some(t) => t.as_str().trim_start().starts_with(['.', '!', '?', '…']),
+    };
+    let en = tokenize(orig);
+    let alone: Vec<usize> = (0..en.len())
+        .filter(|&i| matches!(&en[i], Tok::Word(w) if is_fuck(w)))
+        .filter(|&i| {
+            // Знаки между прошлым словом и «fuck»: «But... fuck.» — ещё та же фраза, там «чёрт» уместен.
+            let gap: String = en[..i].iter().rev().take_while(|t| matches!(t, Tok::Other(_))).map(|t| t.as_str()).collect::<Vec<_>>().into_iter().rev().collect();
+            let gap = gap.trim_end();
+            let starts = en[..i].iter().all(|t| matches!(t, Tok::Other(_)))
+                || (gap.ends_with(['.', '!', '?', '*', '"']) && !gap.contains("..") && !gap.contains('…'));
+            starts && ends(en.get(i + 1))
+        })
+        .collect();
+    if alone.len() != 1 {
+        return;
+    }
+    let word = match &en[alone[0]] {
+        Tok::Word(w) => w.to_lowercase(),
+        _ => return,
+    };
+    let stretch = word.contains("uu") || word.contains("u-u");
+    let soft = |w: &str| {
+        let l = w.to_lowercase();
+        let base = match l.char_indices().nth(1) {
+            Some((k, '-')) => l[k + 1..].to_string(),
+            _ => l.clone(),
+        };
+        matches!(base.as_str(), "чёрт" | "черт" | "ебать" | "блин" | "фу-у-у" | "фууу")
+    };
+    let hits: Vec<usize> = (0..toks.len())
+        .filter(|&i| matches!(&toks[i], Tok::Word(w) if soft(w)))
+        .filter(|&i| ends(toks.get(i + 1)))
+        .collect();
+    if hits.len() != 1 {
+        return;
+    }
+    let i = hits[0];
+    let old = toks[i].as_str().to_string();
+    let stutter = old.chars().nth(1) == Some('-') && !old.to_lowercase().starts_with("фу-");
+    let mut s = String::new();
+    if stutter {
+        s.push_str("б-");
+    }
+    s.push_str(if stretch { "бля-я-ядь" } else { "блядь" });
+    let s = if old.chars().filter(|c| c.is_alphabetic()).count() > 1 && !old.chars().any(char::is_lowercase) {
+        s.to_uppercase()
+    } else {
+        with_first(&old, &s)
+    };
+    toks[i] = Tok::Word(s);
+}
+
 /// `AI` в английском — «ИИ», а не «искусственный интеллект» в любом падеже.
 fn fix_ai(en: &[String], toks: &mut Vec<Tok>) {
     if !en.iter().any(|w| w == "ai" || w == "ai's") {
@@ -1455,5 +1574,7 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     fix_yo_words(&mut toks);
     fix_mined(&en, &mut toks);
     fix_ai(&en, &mut toks);
+    fix_fuck(orig, &mut toks);
+    fix_master(orig, &mut toks);
     fix_dots(&fix_cut_off(orig, &join(&toks)))
 }
