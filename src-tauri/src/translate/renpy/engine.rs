@@ -1100,8 +1100,19 @@ pub(crate) fn speaker_gender(who: &str) -> char {
     }
     // Нет в основном словаре — смотрим большую базу, но только первое слово: «Mayor Molina» — фамилия, не имя.
     // Имя, которое бывает обоих полов, не решает.
+    const NEUTRAL_TITLES: &[&str] = &[
+        "dr", "doctor", "prof", "professor", "officer", "captain", "capt", "lt", "lieutenant",
+        "sgt", "sergeant", "major", "mayor", "agent", "detective", "inspector", "instructor",
+        "coach", "chief", "boss", "general", "colonel", "admiral", "commander", "the", "little",
+        "young", "old",
+    ];
     let big = name_gender_big();
-    for tok in w.split(|c: char| !c.is_ascii_alphabetic()).filter(|s| !s.is_empty()).take(1).filter(|s| s.len() >= 2) {
+    for tok in w
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|s| !s.is_empty() && !NEUTRAL_TITLES.contains(&s.to_ascii_lowercase().as_str()))
+        .take(1)
+        .filter(|s| s.len() >= 2)
+    {
         let mut chs = tok.chars();
         if let Some(first) = chs.next() {
             let key = format!("{}{}", first.to_ascii_uppercase(), chs.as_str().to_ascii_lowercase());
