@@ -1022,7 +1022,7 @@ fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char
             }
         }
         if let Some(rn) = ru_name {
-            if out.contains(&rn) {
+            if out.contains(&rn) && !crate::tl_gender::name_is_not_subject(&out, &rn) {
                 out = adjust_pronoun_clauses(&out, &[rn.as_str()], true);
             }
         }
@@ -1644,7 +1644,7 @@ fn adjust_short_pred_gender_ru(word: &str, female: bool) -> Option<String> {
     None
 }
 
-fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<String> {
+pub(crate) fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<String> {
     if let Some(hit) = adjust_short_pred_gender_ru(word, female) {
         return Some(hit);
     }
@@ -11594,6 +11594,7 @@ pub(crate) fn polish_line_full(
     }
     if gender == 'F' {
         fixed = fix_female_first_person(&fixed);
+        fixed = crate::tl_gender::fix_far_first_person(orig, &fixed);
     } else if gender == 'M' {
         fixed = fix_male_first_person(&fixed);
     }
@@ -12094,6 +12095,7 @@ pub async fn lt_renpy_tl_start(
                     }
                 }
             }
+            crate::tl_gender::add_heroine_names(&mut gg_map, items.iter().map(|it| it.w.as_str()), speaker_gender);
             let game_genders = Arc::new(gg_map);
             let game_voices = load_game_voices(&game_bg);
             let game_edits = match crate::tl_edits::load_game_edits(&app_bg, &game_bg) {
