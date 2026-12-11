@@ -447,24 +447,13 @@ fn infer_address_register_one(
     orig: &str,
     speaker: &str,
     listener: &str,
+    scene: &str,
     overrides: &HashMap<String, String>,
 ) -> AddressRegister {
     if has_direct_plural_address_en(orig) {
         return AddressRegister::VyPlural;
     }
-    let spk = speaker.trim().to_ascii_lowercase();
-    let lst = listener.trim().to_ascii_lowercase();
-    let override_reg = overrides
-        .get(&format!("{spk}->{lst}"))
-        .or_else(|| overrides.get(&format!("{spk}->*")))
-        .or_else(|| overrides.get(&format!("*->{lst}")))
-        .and_then(|v| match v.trim().to_ascii_lowercase().as_str() {
-            "ty" => Some(AddressRegister::Ty),
-            "vy" => Some(AddressRegister::Vy),
-            "vy_plural" => Some(AddressRegister::VyPlural),
-            _ => None,
-        });
-    if let Some(r) = override_reg {
+    if let Some(r) = crate::tl_address::from_passport(overrides, speaker, listener, scene) {
         return r;
     }
     if has_direct_formal_address_en(orig, speaker) {
@@ -559,7 +548,7 @@ pub(crate) fn build_ru_and_at_maps(
                 resolve_speaker_gender(lst_name, game_genders)
             };
             let mood = s_moods.get(i).copied().unwrap_or(LineMood::Neutral);
-            let addr_reg = infer_address_register_one(t, &entry.w, lst_name, address_overrides);
+            let addr_reg = infer_address_register_one(t, &entry.w, lst_name, &entry.s, address_overrides);
             let is_menu = entry.k == "menu";
             let key = PolishCacheKey {
                 t: t.to_string(),
@@ -848,6 +837,35 @@ pub fn lt_renpy_tl_import_terms(path: String, file: String) -> Result<usize, Str
     let accepted = incoming.len();
     merged.extend(incoming);
     write_json_atomic(&dst, &merged)?;
+    Ok(accepted)
+}
+
+/// «Ты» и «вы» из паспорта игры: `{"*->adele": "vy", "ggname->adele@scene_prologue*": "vy"}`.
+/// Прежние правила обращения заменяются целиком, голоса героев остаются.
+#[tauri::command]
+pub fn lt_renpy_tl_import_address(path: String, file: String) -> Result<usize, String> {
+    let game_dir = PathBuf::from(&path).join("game");
+    if !game_dir.is_dir() {
+        return Err(format!("Не найдена папка игры: {}", game_dir.display()));
+    }
+    let raw = std::fs::read_to_string(&file).map_err(|e| format!("Не удалось прочитать {file}: {e}"))?;
+    let incoming: HashMap<String, String> = serde_json::from_str(&raw).map_err(|e| format!("Неверный файл обращений: {e}"))?;
+    if incoming.is_empty() {
+        return Err("В файле нет ни одного правила обращения".into());
+    }
+    for (pair, v) in &incoming {
+        if !pair.contains("->") || crate::tl_address::register(v).is_none() {
+            return Err(format!("Неверное правило «{pair}»: «{v}»"));
+        }
+    }
+    let dst = game_dir.join(crate::renpy_translate::RENPY_TL_VOICES);
+    let mut voices: serde_json::Map<String, serde_json::Value> = match std::fs::read_to_string(&dst) {
+        Ok(old) => serde_json::from_str(&old).map_err(|e| format!("Повреждён {}: {e}", dst.display()))?,
+        Err(_) => serde_json::Map::new(),
+    };
+    let accepted = incoming.len();
+    voices.insert("address".into(), serde_json::json!(incoming));
+    write_json_atomic(&dst, &voices)?;
     Ok(accepted)
 }
 

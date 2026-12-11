@@ -15,6 +15,7 @@ const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
 pub(crate) const RENPY_TL_GENDERS: &str = "zz_pd_translate.genders.json";
 pub(crate) const RENPY_TL_TERMS: &str = "zz_pd_translate.terms.json";
+pub(crate) const RENPY_TL_VOICES: &str = "zz_pd_translate.voices.json";
 const RENPY_TL_RU: &str = "zz_pd_translate.ru.json";
 const RENPY_TL_EXTRACT: &str = "zz_pd_translate.extract";
 const RENPY_TL_FONT: &str = "zz_pd_translate.font.ttf";
@@ -302,7 +303,7 @@ struct GameVoicesConfig {
 
 fn load_game_voices(game_dir: &Path) -> GameVoicesConfig {
     let mut cfg = GameVoicesConfig::default();
-    let p = game_dir.join("zz_pd_translate.voices.json");
+    let p = game_dir.join(RENPY_TL_VOICES);
     let Ok(raw) = std::fs::read_to_string(&p) else { return cfg };
     let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
         log::warn!("failed to parse {}", p.display());
@@ -2440,21 +2441,24 @@ fn fix_male_first_person(text: &str) -> String {
     apply_first_person_gender(text, false)
 }
 
-fn has_plural_or_formal_en(orig: &str) -> bool {
+pub(crate) fn has_plural_or_formal_en(orig: &str) -> bool {
     let low = en_lower(orig);
     for w in [
-        "guys", "everyone", "everybody", "ladies", "gentlemen", "folks", "boys",
-        "girls", "kids", "students", "bitches", "sluts", "losers", "idiots",
-        "sir", "ma'am", "madam", "professor", "officer", "detective", "dean",
-        "principal", "doctor", "boss", "master", "mistress", "senpai", "sensei", "teacher",
-        "captain", "commander", "director", "y'all", "ya'll",
+        "everyone", "everybody", "boys", "girls", "kids", "students", "bitches", "sluts", "losers", "idiots", "guys",
+        "professor", "officer", "detective", "dean", "principal", "doctor", "boss", "master", "mistress", "teacher",
+        "captain", "commander", "director",
     ] {
+        if crate::tl_address::is_called(&low, w) {
+            return true;
+        }
+    }
+    for w in ["ladies", "gentlemen", "folks", "sir", "ma'am", "madam", "senpai", "sensei", "y'all", "ya'll"] {
         if contains_en_word(&low, w) {
             return true;
         }
     }
     for ph in [
-        "you two", "you both", "you three", "you all", "all of you",
+        "you two", "you both", "you three", "you guys", "you girls", "you boys", "you kids", "yourselves", "all of you",
         "both of you", "either of you", "neither of you", "any of you", "some of you", "most of you", "none of you",
         "alright class", "listen class", "good morning class", "hello class",
         "mr.", "mrs.", "ms.", "dr.", "your honor", "your majesty", "my lord", "my lady",
@@ -2463,17 +2467,17 @@ fn has_plural_or_formal_en(orig: &str) -> bool {
         ", judge", "yes, judge", "no, judge",
         "i assure you", "terms of the agreement", "appreciate your concern",
     ] {
-        if low.contains(ph) {
+        if crate::tl_address::has_phrase(&low, ph) {
             return true;
         }
     }
-    false
+    has_direct_plural_address_en(orig) || crate::tl_address::you_and_someone(&low)
 }
 
 fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
     let low = word.to_lowercase();
     const NOUN_STOP: &[&str] = &[
-        "неужели", "ежели", "коли", "если", "или",
+        "вдали", "издали", "неужели", "ежели", "коли", "если", "или",
         "недели", "родители", "учители", "жители", "строители", "водители", "зрители",
         "цели", "двери", "мысли", "ели", "дали", "детали", "печали", "медали", "капли",
         "земли", "туфли", "петли", "модели", "отели", "метели", "постели", "боли", "роли",
@@ -2513,7 +2517,8 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
         ("умрете", "умрёшь"), ("умрёте", "умрёшь"), ("пойдёте", "пойдёшь"), ("пойдете", "пойдёшь"),
         ("найдёте", "найдёшь"), ("найдете", "найдёшь"), ("возьмёте", "возьмёшь"), ("возьмете", "возьмёшь"),
         ("поймёте", "поймёшь"), ("поймете", "поймёшь"), ("начнёте", "начнёшь"), ("начнете", "начнёшь"),
-        ("вернётесь", "вернёшься"), ("вернетесь", "вернёшься"), ("ошиблись", "ошибся"),
+        ("вернётесь", "вернёшься"), ("вернетесь", "вернёшься"), ("ошиблись", "ошибся"), ("подошли", "подошёл"), ("отошли", "отошёл"), ("дошли", "дошёл"), ("перешли", "перешёл"),
+        ("спасли", "спас"), ("привыкли", "привык"), ("принесли", "принёс"), ("выросли", "вырос"),
         ("убьёте", "убьёшь"), ("убьете", "убьёшь"), ("имеете", "имеешь"),
         ("проведете", "проведёшь"), ("проведёте", "проведёшь"),
     ];
@@ -2541,7 +2546,7 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
     None
 }
 
-fn conjugate_vy_verb_to_ty_gender(word: &str, female: bool) -> Option<String> {
+pub(crate) fn conjugate_vy_verb_to_ty_gender(word: &str, female: bool) -> Option<String> {
     let sg = conjugate_vy_verb_to_ty(word)?;
     if !female {
         return Some(sg);
@@ -2592,6 +2597,7 @@ pub(crate) fn singularize_pl_short_pred_ru(word: &str, female: bool) -> Option<S
     const PL_SHORT_PRED: &[(&str, &str, &str)] = &[
         ("виноваты", "виноват", "виновата"),
         ("обязаны", "обязан", "обязана"),
+        ("защищены", "защищён", "защищена"),
         ("намерены", "намерен", "намерена"),
         ("честны", "честен", "честна"),
         ("красивы", "красив", "красива"),
@@ -3606,6 +3612,8 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
         ("Обнимите ", "Обнять "),
         ("Обними ", "Обнять "),
         ("Обнимаю ", "Обнять "),
+        ("Вернитесь ", "Вернуться "),
+        ("Вернись ", "Вернуться "),
         ("Позвоните ", "Позвонить "),
         ("Позвони ", "Позвонить "),
         ("Оставьте ", "Оставить "),
@@ -9041,16 +9049,12 @@ pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
         "you assholes", "you motherfuckers", "you bitches", "you sluts",
         "you losers", "you kids", "you girls", "you boys", "you humans", "you mortals",
     ] {
-        if low.contains(ph) {
+        if crate::tl_address::has_phrase(&low, ph) {
             return true;
         }
     }
-    if let Some(pos) = low.find("you all") {
-        let after = &low[pos + "you all".len()..];
-        let boundary = after.is_empty() || !after.as_bytes()[0].is_ascii_alphabetic();
-        if boundary && !after.starts_with(" of a ") {
-            return true;
-        }
+    if crate::tl_address::you_all(&low) {
+        return true;
     }
     for voc in [
         "guys,", "guys!", ", guys!", ", guys.", ", guys?", ", guys,",
@@ -9122,19 +9126,9 @@ fn infer_address_registers(
             out.push(AddressRegister::VyPlural);
             continue;
         }
-        let spk = it.w.trim().to_ascii_lowercase();
-        let lst = listeners.get(i).map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
-        let override_reg = overrides
-            .get(&format!("{spk}->{lst}"))
-            .or_else(|| overrides.get(&format!("{spk}->*")))
-            .or_else(|| overrides.get(&format!("*->{lst}")))
-            .and_then(|v| match v.trim().to_ascii_lowercase().as_str() {
-                "ty" => Some(AddressRegister::Ty),
-                "vy" => Some(AddressRegister::Vy),
-                "vy_plural" => Some(AddressRegister::VyPlural),
-                _ => None,
-            });
-        if let Some(r) = override_reg {
+        let lst = listeners.get(i).map(|s| s.as_str()).unwrap_or("");
+        let scene = it.c.split_whitespace().last().unwrap_or("");
+        if let Some(r) = crate::tl_address::from_passport(overrides, &it.w, lst, scene) {
             out.push(r);
             continue;
         }
@@ -10248,6 +10242,8 @@ fn is_translatable_line(s: &str) -> bool {
     if st.is_empty() || st.len() > 4000 {
         return false;
     }
+    let clean = crate::tl_terms::latin_lookalikes(st);
+    let st: &str = &clean;
     if st.chars().any(|c| ('А'..='я').contains(&c) || c == 'Ё' || c == 'ё') {
         return false;
     }
@@ -11609,7 +11605,14 @@ pub(crate) fn polish_line_full(
     }
     if kind != "menu" {
         let force_ty = kind == "say" && address_reg == AddressRegister::Ty && ((gender != 'U' && !speaker.trim().is_empty()) || listener != 'U');
-        fixed = apply_mood_ru(orig, &fixed, mood, colloquial, force_ty, listener);
+        fixed = if address_reg == AddressRegister::Vy {
+            apply_character_flavor_ru(orig, &fixed, mood, colloquial)
+        } else {
+            apply_mood_ru(orig, &fixed, mood, colloquial, force_ty, listener)
+        };
+        if force_ty && colloquial && !has_plural_or_formal_en(orig) {
+            fixed = crate::tl_address::finish_ty(&fixed, listener);
+        }
     }
     if gender == 'F' {
         fixed = fix_female_first_person(&fixed);
@@ -12219,7 +12222,7 @@ pub async fn lt_renpy_tl_start(
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else if let Some(name_hit) = name_dict_lookup(s) {
-                        ru_map.insert(s.clone(), name_hit);
+                        ru_map.insert(s.clone(), crate::tl_terms::fix_forms(s, &name_hit, &game_terms));
                         cached_count += 1;
                     } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
                         ru_map.insert(s.clone(), phrase_hit);

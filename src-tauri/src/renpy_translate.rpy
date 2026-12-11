@@ -17,6 +17,8 @@ init -1999 python:
 
         re_latin = re.compile(r"[A-Za-z]")
         re_cyrillic = re.compile(u"[\u0410-\u042f\u0430-\u044f\u0401\u0451]")
+        # Русская буква внутри английского слова («Оh?») — опечатка автора, а не готовый перевод.
+        re_lookalike = re.compile(u"(?<![\u0400-\u04ff])[\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0430\u0435\u043e\u0440\u0441\u0443\u0445]+(?=[A-Za-z])|(?<=[A-Za-z])[\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0430\u0435\u043e\u0440\u0441\u0443\u0445]+(?![\u0400-\u04ff])")
         re_tag = re.compile(r"\{[^{}]*\}")
         re_interp = re.compile(r"\[[^\[\]]*\]")
         re_path = re.compile(
@@ -56,7 +58,7 @@ init -1999 python:
             st = s.strip()
             if not st or len(st) > 4000:
                 return False
-            if re_cyrillic.search(st):
+            if re_cyrillic.search(re_lookalike.sub(u"", st)):
                 return False
             if re_path.search(st):
                 return False

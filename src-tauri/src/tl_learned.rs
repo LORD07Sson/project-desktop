@@ -259,8 +259,48 @@ fn fix_phrases(en: &[String], en_toks: &[Tok], toks: &mut Vec<Tok>) {
     if has_phrase(en, &["i", "guess"]) && !has("think") {
         fix_i_think(toks, &["думаю", "полагаю"], "наверное");
     }
+    if phrase_closed(en_toks, &["what", "a", "shame"]) {
+        replace_seq(toks, &["какой", "позор"], "как жаль");
+    }
+    if has_phrase(en, &["watch", "your", "mouth"]) || has_phrase(en, &["watch", "your", "language"]) {
+        replace_seq(toks, &["за", "своим", "ртом"], "за языком");
+        replace_seq(toks, &["за", "своим", "языком"], "за языком");
+    }
+    if en.first().is_some_and(|w| w == "not") && (has_phrase(en, &["not", "that", "i", "recall"]) || has_phrase(en, &["not", "that", "i", "remember"])) {
+        replace_seq(toks, &["не", "то", "чтобы", "я", "помнил"], "не припоминаю");
+    }
+    if phrase_closed(en_toks, &["that's", "all", "for", "now"]) {
+        for all in ["все", "всё"] {
+            replace_seq(toks, &["это", all, "пока", "что"], "пока это всё");
+        }
+    }
+    if has_phrase(en, &["understand", "each", "other"]) {
+        replace_seq(toks, &["понимаем", "ли", "мы", "друг", "друга"], "мы понимаем друг друга");
+    }
+    short_answer(en_toks, toks);
     replace_seq(toks, &["конечно", "же"], "конечно");
     fix_small_talk(en, en_toks, toks);
+}
+
+/// Короткий ответ в начале реплики: «It is. ...» → «Это. ...» → «Так и есть. ...»
+fn short_answer(en_toks: &[Tok], toks: &mut Vec<Tok>) {
+    const ANSWERS: &[(&[&str], &[&str], &str)] = &[
+        (&["it", "is"], &["это"], "так и есть"),
+        (&["true"], &["истинный"], "верно"),
+        (&["true"], &["истинно"], "верно"),
+        (&["i", "did"], &["я", "сделал"], "да"),
+        (&["i", "did"], &["я", "сделала"], "да"),
+        (&["i", "do"], &["я", "делаю"], "да"),
+        (&["i", "am"], &["я"], "да"),
+    ];
+    let (Some((e, _)), Some((r, _))) = (first_word_with_next(en_toks), first_word_with_next(toks)) else { return };
+    for (en, ru, to) in ANSWERS {
+        let asked = match_seq(en_toks, e, en).is_some_and(|end| next_char(en_toks, end) == Some('.') && next_char(en_toks, end + 1) != Some('.'));
+        let Some(end) = match_seq(toks, r, ru).filter(|&end| asked && next_char(toks, end) == Some('.')) else { continue };
+        let src = toks[r].as_str().to_string();
+        toks.splice(r..=end, [Tok::Word(with_first(&src, to))]);
+        return;
+    }
 }
 
 /// Слово перед `i`, если между ними только пробелы.
@@ -534,6 +574,8 @@ fn menu_choice(orig: &str) -> Option<&'static str> {
         "doggy" | "doggystyle" | "doggy style" => "Раком",
         "anal" => "Анал",
         "leave" => "Уйти",
+        "leave room" | "leave the room" => "Выйти из комнаты",
+        "don't" => "Не надо",
         "stay" => "Остаться",
         "do you want to save?" => "Сохранить игру?",
         _ => return None,

@@ -7,18 +7,59 @@ use std::collections::HashMap;
 
 use crate::renpy_translate::{replace_ru_word, GameTerm};
 
+/// Русская буква, набранная вместо похожей латинской внутри английского слова: «Оh?» → «Oh?».
+/// Слово из одних русских букв не трогаем: это настоящий русский текст.
+pub(crate) fn latin_lookalikes(s: &str) -> Cow<'_, str> {
+    if s.is_ascii() {
+        return Cow::Borrowed(s);
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut changed = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let end = i + chars[i..].iter().take_while(|c| c.is_alphabetic()).count();
+        if end == i {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let word = &chars[i..end];
+        let mixed = word.iter().any(|c| c.is_ascii_alphabetic())
+            && word.iter().any(|c| lookalike(*c).is_some())
+            && word.iter().all(|c| c.is_ascii() || lookalike(*c).is_some());
+        out.extend(word.iter().map(|&c| if mixed { lookalike(c).unwrap_or(c) } else { c }));
+        changed |= mixed;
+        i = end;
+    }
+    if changed {
+        Cow::Owned(out)
+    } else {
+        Cow::Borrowed(s)
+    }
+}
+
+fn lookalike(c: char) -> Option<char> {
+    const PAIRS: &[(char, char)] = &[
+        ('А', 'A'), ('В', 'B'), ('Е', 'E'), ('К', 'K'), ('М', 'M'), ('Н', 'H'), ('О', 'O'), ('Р', 'P'), ('С', 'C'), ('Т', 'T'), ('У', 'Y'), ('Х', 'X'),
+        ('а', 'a'), ('е', 'e'), ('о', 'o'), ('р', 'p'), ('с', 'c'), ('у', 'y'), ('х', 'x'),
+    ];
+    PAIRS.iter().find(|p| p.0 == c).map(|p| p.1)
+}
+
 /// Строка, которая уйдёт в Google. Она же ключ в памяти переводов: старый перевод без подсказки не подойдёт.
 pub(crate) fn hint_source<'a>(s: &'a str, terms: &HashMap<String, GameTerm>) -> Cow<'a, str> {
+    let clean = latin_lookalikes(s);
     let mut hints: Vec<(Vec<char>, &str)> = terms
         .iter()
         .filter(|(k, t)| !k.is_empty() && !t.en.trim().is_empty())
         .map(|(k, t)| (k.to_ascii_lowercase().chars().collect(), t.en.trim()))
         .collect();
     if hints.is_empty() {
-        return Cow::Borrowed(s);
+        return clean;
     }
     hints.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
-    let chars: Vec<char> = s.chars().collect();
+    let chars: Vec<char> = clean.chars().collect();
     let mut out = String::with_capacity(s.len() + 16);
     let mut changed = false;
     let mut depth = 0usize;
@@ -54,7 +95,7 @@ pub(crate) fn hint_source<'a>(s: &'a str, terms: &HashMap<String, GameTerm>) -> 
     if changed {
         Cow::Owned(out)
     } else {
-        Cow::Borrowed(s)
+        clean
     }
 }
 

@@ -21,6 +21,7 @@ mod luatools;
 mod trainer;
 mod renpy_translate;
 mod tl_script;
+mod tl_address;
 mod tl_terms;
 mod tl_edits;
 mod tl_gender;
@@ -2078,6 +2079,7 @@ fn main() {
             tl_edits::lt_renpy_tl_import_edits,
             tl_edits::lt_renpy_tl_import_genders,
             tl_edits::lt_renpy_tl_import_terms,
+            tl_edits::lt_renpy_tl_import_address,
             tl_edits::lt_renpy_tl_edits_stats,
             luatools::lt_ost_config_read,
             luatools::lt_ost_config_write,

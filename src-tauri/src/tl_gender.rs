@@ -8,7 +8,7 @@ use crate::tl_script::ScriptEntry;
 use crate::renpy_translate::{adjust_past_verb_gender_ru, resolve_speaker_gender, singularize_pl_short_pred_ru};
 
 /// Слова, которые бывают подлежащим вместо «я».
-const OTHER_SUBJECT: &[&str] = &[
+pub(crate) const OTHER_SUBJECT: &[&str] = &[
     "ты", "он", "она", "оно", "мы", "вы", "они", "кто", "никто", "кто-то", "кто-нибудь", "каждый", "всякий", "что-то",
     "который", "тот", "этот", "сам", "один", "ничто", "другой", "весь", "мой", "твой", "наш", "ваш",
 ];
@@ -23,13 +23,13 @@ const FILLER: &[&str] = &[
 ];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Word,
     Break,
     Other,
 }
 
-fn split(text: &str) -> Vec<(String, Kind)> {
+pub(crate) fn split(text: &str) -> Vec<(String, Kind)> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
