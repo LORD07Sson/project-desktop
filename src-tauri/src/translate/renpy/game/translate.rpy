@@ -753,6 +753,7 @@ init 998 python hide:
     ORIG_SIZES = json.loads("{}")
     ORIG_GUI_SIZES = json.loads("{}")
     CYR_FONT_CACHE = json.loads("{}")
+    ORIG_FONT_MAP = []
     FALLBACK_FONT = "zz_pd_translate.font.ttf" if os.path.exists(os.path.join(GAME_DIR, "zz_pd_translate.font.ttf")) else "DejaVuSans.ttf"
     store._pd_tl_font = FALLBACK_FONT
 
@@ -1306,16 +1307,58 @@ init 998 python hide:
 
             all_styles = getattr(renpy.style, "styles", None)
             if hasattr(all_styles, "items"):
-                style_items = [(_to_text(sname), sobj) for sname, sobj in list(all_styles.items()) if isinstance(sname, (str, text_type))]
+                style_items = []
+                for sname, sobj in list(all_styles.items()):
+                    if isinstance(sname, (str, text_type)):
+                        style_items.append((_to_text(sname), sobj))
+                    elif isinstance(sname, tuple) and len(sname) > 0 and isinstance(sname[0], (str, text_type)):
+                        style_items.append((u":".join([_to_text(x) for x in sname]), sobj))
                 for sn, sobj in style_items:
                     if sn not in ORIG_STYLE_FONTS:
-                        sf = getattr(sobj, "font", None)
+                        try:
+                            sf = getattr(sobj, "font", None)
+                        except Exception:
+                            continue
                         if isinstance(sf, (str, text_type)) and sf and sf != ORIG_FONTS.get("default"):
                             ORIG_STYLE_FONTS[sn] = sf
                 for sn, sobj in style_items:
                     if sn in ORIG_STYLE_FONTS:
                         of = ORIG_STYLE_FONTS[sn]
-                        sobj.font = _match_cyr_font(of) if use_cyr else of
+                        try:
+                            sobj.font = _match_cyr_font(of) if use_cyr else of
+                        except Exception:
+                            pass
+
+            try:
+                fmap = getattr(config, "font_replacement_map", None)
+                if hasattr(fmap, "items"):
+                    for k in list(ORIG_FONT_MAP):
+                        if k in fmap:
+                            del fmap[k]
+                    del ORIG_FONT_MAP[:]
+                    if use_cyr:
+                        cand_fonts = set()
+                        for v in list(ORIG_FONTS.values()) + list(ORIG_STYLE_FONTS.values()):
+                            if isinstance(v, (str, text_type)) and v:
+                                cand_fonts.add(_to_text(v))
+                        try:
+                            for fn in renpy.list_files():
+                                fl = _to_text(fn).lower()
+                                if (fl.endswith(".ttf") or fl.endswith(".otf")) and not fl.startswith("zz_pd_translate.font") and not fl.startswith("tl/"):
+                                    cand_fonts.add(_to_text(fn))
+                        except Exception:
+                            pass
+                        for cf in cand_fonts:
+                            repl = _match_cyr_font(cf)
+                            if repl and repl != cf:
+                                for b in (False, True):
+                                    for it in (False, True):
+                                        fk = (cf, b, it)
+                                        if fk not in fmap:
+                                            fmap[fk] = (repl, b, it)
+                                            ORIG_FONT_MAP.append(fk)
+            except Exception:
+                pass
 
             try:
                 for st_name, gui_base, factor in (
