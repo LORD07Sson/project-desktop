@@ -289,7 +289,36 @@ function escCell(s) {
   return String(s || "").replace(/\r?\n/g, "\\n").replace(/\|/g, "¦");
 }
 
-function cmdNext(gameArg) {
+function loadAcceptedMap(chunksDir) {
+  const map = new Map();
+  if (!fs.existsSync(chunksDir)) return map;
+  const accFiles = fs.readdirSync(chunksDir).filter((f) => f.endsWith(".accepted.json")).sort();
+  for (const af of accFiles) {
+    const base = af.replace(/\.accepted\.json$/, "");
+    const meta = readJsonSafe(path.join(chunksDir, `${base}.meta.json`));
+    const outPath = path.join(chunksDir, `${base}.out.jsonl`);
+    if (!meta || !fs.existsSync(outPath)) continue;
+    const rowByN = new Map(meta.rows.map((r) => [r.n, r]));
+    for (const line of fs.readFileSync(outPath, "utf8").split(/\r?\n/).filter((l) => l.trim())) {
+      let obj;
+      try {
+        obj = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (obj.skip === 1) continue;
+      const row = rowByN.get(obj.n);
+      if (!row) continue;
+      const ruVal = obj.ok === 1 ? row.ru_now : obj.ru;
+      if (typeof ruVal !== "string" || !ruVal.trim()) continue;
+      const key = `${row.w}::${row.t}`;
+      if (!map.has(key)) map.set(key, { ru: ruVal, s: row.s });
+    }
+  }
+  return map;
+}
+
+function cmdNext(gameArg, chunkNumArg) {
   const info = resolveGame(gameArg);
   const ctx = loadGameContext(info);
   const chunksDir = path.join(info.workDir, "chunks");
@@ -298,6 +327,7 @@ function cmdNext(gameArg) {
   const listeners = inferSimpleListeners(ctx.script);
   const prevEn = computePrevEn(ctx.script);
   const branchLabels = buildBranchLabels(ctx.script);
+  const acceptedMap = loadAcceptedMap(chunksDir);
 
   const manifest = chunks.map((c, idx) => ({
     id: padChunkId(idx + 1),
@@ -310,11 +340,19 @@ function cmdNext(gameArg) {
   fs.writeFileSync(path.join(chunksDir, "manifest.json"), JSON.stringify({ game: info.workKey, total_chunks: chunks.length, chunks: manifest }, null, 2), "utf8");
 
   let nextIdx = -1;
-  for (let i = 0; i < chunks.length; i++) {
-    const accPath = path.join(chunksDir, `${padChunkId(i + 1)}.accepted.json`);
-    if (!fs.existsSync(accPath)) {
-      nextIdx = i;
-      break;
+  if (chunkNumArg) {
+    const parsedNum = Number.parseInt(chunkNumArg, 10);
+    if (!Number.isInteger(parsedNum) || parsedNum < 1 || parsedNum > chunks.length) {
+      throw new Error(`Неверный номер куска: ${chunkNumArg} (доступно 1..${chunks.length})`);
+    }
+    nextIdx = parsedNum - 1;
+  } else {
+    for (let i = 0; i < chunks.length; i++) {
+      const accPath = path.join(chunksDir, `${padChunkId(i + 1)}.accepted.json`);
+      if (!fs.existsSync(accPath)) {
+        nextIdx = i;
+        break;
+      }
     }
   }
   if (nextIdx === -1) {
@@ -414,7 +452,12 @@ function cmdNext(gameArg) {
     }
     const notes = checkPlan4Notes(e.t, ruNow);
     if (e.th) notes.push("thought");
-    mdLines.push(`${seqN} | ${whoCol} | ${escCell(e.t)} | ${escCell(ruNow)} | ${notes.join(",")}`);
+    const wNorm = e.k === "menu" || e.k === "narr" ? "" : (e.w || "");
+    const prevHit = acceptedMap.get(`${wNorm}::${e.t}`);
+    if (prevHit && prevHit.s !== e.s) {
+      notes.push(`уже: ${escCell(prevHit.ru)}`);
+    }
+    mdLines.push(`${seqN} | ${whoCol} | ${escCell(e.t)} | ${escCell(ruNow)} | ${notes.join("; ")}`);
     metaRows.push({
       n: seqN,
       id: e.id,
@@ -716,7 +759,7 @@ function cmdSample(gameArg, countArg) {
 
 const [, , cmd, arg1, arg2] = process.argv;
 try {
-  if (cmd === "next") cmdNext(arg1);
+  if (cmd === "next") cmdNext(arg1, arg2);
   else if (cmd === "check") cmdCheck(arg1);
   else if (cmd === "pack") cmdPack(arg1);
   else if (cmd === "status") cmdStatus(arg1);
