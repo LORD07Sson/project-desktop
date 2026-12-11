@@ -794,6 +794,36 @@ pub fn lt_renpy_tl_import_edits(
     })
 }
 
+/// Пол героев из паспорта игры: `{"Dr. Karahadian": "F"}`. Новые записи важнее прежних.
+#[tauri::command]
+pub fn lt_renpy_tl_import_genders(path: String, file: String) -> Result<usize, String> {
+    let game_dir = PathBuf::from(&path).join("game");
+    if !game_dir.is_dir() {
+        return Err(format!("Не найдена папка игры: {}", game_dir.display()));
+    }
+    let raw = std::fs::read_to_string(&file).map_err(|e| format!("Не удалось прочитать {file}: {e}"))?;
+    let incoming: HashMap<String, String> = serde_json::from_str(&raw).map_err(|e| format!("Неверный файл пола героев: {e}"))?;
+    let dst = game_dir.join(crate::renpy_translate::RENPY_TL_GENDERS);
+    let mut merged: HashMap<String, String> = match std::fs::read_to_string(&dst) {
+        Ok(old) => serde_json::from_str(&old).map_err(|e| format!("Повреждён {}: {e}", dst.display()))?,
+        Err(_) => HashMap::new(),
+    };
+    let mut accepted = 0usize;
+    for (who, sex) in incoming {
+        let sex = sex.trim().to_ascii_uppercase();
+        if who.trim().is_empty() || !matches!(sex.as_str(), "F" | "M" | "U") {
+            continue;
+        }
+        merged.insert(who.trim().to_string(), sex);
+        accepted += 1;
+    }
+    if accepted == 0 {
+        return Err("В файле нет ни одного героя с полом F, M или U".into());
+    }
+    write_json_atomic(&dst, &merged)?;
+    Ok(accepted)
+}
+
 #[tauri::command]
 pub fn lt_renpy_tl_edits_stats(app: AppHandle, path: String) -> Result<EditsStats, String> {
     let game_path = PathBuf::from(&path);

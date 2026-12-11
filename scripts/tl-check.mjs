@@ -395,7 +395,12 @@ export function passportGenders(game) {
   if (!fs.existsSync(file)) return out;
   for (const m of fs.readFileSync(file, "utf8").matchAll(/\*\*([^*→]+?) → [^*]+\*\*[^()*\n]{0,40}\(([^()]*)\)/g)) {
     const g = m[2].match(/(?:^|[\s*,])([FM])(?=$|[\s*,;)])/)?.[1];
-    if (g) for (const name of m[1].split(/\/|, /)) out.set(name.trim(), g);
+    if (g) for (const name of m[1].split(/\/|, /)) out.set(name.replace(/\([^)]*\)/g, "").trim(), g);
+  }
+  // В сценарии часто только имя: «Amrit Swain» → «Amrit».
+  for (const [name, g] of [...out]) {
+    const first = name.match(/^([A-Z][a-zë]{2,}) [A-Z]/)?.[1];
+    if (first && !out.has(first) && !/^(?:Aunt|Uncle|Mayor|Rival|Doctor|Miss|Mister|Major|Officer|Naughty|Honest|Drunk)$/.test(first)) out.set(first, g);
   }
   return out;
 }

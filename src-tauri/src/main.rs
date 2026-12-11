@@ -2075,6 +2075,7 @@ fn main() {
             renpy_translate::lt_renpy_tl_search,
             renpy_translate::lt_renpy_tl_edit,
             tl_edits::lt_renpy_tl_import_edits,
+            tl_edits::lt_renpy_tl_import_genders,
             tl_edits::lt_renpy_tl_edits_stats,
             luatools::lt_ost_config_read,
             luatools::lt_ost_config_write,

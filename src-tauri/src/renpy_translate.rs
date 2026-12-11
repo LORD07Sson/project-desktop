@@ -13,6 +13,7 @@ const RENPY_NAMES_DICT: &str = include_str!("renpy_names_dict.tsv");
 const RENPY_TL_FILE: &str = "zz_pd_translate.rpy";
 const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
+pub(crate) const RENPY_TL_GENDERS: &str = "zz_pd_translate.genders.json";
 const RENPY_TL_RU: &str = "zz_pd_translate.ru.json";
 const RENPY_TL_EXTRACT: &str = "zz_pd_translate.extract";
 const RENPY_TL_FONT: &str = "zz_pd_translate.font.ttf";
@@ -968,7 +969,7 @@ fn apply_game_terms_ru(orig: &str, text: &str, speaker: &str, terms: &HashMap<St
 
 fn load_game_genders(game_dir: &Path) -> HashMap<String, char> {
     let mut out = HashMap::new();
-    let p = game_dir.join("zz_pd_translate.genders.json");
+    let p = game_dir.join(RENPY_TL_GENDERS);
     let Ok(raw) = std::fs::read_to_string(&p) else { return out };
     let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&raw) else { return out };
     for (k, v) in map {
@@ -12095,6 +12096,7 @@ pub async fn lt_renpy_tl_start(
                     }
                 }
             }
+            crate::tl_gender::add_titled_speakers(&mut gg_map, &script, speaker_gender);
             crate::tl_gender::add_heroine_names(&mut gg_map, items.iter().map(|it| it.w.as_str()), speaker_gender);
             let game_genders = Arc::new(gg_map);
             let game_voices = load_game_voices(&game_bg);

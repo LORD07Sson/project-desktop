@@ -729,6 +729,16 @@ function cmdPack(gameArg) {
   console.log(`Файл для импорта: ${outFile}`);
 }
 
+/** Пол героев из паспорта в файл, который загружает программа. */
+function cmdGenders(gameArg) {
+  const info = resolveGame(gameArg);
+  const genders = Object.fromEntries(passportGenders(info.workKey));
+  if (Object.keys(genders).length === 0) throw new Error(`В паспорте ${info.workKey} не найден пол героев: нужен вид «**Имя → Имя** (…, **F**)»`);
+  const outPath = path.join(info.workDir, "genders.json");
+  fs.writeFileSync(outPath, JSON.stringify(genders, null, 2), "utf8");
+  console.log(`Героев с полом: ${Object.keys(genders).length}. Файл: ${outPath}`);
+}
+
 function cmdStatus(gameArg) {
   const info = resolveGame(gameArg);
   const chunksDir = path.join(info.workDir, "chunks");
@@ -813,6 +823,7 @@ try {
   if (cmd === "next") cmdNext(arg1, arg2);
   else if (cmd === "check") cmdCheck(arg1);
   else if (cmd === "pack") cmdPack(arg1);
+  else if (cmd === "genders") cmdGenders(arg1);
   else if (cmd === "status") cmdStatus(arg1);
   else if (cmd === "sample") cmdSample(arg1, arg2);
   else {

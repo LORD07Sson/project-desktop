@@ -1,6 +1,10 @@
 //! Род говорящего там, где «я» стоит далеко или пропущено: «я, честно говоря, не думал»,
 //! «Извини, забыл предупредить». Близкие случаи уже правит `fix_female_first_person`.
+//! Здесь же пол героев, которых нет в словаре имён: по «Ms.», «Mr.» и полному имени.
 
+use std::collections::{HashMap, HashSet};
+
+use crate::tl_script::ScriptEntry;
 use crate::renpy_translate::adjust_past_verb_gender_ru;
 
 /// Слова, которые бывают подлежащим вместо «я».
@@ -113,7 +117,23 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str) -> String {
         let low: Vec<String> = words.iter().map(|&j| toks[j].0.to_lowercase()).collect();
         let me = low.iter().position(|w| w == "я");
         let other = low.iter().position(|w| OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['));
+        let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
         for (k, &j) in words.iter().enumerate() {
+            let after_me = me.is_some_and(|m| m < k && other.is_none_or(|o| o < m));
+            if after_me && k > 0 {
+                let m = me.unwrap_or(0);
+                let last = k + 1 == words.len() && closes;
+                if let Some(fem) = short_form(&low[k], &low[m + 1..k]).or_else(|| if last { full_form(&low[k], &low[m + 1..k]) } else { None }) {
+                    toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&fem) } else { fem };
+                    if low[k - 1] == "таким" {
+                        toks[words[k - 1]].0 = "такой".into();
+                    } else if low[k - 1] == "такой" && low[k].ends_with(['й']) {
+                        toks[words[k - 1]].0 = "такая".into();
+                    }
+                    changed = true;
+                    continue;
+                }
+            }
             if !is_past(&low[k]) || noun_position(k.checked_sub(1).map(|p| &low[p])) {
                 continue;
             }
@@ -149,6 +169,62 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str) -> String {
     toks.into_iter().map(|(s, _)| s).collect()
 }
 
+fn upper_first(s: &str) -> String {
+    let mut it = s.chars();
+    it.next().map(|c| c.to_uppercase().chain(it).collect()).unwrap_or_default()
+}
+
+/// «я в стрессе и возбуждён» → «возбуждена»
+fn short_form(low: &str, between: &[String]) -> Option<String> {
+    const SHORT: &[(&str, &str)] = &[
+        ("возбуждён", "возбуждена"), ("возбужден", "возбуждена"), ("мёртв", "мертва"), ("мертв", "мертва"), ("хорош", "хороша"), ("плох", "плоха"),
+        ("честен", "честна"), ("намерен", "намерена"), ("уверен", "уверена"), ("готов", "готова"), ("рад", "рада"), ("должен", "должна"),
+        ("согласен", "согласна"), ("виноват", "виновата"), ("занят", "занята"), ("свободен", "свободна"), ("счастлив", "счастлива"), ("голоден", "голодна"),
+        ("жив", "жива"), ("зол", "зла"), ("пьян", "пьяна"), ("удивлён", "удивлена"), ("удивлен", "удивлена"), ("смущён", "смущена"), ("смущен", "смущена"),
+        ("расстроен", "расстроена"), ("раздосадован", "раздосадована"), ("ошарашен", "ошарашена"), ("шокирован", "шокирована"), ("впечатлён", "впечатлена"),
+        ("впечатлен", "впечатлена"), ("польщён", "польщена"), ("польщен", "польщена"), ("тронут", "тронута"), ("убеждён", "убеждена"), ("убежден", "убеждена"),
+        ("осведомлён", "осведомлена"), ("осведомлен", "осведомлена"), ("потрясён", "потрясена"), ("потрясен", "потрясена"), ("напуган", "напугана"),
+        ("измотан", "измотана"), ("взволнован", "взволнована"), ("обеспокоен", "обеспокоена"), ("заинтригован", "заинтригована"), ("разочарован", "разочарована"),
+        ("благодарен", "благодарна"), ("способен", "способна"), ("застенчив", "застенчива"), ("ревнив", "ревнива"), ("ленив", "ленива"), ("осторожен", "осторожна"),
+        ("доволен", "довольна"), ("знаком", "знакома"), ("одинок", "одинока"), ("влюблён", "влюблена"), ("влюблен", "влюблена"), ("обязан", "обязана"),
+        ("терпелив", "терпелива"), ("подавлен", "подавлена"), ("ранен", "ранена"), ("спокоен", "спокойна"), ("ошеломлён", "ошеломлена"), ("ошеломлен", "ошеломлена"),
+    ];
+    // «я вижу, он готов» отсечено раньше; здесь не пускаем «я знаю, Колт готов».
+    if between.iter().any(|w| w == "кто" || w == "как") {
+        return None;
+    }
+    SHORT.iter().find(|(m, _)| *m == low).map(|(_, f)| f.to_string())
+}
+
+/// «я такой настойчивый» → «такая настойчивая», «быть таким глупым» → «такой глупой»
+fn full_form(low: &str, between: &[String]) -> Option<String> {
+    const DEGREE: &[&str] = &[
+        "такой", "такая", "таким", "же", "очень", "слишком", "довольно", "не", "просто", "немного", "достаточно", "самый", "самая", "самым", "настолько",
+        "всегда", "была", "быть", "могла", "буду", "бы", "уже", "всё", "ещё", "совсем", "ужасно", "чертовски", "реально", "действительно", "стала", "и", "тоже", "здесь", "тут",
+    ];
+    if between.is_empty() || !between.iter().all(|w| DEGREE.contains(&w.as_str())) || low.chars().count() < 5 {
+        return None;
+    }
+    let soft = |stem: &str| stem.ends_with('н') && matches!(stem, "последн" | "лишн" | "син" | "крайн");
+    if let Some(stem) = low.strip_suffix("ый") {
+        return Some(format!("{stem}ая"));
+    }
+    if let Some(stem) = low.strip_suffix("ий") {
+        return Some(if soft(stem) { format!("{stem}яя") } else { format!("{stem}ая") });
+    }
+    let was = between.iter().any(|w| matches!(w.as_str(), "быть" | "была" | "буду" | "стала"));
+    if was {
+        if let Some(stem) = low.strip_suffix("ым") {
+            return Some(format!("{stem}ой"));
+        }
+        if let Some(stem) = low.strip_suffix("им") {
+            let hiss = stem.ends_with(['ш', 'щ', 'ж', 'ч']) || soft(stem);
+            return Some(if hiss { format!("{stem}ей") } else { format!("{stem}ой") });
+        }
+    }
+    None
+}
+
 fn is_past(low: &str) -> bool {
     const NOUNS: &[&str] = &["предел", "отдел", "раздел", "карнавал", "коктейл", "провал", "перевал", "обвал", "завал", "похвал", "бокал", "накал", "запал", "развал"];
     if low.contains('-') || NOUNS.contains(&low) {
@@ -158,7 +234,7 @@ fn is_past(low: &str) -> bool {
 }
 
 /// Женские имена героев в нижнем регистре: по ним правится «Киндра сказал».
-pub(crate) fn add_heroine_names<'a>(genders: &mut std::collections::HashMap<String, char>, speakers: impl Iterator<Item = &'a str>, gender_of: impl Fn(&str) -> char) {
+pub(crate) fn add_heroine_names<'a>(genders: &mut HashMap<String, char>, speakers: impl Iterator<Item = &'a str>, gender_of: impl Fn(&str) -> char) {
     for who in speakers {
         let who = who.trim();
         let single = who.len() >= 3 && who.chars().all(char::is_alphabetic);
@@ -177,4 +253,65 @@ pub(crate) fn name_is_not_subject(text: &str, name: &str) -> bool {
         let next = words.get(i + 1).map(|w| w.to_lowercase()).unwrap_or_default();
         matches!(prev.as_str(), "с" | "со" | "у" | "от" | "для" | "к" | "о" | "об" | "про" | "за" | "на" | "в" | "из" | "без" | "и" | "чем") || next.starts_with("нужен")
     })
+}
+
+/// Пол говорящих, которых не знает словарь имён: «Mr. Molina», «Dr. Claire Karahadian».
+/// `name_gender` отвечает за отдельное имя, 'U' — неизвестно.
+pub(crate) fn add_titled_speakers(genders: &mut HashMap<String, char>, script: &[ScriptEntry], name_gender: impl Fn(&str) -> char) {
+    const NOT_NAMES: &[&str] = &[
+        "Mr", "Mister", "Ms", "Mrs", "Miss", "Dr", "Doctor", "Lt", "Sgt", "Mayor", "Major", "Sergeant", "Officer", "Instructor", "Captain", "Agent", "The", "Park", "Ranger", "Training", "Rival",
+    ];
+    let speakers: HashSet<&str> = script.iter().map(|e| e.w.trim()).filter(|w| !w.is_empty()).collect();
+    let mut owner: HashMap<&str, Option<&str>> = HashMap::new();
+    for &who in &speakers {
+        for part in who.split(|c: char| !c.is_alphabetic()).filter(|p| p.chars().count() >= 3 && !NOT_NAMES.contains(p)) {
+            owner.entry(part).and_modify(|o| *o = None).or_insert(Some(who));
+        }
+    }
+    let mut votes: HashMap<&str, (usize, usize)> = HashMap::new();
+    for e in script {
+        let text = strip_tags(&e.t);
+        let words: Vec<&str> = text.split_whitespace().collect();
+        for pair in words.windows(2) {
+            let clean = |w: &str| w.trim_matches(|c: char| !c.is_alphabetic()).to_string();
+            // Знак между словами разрывает пару, кроме точки в «Mr.».
+            let (first, last) = (clean(pair[0]), clean(pair[1]));
+            let last = last.split(['\'', '’']).next().unwrap_or_default();
+            let Some(Some(who)) = owner.get(last) else { continue };
+            let sex = match first.as_str() {
+                "Mr" | "Mister" => 'M',
+                "Ms" | "Mrs" | "Miss" => 'F',
+                _ if pair[0].ends_with(|c: char| !c.is_alphabetic()) || NOT_NAMES.contains(&first.as_str()) || speakers.contains(first.as_str()) => 'U',
+                name if name.chars().next().is_some_and(char::is_uppercase) => name_gender(name),
+                _ => 'U',
+            };
+            let v = votes.entry(who).or_default();
+            match sex {
+                'F' => v.0 += 1,
+                'M' => v.1 += 1,
+                _ => {}
+            }
+        }
+    }
+    for (who, (f, m)) in votes {
+        let sex = if f >= 1 && f >= 4 * m { 'F' } else if m >= 1 && m >= 4 * f { 'M' } else { continue };
+        let key = who.to_ascii_lowercase();
+        if name_gender(who) == 'U' {
+            genders.entry(key).or_insert(sex);
+        }
+    }
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    for c in s.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
 }
