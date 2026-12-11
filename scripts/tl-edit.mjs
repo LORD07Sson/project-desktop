@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { loadEditPool, pickExamples } from "./tl-examples.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const TL_WORK_ROOT = path.join(REPO_ROOT, "tl-work");
@@ -411,6 +412,26 @@ function cmdNext(gameArg, chunkNumArg) {
     mdLines.push("## Контекст (до 10 реплик до куска)");
     for (const p of prevContext) {
       mdLines.push(`- ${p.w}: ${escCell(p.t)} | ${escCell(p.ru)}`);
+    }
+    mdLines.push("");
+  }
+
+  const exampleRows = chunk.indices.map((i) => ctx.script[i]).filter((e) => !e.x);
+  const examples = pickExamples(loadEditPool(TL_WORK_ROOT), exampleRows, { game: info.workKey, chunk: cid, scene: chunk.s });
+  if (examples.similar.length > 0) {
+    mdLines.push("## Образцы: похожие обороты из принятых правок");
+    mdLines.push("Это образец стиля, а не готовый ответ: бери приём, смысл смотри по своей сцене.");
+    for (const x of examples.similar) {
+      mdLines.push(`- к n=${x.n}: ${escCell(x.t)} | было: ${escCell(x.before)} | стало: ${escCell(x.ru)}`);
+    }
+    mdLines.push("");
+  }
+  if (examples.heroes.length > 0) {
+    mdLines.push("## Как герои уже говорят");
+    mdLines.push("Держи тот же голос. Если паспорт говорит другое, прав паспорт.");
+    for (const h of examples.heroes) {
+      mdLines.push(`**${h.name}**`);
+      for (const x of h.lines) mdLines.push(`- ${escCell(x.t)} | ${escCell(x.ru)}`);
     }
     mdLines.push("");
   }
