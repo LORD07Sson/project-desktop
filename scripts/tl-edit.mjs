@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { loadEditPool, pickExamples } from "./tl-examples.mjs";
+import { CODES, checkRows, loadOtherGames, loadRows, passportGenders } from "./tl-check.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const TL_WORK_ROOT = path.join(REPO_ROOT, "tl-work");
@@ -436,6 +437,16 @@ function cmdNext(gameArg, chunkNumArg) {
     mdLines.push("");
   }
 
+  const asRow = (e) => ({ f: e.f, s: e.s, w: e.k === "menu" || e.k === "narr" ? "" : e.w || "", k: e.k, th: e.th, t: e.t, ru: currentRuForShow(e, ctx.ruMap, ctx.atMap) });
+  const whole = ctx.script.filter((e) => !e.x && ["say", "narr", "menu"].includes(e.k)).map(asRow);
+  const suspects = suspectNotes(checkRows(exampleRows.map(asRow), whole, loadOtherGames(info.workKey), passportGenders(info.workKey)).found);
+  if (suspects.size > 0) {
+    mdLines.push("## Проверь в первую очередь");
+    mdLines.push("Программа считает эти реплики подозрительными. Она может ошибаться: верно по смыслу — оставь.");
+    for (const [i, note] of suspects) mdLines.push(`- n=${i + 1}: ${note}`);
+    mdLines.push("");
+  }
+
   mdLines.push("## Реплики куска");
   const metaRows = [];
   let seqN = 0;
@@ -503,6 +514,16 @@ function cmdNext(gameArg, chunkNumArg) {
   fs.writeFileSync(metaPath, JSON.stringify({ game: info.workKey, chunk: cid, f: chunk.f, s: chunk.s, rows: metaRows }, null, 2), "utf8");
   console.log(`Кусок ${cid} создан: ${mdPath}`);
   console.log(`Строк: ${metaRows.length} · Сцена: ${chunk.s} · Ответ писать в: ${outPath}`);
+}
+
+/** Пометки по номеру реплики: «калька: чертовски; …» */
+function suspectNotes(found) {
+  const byRow = new Map();
+  for (const x of found) {
+    const note = `${CODES[x.code]}${x.hint ? ` (${escCell(x.hint)})` : ""}`;
+    byRow.set(x.i, byRow.has(x.i) ? `${byRow.get(x.i)}; ${note}` : note);
+  }
+  return byRow;
 }
 
 function cmdCheck(outFileArg) {
@@ -614,6 +635,15 @@ function cmdCheck(outFileArg) {
   if (total >= 20 && editRatio < 0.15) warnings.push(`Мало правок: ${(editRatio * 100).toFixed(1)}% (< 15%)`);
   if (total >= 20 && editRatio > 0.75) warnings.push(`Слишком много правок: ${(editRatio * 100).toFixed(1)}% (> 75%)`);
   if (maxOkStreak >= 25) warnings.push(`Подряд ${maxOkStreak} «ok» (>= 25)`);
+
+  const game = path.basename(path.dirname(path.dirname(outPath)));
+  if (errors.length === 0 && fs.existsSync(path.join(TL_WORK_ROOT, game, "chunks"))) {
+    const known = loadRows(game, { fill: true });
+    const mine = known.filter((r) => r.c === meta.chunk);
+    for (const [i, note] of suspectNotes(checkRows(mine, known, loadOtherGames(game), passportGenders(game)).found)) {
+      warnings.push(`n=${mine[i].n}: ${note} — ${mine[i].ru.slice(0, 90)}`);
+    }
+  }
 
   for (const w of warnings) console.log(`WARN: ${w}`);
   if (errors.length > 0) {
