@@ -1,7 +1,5 @@
 # Разработка
 
-Эндпоинты сервера — в [API.md](API.md).
-
 ## Стек
 
 - **Tauri v2** (Rust) + **Vite**. Вкладки на vanilla JS, `Overview.jsx` —
@@ -102,6 +100,5 @@ Windows через `vpk`:
 | `src-tauri/src/translate/unreal/` | Unreal Engine 4 и 5: строки `.locres`, патч `.pak` |
 | `src-tauri/binaries/` | Плейсхолдеры `ffmpeg.exe`, `ffprobe.exe` (в CI подменяются shared-сборкой с `.dll`) |
 | `scripts/` | Служебные скрипты: `verify-modules.mjs`, `set-server.mjs`, `debug-launch.ps1` |
-| `docs/API.md` | Эндпоинты сервера |
 | `.github/workflows/` | CI: проверки PR, stable/alpha-сборки, CodeQL |
 | `VERSION` | Номер версии |
