@@ -357,11 +357,40 @@ pub(crate) fn singular_after_ty(text: &str, listener: char) -> String {
 /// «с Коко произошёл случай», «Пейдж нужен кофеин»: имя есть, но действует не героиня.
 pub(crate) fn name_is_not_subject(text: &str, name: &str) -> bool {
     let toks = split(text);
-    let words: Vec<String> = toks.into_iter().filter(|t| t.1 == Kind::Word).map(|t| t.0).collect();
-    words.iter().enumerate().filter(|(_, w)| w.as_str() == name).any(|(i, _)| {
-        let prev = i.checked_sub(1).map(|p| words[p].to_lowercase()).unwrap_or_default();
-        let next = words.get(i + 1).map(|w| w.to_lowercase()).unwrap_or_default();
-        matches!(prev.as_str(), "с" | "со" | "у" | "от" | "для" | "к" | "о" | "об" | "про" | "за" | "на" | "в" | "из" | "без" | "и" | "чем") || next.starts_with("нужен")
+    let word_idxs: Vec<usize> = toks.iter().enumerate().filter(|(_, t)| t.1 == Kind::Word).map(|(i, _)| i).collect();
+    let words: Vec<String> = word_idxs.iter().map(|&i| toks[i].0.clone()).collect();
+    words.iter().enumerate().filter(|(_, w)| w.as_str() == name).any(|(pos, _)| {
+        let tok_i = word_idxs[pos];
+        let prev = pos.checked_sub(1).map(|p| words[p].to_lowercase()).unwrap_or_default();
+        let next = words.get(pos + 1).map(|w| w.to_lowercase()).unwrap_or_default();
+        let prev_punct = toks[..tok_i].iter().rev().find(|t| !t.0.trim().is_empty()).map(|t| t.0.as_str()).unwrap_or("");
+        let next_punct = toks[tok_i + 1..].iter().find(|t| !t.0.trim().is_empty()).map(|t| t.0.as_str()).unwrap_or("");
+        let is_vocative = (prev_punct == "," && (next_punct.is_empty() || matches!(next_punct, "." | "!" | "?" | "…")))
+            || (pos == 0 && next_punct == ",");
+        is_vocative
+            || matches!(
+                prev.as_str(),
+                "с" | "со" | "у" | "от" | "для" | "к" | "ко" | "о" | "об" | "обо" | "про" | "за" | "на" | "в" | "во" | "из" | "без" | "и" | "чем"
+                    | "до" | "после" | "против" | "ради" | "возле" | "рядом" | "вместо" | "кроме" | "между" | "перед" | "над" | "под" | "через" | "при"
+                    | "сказал" | "сказала" | "спросил" | "спросила" | "ответил" | "ответила" | "дал" | "дала" | "помог" | "помогла"
+                    | "видел" | "видела" | "увидел" | "увидела" | "нашёл" | "нашел" | "нашла" | "встретил" | "встретила"
+                    | "позвал" | "позвала" | "попросил" | "попросила" | "предупредил" | "предупредила" | "обнял" | "обняла"
+                    | "поцеловал" | "поцеловала" | "ударил" | "ударила" | "спас" | "спасла" | "любил" | "любила"
+                    | "люблю" | "вижу" | "знаю" | "помню" | "жду" | "ищу" | "зову" | "прошу" | "благодарю"
+                    | "позови" | "спроси" | "помоги" | "оставь" | "трогай" | "проверь" | "найди" | "спаси" | "защити"
+                    | "навестить" | "увидеть" | "спросить" | "позвать" | "помочь" | "сказать" | "отдать" | "передать"
+                    | "пригласить" | "поблагодарить" | "поздравить" | "обнять" | "поцеловать" | "остановить" | "простить"
+                    | "извинить" | "понять" | "слушать" | "послушать"
+            )
+            || next.starts_with("нужн")
+            || next == "нужен"
+            || matches!(
+                next.as_str(),
+                "надо" | "нравится" | "нравятся" | "понравился" | "понравилась" | "понравилось" | "понравились"
+                    | "придётся" | "придется" | "пришлось" | "стоит" | "пора" | "хватит" | "досталось" | "повезло"
+                    | "жаль" | "больно" | "плохо" | "хорошо" | "весело" | "скучно" | "страшно" | "стыдно" | "неловко"
+                    | "комфортно" | "некомфортно" | "уютно" | "приятно" | "неприятно" | "холодно" | "жарко" | "тепло"
+            )
     })
 }
 

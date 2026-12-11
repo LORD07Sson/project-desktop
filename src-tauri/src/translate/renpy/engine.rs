@@ -10,6 +10,9 @@ use tauri::{AppHandle, Emitter, Manager};
 const RENPY_TL_MOD: &str = include_str!("game/translate.rpy");
 const RENPY_BASE_DICT: &str = include_str!("data/base_dict.tsv");
 const RENPY_NAMES_DICT: &str = include_str!("data/names_dict.tsv");
+/// Пол ещё ~80 тысяч имён без русского написания: имена США и Британии (статистика рождений),
+/// имена разных стран из Wikidata и герои наших игр. `U` — имя бывает и мужским, и женским.
+const RENPY_NAME_GENDER: &str = include_str!("data/name_gender.tsv");
 const RENPY_TL_FILE: &str = "zz_pd_translate.rpy";
 const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
@@ -189,7 +192,7 @@ fn base_dict() -> &'static HashMap<&'static str, &'static str> {
 fn names_dict() -> &'static HashMap<&'static str, (&'static str, char)> {
     static NAMES: OnceLock<HashMap<&'static str, (&'static str, char)>> = OnceLock::new();
     NAMES.get_or_init(|| {
-        let mut m = HashMap::with_capacity(1600);
+        let mut m = HashMap::with_capacity(2700);
         for line in RENPY_NAMES_DICT.lines() {
             let mut parts = line.split('\t');
             if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
@@ -200,6 +203,17 @@ fn names_dict() -> &'static HashMap<&'static str, (&'static str, char)> {
             }
         }
         m
+    })
+}
+
+fn name_gender_big() -> &'static HashMap<&'static str, char> {
+    static NAMES: OnceLock<HashMap<&'static str, char>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        RENPY_NAME_GENDER
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .filter_map(|(k, g)| g.chars().next().map(|g| (k, g)))
+            .collect()
     })
 }
 
@@ -1015,7 +1029,7 @@ fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char
     let dict = names_dict();
     let mut out = text.to_string();
     for (k, &g) in game_genders {
-        if g != 'F' {
+        if g != 'F' && g != 'M' {
             continue;
         }
         let mut ru_name: Option<String> = None;
@@ -1037,7 +1051,7 @@ fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char
         }
         if let Some(rn) = ru_name {
             if out.contains(&rn) && !crate::translate::renpy::gender::name_is_not_subject(&out, &rn) {
-                out = adjust_pronoun_clauses(&out, &[rn.as_str()], true);
+                out = adjust_pronoun_clauses(&out, &[rn.as_str()], g == 'F');
             }
         }
     }
@@ -1078,6 +1092,20 @@ pub(crate) fn speaker_gender(who: &str) -> char {
         if let Some(first) = chs.next() {
             let key = format!("{}{}", first.to_ascii_uppercase(), chs.as_str().to_ascii_lowercase());
             if let Some(&(_, g)) = dict.get(key.as_str()) {
+                if g != 'U' {
+                    return g;
+                }
+            }
+        }
+    }
+    // Нет в основном словаре — смотрим большую базу, но только первое слово: «Mayor Molina» — фамилия, не имя.
+    // Имя, которое бывает обоих полов, не решает.
+    let big = name_gender_big();
+    for tok in w.split(|c: char| !c.is_ascii_alphabetic()).filter(|s| !s.is_empty()).take(1).filter(|s| s.len() >= 2) {
+        let mut chs = tok.chars();
+        if let Some(first) = chs.next() {
+            let key = format!("{}{}", first.to_ascii_uppercase(), chs.as_str().to_ascii_lowercase());
+            if let Some(&g) = big.get(key.as_str()) {
                 if g != 'U' {
                     return g;
                 }
@@ -1181,13 +1209,21 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
         "yes, ma'am" | "yes ma'am" => "Да, мэм",
         "yes, sir" | "yes sir" => "Так точно, сэр",
         "suck my dick" | "suck my cock" | "blow me" if colloquial => "Отсоси мне",
-        "cum inside me" | "cum in me" if colloquial => "Кончи в меня",
+        "cum inside me" | "cum in me" if colloquial => "Кончай в меня",
+        "cum inside" if colloquial => "Кончай внутрь",
         "don't pull out" | "dont pull out" if colloquial => "Не вытаскивай",
         "pull out" if colloquial && scene_nsfw => "Вытаскивай",
-        "cum for me" if colloquial => "Кончи для меня",
-        "cum with me" if colloquial => "Кончи со мной",
-        "cum on my face" if colloquial => "Кончи мне на лицо",
-        "cum on my tits" if colloquial => "Кончи мне на сиськи",
+        "cum for me" if colloquial => "Кончай для меня",
+        "cum for us" if colloquial => "Кончай для нас",
+        "cum with me" if colloquial => "Кончай со мной",
+        "cum on my face" if colloquial => "Кончай мне на лицо",
+        "cum on my tits" if colloquial => "Кончай мне на сиськи",
+        "enjoy" => "Наслаждайся",
+        "enjoying yourself" => "Получаешь удовольствие",
+        "i'm in" | "im in" if !scene_nsfw => "Я в деле",
+        "you're close" | "youre close" if scene_nsfw => "Ты уже на грани",
+        "so close" if scene_nsfw => "Уже почти",
+        "w-wait" => "П-погоди",
         "fill me up" if colloquial => "Наполни меня до краёв",
         "spread your legs" if colloquial => "Раздвинь ножки",
         "beg for it" if colloquial => "Умоляй об этом",
@@ -1223,7 +1259,10 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
         "there you are" => "А вот и ты",
         "faster" => "Быстрее",
         "harder" => "Сильнее",
+        "h-harder" => "С-сильнее",
         "deeper" => "Глубже",
+        "locked" => "Заперто",
+        "i'm soaking wet" | "im soaking wet" => if fem { "Я вся мокрая" } else { "Я весь мокрый" },
         "slower" => "Медленнее",
         "right there" => "Прямо там",
         "good girl" => "Хорошая девочка",
@@ -2255,7 +2294,14 @@ fn feminize_byla_instrumental(text: &str) -> String {
 fn feminize_ty_takoy(text: &str) -> String {
     const NOUN_STOP: &[&str] = &["гений", "герой", "злодей", "лентяй", "негодяй", "чародей"];
     let mut out = text.to_string();
-    for (from, to) in [("Ты такой", "Ты такая"), ("ты такой", "ты такая")] {
+    for (from, to) in [
+        ("Ты такой", "Ты такая"),
+        ("ты такой", "ты такая"),
+        ("Какой ты", "Какая ты"),
+        ("какой ты", "какая ты"),
+        ("Ты самый", "Ты самая"),
+        ("ты самый", "ты самая"),
+    ] {
         let mut res = String::with_capacity(out.len() + 8);
         let mut rest = out.as_str();
         while let Some(idx) = rest.find(from) {
@@ -5044,6 +5090,52 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
     ] {
         if s.contains(bad) {
             s = s.replace(bad, good);
+        }
+    }
+
+    if orig.trim_start().to_ascii_lowercase().starts_with("locked") && s.starts_with("Заблокировано") {
+        s = format!("Заперто{}", &s["Заблокировано".len()..]);
+    }
+    for (bad, good) in [
+        ("Ждать—", "Погоди—"),
+        ("Ждать-", "Погоди-"),
+        ("Ж-ждать", "П-погоди"),
+        ("ж-ждать", "п-погоди"),
+        ("Наслаждаешься собой", "Получаешь удовольствие"),
+        ("наслаждаешься собой", "получаешь удовольствие"),
+    ] {
+        if s.contains(bad) {
+            s = s.replace(bad, good);
+        }
+    }
+    if orig.trim_end().ends_with("Enjoy.") && s.ends_with("Наслаждаться.") {
+        s = format!("{}Наслаждайся.", &s[..s.len() - "Наслаждаться.".len()]);
+    } else if orig.trim_end().ends_with("Enjoy!") && s.ends_with("Наслаждаться!") {
+        s = format!("{}Наслаждайся!", &s[..s.len() - "Наслаждаться!".len()]);
+    }
+    if orig.to_ascii_lowercase().contains("cum") {
+        for (bad, good) in [
+            ("Кончи для меня", "Кончай для меня"),
+            ("Кончи для нас", "Кончай для нас"),
+            ("Кончи внутрь", "Кончай внутрь"),
+            ("Кончи в меня", "Кончай в меня"),
+        ] {
+            if s.contains(bad) {
+                s = s.replace(bad, good);
+            }
+        }
+    }
+    if orig.to_ascii_lowercase().contains("darkness") && (s.contains("Тьм") || s.contains("тьм")) {
+        for (bad, good) in [
+            ("Чего оно хочет", "Чего она хочет"),
+            ("чего оно хочет", "чего она хочет"),
+            ("оно хочет", "она хочет"),
+            ("его разнообразия", "её разнообразия"),
+            ("его мощь", "её мощь"),
+        ] {
+            if s.contains(bad) {
+                s = s.replace(bad, good);
+            }
         }
     }
 
@@ -9298,13 +9390,57 @@ pub(crate) fn refine_listener(en: &str, speaker: &str, base: char, usual: &HashM
 
 /// Род того, к кому обращаются по имени: «Zima, darling!», «Thanks, Rumi.»
 fn vocative_gender(en: &str, speaker: &str, game_genders: &HashMap<String, char>) -> Option<char> {
+    const LEAD: &[&str] = &[
+        "hey", "hi", "yo", "hello", "thanks", "thank", "sorry", "please", "wait", "listen",
+        "look", "bye", "goodbye", "oh", "ah", "well", "ok", "okay", "yes", "no", "dear", "my",
+        "good", "morning", "night", "come", "on", "c'mon", "alright",
+    ];
     let me = crate::translate::renpy::gender::strip_tags(speaker).trim().to_ascii_lowercase();
     let clean = crate::translate::renpy::gender::strip_tags(en);
-    clean
-        .split([',', '!', '?', '.', '…'])
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| s.len() >= 3 && *s != me && s.chars().all(|c| c.is_ascii_alphabetic()))
-        .find_map(|s| game_genders.get(&s).copied().filter(|g| matches!(g, 'M' | 'F')))
+    for seg in clean.split([',', '!', '?', '.', '…', ';', ':', '—']) {
+        let mut words: Vec<&str> = seg
+            .split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '\''))
+            .filter(|w| !w.is_empty())
+            .collect();
+        let mut stripped = 0usize;
+        while words.len() > 1 && stripped < 2 && LEAD.contains(&words[0].to_ascii_lowercase().as_str()) {
+            words.remove(0);
+            stripped += 1;
+        }
+        if words.is_empty() || words.len() > 2 {
+            continue;
+        }
+        if words.len() == 2 {
+            let title = words[0].to_ascii_lowercase();
+            match title.as_str() {
+                "mr" | "mister" => return Some('M'),
+                "ms" | "mrs" | "miss" | "mistress" | "lady" => return Some('F'),
+                _ => continue,
+            }
+        }
+        let cand = words[0].to_ascii_lowercase();
+        if cand == me {
+            continue;
+        }
+        match cand.as_str() {
+            "sister" | "sis" | "lady" | "ma'am" | "madam" | "mistress" | "princess" | "queen" | "mom" | "mama" | "auntie" => return Some('F'),
+            "brother" | "bro" | "buddy" | "dude" | "sir" | "king" | "prince" | "master" | "dad" | "papa" | "uncle" | "cowboy" => return Some('M'),
+            _ => {}
+        }
+        if cand.len() >= 3 && cand.chars().all(|c| c.is_ascii_alphabetic()) {
+            if let Some(&g) = game_genders.get(&cand).filter(|g| matches!(g, 'M' | 'F')) {
+                return Some(g);
+            }
+            if words[0].chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                let g = speaker_gender(words[0]);
+                if matches!(g, 'M' | 'F') {
+                    return Some(g);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
@@ -9312,12 +9448,18 @@ fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
         return text.to_string();
     }
     let en_low = en_lower(orig);
-    let sweet = ["darling", "dear", "sweetie", "honey", "babe", "baby"].iter().any(|w| contains_en_word(&en_low, w));
+    let sweet = ["darling", "dear", "sweetie", "honey", "babe", "baby", "love"].iter().any(|w| contains_en_word(&en_low, w));
+    let silly = contains_en_word(&en_low, "silly");
     if listener == 'F' {
         let mut out = text.to_string();
         if sweet {
             out = replace_ru_word(&out, "дорогой", "дорогая");
             out = replace_ru_word(&out, "милый", "милая");
+            out = replace_ru_word(&out, "любимый", "любимая");
+            out = replace_ru_word(&out, "родной", "родная");
+        }
+        if silly {
+            out = replace_ru_word(&out, "глупенький", "глупенькая");
         }
         return apply_second_person_gender(&out, true);
     }
@@ -9326,6 +9468,11 @@ fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
         if sweet {
             out = replace_ru_word(&out, "дорогая", "дорогой");
             out = replace_ru_word(&out, "милая", "милый");
+            out = replace_ru_word(&out, "любимая", "любимый");
+            out = replace_ru_word(&out, "родная", "родной");
+        }
+        if silly {
+            out = replace_ru_word(&out, "глупенькая", "глупенький");
         }
         return apply_second_person_gender(&out, false);
     }
@@ -9514,6 +9661,12 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         }
 
         const NSFW_REWRITES: &[(&str, &str)] = &[
+            ("h-harder!", "s-stronger!"),
+            ("harder!", "stronger!"),
+            ("put it inside", "slide your cock inside"),
+            ("put them in already", "stick your fingers in already"),
+            ("you're close", "you're about to cum"),
+            ("you are close", "you are about to cum"),
             ("eat me out", "lick my pussy"),
             ("eat you out", "lick your pussy"),
             ("eat her out", "lick her pussy"),
@@ -9676,6 +9829,9 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
 
     const IDIOM_REWRITES: &[(&str, &str)] = &[
         ("don't be such a brat", "don't be so bratty and spoiled"),
+        ("spit it out", "say it already"),
+        ("take the edge off", "relieve the tension"),
+        ("no hard feelings", "no offense"),
         ("such a brat", "such a spoiled bratty girl"),
         ("spoiled brat", "spoiled capricious kid"),
         ("little brat", "naughty little rascal"),
