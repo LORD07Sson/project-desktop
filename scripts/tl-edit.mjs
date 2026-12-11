@@ -7,15 +7,6 @@ const TL_WORK_ROOT = path.join(REPO_ROOT, "tl-work");
 const GAMES_ROOT = "E:\\GamesS";
 
 const VALID_WHYS = new Set(["смысл", "калька", "голос", "род", "обращение", "термин"]);
-const CALQUE_PATTERNS = [
-  /близк\w*\s+вызов/i,
-  /возьм[её]м\s+это\s+отсюда/i,
-  /хорош\w*\s+работ/i,
-  /это\s+звучит/i,
-  /я\s+предполагаю/i,
-  /большо\w*\s+дел/i,
-  /в\s+серь[её]зн\w*\s+режим/i,
-];
 const RE_ALIEN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0600-\u06ff\u0590-\u05ff]/;
 const RE_TAG = /\{[^{}]*\}/g;
 const RE_VAR = /\[[^[\]]*\]/g;
@@ -56,45 +47,90 @@ function resolveGame(arg) {
 }
 
 function loadGameContext(info) {
-  const stringsJson = info.gameDir ? readJsonSafe(path.join(info.gameDir, "zz_pd_translate.strings.json")) : null;
-  let script = stringsJson && Array.isArray(stringsJson.script) && stringsJson.script.length > 0 ? stringsJson.script : null;
-  if (!script) {
-    const previewPath = path.join(info.workDir, "script_preview.json");
-    const preview = readJsonSafe(previewPath);
-    if (Array.isArray(preview) && preview.length > 0) script = preview;
+  if (!info.gameDir) {
+    throw new Error(`Папка игры не найдена для "${info.workKey}"`);
   }
+  const stringsPath = path.join(info.gameDir, "zz_pd_translate.strings.json");
+  const stringsJson = readJsonSafe(stringsPath);
+  const script = stringsJson && Array.isArray(stringsJson.script) && stringsJson.script.length > 0 ? stringsJson.script : null;
   if (!script) {
-    throw new Error(`Не найден script ни в ${info.gameDir || "(нет пути)"}, ни в ${path.join(info.workDir, "script_preview.json")}`);
+    throw new Error(`В ${stringsPath} нет массива script — сначала перегоните игру`);
   }
-  const ruMap = (info.gameDir && readJsonSafe(path.join(info.gameDir, "zz_pd_translate.ru.json"), {})) || {};
-  const atMap = (info.gameDir && readJsonSafe(path.join(info.gameDir, "zz_pd_translate.at.json"), {})) || {};
-  const terms = (info.gameDir && readJsonSafe(path.join(info.gameDir, "zz_pd_translate.terms.json"), {})) || {};
-  const genders = (info.gameDir && readJsonSafe(path.join(info.gameDir, "zz_pd_translate.genders.json"), {})) || {};
-  const voices = (info.gameDir && readJsonSafe(path.join(info.gameDir, "zz_pd_translate.voices.json"), {})) || {};
+  const ruMap = readJsonSafe(path.join(info.gameDir, "zz_pd_translate.ru.json"), {}) || {};
+  const atMap = readJsonSafe(path.join(info.gameDir, "zz_pd_translate.at.json"), {}) || {};
+  const terms = readJsonSafe(path.join(info.gameDir, "zz_pd_translate.terms.json"), {}) || {};
+  const genders = readJsonSafe(path.join(info.gameDir, "zz_pd_translate.genders.json"), {}) || {};
+  const voices = readJsonSafe(path.join(info.gameDir, "zz_pd_translate.voices.json"), {}) || {};
   const bible = readJsonSafe(path.join(info.workDir, "bible.json"), null);
-  return { script, ruMap, atMap, terms, genders, voices, bible };
+  const passportPath = path.join(info.workDir, "passport.md");
+  const hasPassport = fs.existsSync(passportPath);
+  return { script, ruMap, atMap, terms, genders, voices, bible, hasPassport, passportPath };
+}
+
+function buildParentMap(script) {
+  const parentOf = new Map();
+  for (const e of script) {
+    if (e.b && e.b !== 0) {
+      parentOf.set(`${e.f}::${e.s}::${e.b}`, e.pb || 0);
+    }
+  }
+  return parentOf;
+}
+
+function getBranchAncestors(parentOf, f, s, b) {
+  const res = new Set([b || 0]);
+  let cur = b || 0;
+  for (let step = 0; step < 32 && cur !== 0; step++) {
+    const p = parentOf.get(`${f}::${s}::${cur}`) || 0;
+    if (res.has(p)) break;
+    res.add(p);
+    cur = p;
+  }
+  return res;
+}
+
+function computePrevEn(script) {
+  const parentOf = buildParentMap(script);
+  const out = new Array(script.length).fill("");
+  for (let i = 0; i < script.length; i++) {
+    const e = script[i];
+    const anc = getBranchAncestors(parentOf, e.f, e.s, e.b || 0);
+    for (let j = i - 1; j >= 0; j--) {
+      const ej = script[j];
+      if (ej.f !== e.f || ej.s !== e.s) break;
+      if (!ej.x && (ej.k === "say" || ej.k === "narr") && anc.has(ej.b || 0)) {
+        out[i] = ej.t;
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 function inferSimpleListeners(script) {
+  const parentOf = buildParentMap(script);
   const out = new Array(script.length).fill("");
   for (let i = 0; i < script.length; i++) {
     const e = script[i];
     if (e.k !== "say" || e.x || e.th || !e.w) continue;
+    const anc = getBranchAncestors(parentOf, e.f, e.s, e.b || 0);
     const others = new Set();
     let seen = 0;
     for (let j = i - 1; j >= 0 && seen < 3; j--) {
-      if (script[j].f !== e.f || script[j].s !== e.s) break;
-      if (script[j].k === "say" && !script[j].th && script[j].w) {
+      const ej = script[j];
+      if (ej.f !== e.f || ej.s !== e.s) break;
+      if (ej.k === "say" && !ej.th && ej.w && anc.has(ej.b || 0)) {
         seen++;
-        if (script[j].w !== e.w) others.add(script[j].w);
+        if (ej.w !== e.w) others.add(ej.w);
       }
     }
     seen = 0;
     for (let j = i + 1; j < script.length && seen < 3; j++) {
-      if (script[j].f !== e.f || script[j].s !== e.s) break;
-      if (script[j].k === "say" && !script[j].th && script[j].w) {
+      const ej = script[j];
+      if (ej.f !== e.f || ej.s !== e.s) break;
+      if (ej.k === "say" && !ej.th && ej.w && anc.has(ej.b || 0)) {
         seen++;
-        if (script[j].w !== e.w) others.add(script[j].w);
+        if (ej.w !== e.w) others.add(ej.w);
       }
     }
     if (others.size === 1) out[i] = [...others][0];
@@ -113,7 +149,6 @@ function extractTagsMultiset(s) {
 
 function tagsMatch(en, ru) {
   const a = extractTagsMultiset(en);
-  if (a.size === 0) return true;
   const b = extractTagsMultiset(ru);
   if (a.size !== b.size) return false;
   for (const [k, v] of a.entries()) {
@@ -137,30 +172,18 @@ function checkHardErrors(en, ru) {
   const enPlain = stripTagsVars(en);
   const ruPlain = stripTagsVars(ru);
   if (enPlain.length >= 25 && ruPlain.length < enPlain.length * 0.35) errs.push("length_short");
-  if (enPlain.length > 0 && ruPlain.length > Math.max(enPlain.length * 2, enPlain.length + 20) && ru.length > en.length * 2) {
-    errs.push("length_long");
-  }
+  if (en.length > 0 && ru.length > en.length * 2 && ru.length > 20) errs.push("length_long");
   return errs;
 }
 
-function checkSoftNotes(en, ru) {
+function checkPlan4Notes(en, ru) {
   const notes = [];
-  const hard = checkHardErrors(en, ru);
-  for (const h of hard) notes.push(`HARD:${h}`);
-  if (RE_TY.test(ru) && RE_VY.test(ru)) notes.push("mix");
-  for (const rx of CALQUE_PATTERNS) {
-    if (rx.test(ru)) {
-      notes.push("calque");
-      break;
-    }
-  }
+  if (ru && !tagsMatch(en, ru)) notes.push("tags");
+  if (ru && RE_TY.test(ru) && RE_VY.test(ru)) notes.push("mix");
   const enPlain = stripTagsVars(en);
   const ruPlain = stripTagsVars(ru);
-  if (enPlain.length >= 4 && /[A-Za-z]{4,}/.test(ruPlain)) {
-    const words = ruPlain.match(/[A-Za-z]{4,}/g) || [];
-    const nonCap = words.filter((w) => w === w.toLowerCase());
-    if (nonCap.length > 0) notes.push("latin");
-  }
+  if (ruPlain && enPlain.length >= 4 && /[A-Za-z]{3,}/.test(ruPlain)) notes.push("latin");
+  if (ru && en.length > 0 && ru.length > en.length * 2 && ru.length > 20) notes.push("length_long");
   return notes;
 }
 
@@ -173,45 +196,85 @@ function currentRuForShow(entry, ruMap, atMap) {
   return ruMap[entry.t] || "";
 }
 
+function buildBranchLabels(script) {
+  const labels = new Map();
+  let lastChoice = null;
+  for (let i = 0; i < script.length; i++) {
+    const e = script[i];
+    if (e.k === "menu" && (e.n || 0) > 0) {
+      lastChoice = { f: e.f, s: e.s, text: e.t, m: e.m || 0, n: e.n || 0 };
+      continue;
+    }
+    if (e.b && e.b !== 0) {
+      const bKey = `${e.f}::${e.s}::${e.b}`;
+      if (!labels.has(bKey)) {
+        if (lastChoice && lastChoice.f === e.f && lastChoice.s === e.s) {
+          labels.set(bKey, `если выбрали: "${lastChoice.text}"`);
+          lastChoice = null;
+        } else {
+          labels.set(bKey, `ветка b=${e.b}`);
+        }
+      }
+    } else {
+      lastChoice = null;
+    }
+  }
+  return labels;
+}
+
 function buildChunks(script) {
   const groups = [];
   let cur = null;
   for (let i = 0; i < script.length; i++) {
     const e = script[i];
-    if (e.x) continue;
     if (e.k !== "say" && e.k !== "narr" && e.k !== "menu") continue;
     const key = `${e.f}::${e.s}`;
     if (!cur || cur.key !== key) {
-      cur = { key, f: e.f, s: e.s, indices: [] };
+      cur = { key, f: e.f, s: e.s, allIndices: [], transCount: 0 };
       groups.push(cur);
     }
-    cur.indices.push(i);
+    cur.allIndices.push(i);
+    if (!e.x) cur.transCount++;
   }
   const chunks = [];
   for (const g of groups) {
-    const total = g.indices.length;
-    if (total <= 120) {
-      chunks.push({ f: g.f, s: g.s, indices: g.indices });
+    if (g.transCount === 0) continue;
+    if (g.transCount <= 120) {
+      chunks.push({ f: g.f, s: g.s, indices: g.allIndices, transCount: g.transCount });
       continue;
     }
-    const parts = Math.max(2, Math.ceil(total / 100));
-    const target = Math.ceil(total / parts);
+    const parts = Math.max(2, Math.ceil(g.transCount / 100));
+    const target = Math.ceil(g.transCount / parts);
     let start = 0;
-    while (start < total) {
-      let end = Math.min(total, start + target);
-      if (total - end < 40 && total - start <= 120) {
-        end = total;
-      } else if (end < total) {
-        let best = end;
-        for (let probe = Math.max(start + 80, end - 15); probe <= Math.min(total - 1, start + 120); probe++) {
-          if (script[g.indices[probe]].b === 0) {
-            best = probe;
+    while (start < g.allIndices.length) {
+      let seenTrans = 0;
+      let end = start;
+      let candidateB0 = -1;
+      while (end < g.allIndices.length) {
+        const e = script[g.allIndices[end]];
+        if (!e.x) seenTrans++;
+        end++;
+        if (seenTrans >= 80 && seenTrans <= 120 && end < g.allIndices.length && (script[g.allIndices[end]].b || 0) === 0 && (script[g.allIndices[end]].m || 0) === 0) {
+          if (seenTrans >= target) {
+            candidateB0 = end;
             break;
           }
+          candidateB0 = end;
         }
-        end = best;
+        if (seenTrans >= 120) break;
       }
-      chunks.push({ f: g.f, s: g.s, indices: g.indices.slice(start, end) });
+      let remainingTrans = 0;
+      for (let k = end; k < g.allIndices.length; k++) {
+        if (!script[g.allIndices[k]].x) remainingTrans++;
+      }
+      if (remainingTrans < 35 && seenTrans + remainingTrans <= 120) {
+        end = g.allIndices.length;
+      } else if (candidateB0 > start && seenTrans >= 120) {
+        end = candidateB0;
+      }
+      const slice = g.allIndices.slice(start, end);
+      const tc = slice.filter((si) => !script[si].x).length;
+      if (tc > 0) chunks.push({ f: g.f, s: g.s, indices: slice, transCount: tc });
       start = end;
     }
   }
@@ -226,16 +289,6 @@ function escCell(s) {
   return String(s || "").replace(/\r?\n/g, "\\n").replace(/\|/g, "¦");
 }
 
-function prevEnForIndex(script, idx) {
-  const e = script[idx];
-  for (let j = idx - 1; j >= 0; j--) {
-    const ej = script[j];
-    if (ej.f !== e.f || ej.s !== e.s) break;
-    if (!ej.x && (ej.k === "say" || ej.k === "narr")) return ej.t;
-  }
-  return "";
-}
-
 function cmdNext(gameArg) {
   const info = resolveGame(gameArg);
   const ctx = loadGameContext(info);
@@ -243,12 +296,14 @@ function cmdNext(gameArg) {
   fs.mkdirSync(chunksDir, { recursive: true });
   const chunks = buildChunks(ctx.script);
   const listeners = inferSimpleListeners(ctx.script);
+  const prevEn = computePrevEn(ctx.script);
+  const branchLabels = buildBranchLabels(ctx.script);
 
   const manifest = chunks.map((c, idx) => ({
     id: padChunkId(idx + 1),
     f: c.f,
     s: c.s,
-    count: c.indices.length,
+    count: c.transCount,
     first_line: ctx.script[c.indices[0]].l,
     last_line: ctx.script[c.indices[c.indices.length - 1]].l,
   }));
@@ -294,7 +349,8 @@ function cmdNext(gameArg) {
 
   const mdLines = [];
   mdLines.push(`# ${info.workKey} — кусок ${cid} / ${padChunkId(chunks.length)}`);
-  mdLines.push(`Сцена: \`${chunk.s || "(без метки)"}\` · Файл: \`${chunk.f}\` · Показов: ${chunk.indices.length}`);
+  mdLines.push(`Сцена: \`${chunk.s || "(без метки)"}\` · Файл: \`${chunk.f}\` · Переводимых: ${chunk.transCount}`);
+  if (ctx.hasPassport) mdLines.push(`Паспорт: \`${path.relative(REPO_ROOT, ctx.passportPath)}\``);
   mdLines.push("");
   if (speakersInChunk.length > 0) {
     const heroInfo = speakersInChunk.map((sp) => {
@@ -311,9 +367,6 @@ function cmdNext(gameArg) {
     const shownTerms = termEntries.slice(0, 30).map(([k, v]) => `${k} → ${typeof v === "string" ? v : v.ru || v.dst || ""}`);
     mdLines.push(`**Термины:** ${shownTerms.join("; ")}`);
   }
-  if (ctx.bible && ctx.bible.style) {
-    mdLines.push(`**Стиль (bible.json):** ${JSON.stringify(ctx.bible.style)}`);
-  }
   mdLines.push("");
 
   if (prevContext.length > 0) {
@@ -326,31 +379,58 @@ function cmdNext(gameArg) {
 
   mdLines.push("## Реплики куска");
   const metaRows = [];
+  let seqN = 0;
+  let lastBranch = 0;
   for (let pos = 0; pos < chunk.indices.length; pos++) {
     const si = chunk.indices[pos];
     const e = ctx.script[si];
-    const n = pos + 1;
+    const curB = e.b || 0;
+    if (curB !== lastBranch) {
+      if (curB !== 0) {
+        const bl = branchLabels.get(`${e.f}::${e.s}::${curB}`) || `ветка b=${curB}`;
+        mdLines.push(`> ${bl}`);
+      } else {
+        mdLines.push("> возврат из ветки");
+      }
+      lastBranch = curB;
+    }
+    if (e.x) {
+      const whoP = e.w || `[${e.k}]`;
+      const mTag = e.m ? ` [вопрос меню m=${e.m}]` : "";
+      mdLines.push(`— | ${whoP}${mTag} | ${escCell(e.t)} | (пауза) |`);
+      continue;
+    }
+    seqN++;
     const ruNow = currentRuForShow(e, ctx.ruMap, ctx.atMap);
     const lst = listeners[si] || "";
-    const whoCol = e.k === "menu" ? `[menu m=${e.m} n=${e.n}]` : (e.w ? (lst ? `${e.w} → ${lst}` : e.w) : "[narr]");
-    const notes = checkSoftNotes(e.t, ruNow);
+    let whoCol;
+    if (e.k === "menu") {
+      whoCol = (e.n || 0) === 0 ? `[меню m=${e.m} вопрос]` : `[меню m=${e.m} #${e.n}]`;
+    } else if (e.w) {
+      whoCol = lst ? `${e.w} → ${lst}` : e.w;
+      if (e.m) whoCol += ` [вопрос меню m=${e.m}]`;
+    } else {
+      whoCol = e.m ? `[narr, вопрос меню m=${e.m}]` : "[narr]";
+    }
+    const notes = checkPlan4Notes(e.t, ruNow);
     if (e.th) notes.push("thought");
-    mdLines.push(`${n} | ${whoCol} | ${escCell(e.t)} | ${escCell(ruNow)} | ${notes.join(",")}`);
+    mdLines.push(`${seqN} | ${whoCol} | ${escCell(e.t)} | ${escCell(ruNow)} | ${notes.join(",")}`);
     metaRows.push({
-      n,
+      n: seqN,
       id: e.id,
       f: e.f,
       l: e.l,
       s: e.s,
       k: e.k,
-      w: e.w || "",
+      w: e.k === "menu" || e.k === "narr" ? "" : (e.w || ""),
       v: e.v || "",
-      prev: prevEnForIndex(ctx.script, si),
+      prev: prevEn[si] || "",
       t: e.t,
       ru_now: ruNow,
       m: e.m || 0,
       choice_n: e.n || 0,
-      b: e.b || 0,
+      b: curB,
+      pb: e.pb || 0,
       th: e.th || 0,
     });
   }
@@ -447,12 +527,9 @@ function cmdCheck(outFileArg) {
     if (obj.ru === row.ru_now) {
       errors.push(`n=${obj.n}: ru совпадает с прежним переводом`);
     }
-    if (obj.ru.length > row.t.length * 2 && obj.ru.length > 20) {
-      errors.push(`n=${obj.n}: правка длиннее EN более чем в 2 раза (${obj.ru.length} > ${row.t.length * 2})`);
-    }
     const hard = checkHardErrors(row.t, obj.ru);
     for (const h of hard) {
-      if (h !== "length_long") errors.push(`n=${obj.n}: жёсткая ошибка ${h}`);
+      errors.push(`n=${obj.n}: жёсткая ошибка ${h}`);
     }
     const cKey = `${row.w}::${row.s}::${row.t}`;
     const existing = consistency.get(cKey);
@@ -517,7 +594,7 @@ function cmdPack(gameArg) {
       if (obj.ok === 1 || typeof obj.ru !== "string") continue;
       const row = rowByN.get(obj.n);
       if (!row) continue;
-      const rec = {
+      edits.push({
         t: row.t,
         w: row.k === "menu" || row.k === "narr" ? "" : row.w,
         s: row.s || row.f,
@@ -526,8 +603,7 @@ function cmdPack(gameArg) {
         why: obj.why || "смысл",
         by: "editor",
         at: today,
-      };
-      edits.push(rec);
+      });
     }
   }
 
@@ -589,7 +665,15 @@ function cmdSample(gameArg, countArg) {
       const obj = JSON.parse(line);
       const row = rowByN.get(obj.n);
       if (!row) continue;
-      pool.push({ chunk: base, n: obj.n, w: row.w || row.k, en: row.t, before: row.ru_now, after: obj.ru || row.ru_now, status: obj.ok ? "ok" : obj.skip ? `skip:${obj.why}` : `edit:${obj.why}` });
+      pool.push({
+        chunk: base,
+        n: obj.n,
+        w: row.w || row.k,
+        en: row.t,
+        before: row.ru_now,
+        after: obj.ru || row.ru_now,
+        status: obj.ok ? "ok" : obj.skip ? `skip:${obj.why}` : `edit:${obj.why}`,
+      });
     }
   }
   if (pool.length === 0) {
