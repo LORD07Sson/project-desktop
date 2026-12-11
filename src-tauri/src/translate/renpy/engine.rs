@@ -2982,7 +2982,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
     out
 }
 
-fn conjugate_ty_verb_to_vy(word: &str) -> Option<String> {
+pub(crate) fn conjugate_ty_verb_to_vy(word: &str) -> Option<String> {
     let low = word.to_lowercase();
     const IRREG: &[(&str, &str)] = &[
         ("хочешь", "хотите"), ("можешь", "можете"), ("дашь", "дадите"), ("ешь", "едите"),
@@ -3040,6 +3040,11 @@ fn is_second_person_sg_present_ru(word: &str) -> bool {
         || low.ends_with("ешься")
         || low.ends_with("ишься")
         || low.ends_with("ёшься")
+}
+
+/// Предложение на «вы» целиком: местоимения, глаголы, приказы и прилагательные.
+fn to_vy(text: &str, plural: bool) -> String {
+    crate::translate::renpy::address::finish_vy(&convert_ty_clauses_to_vy(text), plural)
 }
 
 fn convert_ty_clauses_to_vy(text: &str) -> String {
@@ -9052,28 +9057,57 @@ fn split_sentences_keep_delim(s: &str) -> Vec<String> {
 fn apply_address_register_ru(orig: &str, text: &str, reg: AddressRegister) -> String {
     match reg {
         AddressRegister::Ty => fix_dialogue_ty(orig, text, true, 'U'),
-        AddressRegister::Vy => convert_ty_clauses_to_vy(text),
+        AddressRegister::Vy => to_vy(text, false),
         AddressRegister::VyPlural => {
             let en_sents = split_sentences_keep_delim(orig);
             let ru_sents = split_sentences_keep_delim(text);
             if en_sents.len() > 1 && en_sents.len() == ru_sents.len() {
                 let mut out = String::with_capacity(text.len() + 8);
+                // «Thank you, girls. You're amazing»: обращение действует, пока не позвали кого-то одного.
+                let mut group = false;
                 for (es, rs) in en_sents.iter().zip(ru_sents.iter()) {
                     if has_direct_plural_address_en(es) {
-                        out.push_str(&convert_ty_clauses_to_vy(rs));
+                        group = true;
+                    } else if calls_one(es) {
+                        group = false;
+                    }
+                    if group {
+                        out.push_str(&to_vy(rs, true));
                     } else {
                         out.push_str(rs);
                     }
                 }
                 return out;
             }
-            convert_ty_clauses_to_vy(text)
+            to_vy(text, true)
         }
     }
 }
 
+/// В предложении зовут одного героя: «Lucia, how are you?»
+fn calls_one(orig: &str) -> bool {
+    orig.split(|c: char| !c.is_ascii_alphabetic()).any(|w| w.len() >= 3 && w.starts_with(|c: char| c.is_ascii_uppercase()) && (is_hero(w) || names_dict().contains_key(w)) && is_vocative_name(orig, w))
+}
+
+/// «Miss Faulkner, ...»: к незнакомой по фамилии — на «вы». «Miss Zelda» — шутливо, по имени.
+fn calls_miss(orig: &str) -> bool {
+    orig.match_indices("Miss ").any(|(at, _)| {
+        let before = orig[..at].trim_end();
+        let rest = &orig[at + 5..];
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        (before.is_empty() || before.ends_with([',', '.', '!', '?', '}', '(']))
+            && name.len() >= 3
+            && name.starts_with(|c: char| c.is_ascii_uppercase())
+            && !names_dict().contains_key(name.as_str())
+            && rest[name.len()..].starts_with([',', '.', '!', '?'])
+    })
+}
+
 pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
     let low = en_lower(orig);
+    if ["girls", "boys", "guys", "ladies", "everyone", "everybody", "sisters", "brothers", "kids", "team"].iter().any(|w| crate::translate::renpy::address::is_called(&low, w)) {
+        return true;
+    }
     for ph in [
         "you two", "you both", "you three", "you guys", "all of you",
         "both of you", "either of you", "neither of you", "any of you",
@@ -9081,7 +9115,7 @@ pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
         "you people", "you magic users", "you bastards", "you idiots",
         "you fools", "you freaks", "you cowards", "you monsters",
         "you assholes", "you motherfuckers", "you bitches", "you sluts",
-        "you losers", "you kids", "you girls", "you boys", "you humans", "you mortals",
+        "you losers", "you kids", "you girls", "you boys", "you humans", "you mortals", "you ladies", "yourselves",
     ] {
         if crate::translate::renpy::address::has_phrase(&low, ph) {
             return true;
@@ -9107,7 +9141,7 @@ pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
 fn has_vocative_title_prefix(low: &str, title: &str) -> bool {
     let trimmed = low.trim_start();
     if let Some(rest) = trimmed.strip_prefix(title) {
-        let first_word: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        let first_word: String = rest.chars().take_while(|c| c.is_ascii_alphabetic() || matches!(c, '[' | ']' | '_')).collect();
         if !first_word.is_empty() {
             let after = &rest[first_word.len()..];
             if after.starts_with(',') || after.starts_with('!') || after.starts_with('?') || after.starts_with("...") {
@@ -9120,6 +9154,9 @@ fn has_vocative_title_prefix(low: &str, title: &str) -> bool {
 
 pub(crate) fn has_direct_formal_address_en(orig: &str, speaker: &str) -> bool {
     let low = en_lower(orig);
+    if calls_miss(orig) || crate::translate::renpy::address::is_called(&low, "mistress") && !contains_en_word(&low, "say") {
+        return true;
+    }
     for w in ["sir", "ma'am", "madam"] {
         if contains_en_word(&low, w) {
             return true;
@@ -11702,9 +11739,14 @@ pub(crate) fn polish_line_full(
             fixed = apply_voice_profile_ru(orig, &fixed, prof);
         }
     }
+    fixed = crate::translate::renpy::address::fix_pair(orig, &fixed);
     fixed = apply_game_terms_ru(orig, &fixed, speaker, game_terms);
     if colloquial {
         fixed = crate::translate::renpy::learned::apply_learned_ru(orig, &fixed, kind);
+        // Выученная замена могла вернуть «прости» в речь на «вы».
+        if kind == "say" && address_reg == AddressRegister::Vy {
+            fixed = crate::translate::renpy::address::finish_vy(&fixed, false);
+        }
     }
     fixed
 }
