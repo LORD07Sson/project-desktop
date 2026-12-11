@@ -41,7 +41,7 @@ const RE_EN_PAIR = /\b(?:you(?:'re|r)?|your) (?:and|or)\b|\band you\b|\b(?:with|
 const RE_QUOTED = /^\s*\{i\}(?!\*)[^{}]*\{\/i\}\s*$/;
 const manyPeople = (en, ru) => RE_EN_PLURAL.test(en) || RE_EN_PAIR.test(en) || RE_VY_PAIR.test(ru);
 const RE_EN_QUESTION = /(?:^|[.!?…,;-]\s*|\b(?:so|and|but|well|hey|wait|then|ok|okay|oh)\s+)(?:who|what|where|when|why|how|which|whose|is|are|am|do|does|did|can|could|would|will|should|have|has|was|were|isn't|aren't|don't|doesn't|didn't|can't|won't)\b[^.!?…]*\?["')\s]*$/i;
-const RE_EN_PLURAL = /\b(guys|girls|ladies|gentlemen|all|everyone|everybody|both|two|three|four|team|boys|folks|kids|people|parents|family|y'all|yall|together|each other|bitches|assholes|idiots|fellas|lovebirds|children|students|company|firm|ma'?am|sir|themselves|yourselves|group|crew)\b/i;
+const RE_EN_PLURAL = /\b(guys|girls|ladies|gentlemen|all|everyone|everybody|both|two|three|four|team|boys|folks|kids|people|parents|family|y'all|yall|together|each other|bitches|assholes|idiots|fellas|lovebirds|children|students|company|firm|ma'?am|sir|themselves|yourselves|group|crew|friends|sisters|brothers|lads|bastards|cowards|warriors|soldiers|hunters)\b/i;
 
 const IRREGULAR = [
   ["мог", "могла"], ["смог", "смогла"], ["помог", "помогла"], ["шёл", "шла"], ["шел", "шла"], ["пошёл", "пошла"], ["пошел", "пошла"],

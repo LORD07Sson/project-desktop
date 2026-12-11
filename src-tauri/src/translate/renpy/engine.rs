@@ -2232,7 +2232,7 @@ fn feminize_byla_instrumental(text: &str) -> String {
                 Some("ой")
             } else if w.ends_with("им") {
                 let stem_last = w[..w.len() - "им".len()].chars().last().unwrap_or(' ');
-                Some(if matches!(stem_last, 'г' | 'к' | 'х') { "ой" } else { "ей" })
+                Some(if matches!(stem_last, 'г' | 'к' | 'х') || matches!(w.as_str(), "одним" | "самим" | "чужим" | "большим") { "ой" } else { "ей" })
             } else {
                 None
             };
@@ -2472,7 +2472,7 @@ pub(crate) fn has_plural_or_formal_en(orig: &str) -> bool {
     }
     for ph in [
         "you two", "you both", "you three", "you guys", "you girls", "you boys", "you kids", "yourselves", "all of you",
-        "both of you", "either of you", "neither of you", "any of you", "some of you", "most of you", "none of you",
+        "both of you", "either of you", "neither of you", "any of you", "some of you", "most of you", "none of you", "one of you", "each of you",
         "alright class", "listen class", "good morning class", "hello class",
         "mr.", "mrs.", "ms.", "dr.", "your honor", "your majesty", "my lord", "my lady",
         ", people", "people,", "people!", "you people",
@@ -2492,7 +2492,7 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
     const NOUN_STOP: &[&str] = &[
         "вдали", "издали", "неужели", "ежели", "коли", "если", "или",
         "недели", "родители", "учители", "жители", "строители", "водители", "зрители",
-        "цели", "двери", "мысли", "ели", "дали", "детали", "печали", "медали", "капли",
+        "цели", "двери", "мысли", "ели", "детали", "печали", "медали", "капли",
         "земли", "туфли", "петли", "модели", "отели", "метели", "постели", "боли", "роли",
         "соли", "доли", "воли", "моли", "пыли", "тылы", "эмали", "спирали",
         "морали", "педали", "сандали", "скрижали", "фестивали", "качели", "панели",
@@ -2521,6 +2521,7 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
         ("спите", "спишь"), ("видите", "видишь"), ("слышите", "слышишь"), ("смотрите", "смотришь"),
         ("стоите", "стоишь"), ("лежите", "лежишь"), ("сидите", "сидишь"), ("молчите", "молчишь"),
         ("кричите", "кричишь"), ("держите", "держишь"), ("дышите", "дышишь"), ("боитесь", "боишься"),
+        ("жили", "жил"), ("дали", "дал"), ("шутите", "шутишь"),
         ("были", "был"), ("могли", "мог"), ("смогли", "смог"), ("помогли", "помог"),
         ("шли", "шёл"), ("пошли", "пошёл"), ("пришли", "пришёл"), ("ушли", "ушёл"),
         ("нашли", "нашёл"), ("прошли", "прошёл"), ("зашли", "зашёл"), ("вышли", "вышел"),
@@ -9111,7 +9112,7 @@ pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
     for ph in [
         "you two", "you both", "you three", "you guys", "all of you",
         "both of you", "either of you", "neither of you", "any of you",
-        "some of you", "most of you", "none of you", "y'all", "ya'll",
+        "some of you", "most of you", "none of you", "one of you", "each of you", "y'all", "ya'll",
         "you people", "you magic users", "you bastards", "you idiots",
         "you fools", "you freaks", "you cowards", "you monsters",
         "you assholes", "you motherfuckers", "you bitches", "you sluts",
@@ -9121,7 +9122,7 @@ pub(crate) fn has_direct_plural_address_en(orig: &str) -> bool {
             return true;
         }
     }
-    if crate::translate::renpy::address::you_all(&low) {
+    if crate::translate::renpy::address::you_all(&low) || crate::translate::renpy::address::you_are_many(&low) {
         return true;
     }
     for voc in [
@@ -11710,7 +11711,7 @@ pub(crate) fn polish_line_full(
             apply_mood_ru(orig, &fixed, mood, colloquial, force_ty, listener)
         };
         if force_ty && colloquial && !has_plural_or_formal_en(orig) {
-            fixed = crate::translate::renpy::address::finish_ty(&fixed, listener);
+            fixed = crate::translate::renpy::address::finish_one(orig, &crate::translate::renpy::address::finish_ty(&fixed, listener), listener);
         }
     }
     if kind == "menu" && address_reg == AddressRegister::Ty && colloquial && !has_plural_or_formal_en(orig) && en_lower(orig).split(|c: char| !c.is_ascii_alphabetic()).any(|w| matches!(w, "you" | "your")) {

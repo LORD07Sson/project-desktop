@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::translate::renpy::engine::{conjugate_ty_verb_to_vy, conjugate_vy_verb_to_ty_gender, AddressRegister};
+use crate::translate::renpy::engine::{conjugate_ty_verb_to_vy, conjugate_vy_verb_to_ty_gender, singularize_pl_short_pred_ru, AddressRegister};
 use crate::translate::renpy::gender::{split, Kind, OTHER_SUBJECT};
 
 /// Правило из паспорта: `rumi->kor`, `adele->*`, `*->adele`. Сцена уточняет пару:
@@ -90,6 +90,20 @@ pub(crate) fn you_all(low: &str) -> bool {
     })
 }
 
+/// «Weren't you heroes?», «you're friends»: о нескольких людях.
+pub(crate) fn you_are_many(low: &str) -> bool {
+    const BE: &[&str] = &["you're", "you are", "you were", "are you", "were you", "aren't you", "weren't you"];
+    const MANY: &[&str] = &["heroes", "friends", "lovers", "sisters", "brothers", "siblings", "twins", "partners", "enemies", "strangers", "cowards", "idiots", "hunters", "soldiers", "criminals", "monsters", "animals", "both", "two"];
+    BE.iter().any(|be| {
+        whole(low, be).any(|at| {
+            let mut next = low[at + be.len()..].split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+            let glued = low[at + be.len()..].starts_with(' ');
+            let first = next.find(|w| !matches!(*w, "just" | "all" | "really" | "still" | "not" | "best" | "good" | "old" | "real"));
+            glued && first.is_some_and(|w| MANY.contains(&w)) && next.next() != Some("with")
+        })
+    })
+}
+
 /// «You and Adele will...» — действуют двое, «вы» остаётся.
 pub(crate) fn you_and_someone(low: &str) -> bool {
     whole(low, "you and").any(|at| {
@@ -124,10 +138,19 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
     let mut changed = false;
     let mut said_ty = false;
     let mut clause: Vec<String> = Vec::new();
+    // «Ты, должно быть, шутите»: вводные слова не отрывают глагол от «ты».
+    let mut ty_waits = false;
     for i in 0..toks.len() {
         if toks[i].1 != Kind::Word {
             if toks[i].0.contains([',', '.', '!', '?', ';', ':', '—', '–', '…', '(', ')', '"', '\n', '*']) {
+                let comma = toks[i].0.trim() == ",";
+                let aside = matches!(clause.join(" ").as_str(), "должно быть" | "наверное" | "видимо" | "похоже" | "конечно" | "кажется" | "возможно" | "может быть" | "очевидно" | "наверняка");
+                let back = comma && aside && ty_waits;
+                ty_waits = comma && (clause.last().is_some_and(|w| w == "ты") || aside && ty_waits);
                 clause.clear();
+                if back {
+                    clause.push("ты".into());
+                }
             }
             continue;
         }
@@ -143,7 +166,9 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
             let verb = low.ends_with("ли") || low.ends_with("лись") || low.ends_with("те") || low.ends_with("тесь");
             (free && verb && low != "или" && low != "если").then(|| conjugate_vy_verb_to_ty_gender(&toks[i].0, listener == 'F')).flatten()
         } else if opens && !asks(&toks, i) {
-            imperative(&toks[i].0)
+            // «Не смотрите!» — приказ, а «смотрите» без «не» бывает и вопросом.
+            let no = clause.last().is_some_and(|w| w == "не") && matches!(low.as_str(), "смотрите" | "говорите" | "держите" | "носите" | "молчите" | "ходите" | "просите" | "шутите");
+            if no { Some(toks[i].0[..toks[i].0.len() - "те".len()].to_string()) } else { imperative(&toks[i].0) }
         } else if low == "сами" && !clause.iter().any(|w| matches!(w.as_str(), "мы" | "вы" | "они")) && clause.iter().any(|w| w.ends_with('ь') || w.ends_with('и') || w.ends_with('й')) && said_ty {
             Some(if listener == 'F' { "сама" } else { "сам" }.to_string())
         } else {
@@ -162,6 +187,38 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
     toks.into_iter().map(|t| t.0).collect()
 }
 
+/// К одному человеку без «ты» в строке: «Спасибо, что пришли» → «Спасибо, что пришёл», «Готовы начать?» → «Готова начать?».
+pub(crate) fn finish_one(orig: &str, text: &str, listener: char) -> String {
+    let low = orig.to_ascii_lowercase();
+    let mut en = low.split(|c: char| !(c.is_alphanumeric() || c == '\'')).filter(|w| !w.is_empty());
+    if listener == 'U' || en.any(|w| matches!(w, "we" | "we're" | "they" | "they're" | "them" | "all" | "both" | "everyone")) {
+        return text.to_string();
+    }
+    let mut toks = split(text);
+    let words: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].1 == Kind::Word).collect();
+    let mut changed = false;
+    for k in 0..words.len() {
+        let i = words[k];
+        let one = match toks[i].0.to_lowercase().as_str() {
+            "готовы" if low.contains("ready") && asks(&toks, i) && toks[..i].iter().rev().filter(|t| !t.0.trim().is_empty()).map(|t| t.0.trim().ends_with(['.', '!', '?', '…', '—'])).next().unwrap_or(true) => singularize_pl_short_pred_ru(&toks[i].0, listener == 'F'),
+            w if k >= 2 && (w.ends_with("ли") || w.ends_with("лись")) && (low.contains("thank you for") || low.contains("thanks for")) => {
+                let before: Vec<String> = words[k.saturating_sub(3)..k].iter().map(|&j| toks[j].0.to_lowercase()).collect();
+                let near = before.ends_with(&["спасибо".into(), "что".into()]) || before.len() == 3 && before[0] == "спасибо" && before[1] == "что" && before[2] != "вы";
+                near.then(|| conjugate_vy_verb_to_ty_gender(&toks[i].0, listener == 'F')).flatten()
+            }
+            _ => None,
+        };
+        if let Some(one) = one {
+            toks[i].0 = one;
+            changed = true;
+        }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
 /// Предложение с этим словом — вопрос: «Хотите зайти?» — не приказ.
 fn asks(toks: &[(String, Kind)], i: usize) -> bool {
     toks[i..].iter().filter(|t| t.1 != Kind::Word).find_map(|t| t.0.chars().find(|c| matches!(c, '.' | '!' | '?' | '…'))) == Some('?')
@@ -171,7 +228,7 @@ fn asks(toks: &[(String, Kind)], i: usize) -> bool {
 fn imperative(word: &str) -> Option<String> {
     const NOT_ORDERS: &[&str] = &[
         "хотите", "захотите", "видите", "увидите", "слышите", "услышите", "смотрите", "давайте", "выглядите", "говорите", "сидите", "стоите", "спите", "лежите", "молчите", "держите", "носите", "любите", "верите", "помните", "знаете", "извините",
-        "простите", "скажете", "здравствуйте", "ходите", "просите", "боитесь",
+        "простите", "скажете", "здравствуйте", "ходите", "просите", "боитесь", "шутите",
     ];
     let low = word.to_lowercase();
     if low.chars().count() < 5 || NOT_ORDERS.contains(&low.as_str()) {

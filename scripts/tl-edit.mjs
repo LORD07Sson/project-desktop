@@ -168,6 +168,17 @@ function stripTagsVars(s) {
   return String(s || "").replace(RE_TAG, "").replace(RE_VAR, "").trim();
 }
 
+/** «it» о вещи: дверь — «она», меч — «он». Род вещи программа не знает, поэтому только подсказывает. */
+function itHint(en, ru) {
+  if (!/\b(?:it|it's|it'll|itself)\b/i.test(en)) return "";
+  const s = stripTagsVars(ru).replace(/(?<![а-яё])оно (?:того |и понятно|и видно)/gi, " ");
+  const lone = /(?<![а-яё-])оно(?![а-яё-])/i.test(s) && !/(?<![а-яё])(?:ядро|сердце|тело|место|святилище|существо)/i.test(s);
+  const adj = "(?:[а-яё]+(?:ый|ий|ая|яя)|[а-яё]{3,}(?:ен|ён|на|ан|ат|та|ив|ва))(?![а-яё-])";
+  const about = new RegExp(`(?<![а-яё-])(?:он|она) (?:(?:так|такой|такая|очень|уже|всё|ещё|совсем|слишком|не) )*${adj}`, "i").test(s);
+  const clash = /(?:^|[.!?…(] ?)это (?:[а-яё]+ )?[а-яё]+(?:ый|ий|ая|яя)(?=[.,!?…)]|$)/i.test(s);
+  return lone || about || clash ? "проверить род it: о какой вещи речь?" : "";
+}
+
 function checkHardErrors(en, ru) {
   const errs = [];
   if (!ru || !String(ru).trim()) {
@@ -476,10 +487,14 @@ function cmdNext(gameArg, chunkNumArg) {
   const asRow = (e) => ({ f: e.f, s: e.s, w: e.k === "menu" || e.k === "narr" ? "" : (e.w || "").replace(RE_TAG, "").trim(), k: e.k, th: e.th, t: e.t, ru: currentRuForShow(e, ctx.ruMap, ctx.atMap) });
   const whole = ctx.script.filter((e) => !e.x && ["say", "narr", "menu"].includes(e.k)).map(asRow);
   const suspects = suspectNotes(checkRows(exampleRows.map(asRow), whole, loadOtherGames(info.workKey), passportGenders(info.workKey), loadTerms(info.workKey)).found);
+  exampleRows.forEach((e, i) => {
+    const hint = e.k === "menu" ? "" : itHint(e.t, currentRuForShow(e, ctx.ruMap, ctx.atMap));
+    if (hint) suspects.set(i, [suspects.get(i), hint].filter(Boolean).join("; "));
+  });
   if (suspects.size > 0) {
     mdLines.push("## Проверь в первую очередь");
     mdLines.push("Программа считает эти реплики подозрительными. Она может ошибаться: верно по смыслу — оставь.");
-    for (const [i, note] of suspects) mdLines.push(`- n=${i + 1}: ${note}`);
+    for (const [i, note] of [...suspects].sort((a, b) => a[0] - b[0])) mdLines.push(`- n=${i + 1}: ${note}`);
     mdLines.push("");
   }
 

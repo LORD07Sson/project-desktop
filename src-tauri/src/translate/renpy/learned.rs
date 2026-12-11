@@ -396,6 +396,53 @@ fn fix_teasing(en: &[String], toks: &mut Vec<Tok>) {
         replace_seq(toks, &["сирена", "выключается"], "срабатывает сирена");
         replace_seq(toks, &["сигнализация", "выключается"], "срабатывает сигнализация");
     }
+    // «Cumcumcum!» — выкрик «Кончаю-кончаю!», а не «сперма».
+    if en.iter().any(|w| w.len() >= 6 && w.replace("cum", "").is_empty()) {
+        for from in ["сперма-сперма", "сперма-сперма-сперма", "спермаспермасперма", "кумкумкум", "кум-кум-кум", "сперма"] {
+            replace_seq(toks, &[from], "кончаю-кончаю");
+        }
+    }
+    if en.iter().any(|w| w == "cumming") {
+        replace_seq(toks, &["кончую"], "кончаю");
+    }
+    if en.iter().any(|w| w.starts_with("cuu") && w.ends_with('m') && w[1..w.len() - 1].bytes().all(|b| b == b'u')) {
+        for from in ["куум", "кууум", "куууум"] {
+            replace_seq(toks, &[from], "кончааай");
+        }
+    }
+    if en.first().is_some_and(|w| w == "cum") {
+        replace_seq(toks, &["а", "также"], "кончай");
+        replace_seq(toks, &["кум"], "кончай");
+    }
+    if has_phrase(en, &["big", "guy"]) {
+        replace_seq(toks, &["большой", "парень"], "здоровяк");
+    }
+    if has_phrase(en, &["if", "you", "ask", "me"]) {
+        for (you, ask) in [("ты", "спросишь"), ("вы", "спросите")] {
+            replace_seq(toks, &["если", you, ask, "меня"], "как по мне");
+        }
+    }
+    if has_phrase(en, &["way", "i", "see", "it"]) || has_phrase(en, &["as", "far", "as", "i'm", "concerned"]) {
+        for verb in ["понимаю", "вижу", "знаю"] {
+            replace_seq(toks, &["насколько", "я", verb], "по-моему");
+        }
+    }
+    if has_phrase(en, &["don't", "miss", "us"]) || has_phrase(en, &["don't", "miss", "me"]) {
+        for (who, to) in [("нас", "не скучай без нас"), ("меня", "не скучай без меня")] {
+            replace_seq(toks, &["не", "пропусти", who], to);
+        }
+    }
+    if has_phrase(en, &["to", "hell", "and", "back"]) {
+        for (from, to) in [("побывали", "прошли"), ("побывал", "прошёл"), ("побывала", "прошла")] {
+            replace_seq(toks, &[from, "в", "аду", "и"], &format!("{to} через ад и"));
+        }
+    }
+    if has_phrase(en, &["how", "about", "we"]) {
+        replace_seq(toks, &["как", "насчёт", "нас"], "может, мы");
+    }
+    if has_phrase(en, &["that's", "a", "shame"]) {
+        replace_seq(toks, &["это", "позор"], "обидно");
+    }
     if en.iter().any(|w| w == "chop-chop") {
         replace_seq(toks, &["чоп-чоп"], "живо");
     }
@@ -640,6 +687,26 @@ const LITERAL: &[(&[&str], &[&str], &str)] = &[
     (&["for", "real"], &["по-настоящему"], "серьёзно"),
     (&["for", "real"], &["на", "самом", "деле"], "серьёзно"),
     (&["seriously"], &["серьезно"], "серьёзно"),
+    (&["i", "knew", "it"], &["я", "знал", "это"], "я так и знал"),
+    (&["i", "knew", "it"], &["я", "знала", "это"], "я так и знала"),
+    (&["i", "knew", "it"], &["я", "это", "знал"], "я так и знал"),
+    (&["i", "knew", "it"], &["я", "это", "знала"], "я так и знала"),
+    (&["kiss-ass"], &["чёртов", "поцелуй"], "подлиза"),
+    (&["better", "now"], &["лучше", "сейчас"], "теперь лучше"),
+    (&["that's", "better"], &["это", "лучше"], "так лучше"),
+    (&["you", "see"], &["ну", "видишь"], "ну, понимаешь"),
+    (&["you", "see"], &["ну", "видите"], "ну, понимаете"),
+    (&["i'm", "close"], &["я", "близко"], "я уже почти"),
+    (&["i'm", "so", "close"], &["я", "так", "близко"], "я уже почти"),
+    (&["one", "day"], &["один", "день"], "когда-нибудь"),
+    (&["more"], &["более"], "ещё"),
+    (&["i'm", "not", "a", "pussy"], &["я", "не", "киска"], "я не тряпка"),
+    (&["took", "you", "long", "enough"], &["это", "заняло", "у", "тебя", "достаточно", "много", "времени"], "долго же ты"),
+    (&["i", "can", "take", "it"], &["я", "могу", "это", "принять"], "я выдержу"),
+    (&["i", "can", "take", "it"], &["я", "могу", "это", "взять"], "я выдержу"),
+    (&["what", "do", "you", "mean"], &["что", "ты", "имеешь", "в", "виду"], "в смысле"),
+    (&["don't", "be"], &["не", "будь"], "не надо"),
+    (&["there", "you", "go"], &["вот", "и", "всё"], "вот так"),
 ];
 
 fn fix_literal(en_toks: &[Tok], toks: &mut Vec<Tok>) {
@@ -652,8 +719,14 @@ fn fix_literal(en_toks: &[Tok], toks: &mut Vec<Tok>) {
         if next_char(toks, end).is_some_and(|c| !matches!(c, '.' | '!' | '?' | ',' | '…' | ')' | '{' | '~' | '-' | '—')) {
             continue;
         }
+        // «I'm close, there's one spot left»: это о месте, а «What do you mean, hmm?» — уже другой вопрос.
+        if matches!(*to, "я уже почти" | "в смысле") && next_char(toks, end) == Some(',') {
+            continue;
+        }
         let src = toks[i].as_str().to_string();
-        toks.splice(i..=end, [Tok::Word(if src.chars().count() > 1 { with_case(&src, to) } else { with_first(&src, to) })]);
+        let loud = join(&toks[i..=end]);
+        let case = if src.chars().count() > 1 { with_case(&src, to) } else { with_first(&src, to) };
+        toks.splice(i..=end, [Tok::Word(if end > i && loud.chars().all(|c| !c.is_lowercase()) { to.to_uppercase() } else { case })]);
     }
 }
 
@@ -869,6 +942,10 @@ fn short_moan(low: &str) -> Option<&'static str> {
     let hyphens = low.matches('-').count();
     if n >= 3 && hyphens != 1 && low.chars().all(|c| matches!(c, 'м' | '-')) {
         return Some("мм");
+    }
+    // «ммммлн», «мммнгх», «ллнн»: такой стон по-русски не прочитать.
+    if n >= 4 && low.starts_with(['м', 'л']) && low.ends_with(['н', 'л']) && low.chars().all(|c| matches!(c, 'м' | 'н' | 'л')) || n >= 5 && low.starts_with("мм") && low.contains('н') && low.chars().all(|c| matches!(c, 'м' | 'н' | 'л' | 'г' | 'х')) {
+        return Some("ммм");
     }
     if n >= 2 && low.chars().all(|c| c == 'э') {
         return Some("э-э");
