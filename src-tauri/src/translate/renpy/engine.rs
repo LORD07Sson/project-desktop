@@ -9432,9 +9432,11 @@ fn vocative_gender(en: &str, speaker: &str, game_genders: &HashMap<String, char>
             if let Some(&g) = game_genders.get(&cand).filter(|g| matches!(g, 'M' | 'F')) {
                 return Some(g);
             }
+            // Только проверенный словарь: в большой базе есть «Hell» и «Fine», а «Hell.» — не обращение.
             if words[0].chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
-                let g = speaker_gender(words[0]);
-                if matches!(g, 'M' | 'F') {
+                let mut chs = words[0].chars();
+                let key: String = chs.next().into_iter().chain(chs.flat_map(|c| c.to_lowercase())).collect();
+                if let Some(&(_, g)) = names_dict().get(key.as_str()).filter(|(_, g)| matches!(g, 'M' | 'F')) {
                     return Some(g);
                 }
             }

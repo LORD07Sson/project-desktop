@@ -98,8 +98,27 @@ pub(crate) fn you_are_many(low: &str) -> bool {
         whole(low, be).any(|at| {
             let mut next = low[at + be.len()..].split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
             let glued = low[at + be.len()..].starts_with(' ');
-            let first = next.find(|w| !matches!(*w, "just" | "all" | "really" | "still" | "not" | "best" | "good" | "old" | "real"));
-            glued && first.is_some_and(|w| MANY.contains(&w)) && next.next() != Some("with")
+            // «You're all dismissed» — «вы все», но не «you're all right / alone / set / I have».
+            let mut peek = low[at + be.len()..].split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty());
+            let all = peek.next() == Some("all");
+            let word = peek.next();
+            // «You're all dressed up / patched up» — про одного человека.
+            let up = peek.next() == Some("up");
+            if glued && all && !up && word.is_some_and(|w| !matches!(w, "right" | "alone" | "set" | "i" | "i've" | "i'd" | "mine" | "that" | "over" | "yours" | "ears" | "wet" | "red" | "the" | "about" | "in" | "out" | "talk" | "smiles" | "grown" | "good" | "better" | "fine" | "done" | "ready")) {
+                return true;
+            }
+            let first = next.find(|w| !matches!(*w, "just" | "all" | "really" | "still" | "not" | "best" | "good" | "old" | "real" | "my" | "our" | "such" | "true" | "new"));
+            // «You're my guests», «you're adults»: существительное во множественном числе.
+            let plural = |w: &str| {
+                w.len() > 4
+                    && w.ends_with('s')
+                    && !w.ends_with("ss")
+                    && !w.ends_with("us")
+                    && !w.ends_with("is")
+                    && !w.ends_with("ous")
+                    && !matches!(w, "always" | "perhaps" | "sometimes" | "nuts" | "nerves" | "pants" | "whereas" | "seconds" | "minutes" | "hours" | "days" | "years" | "ages" | "miles" | "thanks" | "glasses" | "clothes" | "jeans" | "series" | "news" | "kidding" | "yours" | "hers" | "his" | "ours" | "theirs")
+            };
+            glued && first.is_some_and(|w| MANY.contains(&w) || plural(w)) && next.next() != Some("with")
         })
     })
 }
