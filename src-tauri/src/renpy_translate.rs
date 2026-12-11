@@ -11614,6 +11614,9 @@ pub(crate) fn polish_line_full(
         }
     }
     fixed = apply_game_terms_ru(orig, &fixed, speaker, game_terms);
+    if colloquial {
+        fixed = crate::tl_learned::apply_learned_ru(orig, &fixed, kind);
+    }
     fixed
 }
 

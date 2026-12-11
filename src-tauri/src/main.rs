@@ -22,6 +22,7 @@ mod trainer;
 mod renpy_translate;
 mod tl_script;
 mod tl_edits;
+mod tl_learned;
 mod game_translate_engines;
 
 use std::collections::HashSet;
