@@ -85,7 +85,7 @@ fn drops_i(orig: &str) -> bool {
         .map(str::to_ascii_lowercase)
         .collect();
     let head = words.iter().find(|w| !matches!(w.as_str(), "just" | "only" | "almost" | "so" | "oh" | "and" | "but" | "well" | "yeah" | "okay" | "also"));
-    head.is_some_and(|w| matches!(w.as_str(), "understood" | "heard" | "told" | "forgot" | "thought" | "figured" | "wanted" | "saw" | "glad" | "happy" | "pleased"))
+    head.is_some_and(|w| matches!(w.as_str(), "understood" | "heard" | "told" | "forgot" | "thought" | "figured" | "wanted" | "saw" | "glad" | "happy" | "pleased" | "tired"))
 }
 
 /// «предел», «отдел»: похожи на глагол, но перед ними определение или предлог.

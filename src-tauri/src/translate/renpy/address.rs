@@ -18,6 +18,15 @@ pub(crate) fn from_passport(rules: &HashMap<String, String>, speaker: &str, list
     pairs.iter().find_map(|pair| by_scene(rules, pair, &scene).or_else(|| rules.get(pair).and_then(|v| register(v))))
 }
 
+/// Пункт меню говорит герой, но собеседник не записан. Если в этой сцене кому-то положено «вы», не трогаем.
+pub(crate) fn scene_is_formal(rules: &HashMap<String, String>, scene: &str) -> bool {
+    let scene = scene.trim().to_ascii_lowercase();
+    rules.iter().any(|(key, v)| {
+        matches!(register(v), Some(AddressRegister::Vy | AddressRegister::VyPlural))
+            && key.split_once('@').is_some_and(|(_, want)| want.strip_suffix('*').map_or(want == scene, |p| scene.starts_with(p)))
+    })
+}
+
 fn by_scene(rules: &HashMap<String, String>, pair: &str, scene: &str) -> Option<AddressRegister> {
     if scene.is_empty() {
         return None;

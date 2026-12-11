@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -5006,6 +5006,10 @@ fn fix_dialogue_imperatives(orig: &str, text: &str) -> String {
 
 fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
     let mut s = tr.trim().to_string();
+    // Google вставляет в слова невидимые пробелы: «ядро\u{200b} света».
+    if s.contains('\u{200b}') && !orig.contains('\u{200b}') {
+        s = s.replace('\u{200b}', "");
+    }
     if s.is_empty() {
         return s;
     }
@@ -9138,6 +9142,10 @@ fn infer_address_registers(
 ) -> Vec<AddressRegister> {
     let mut out = Vec::with_capacity(items.len());
     for (i, it) in items.iter().enumerate() {
+        if it.k == "menu" && crate::translate::renpy::address::scene_is_formal(overrides, it.c.split_whitespace().last().unwrap_or("")) {
+            out.push(AddressRegister::Vy);
+            continue;
+        }
         if has_direct_plural_address_en(&it.t) {
             out.push(AddressRegister::VyPlural);
             continue;
@@ -9252,6 +9260,24 @@ fn infer_scene_nsfw(items: &[ExtractedItem]) -> Vec<bool> {
     out
 }
 
+/// Имена героев игры, которых нет в словаре имён: «Help Zima» — это просьба, а не название.
+static HERO_NAMES: std::sync::RwLock<BTreeSet<String>> = std::sync::RwLock::new(BTreeSet::new());
+
+fn remember_heroes(script: &[crate::translate::renpy::script::ScriptEntry]) {
+    let Ok(mut known) = HERO_NAMES.write() else { return };
+    for e in script {
+        let who = crate::translate::renpy::gender::strip_tags(&e.w);
+        let who = who.trim();
+        if who.len() >= 3 && who.chars().all(|c| c.is_ascii_alphabetic()) && !known.contains(who) && !is_in_base_dict_or_inflected(&who.to_ascii_lowercase()) {
+            known.insert(who.to_string());
+        }
+    }
+}
+
+fn is_hero(word: &str) -> bool {
+    HERO_NAMES.read().is_ok_and(|k| k.contains(word))
+}
+
 fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
     const STOP: &[&str] = &[
         "the", "this", "that", "these", "those", "you", "your", "our", "his", "her", "its", "their",
@@ -9288,7 +9314,7 @@ fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
                     let l1 = w1.to_ascii_lowercase();
                     let l2 = w2.to_ascii_lowercase();
                     let non_dict = !is_in_base_dict_or_inflected(&l1) || !is_in_base_dict_or_inflected(&l2);
-                    let not_person = !names_dict().contains_key(w1) && !names_dict().contains_key(w2);
+                    let not_person = !names_dict().contains_key(w1) && !names_dict().contains_key(w2) && !is_hero(w1) && !is_hero(w2);
                     if non_dict && not_person {
                         let idx = tokens.len();
                         tokens.push(text[i..k].to_string());
@@ -11630,6 +11656,9 @@ pub(crate) fn polish_line_full(
             fixed = crate::translate::renpy::address::finish_ty(&fixed, listener);
         }
     }
+    if kind == "menu" && address_reg == AddressRegister::Ty && colloquial && !has_plural_or_formal_en(orig) && en_lower(orig).split(|c: char| !c.is_ascii_alphabetic()).any(|w| matches!(w, "you" | "your")) {
+        fixed = crate::translate::renpy::address::finish_ty(&apply_mood_ru(orig, &fixed, mood, colloquial, true, listener), listener);
+    }
     if gender == 'F' {
         fixed = fix_female_first_person(&fixed);
         fixed = crate::translate::renpy::gender::fix_far_first_person(orig, &fixed);
@@ -12126,6 +12155,7 @@ pub async fn lt_renpy_tl_start(
                 .unwrap_or_default()
             };
 
+            remember_heroes(&script);
             let mut gg_map = load_game_genders(&game_bg);
             let game_terms = Arc::new(load_game_terms(&game_bg));
             for (k, t) in game_terms.iter() {

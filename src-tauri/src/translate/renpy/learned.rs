@@ -116,6 +116,26 @@ fn next_word_idx(toks: &[Tok], i: usize) -> Option<usize> {
 }
 
 /// Фраза стоит отдельно: после неё знак или конец строки, а не продолжение.
+/// Слова, которые бывают только с «ё»: «идет» → «идёт». Собраны по принятым правкам.
+fn fix_yo_words(toks: &mut [Tok]) {
+    static WORDS: std::sync::OnceLock<std::collections::HashMap<String, &'static str>> = std::sync::OnceLock::new();
+    let words = WORDS.get_or_init(|| include_str!("data/yo_words.txt").lines().map(str::trim).filter(|w| !w.is_empty()).map(|w| (w.replace('ё', "е"), w)).collect());
+    for tok in toks.iter_mut() {
+        let Tok::Word(src) = tok else { continue };
+        let Some(right) = words.get(&src.to_lowercase()).filter(|w| w.chars().count() == src.chars().count()) else { continue };
+        let fixed: String = src.chars().zip(right.chars()).map(|(s, r)| match (s, r) { ('е', 'ё') => 'ё', ('Е', 'ё') => 'Ё', _ => s }).collect();
+        *src = fixed;
+    }
+}
+
+/// Слова `seq` подряд → `to`, заглавная буква остаётся.
+fn replace_run(toks: &mut Vec<Tok>, seq: &[&str], to: &str) {
+    if let Some((i, end)) = (0..toks.len()).find_map(|i| match_loose(toks, i, seq).map(|end| (i, end))) {
+        let src = toks[i].as_str().to_string();
+        toks.splice(i..=end, [Tok::Word(if src.chars().count() > 1 { with_case(&src, to) } else { with_first(&src, to) })]);
+    }
+}
+
 fn phrase_closed(toks: &[Tok], phrase: &[&str]) -> bool {
     (0..toks.len()).any(|i| {
         match_seq(toks, i, phrase).is_some_and(|end| {
@@ -314,6 +334,25 @@ const LITERAL: &[(&[&str], &[&str], &str)] = &[
     (&["hell", "yes"], &["чёрт", "возьми", "да"], "ещё бы"),
     (&["let", "me", "help", "you"], &["позволь", "мне", "помочь", "тебе"], "давай помогу"),
     (&["let", "me", "help"], &["позволь", "мне", "помочь"], "давай помогу"),
+    (&["welcome", "back"], &["добро", "пожаловать"], "с возвращением"),
+    (&["welcome", "back"], &["добро", "пожаловать", "обратно"], "с возвращением"),
+    (&["that's", "what", "i", "thought"], &["вот", "что", "я", "думал"], "я так и думал"),
+    (&["that's", "what", "i", "thought"], &["вот", "что", "я", "думала"], "я так и думала"),
+    (&["that's", "what", "i", "thought"], &["это", "то", "что", "я", "думал"], "я так и думал"),
+    (&["that's", "what", "i", "thought"], &["это", "то", "что", "я", "думала"], "я так и думала"),
+    (&["is", "that", "so"], &["это", "так"], "вот как"),
+    (&["i'll", "pass"], &["я", "передам"], "я пас"),
+    (&["i'll", "pass"], &["я", "пройду"], "я пас"),
+    (&["not", "on", "my", "watch"], &["не", "на", "моих", "часах"], "не в мою смену"),
+    (&["no", "shit"], &["никакого", "дерьма"], "да ладно"),
+    (&["we", "did", "it"], &["мы", "сделали", "это"], "у нас получилось"),
+    (&["we", "did", "it"], &["мы", "это", "сделали"], "у нас получилось"),
+    (&["done"], &["сделанный"], "готово"),
+    (&["die"], &["умереть"], "сдохни"),
+    (&["quiet"], &["тихий"], "тихо"),
+    (&["speaking", "of", "which"], &["кстати", "говоря"], "кстати об этом"),
+    (&["roger", "roger"], &["роджер", "роджер"], "вас понял"),
+    (&["roger", "that"], &["роджер"], "вас понял"),
     (&["as", "you", "wish"], &["как", "ты", "пожелаешь"], "как пожелаешь"),
 ];
 
@@ -328,7 +367,7 @@ fn fix_literal(en_toks: &[Tok], toks: &mut Vec<Tok>) {
             continue;
         }
         let src = toks[i].as_str().to_string();
-        toks.splice(i..=end, [Tok::Word(with_first(&src, to))]);
+        toks.splice(i..=end, [Tok::Word(if src.chars().count() > 1 { with_case(&src, to) } else { with_first(&src, to) })]);
     }
 }
 
@@ -906,8 +945,17 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
         }
     }
 
+    // «Let's see what you're made of» → «Посмотрим, на что ты способен».
+    if has_phrase(&en, &["let's", "see"]) {
+        replace_run(&mut toks, &["давай", "посмотрим"], "посмотрим");
+    }
+    if has_phrase(&en, &["you're", "made", "of"]) {
+        replace_run(&mut toks, &["из", "чего", "ты", "сделан"], "на что ты способен");
+        replace_run(&mut toks, &["из", "чего", "ты", "сделана"], "на что ты способна");
+    }
     fix_phrases(&en, &en_toks, &mut toks);
     fix_vsyo(&en, &mut toks);
     fix_yo(&mut toks);
+    fix_yo_words(&mut toks);
     fix_dots(&fix_cut_off(orig, &join(&toks)))
 }
