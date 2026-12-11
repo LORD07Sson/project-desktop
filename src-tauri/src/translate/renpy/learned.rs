@@ -1211,6 +1211,100 @@ fn fix_cut_off(orig: &str, text: &str) -> String {
 }
 
 /// Правила черновика по принятым правкам редактора. `kind` — say, menu, ui, narr.
+/// Замены, найденные в правках трёх игр и проверенные на строках, которых не было при поиске.
+/// 0 — где угодно, 1 — только в начале фразы, 2 — только перед знаком препинания,
+/// 3 — только после «мне/тебе/вам/нам», 4 — только если в строке нет других «я/он/она/мы/они»,
+/// 5 — только если фраза продолжается («Скажи мне, что…», но не «Скажи мне.»).
+/// Английский: `need` — нужен хотя бы один оборот, `deny` — ни одного («Indeed!» оставляет «Действительно!»).
+const MINED: &[(&[&str], &str, u8, &[&str], &[&str])] = &[
+    (&["ой", "!"], "о!", 1, &["oh"], &[]),
+    (&["пыхтит"], "тяжело дышит", 0, &[], &[]),
+    (&["я", "уверен"], "уверен", 1, &[], &[]),
+    (&["какого", "черта"], "какого хрена", 0, &[], &[]),
+    (&["(", "тихий", "шёпот"], "(тихим шёпотом", 0, &[], &[]),
+    (&["окей"], "ладно", 0, &["okay", "ok"], &[]),
+    (&["ладно", ",", "хорошо"], "ладно, ладно", 0, &[], &[]),
+    (&["ты", "можешь"], "можешь", 1, &[], &[]),
+    (&["мне", "жаль"], "прости", 2, &[], &["sorry you", "sorry that", "sorry to", "sorry about", "sorry for"]),
+    (&["действительно"], "правда", 0, &[], &["indeed"]),
+    (&["о", ",", "нет"], "о нет", 0, &[], &[]),
+    (&["или", "что-то", "в", "этом", "роде"], "или что-то такое", 0, &[], &[]),
+    (&["к", "черту"], "к чёрту", 0, &[], &[]),
+    (&["я", "кончу"], "я сейчас кончу", 0, &[], &[]),
+    (&["перестань"], "хватит", 0, &[], &["stop it", "knock it", "cut it"]),
+    (&["–", "это"], "— это", 0, &[], &[]),
+    (&["как", "будто"], "будто", 0, &[], &[]),
+    (&["покажи", "мне"], "покажи", 0, &[], &[]),
+    (&["можем", "ли", "мы"], "можем", 0, &[], &[]),
+    (&["несколько", "часов"], "пару часов", 0, &["few"], &[]),
+    (&["скажи", "мне"], "скажи", 5, &[], &[]),
+    (&["ааа"], "ахх", 0, &[], &[]),
+    (&["подожди", ","], "погоди,", 0, &[], &[]),
+    (&["вместо", "того", ","], "вместо того", 0, &[], &[]),
+    (&["смотри", "."], "слушай.", 0, &[], &[]),
+    (&["это", "нравится"], "нравится", 3, &[], &[]),
+    (&["если", "ты", "не"], "если не", 4, &[], &[]),
+];
+
+/// Токены подряд, между ними только пробелы. Слова без учёта регистра, знаки — как есть.
+fn match_mined(toks: &[Tok], i: usize, seq: &[&str]) -> Option<usize> {
+    let mut at = i;
+    for (k, w) in seq.iter().enumerate() {
+        if k > 0 {
+            at = (at + 1..toks.len()).find(|&j| !toks[j].as_str().chars().all(char::is_whitespace))?;
+        }
+        let ok = match toks.get(at)? {
+            Tok::Word(s) => s.to_lowercase() == *w,
+            Tok::Other(s) => s == w,
+        };
+        if !ok {
+            return None;
+        }
+    }
+    Some(at)
+}
+
+fn fix_mined(en: &[String], toks: &mut Vec<Tok>) {
+    // «я не расстроюсь, если ты не захочешь»: без «ты» непонятно, о ком речь.
+    let others = (0..toks.len()).any(|j| matches!(word_low(toks, j).as_str(), "я" | "он" | "она" | "мы" | "они"));
+    let said = |list: &[&str]| list.iter().any(|ph| has_phrase(en, &ph.split(' ').collect::<Vec<_>>()));
+    for (seq, to, place, need, deny) in MINED {
+        if (!need.is_empty() && !said(need)) || said(deny) {
+            continue;
+        }
+        let mut i = 0;
+        while i < toks.len() {
+            let glued = i > 0 && matches!(toks[i - 1], Tok::Word(_)) && matches!(toks[i], Tok::Word(_));
+            let Some(end) = match_mined(toks, i, seq).filter(|_| !glued) else {
+                i += 1;
+                continue;
+            };
+            let free = match place {
+                1 => opens_clause(toks, i),
+                2 => matches!(next_char(toks, end), Some('.' | '!' | '?' | ',' | '…') | None),
+                3 => matches!(prev_word_low(toks, i).as_str(), "мне" | "тебе" | "вам" | "нам"),
+                4 => !others,
+                5 => match toks.get(end + 1).map(|t| t.as_str()) {
+                    Some(",") => true,
+                    Some(" ") => matches!(toks.get(end + 2), Some(Tok::Word(_))),
+                    _ => false,
+                },
+                _ => true,
+            };
+            if !free {
+                i += 1;
+                continue;
+            }
+            let src = toks[i].as_str().to_string();
+            let caps = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count() > 1 && !s.chars().any(char::is_lowercase);
+            let loud = caps(&join(&toks[i..=end]));
+            let repl = if loud { to.to_uppercase() } else if src.starts_with(char::is_uppercase) { with_first(&src, to) } else { to.to_string() };
+            toks.splice(i..=end, [Tok::Word(repl)]);
+            i += 1;
+        }
+    }
+}
+
 pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     if kind == "menu" {
         if let Some(v) = menu_choice(orig) {
@@ -1341,5 +1435,6 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     fix_vsyo(&en, &mut toks);
     fix_yo(&mut toks);
     fix_yo_words(&mut toks);
+    fix_mined(&en, &mut toks);
     fix_dots(&fix_cut_off(orig, &join(&toks)))
 }
