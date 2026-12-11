@@ -306,7 +306,7 @@ pub(crate) fn singular_after_ty(text: &str, listener: char) -> String {
     let mut changed = false;
     let is_break = |t: &(String, Kind)| t.1 != Kind::Word && t.0.contains([',', '.', '!', '?', ';', ':', '—', '–', '…', '(', ')', '\n']);
     for i in 0..toks.len() {
-        if toks[i].1 != Kind::Word || toks[i].0.to_lowercase() != "ты" {
+        if toks[i].1 != Kind::Word || !matches!(toks[i].0.to_lowercase().as_str(), "ты" | "будь") {
             continue;
         }
         let ahead: Vec<usize> = (i + 1..toks.len()).take_while(|&j| !is_break(&toks[j])).filter(|&j| toks[j].1 == Kind::Word).take(5).collect();

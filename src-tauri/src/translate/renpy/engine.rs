@@ -2651,6 +2651,20 @@ pub(crate) fn singularize_pl_short_pred_ru(word: &str, female: bool) -> Option<S
         ("удивлены", "удивлён", "удивлена"),
         ("разочарованы", "разочарован", "разочарована"),
         ("заинтересованы", "заинтересован", "заинтересована"),
+        ("осторожны", "осторожен", "осторожна"),
+        ("внимательны", "внимателен", "внимательна"),
+        ("конкретны", "конкретен", "конкретна"),
+        ("терпеливы", "терпелив", "терпелива"),
+        ("вежливы", "вежлив", "вежлива"),
+        ("добры", "добр", "добра"),
+        ("любезны", "любезен", "любезна"),
+        ("благоразумны", "благоразумен", "благоразумна"),
+        ("храбры", "храбр", "храбра"),
+        ("смелы", "смел", "смела"),
+        ("откровенны", "откровенен", "откровенна"),
+        ("испорчены", "испорчен", "испорчена"),
+        ("обучены", "обучен", "обучена"),
+        ("сами", "сам", "сама"),
     ];
     for &(pl, m, f) in PL_SHORT_PRED {
         if low == pl {
@@ -9274,6 +9288,12 @@ fn remember_heroes(script: &[crate::translate::renpy::script::ScriptEntry]) {
     }
 }
 
+/// «Forgive Zima, я почти уверен»: старый перевод из памяти принял просьбу за имя.
+fn keeps_order_to_hero(source: &str, hit: &str) -> bool {
+    let words: Vec<&str> = source.split(|c: char| !c.is_ascii_alphabetic()).collect();
+    words.windows(2).any(|w| w[0].starts_with(|c: char| c.is_ascii_uppercase()) && w[0].len() >= 3 && is_hero(w[1]) && hit.contains(&format!("{} {}", w[0], w[1])))
+}
+
 fn is_hero(word: &str) -> bool {
     HERO_NAMES.read().is_ok_and(|k| k.contains(word))
 }
@@ -12232,7 +12252,7 @@ pub async fn lt_renpy_tl_start(
                         cached_count += 1;
                     } else if ru_map.contains_key(s) {
                         cached_count += 1;
-                    } else if let Some(hit) = tm_lookup(&tm_guard, &source) {
+                    } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit)) {
                         let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
                         let fixed = polish_line_full(
                             s,

@@ -297,10 +297,63 @@ fn fix_phrases(en: &[String], en_toks: &[Tok], toks: &mut Vec<Tok>) {
     if has_phrase(en, &["understand", "each", "other"]) {
         replace_seq(toks, &["понимаем", "ли", "мы", "друг", "друга"], "мы понимаем друг друга");
     }
+    fix_teasing(en, toks);
     fix_literal(en_toks, toks);
     short_answer(en_toks, toks);
     replace_seq(toks, &["конечно", "же"], "конечно");
     fix_small_talk(en, en_toks, toks);
+}
+
+/// Грубые и разговорные обороты, в которых Google берёт прямой смысл слова.
+fn fix_teasing(en: &[String], toks: &mut Vec<Tok>) {
+    let follows = |phrase: &[&str], next: &[&str]| en.windows(phrase.len() + 1).any(|w| w.iter().zip(phrase).all(|(a, b)| a == b) && next.contains(&w[phrase.len()].as_str()));
+    // «I'm fucking with you» — подкалывает, а не спит.
+    if follows(&["fucking", "with"], &["me", "you", "us", "him", "her", "them"]) || follows(&["fuckin", "with"], &["me", "you", "us", "him", "her", "them"]) {
+        for end in ["юсь", "ешься", "ется", "емся", "ются", "ться", "лся", "лась", "лись"] {
+            for (with, over) in [(&["со", "мной"][..], "надо мной"), (&["с", "тобой"], "над тобой"), (&["с", "нами"], "над нами"), (&["с", "ним"], "над ним"), (&["с", "ней"], "над ней"), (&["с", "ними"], "над ними")] {
+                let verb = format!("траха{end}");
+                let mut seq = vec![verb.as_str()];
+                seq.extend_from_slice(with);
+                replace_seq(toks, &seq, &format!("прикалыва{end} {over}"));
+            }
+        }
+    }
+    let date = en.iter().any(|w| matches!(w.as_str(), "offered" | "asked" | "date" | "sex" | "flirt" | "flirted" | "flirting" | "invited"));
+    if date && ["me", "him", "her", "you", "them"].iter().any(|who| has_phrase(en, &["shot", who, "down"])) {
+        for (from, to) in [("застрелил", "отшил"), ("застрелила", "отшила"), ("подстрелил", "отшил"), ("подстрелила", "отшила"), ("сбил", "отшил"), ("сбила", "отшила")] {
+            replace_seq(toks, &[from], to);
+        }
+    }
+    if has_phrase(en, &["pet", "name"]) || has_phrase(en, &["pet", "names"]) {
+        replace_seq(toks, &["называть", "имена", "домашних", "животных"], "придумывать ласковые прозвища");
+        replace_seq(toks, &["имена", "домашних", "животных"], "ласковые прозвища");
+        replace_seq(toks, &["имя", "домашнего", "животного"], "ласковое прозвище");
+    }
+    if has_phrase(en, &["being", "a", "pussy"]) || has_phrase(en, &["such", "a", "pussy"]) || has_phrase(en, &["be", "a", "pussy"]) {
+        replace_seq(toks, &["киской"], "тряпкой");
+    }
+    if has_phrase(en, &["play", "dumb"]) {
+        for seq in [&["притворяйся", "со", "мной", "дураком"][..], &["притворяйся", "дураком"], &["притворяйся", "глупым"], &["играй", "глупо"], &["прикидывайся", "дураком"]] {
+            replace_seq(toks, seq, "прикидывайся дурачком");
+        }
+        for seq in [&["притворяйся", "со", "мной", "дурой"][..], &["притворяйся", "дурой"], &["притворяйся", "глупой"], &["прикидывайся", "дурой"]] {
+            replace_seq(toks, seq, "прикидывайся дурочкой");
+        }
+    }
+    // «Don't tell me you're giving up», но не «Don't tell me what to do».
+    if follows(&["don't", "tell", "me"], &["you", "you're", "you've", "you'll", "they", "they're", "he", "he's", "she", "she's", "it", "it's"]) {
+        for (from, to) in [("говори", "только не говори"), ("говорите", "только не говорите")] {
+            let at = (0..toks.len()).find(|&i| opens_clause(toks, i) && match_seq(toks, i, &["не", from, "мне"]).is_some_and(|e| next_char(toks, e) == Some(',')));
+            if let Some((i, end)) = at.and_then(|i| match_seq(toks, i, &["не", from, "мне"]).map(|e| (i, e))) {
+                let src = toks[i].as_str().to_string();
+                toks.splice(i..=end, [Tok::Word(with_case(&src, to))]);
+            }
+            replace_seq(toks, &["только", "не", from, "мне"], to);
+        }
+    }
+    if en.iter().any(|w| w == "chop-chop") {
+        replace_seq(toks, &["чоп-чоп"], "живо");
+    }
 }
 
 /// Обороты, которые Google переводит дословно. Английская фраза должна стоять отдельно.
@@ -354,6 +407,55 @@ const LITERAL: &[(&[&str], &[&str], &str)] = &[
     (&["roger", "roger"], &["роджер", "роджер"], "вас понял"),
     (&["roger", "that"], &["роджер"], "вас понял"),
     (&["as", "you", "wish"], &["как", "ты", "пожелаешь"], "как пожелаешь"),
+    (&["defend", "yourself"], &["защити", "себя"], "защищайся"),
+    (&["defend", "yourself"], &["защищай", "себя"], "защищайся"),
+    (&["explain", "yourself"], &["объясни", "себя"], "объяснись"),
+    (&["explain", "yourself"], &["объясните", "себя"], "объяснитесь"),
+    (&["take", "that"], &["возьми", "это"], "получай"),
+    (&["all", "ears"], &["я", "весь", "в", "ушах"], "я весь внимание"),
+    (&["all", "ears"], &["я", "вся", "в", "ушах"], "я вся внимание"),
+    (&["all", "ears"], &["мы", "все", "уши"], "мы все внимание"),
+    (&["i", "will"], &["я", "буду"], "обязательно"),
+    (&["i", "won't"], &["я", "не", "буду"], "не буду"),
+    (&["you", "do"], &["ты", "делаешь"], "правда"),
+    (&["i", "sure", "do"], &["я", "уверен", "что", "да"], "ещё бы"),
+    (&["i", "sure", "do"], &["я", "уверена", "что", "да"], "ещё бы"),
+    (&["she", "sure", "is"], &["она", "уверена", "что", "так", "оно", "и", "есть"], "ещё бы"),
+    (&["he", "sure", "is"], &["он", "уверен", "что", "так", "оно", "и", "есть"], "ещё бы"),
+    (&["she", "does"], &["она", "так", "и", "делает"], "да"),
+    (&["he", "does"], &["он", "так", "и", "делает"], "да"),
+    (&["of", "course", "i", "will"], &["конечно", "я", "это", "сделаю"], "конечно"),
+    (&["of", "course", "i", "do"], &["конечно", "да"], "конечно"),
+    (&["that", "depends"], &["это", "зависит"], "как посмотреть"),
+    (&["pretty", "much"], &["в", "значительной", "степени"], "в общем, да"),
+    (&["care", "to", "explain"], &["хочешь", "объяснить"], "объяснишь"),
+    (&["care", "to", "explain"], &["не", "хочешь", "объяснить"], "объяснишь"),
+    (&["why", "is", "that"], &["почему", "это"], "почему"),
+    (&["be", "my", "guest"], &["будь", "моим", "гостем"], "пожалуйста"),
+    (&["it's", "a", "deal"], &["это", "сделка"], "по рукам"),
+    (&["it's", "a", "deal"], &["тогда", "это", "сделка"], "тогда по рукам"),
+    (&["let's", "do", "this"], &["давай", "сделаем", "это"], "погнали"),
+    (&["you", "wish"], &["ты", "желаешь"], "мечтай"),
+    (&["missed"], &["пропущенный"], "мимо"),
+    (&["that's", "the", "spirit"], &["вот", "это", "дух"], "вот это настрой"),
+    (&["that's", "the", "spirit"], &["это", "дух"], "вот это настрой"),
+    (&["not", "even", "close"], &["даже", "близко"], "и близко нет"),
+    (&["not", "even", "close"], &["даже", "не", "близко"], "и близко нет"),
+    (&["i", "see", "how", "it", "is"], &["я", "вижу", "как", "это", "происходит"], "вот оно что"),
+    (&["i", "see", "how", "it", "is"], &["я", "вижу", "как", "это"], "вот оно что"),
+    (&["you", "can", "say", "that"], &["ты", "можешь", "так", "сказать"], "можно и так сказать"),
+    (&["how", "about", "that"], &["как", "насчёт", "этого"], "а как тебе это"),
+    (&["whatever", "you", "say"], &["что", "бы", "ты", "ни", "говорила"], "как скажешь"),
+    (&["whatever", "you", "say"], &["что", "бы", "ты", "ни", "говорил"], "как скажешь"),
+    (&["whatever", "you", "say"], &["что", "бы", "ты", "ни", "сказала"], "как скажешь"),
+    (&["whatever", "you", "say"], &["что", "бы", "ты", "ни", "сказал"], "как скажешь"),
+    (&["if", "you", "say", "so"], &["если", "ты", "так", "говоришь"], "как скажешь"),
+    (&["that's", "it", "for", "today"], &["вот", "и", "все", "на", "сегодня"], "на сегодня всё"),
+    (&["that's", "it", "for", "today"], &["вот", "и", "всё", "на", "сегодня"], "на сегодня всё"),
+    (&["that's", "it", "for", "today"], &["это", "все", "на", "сегодня"], "на сегодня всё"),
+    (&["i'm", "here", "for", "training"], &["я", "здесь", "на", "тренировке"], "я на тренировку"),
+    (&["call", "it", "a", "draw"], &["назовем", "это", "ничьей"], "объявим ничью"),
+    (&["call", "it", "a", "draw"], &["назовём", "это", "ничьей"], "объявим ничью"),
 ];
 
 fn fix_literal(en_toks: &[Tok], toks: &mut Vec<Tok>) {
@@ -860,6 +962,7 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     let maybe = en_has("maybe") && !possible;
     let probably = en_has("probably") && !en_has("maybe") && !possible;
     let en_ooh = en.iter().any(|w| w.len() >= 3 && w.starts_with("oo") && w.chars().all(|c| matches!(c, 'o' | 'h')));
+    let ugh = en.first().is_some_and(|w| w == "ugh") && !en.iter().any(|w| matches!(w.as_str(), "gross" | "disgusting" | "nasty" | "smell" | "smells" | "stink" | "stinks" | "reek" | "reeks" | "ew" | "eww"));
     for i in 0..toks.len() {
         let Tok::Word(src) = &toks[i] else { continue };
         let src = src.clone();
@@ -884,6 +987,8 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
                 }
                 "хм" | "хмм" | "хммм" | "гм" if umm => Some("эм".into()),
                 "верно" if right && next_char(&toks, i) != Some('?') => Some("точно".into()),
+                "ой" if en.first().is_some_and(|w| w == "oi") && next_char(&toks, i) == Some('!') => Some("эй".into()),
+                "ох" | "фу" | "блин" if ugh && first_word_with_next(&toks).is_some_and(|(f, _)| f == i) => Some("угх".into()),
                 "ой" | "оу" if en_has("ow") => Some("ай".into()),
                 "нет" if en_has("nope") && matches!(next_char(&toks, i), Some('.' | '!' | ',' | '…')) => Some("неа".into()),
                 w if w.chars().count() >= 4 && w.starts_with('э') && w.chars().skip(1).all(|c| c == 'м') => Some("эм".into()),
