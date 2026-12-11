@@ -1212,6 +1212,24 @@ fn fix_cut_off(orig: &str, text: &str) -> String {
 
 /// Правила черновика по принятым правкам редактора. `kind` — say, menu, ui, narr.
 /// Замены, найденные в правках трёх игр и проверенные на строках, которых не было при поиске.
+/// `AI` в английском — «ИИ», а не «искусственный интеллект» в любом падеже.
+fn fix_ai(en: &[String], toks: &mut Vec<Tok>) {
+    if !en.iter().any(|w| w == "ai" || w == "ai's") {
+        return;
+    }
+    let mut i = 0;
+    while i < toks.len() {
+        if word_low(toks, i).starts_with("искусственн") {
+            if let Some(j) = (i + 1..toks.len()).find(|&j| !toks[j].as_str().trim().is_empty()) {
+                if j == i + 2 && word_low(toks, j).starts_with("интеллект") {
+                    toks.splice(i..=j, [Tok::Word("ИИ".to_string())]);
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
 /// 0 — где угодно, 1 — только в начале фразы, 2 — только перед знаком препинания,
 /// 3 — только после «мне/тебе/вам/нам», 4 — только если в строке нет других «я/он/она/мы/они»,
 /// 5 — только если фраза продолжается («Скажи мне, что…», но не «Скажи мне.»).
@@ -1436,5 +1454,6 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     fix_yo(&mut toks);
     fix_yo_words(&mut toks);
     fix_mined(&en, &mut toks);
+    fix_ai(&en, &mut toks);
     fix_dots(&fix_cut_off(orig, &join(&toks)))
 }

@@ -6740,6 +6740,20 @@ fn restore_en_stutter_ru(orig: &str, text: &str) -> String {
         return text.to_string();
     }
     if i + 1 < n && chars[i + 1] == '-' {
+        // «T-that's» → Google «Т-это»: буква заикания должна совпасть с началом слова («Э-это»).
+        let w = i + 2;
+        if w < n && is_cyrillic_char(chars[w]) && chars[i].to_lowercase().ne(chars[w].to_lowercase()) {
+            let mut out: String = chars[..i].iter().collect();
+            if chars[i].is_uppercase() {
+                out.extend(chars[w].to_uppercase());
+            } else {
+                out.extend(chars[w].to_lowercase());
+            }
+            out.push('-');
+            out.extend(chars[w].to_lowercase());
+            out.extend(&chars[w + 1..]);
+            return out;
+        }
         return text.to_string();
     }
     let mut end = i;
