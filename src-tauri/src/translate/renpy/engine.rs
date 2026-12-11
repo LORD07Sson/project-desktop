@@ -9252,38 +9252,48 @@ fn infer_listener_genders(items: &[ExtractedItem], listeners: &[String], game_ge
             }
         })
         .collect();
-    // С кем герой говорит обычно: Люсия почти всегда — с героем, значит её «darling» без слушателя — «дорогой».
+    let usual = usual_listeners(items.iter().map(|it| it.w.as_str()).zip(out.iter().copied()));
+    for (i, it) in items.iter().enumerate() {
+        if i < out.len() && it.k == "say" {
+            out[i] = refine_listener(&it.t, &it.w, out[i], &usual, game_genders);
+        }
+    }
+    out
+}
+
+/// С кем каждый герой говорит обычно: (мужчины, женщины).
+pub(crate) fn usual_listeners<'a>(pairs: impl Iterator<Item = (&'a str, char)>) -> HashMap<&'a str, (u32, u32)> {
     let mut usual: HashMap<&str, (u32, u32)> = HashMap::new();
-    for (it, &g) in items.iter().zip(&out) {
-        let e = usual.entry(it.w.trim()).or_default();
+    for (w, g) in pairs {
+        let e = usual.entry(w.trim()).or_default();
         match g {
             'M' => e.0 += 1,
             'F' => e.1 += 1,
             _ => {}
         }
     }
-    for (i, it) in items.iter().enumerate() {
-        if i >= out.len() || it.k != "say" {
-            continue;
-        }
-        // «Zima, darling!» — имя в обращении точнее сценария.
-        if let Some(g) = vocative_gender(&it.t, it.w.trim(), game_genders) {
-            out[i] = g;
-            continue;
-        }
-        let low = en_lower(&it.t);
-        let sweet = ["darling", "dear", "sweetie", "honey", "babe", "sweetheart"].iter().any(|w| contains_en_word(&low, w));
-        if out[i] == 'U' && sweet {
-            if let Some(&(m, f)) = usual.get(it.w.trim()) {
-                if m + f >= 6 && m * 4 >= (m + f) * 3 {
-                    out[i] = 'M';
-                } else if m + f >= 6 && f * 4 >= (m + f) * 3 {
-                    out[i] = 'F';
-                }
+    usual
+}
+
+/// Уточняет род слушателя по самой реплике. «Zima, darling!» — имя в обращении точнее сценария.
+/// Люсия почти всегда говорит с героем, значит её «darling» без слушателя — «дорогой».
+pub(crate) fn refine_listener(en: &str, speaker: &str, base: char, usual: &HashMap<&str, (u32, u32)>, game_genders: &HashMap<String, char>) -> char {
+    if let Some(g) = vocative_gender(en, speaker.trim(), game_genders) {
+        return g;
+    }
+    let low = en_lower(en);
+    let sweet = ["darling", "dear", "sweetie", "honey", "babe", "sweetheart"].iter().any(|w| contains_en_word(&low, w));
+    if base == 'U' && sweet {
+        if let Some(&(m, f)) = usual.get(speaker.trim()) {
+            if m + f >= 6 && m * 4 >= (m + f) * 3 {
+                return 'M';
+            }
+            if m + f >= 6 && f * 4 >= (m + f) * 3 {
+                return 'F';
             }
         }
     }
-    out
+    base
 }
 
 /// Род того, к кому обращаются по имени: «Zima, darling!», «Thanks, Rumi.»
@@ -11811,7 +11821,44 @@ pub(crate) fn polish_line_full(
         // «Y-you» → Google «Вы», заикание «В-вы», потом «вы» → «ты»: буква должна снова совпасть («Т-ты»).
         fixed = restore_en_stutter_ru(orig, &fixed);
     }
-    fixed
+    copy_question_runs(orig, &fixed)
+}
+
+/// «?????» вместо скрытого имени Google иногда удлиняет до «??????»: длины копируем из английского.
+fn copy_question_runs(orig: &str, text: &str) -> String {
+    let runs = |s: &str| -> Vec<(usize, usize)> {
+        let b = s.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'?' {
+                let st = i;
+                while i < b.len() && b[i] == b'?' {
+                    i += 1;
+                }
+                if i - st >= 3 {
+                    out.push((st, i));
+                }
+            } else {
+                i += 1;
+            }
+        }
+        out
+    };
+    let en = runs(orig);
+    let ru = runs(text);
+    if en.is_empty() || en.len() != ru.len() || en.iter().zip(&ru).all(|(a, b)| a.1 - a.0 == b.1 - b.0) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut pos = 0;
+    for (&(ea, eb), &(ra, rb)) in en.iter().zip(&ru) {
+        out.push_str(&text[pos..ra]);
+        out.push_str(&"?".repeat(eb - ea));
+        pos = rb;
+    }
+    out.push_str(&text[pos..]);
+    out
 }
 
 #[tauri::command]

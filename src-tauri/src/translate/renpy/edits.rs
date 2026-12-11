@@ -510,6 +510,13 @@ pub(crate) fn build_ru_and_at_maps(
     }
 
     let prevs = prev_en_for_script(script);
+    let base_listeners: Vec<char> = (0..script.len())
+        .map(|i| match s_listeners.get(i).map(|s| s.as_str()).unwrap_or("") {
+            "" => 'U',
+            name => resolve_speaker_gender(name, game_genders),
+        })
+        .collect();
+    let usual = crate::translate::renpy::engine::usual_listeners(script.iter().map(|e| e.w.as_str()).zip(base_listeners.iter().copied()));
     let mut per_show: Vec<Option<String>> = vec![None; script.len()];
     let mut pending_indices: Vec<(usize, usize)> = Vec::new();
     let mut key_to_job: HashMap<PolishCacheKey, usize> = HashMap::new();
@@ -542,10 +549,10 @@ pub(crate) fn build_ru_and_at_maps(
         {
             let gender = resolve_speaker_gender(&entry.w, game_genders);
             let lst_name = s_listeners.get(i).map(|s| s.as_str()).unwrap_or("");
-            let listener = if lst_name.is_empty() {
-                'U'
+            let listener = if entry.k == "menu" {
+                base_listeners[i]
             } else {
-                resolve_speaker_gender(lst_name, game_genders)
+                crate::translate::renpy::engine::refine_listener(t, &entry.w, base_listeners[i], &usual, game_genders)
             };
             let mood = s_moods.get(i).copied().unwrap_or(LineMood::Neutral);
             let addr_reg = infer_address_register_one(t, &entry.w, lst_name, &entry.s, address_overrides);
