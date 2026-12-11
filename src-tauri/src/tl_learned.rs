@@ -277,9 +277,118 @@ fn fix_phrases(en: &[String], en_toks: &[Tok], toks: &mut Vec<Tok>) {
     if has_phrase(en, &["understand", "each", "other"]) {
         replace_seq(toks, &["понимаем", "ли", "мы", "друг", "друга"], "мы понимаем друг друга");
     }
+    fix_literal(en_toks, toks);
     short_answer(en_toks, toks);
     replace_seq(toks, &["конечно", "же"], "конечно");
     fix_small_talk(en, en_toks, toks);
+}
+
+/// Обороты, которые Google переводит дословно. Английская фраза должна стоять отдельно.
+const LITERAL: &[(&[&str], &[&str], &str)] = &[
+    (&["you", "have", "no", "idea"], &["ты", "понятия", "не", "имеешь"], "ты даже не представляешь"),
+    (&["you", "have", "no", "idea"], &["ты", "не", "представляешь"], "ты даже не представляешь"),
+    (&["you", "can", "do", "it"], &["ты", "можешь", "это", "сделать"], "ты справишься"),
+    (&["here", "goes", "nothing"], &["тут", "ничего", "не", "выходит"], "была не была"),
+    (&["here", "goes", "nothing"], &["здесь", "ничего", "не", "происходит"], "была не была"),
+    (&["rise", "and", "shine"], &["восстань", "и", "сияй"], "подъём"),
+    (&["rise", "and", "shine"], &["вставай", "и", "сияй"], "подъём"),
+    (&["whenever", "you're", "ready"], &["всякий", "раз", "когда", "ты", "будешь", "готов"], "как будешь готов"),
+    (&["whenever", "you're", "ready"], &["всякий", "раз", "когда", "ты", "будешь", "готова"], "как будешь готова"),
+    (&["sorry", "for", "your", "loss"], &["я", "сожалею", "о", "твоей", "потере"], "соболезную"),
+    (&["sorry", "for", "your", "loss"], &["сожалею", "о", "твоей", "потере"], "соболезную"),
+    (&["sorry", "for", "your", "loss"], &["мне", "жаль", "твою", "потерю"], "соболезную"),
+    (&["excellent"], &["отличный"], "отлично"),
+    (&["perfect"], &["идеальный"], "идеально"),
+    (&["ready"], &["готовый"], "готов"),
+    (&["i've", "been", "better"], &["мне", "стало", "лучше"], "бывало и лучше"),
+    (&["i've", "been", "better"], &["мне", "было", "лучше"], "бывало и лучше"),
+    (&["i've", "been", "better"], &["я", "был", "лучше"], "бывало и лучше"),
+    (&["go", "ahead"], &["вперёд", "продолжать"], "давай"),
+    (&["go", "ahead"], &["вперед", "продолжать"], "давай"),
+    (&["let", "me", "know"], &["дай", "мне", "знать"], "дай знать"),
+    (&["let", "me", "know"], &["дайте", "мне", "знать"], "дайте знать"),
+    (&["good", "job"], &["хорошая", "работа"], "молодец"),
+    (&["makes", "sense"], &["имеет", "смысл"], "логично"),
+    (&["makes", "sense"], &["это", "имеет", "смысл"], "логично"),
+    (&["hell", "yeah"], &["чёрт", "возьми", "да"], "ещё бы"),
+    (&["hell", "yes"], &["чёрт", "возьми", "да"], "ещё бы"),
+    (&["let", "me", "help", "you"], &["позволь", "мне", "помочь", "тебе"], "давай помогу"),
+    (&["let", "me", "help"], &["позволь", "мне", "помочь"], "давай помогу"),
+    (&["as", "you", "wish"], &["как", "ты", "пожелаешь"], "как пожелаешь"),
+];
+
+fn fix_literal(en_toks: &[Tok], toks: &mut Vec<Tok>) {
+    for (en, ru, to) in LITERAL {
+        if !phrase_closed(en_toks, en) {
+            continue;
+        }
+        let at = (0..toks.len()).find_map(|i| match_loose(toks, i, ru).filter(|_| opens_clause(toks, i) || prev_word_low(toks, i).is_empty()).map(|end| (i, end)));
+        let Some((i, end)) = at else { continue };
+        if next_char(toks, end).is_some_and(|c| !matches!(c, '.' | '!' | '?' | ',' | '…' | ')' | '{' | '~' | '-' | '—')) {
+            continue;
+        }
+        let src = toks[i].as_str().to_string();
+        toks.splice(i..=end, [Tok::Word(with_first(&src, to))]);
+    }
+}
+
+/// Пункт меню: «Попросите о помощи» → «Попросить о помощи». Спряжение узнаём по концу слова,
+/// где оно однозначно, остальное оставляем как есть.
+pub(crate) fn order_to_action(text: &str) -> Option<String> {
+    const WHOLE: &[(&str, &str)] = &[("проводите", "провести"), ("подождите", "подождать"), ("подожди", "подождать"), ("начните", "начать"), ("найдите", "найти"), ("войдите", "войти"), ("выйдите", "выйти")];
+    const ENDS: &[(&str, &str)] = &[
+        ("руйте", "ровать"), ("айте", "ать"), ("яйте", "ять"), ("ляните", "лянуть"), ("тяните", "тянуть"), ("росите", "росить"), ("твлеките", "твлечь"),
+        ("мените", "менить"), ("цените", "ценить"), ("ложите", "ложить"), ("лучите", "лучить"), ("учите", "учить"),
+        ("упите", "упить"), ("новите", "новить"), ("ворите", "ворить"), ("авьте", "авить"), ("овьте", "овить"), ("росьте", "росить"), ("верьте", "верить"),
+    ];
+    const SPEECH: &[&str] = &["давайте", "подавайте", "дайте", "передайте", "создайте", "продайте", "отдайте", "сдайте", "здравствуйте", "прощайте", "рассчитывайте"];
+    let end = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
+    let word = &text[..end];
+    let low = word.to_lowercase();
+    if SPEECH.contains(&low.as_str()) || !word.starts_with(char::is_uppercase) || word.chars().nth(1).is_some_and(char::is_uppercase) {
+        return None;
+    }
+    let act = WHOLE
+        .iter()
+        .find(|(from, _)| *from == low)
+        .map(|(_, to)| to.to_string())
+        .or_else(|| ENDS.iter().find_map(|(from, to)| low.strip_suffix(from).map(|stem| format!("{stem}{to}"))))?;
+    Some(format!("{}{}", with_first(word, &act), &text[end..]))
+}
+
+/// Как `match_seq`, но между словами допускается запятая: «Вперёд, продолжать».
+fn match_loose(toks: &[Tok], i: usize, seq: &[&str]) -> Option<usize> {
+    let mut at = i;
+    for (k, w) in seq.iter().enumerate() {
+        if k > 0 {
+            at = (at + 1..toks.len()).find(|&j| !matches!(toks[j].as_str(), " " | ","))?;
+        }
+        if !matches!(toks.get(at), Some(Tok::Word(_))) || word_low(toks, at) != *w {
+            return None;
+        }
+    }
+    Some(at)
+}
+
+/// Две точки — опечатка автора: «Ну..» → «Ну...». «?..», «..?» и сокращения вроде «C.X.» не трогаем.
+fn fix_dots(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut i = 0;
+    while i < chars.len() {
+        let run = chars[i..].iter().take_while(|c| **c == '.').count();
+        if run == 0 {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let marks = |c: Option<&char>| matches!(c, Some('?' | '!'));
+        let short = i >= 2 && chars[i - 2] == '.' && chars[i - 1].is_alphabetic();
+        let typo = run == 2 && !short && !marks(i.checked_sub(1).and_then(|p| chars.get(p))) && !marks(chars.get(i + run));
+        out.push_str(&".".repeat(if typo { 3 } else { run }));
+        i += run;
+    }
+    out
 }
 
 /// Короткий ответ в начале реплики: «It is. ...» → «Это. ...» → «Так и есть. ...»
@@ -292,6 +401,8 @@ fn short_answer(en_toks: &[Tok], toks: &mut Vec<Tok>) {
         (&["i", "did"], &["я", "сделала"], "да"),
         (&["i", "do"], &["я", "делаю"], "да"),
         (&["i", "am"], &["я"], "да"),
+        (&["you", "are"], &["ты"], "да"),
+        (&["that's", "right"], &["это", "верно"], "верно"),
     ];
     let (Some((e, _)), Some((r, _))) = (first_word_with_next(en_toks), first_word_with_next(toks)) else { return };
     for (en, ru, to) in ANSWERS {
@@ -798,5 +909,5 @@ pub(crate) fn apply_learned_ru(orig: &str, text: &str, kind: &str) -> String {
     fix_phrases(&en, &en_toks, &mut toks);
     fix_vsyo(&en, &mut toks);
     fix_yo(&mut toks);
-    fix_cut_off(orig, &join(&toks))
+    fix_dots(&fix_cut_off(orig, &join(&toks)))
 }

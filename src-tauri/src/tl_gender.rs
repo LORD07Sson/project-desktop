@@ -85,7 +85,7 @@ fn drops_i(orig: &str) -> bool {
         .map(str::to_ascii_lowercase)
         .collect();
     let head = words.iter().find(|w| !matches!(w.as_str(), "just" | "only" | "almost" | "so" | "oh" | "and" | "but" | "well" | "yeah" | "okay" | "also"));
-    head.is_some_and(|w| matches!(w.as_str(), "understood" | "heard" | "told" | "forgot" | "thought" | "figured" | "wanted" | "saw"))
+    head.is_some_and(|w| matches!(w.as_str(), "understood" | "heard" | "told" | "forgot" | "thought" | "figured" | "wanted" | "saw" | "glad" | "happy" | "pleased"))
 }
 
 /// «предел», «отдел»: похожи на глагол, но перед ними определение или предлог.
@@ -94,6 +94,33 @@ fn noun_position(prev: Option<&String>) -> bool {
         ["ый", "ий", "ого", "его"].iter().any(|e| p.ends_with(e) && p != "его")
             || matches!(p.as_str(), "мой" | "свой" | "твой" | "наш" | "ваш" | "весь" | "такой" | "какой" | "другой" | "в" | "на" | "за" | "под" | "про" | "через" | "из" | "с" | "к" | "от" | "до" | "для" | "о")
     })
+}
+
+fn closes_sentence(before: &[(String, Kind)]) -> bool {
+    before.iter().rev().filter(|t| t.1 != Kind::Word).find_map(|t| t.0.trim().chars().last()).is_some_and(|c| matches!(c, '.' | '!' | '?' | '…'))
+}
+
+/// Имя, которого нет в словаре, русскими буквами: «Rumi» → «Руми». Нужно, чтобы узнать его в переводе.
+pub(crate) fn sounds_like(name: &str) -> Option<String> {
+    const PAIRS: &[(&str, &str)] = &[("sh", "ш"), ("ch", "ч"), ("zh", "ж"), ("kh", "х"), ("th", "т"), ("ph", "ф"), ("ya", "я"), ("yu", "ю"), ("ee", "и"), ("oo", "у"), ("ck", "к")];
+    const ONE: &str = "aаbбcкdдeеfфgгhхiиjдkкlлmмnнoоpпqкrрsсtтuуvвwвxксyиzз";
+    let low = name.to_lowercase();
+    if low.chars().count() < 3 || !low.chars().all(|c| c.is_ascii_lowercase()) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut rest = low.as_str();
+    while let Some(c) = rest.chars().next() {
+        if let Some((from, to)) = PAIRS.iter().find(|(from, _)| rest.starts_with(from)) {
+            out.push_str(to);
+            rest = &rest[from.len()..];
+            continue;
+        }
+        let at = ONE.find(c)? + 1;
+        out.extend(ONE[at..].chars().take_while(|c| !c.is_ascii()));
+        rest = &rest[1..];
+    }
+    Some(upper_first(&out))
 }
 
 pub(crate) fn fix_far_first_person(orig: &str, text: &str) -> String {
@@ -130,6 +157,14 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str) -> String {
                     } else if low[k - 1] == "такой" && low[k].ends_with(['й']) {
                         toks[words[k - 1]].0 = "такая".into();
                     }
+                    changed = true;
+                    continue;
+                }
+            }
+            // «Рад, что смогла помочь»: о себе, но без «я».
+            if dropped && k == 0 && (i == 0 || closes_sentence(&toks[..j])) && matches!(low[k].as_str(), "рад" | "счастлив" | "доволен") {
+                if let Some(fem) = short_form(&low[k], &[]) {
+                    toks[j].0 = if toks[j].0.starts_with(char::is_uppercase) { upper_first(&fem) } else { fem };
                     changed = true;
                     continue;
                 }

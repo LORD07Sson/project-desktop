@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { loadEditPool, pickExamples } from "./tl-examples.mjs";
-import { CODES, checkRows, loadOtherGames, loadRows, passportGenders } from "./tl-check.mjs";
+import { CODES, checkRows, loadOtherGames, loadRows, passportGenders, loadTerms } from "./tl-check.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const TL_WORK_ROOT = path.join(REPO_ROOT, "tl-work");
@@ -474,7 +474,7 @@ function cmdNext(gameArg, chunkNumArg) {
 
   const asRow = (e) => ({ f: e.f, s: e.s, w: e.k === "menu" || e.k === "narr" ? "" : (e.w || "").replace(RE_TAG, "").trim(), k: e.k, th: e.th, t: e.t, ru: currentRuForShow(e, ctx.ruMap, ctx.atMap) });
   const whole = ctx.script.filter((e) => !e.x && ["say", "narr", "menu"].includes(e.k)).map(asRow);
-  const suspects = suspectNotes(checkRows(exampleRows.map(asRow), whole, loadOtherGames(info.workKey), passportGenders(info.workKey)).found);
+  const suspects = suspectNotes(checkRows(exampleRows.map(asRow), whole, loadOtherGames(info.workKey), passportGenders(info.workKey), loadTerms(info.workKey)).found);
   if (suspects.size > 0) {
     mdLines.push("## Проверь в первую очередь");
     mdLines.push("Программа считает эти реплики подозрительными. Она может ошибаться: верно по смыслу — оставь.");
@@ -682,7 +682,7 @@ function cmdCheck(outFileArg) {
   if (errors.length === 0 && fs.existsSync(path.join(TL_WORK_ROOT, game, "chunks"))) {
     const known = loadRows(game, { fill: true });
     const mine = known.filter((r) => r.c === meta.chunk);
-    for (const [i, note] of suspectNotes(checkRows(mine, known, loadOtherGames(game), passportGenders(game)).found)) {
+    for (const [i, note] of suspectNotes(checkRows(mine, known, loadOtherGames(game), passportGenders(game), loadTerms(game)).found)) {
       warnings.push(`n=${mine[i].n}: ${note} — ${mine[i].ru.slice(0, 90)}`);
     }
   }

@@ -61,7 +61,7 @@ pub(crate) fn is_called(low: &str, word: &str) -> bool {
         let tail = low[at + word.len()..].trim_start();
         let closed = tail.is_empty() || tail.starts_with(ENDS);
         // «Captain Smith, ...»: после звания одно слово и запятая.
-        let named = opened && tail.trim_start_matches(|c: char| c.is_alphanumeric()).starts_with([',', '!', '?']);
+        let named = opened && tail.trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '[' | ']' | '_')).starts_with([',', '!', '?']);
         // «Everyone just shut up»: приказ всем.
         let next = tail.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("");
         let ordered = opened && word.starts_with("every") && ORDERS.contains(&next);
@@ -113,6 +113,7 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
     const NAME: char = '@';
     let mut toks = split(text);
     let mut changed = false;
+    let mut said_ty = false;
     let mut clause: Vec<String> = Vec::new();
     for i in 0..toks.len() {
         if toks[i].1 != Kind::Word {
@@ -122,6 +123,7 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
             continue;
         }
         let low = toks[i].0.to_lowercase();
+        said_ty |= matches!(low.as_str(), "ты" | "тебя" | "тебе" | "тобой" | "твой" | "твоя" | "твоё" | "твои");
         let ty_at = clause.iter().rposition(|w| w == "ты");
         let opens = clause.iter().all(|w| LEAD.contains(&w.as_str())) || clause.last().is_some_and(|w| w == "и" || w == "или");
         let one = if let Some(at) = ty_at {
@@ -133,6 +135,8 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
             (free && verb && low != "или" && low != "если").then(|| conjugate_vy_verb_to_ty_gender(&toks[i].0, listener == 'F')).flatten()
         } else if opens && !asks(&toks, i) {
             imperative(&toks[i].0)
+        } else if low == "сами" && !clause.iter().any(|w| matches!(w.as_str(), "мы" | "вы" | "они")) && clause.iter().any(|w| w.ends_with('ь') || w.ends_with('и') || w.ends_with('й')) && said_ty {
+            Some(if listener == 'F' { "сама" } else { "сам" }.to_string())
         } else {
             None
         };
@@ -158,7 +162,7 @@ fn asks(toks: &[(String, Kind)], i: usize) -> bool {
 fn imperative(word: &str) -> Option<String> {
     const NOT_ORDERS: &[&str] = &[
         "хотите", "захотите", "видите", "увидите", "слышите", "услышите", "смотрите", "давайте", "выглядите", "говорите", "сидите", "стоите", "спите", "лежите", "молчите", "держите", "носите", "любите", "верите", "помните", "знаете", "извините",
-        "простите", "здравствуйте", "ходите", "просите", "боитесь",
+        "простите", "скажете", "здравствуйте", "ходите", "просите", "боитесь",
     ];
     let low = word.to_lowercase();
     if low.chars().count() < 5 || NOT_ORDERS.contains(&low.as_str()) {

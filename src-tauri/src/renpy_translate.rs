@@ -1030,6 +1030,8 @@ fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char
                 let key = format!("{}{}", first.to_ascii_uppercase(), chs.as_str());
                 if let Some(&(ru, _)) = dict.get(key.as_str()) {
                     ru_name = Some(ru.to_string());
+                } else {
+                    ru_name = crate::tl_gender::sounds_like(&key);
                 }
             }
         }
@@ -1042,7 +1044,7 @@ fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char
     out
 }
 
-fn speaker_gender(who: &str) -> char {
+pub(crate) fn speaker_gender(who: &str) -> char {
     let folded = fold_latin(who.trim());
     let w = folded.as_str();
     if w.is_empty() {
@@ -1814,7 +1816,7 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
         "внутрь", "наружу", "вокруг", "рядом", "вместе",
         "почему", "зачем", "куда", "откуда", "где", "когда", "как", "что", "чего",
         "то", "нибудь", "либо", "таки", "ли", "ль",
-        "больше", "меньше", "лучше", "хуже", "скорее", "позже",
+        "больше", "меньше", "лучше", "хуже", "скорее", "позже", "более", "менее", "легко", "разу",
         "нам", "нас", "вам", "вас", "собой", "мной", "тобой", "ним", "ней", "ними",
         "это", "этого", "этому", "этим", "того", "тому", "тем",
         "всего", "всему", "всем", "ничего", "ничему", "ничем",
@@ -2090,7 +2092,13 @@ fn apply_first_person_gender(text: &str, female: bool) -> String {
     out
 }
 
-fn apply_second_person_gender(text: &str, female: bool) -> String {
+/// Пары «ты сделал» → «ты сделала» со словами между ними. Строятся один раз.
+fn second_person_pairs() -> &'static [(String, String)] {
+    static PAIRS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    PAIRS.get_or_init(build_second_person_pairs)
+}
+
+fn build_second_person_pairs() -> Vec<(String, String)> {
     let pairs = FIRST_PERSON_PAIRS.iter().filter_map(|&(m, f)| {
         let (head, m_rest, f_rest) = if let (Some(a), Some(b)) = (m.strip_prefix("Я "), f.strip_prefix("Я ")) {
             ("Ты ", a, b)
@@ -2107,21 +2115,26 @@ fn apply_second_person_gender(text: &str, female: bool) -> String {
         "вдруг", "действительно", "совсем", "очень", "реально", "серьёзно", "правда",
     ];
     let mut owned: Vec<(String, String)> = Vec::new();
+    let mut seen: HashSet<(String, String)> = HashSet::new();
     for (m, f) in pairs {
         let (head, m_rest) = m.split_at(m.find(' ').map(|i| i + 1).unwrap_or(0));
         let f_rest = &f[head.len()..];
         for gap in GAP {
             let p = (format!("{head}{gap} {m_rest}"), format!("{head}{gap} {f_rest}"));
-            if !owned.contains(&p) {
+            if seen.insert(p.clone()) {
                 owned.push(p);
             }
         }
         let p = (m, f);
-        if !owned.contains(&p) {
+        if seen.insert(p.clone()) {
             owned.push(p);
         }
     }
-    let mut out = swap_gender_pairs(text, owned.iter().map(|(a, b)| (a.as_str(), b.as_str())), female);
+    owned
+}
+
+fn apply_second_person_gender(text: &str, female: bool) -> String {
+    let mut out = swap_gender_pairs(text, second_person_pairs().iter().map(|(a, b)| (a.as_str(), b.as_str())), female);
     out = adjust_pronoun_clauses(&out, &["ты", "Ты"], female);
     if female {
         out = feminize_ty_takoy(&out);
@@ -2504,7 +2517,7 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
         return None;
     }
     const IRREG: &[(&str, &str)] = &[
-        ("хотите", "хочешь"), ("можете", "можешь"), ("дадите", "дашь"), ("едите", "ешь"),
+        ("видете", "видишь"), ("хотите", "хочешь"), ("можете", "можешь"), ("дадите", "дашь"), ("едите", "ешь"),
         ("спите", "спишь"), ("видите", "видишь"), ("слышите", "слышишь"), ("смотрите", "смотришь"),
         ("стоите", "стоишь"), ("лежите", "лежишь"), ("сидите", "сидишь"), ("молчите", "молчишь"),
         ("кричите", "кричишь"), ("держите", "держишь"), ("дышите", "дышишь"), ("боитесь", "боишься"),
@@ -2598,6 +2611,7 @@ pub(crate) fn singularize_pl_short_pred_ru(word: &str, female: bool) -> Option<S
         ("виноваты", "виноват", "виновата"),
         ("обязаны", "обязан", "обязана"),
         ("защищены", "защищён", "защищена"),
+        ("полны", "полон", "полна"),
         ("намерены", "намерен", "намерена"),
         ("честны", "честен", "честна"),
         ("красивы", "красив", "красива"),
@@ -3415,6 +3429,7 @@ fn fix_dialogue_ty(orig: &str, text: &str, force_ty: bool, listener: char) -> St
                 ("вашим", "твоим"),
                 ("ваших", "твоих"),
                 ("вашими", "твоими"),
+                ("вашем", "твоём"),
             ] {
                 if s.to_lowercase().contains(from) {
                     s = replace_ru_word(&s, from, to);
@@ -3552,6 +3567,7 @@ fn singularize_mixed_imperatives_ru(text: &str, force_ty: bool, replace_vash: bo
                 ("вашим", "твоим"),
                 ("ваших", "твоих"),
                 ("вашими", "твоими"),
+                ("вашем", "твоём"),
             ] {
                 out = replace_ru_word(&out, from, to);
             }
@@ -3657,7 +3673,7 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
             return format!("{to}{rest}");
         }
     }
-    text.to_string()
+    crate::tl_learned::order_to_action(text).unwrap_or_else(|| text.to_string())
 }
 
 fn translation_is_suspect(orig: &str, tr: &str) -> bool {
@@ -9181,7 +9197,7 @@ fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
             out = replace_ru_word(&out, "дорогая", "дорогой");
             out = replace_ru_word(&out, "милая", "милый");
         }
-        return out;
+        return apply_second_person_gender(&out, false);
     }
     text.to_string()
 }
@@ -12120,6 +12136,7 @@ pub async fn lt_renpy_tl_start(
                 }
             }
             crate::tl_gender::add_titled_speakers(&mut gg_map, &script, speaker_gender);
+            crate::tl_passport::add_sure_genders(&mut gg_map, &script, speaker_gender);
             crate::tl_gender::add_heroine_names(&mut gg_map, items.iter().map(|it| it.w.as_str()), speaker_gender);
             crate::tl_gender::add_hero(&mut gg_map, &script);
             let game_genders = Arc::new(gg_map);

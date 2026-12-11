@@ -23,6 +23,10 @@ export const CODES = {
   question: "вопрос стал не вопросом",
   caps: "пропал крик заглавными",
   dup: "соседние разные реплики переведены одинаково",
+  tags: "потерян или изменён тег, переменная",
+  english: "кусок остался на английском",
+  length: "перевод подозрительно короткий или длинный",
+  term: "термин переведён не так, как в паспорте или по всей игре",
   typo: "повтор слова, латинская буква в русском слове или лишний пробел",
 };
 
@@ -288,7 +292,8 @@ function formsAbout(ru, who, forms) {
  * @param known пол героев из паспорта: он важнее выведенного из текста.
  * @param moreText переводы других игр: нужны только формы слов.
  */
-export function checkRows(rows, learnFrom = rows, moreText = [], known = new Map()) {
+export function checkRows(rows, learnFrom = rows, moreText = [], known = new Map(), fixes = {}) {
+  const terms = learnTerms(learnFrom, fixes);
   const forms = collectForms([...learnFrom, ...moreText].map((r) => plain(r.ru)));
   const genders = new Map([...learnGenders(learnFrom, forms), ...known]);
   const names = learnNames(learnFrom);
@@ -376,6 +381,13 @@ export function checkRows(rows, learnFrom = rows, moreText = [], known = new Map
     if (RE_EN_QUESTION.test(en) && !/\?/.test(ru) && !/you know\?/i.test(en) && en.length > 12) add(i, "question");
     const loud = (s, re) => (s.replace(/\[[^\]]*\]/g, "").match(re) || []).length;
     if (loud(en, /\b[A-Z]{4,}\b/g) >= 2 && !/[А-ЯЁ]{3,}/.test(ru) && !/[A-Z]{4,}/.test(ru)) add(i, "caps");
+    if (marks(r.t) !== marks(r.ru)) add(i, "tags");
+    const left = englishLeft(en, ru);
+    if (left) add(i, "english", left);
+    const ratio = letters(ru) / Math.max(1, letters(en));
+    if (letters(en) >= 25 && (ratio < 0.45 || ratio > 1.9)) add(i, "length", `${Math.round(ratio * 100)}% от оригинала`);
+    const term = wrongTerm(en, ru, terms);
+    if (term) add(i, "term", term);
     const p = rows[i - 1];
     if (p && p.s === r.s && p.w === r.w && r.k !== "menu" && p.ru === r.ru && p.t !== r.t && ru.trim().length >= 12) add(i, "dup", p.t);
     const twice = ru.match(/(?<![а-яё-])([а-яё]{2,}) \1(?![а-яё-])/iu);
@@ -386,6 +398,70 @@ export function checkRows(rows, learnFrom = rows, moreText = [], known = new Map
     else if (/\S {2,}\S| [,.!?;](?![.,\d])/.test(String(r.ru).replace(/\{[^{}]*\}/g, "")) && !/\S {2,}\S| [,.!?;]/.test(String(r.t).replace(/\{[^{}]*\}/g, ""))) add(i, "typo", "пробел");
   });
   return { found: out, genders, names };
+}
+
+/** Теги и переменные по порядку не важны, важен набор. Паузы {w} и {nw} тоже считаются. */
+const marks = (s) => (String(s).match(/\{[^{}]*\}|\[[^[\]]*\]/g) || []).sort().join("");
+const letters = (s) => (s.replace(/\[[^\]]*\]/g, "").match(/\p{L}/gu) || []).length;
+
+/** Обычные английские слова строчными буквами: названия и сокращения не считаются. */
+function englishLeft(en, ru) {
+  const words = ru.replace(/\[[^\]]*\]|https?:\S+|\S+@\S+|\S+\.(?:com|net|org|gg)\S*/g, " ").match(/(?<![\p{L}\d.'-])[a-z]{3,}(?![\p{L}\d'-])/gu) || [];
+  const same = words.filter((w) => new RegExp(`\\b${w}\\b`, "i").test(en));
+  return same.length >= 2 || (same.length === 1 && !/[а-яё]/i.test(ru)) ? same.slice(0, 3).join(" ") : "";
+}
+
+/** Термины из паспорта: неверные формы, которые программа уже знает, и общий перевод названия по всей игре. */
+function wrongTerm(en, ru, terms) {
+  for (const { re, capital, bad, stems } of terms) {
+    if (!re.test(en)) continue;
+    // «darkness» строчными — просто темнота, а «Darkness» — имя.
+    const wrong = bad.find((x) => word(x.from, "u").test(ru) && (x.from.toLowerCase() !== x.to.toLowerCase() || capital.test(en)));
+    if (wrong) return `${wrong.from} → ${wrong.to}`;
+    if (stems && !stems.some((s) => ru.toLowerCase().includes(s))) return `обычно «${stems[0]}…»`;
+  }
+  return "";
+}
+
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Как название с большой буквы переводят по всей игре: основа, которая есть почти в каждой строке с ним. */
+export function learnTerms(rows, fixes = {}) {
+  const out = Object.entries(fixes).map(([en, t]) => ({ re: new RegExp(`\\b${esc(en)}s?\\b`, "i"), capital: new RegExp(`\\b${esc(en[0].toUpperCase() + en.slice(1))}`), bad: (t.fix || []).map(([from, to]) => ({ from, to })) })).filter((t) => t.bad.length > 0);
+  const people = new Set(rows.flatMap((r) => r.w.split(/\W+/)));
+  const seen = new Map();
+  for (const r of rows) {
+    const en = plain(r.t);
+    if (seen.has(en)) continue;
+    const found = new Set([...en.matchAll(/(?<=[a-z,] )(?!I\b)[A-Z][a-z]{3,}(?: (?:of (?:the )?)?[A-Z][a-z]{2,})*/g)].map((m) => m[0]));
+    seen.set(en, { ru: plain(r.ru).toLowerCase(), found });
+  }
+  const lines = new Map();
+  for (const { ru, found } of seen.values()) for (const t of found) lines.set(t, [...(lines.get(t) || []), ru]);
+  const all = [...seen.values()].map((x) => x.ru);
+  for (const [term, list] of lines) {
+    // Героя можно назвать «он», поэтому имена проверяет правило name.
+    if (list.length < 5 || people.has(term.split(" ")[0])) continue;
+    const count = new Map();
+    for (const ru of list) for (const s of new Set((ru.match(/[а-яё]{4,}/g) || []).map((w) => w.slice(0, w.length <= 5 ? w.length - 1 : w.length - 2)))) count.set(s, (count.get(s) || 0) + 1);
+    // Основа должна быть у этого названия, а не в каждой второй строке игры.
+    const best = [...count].filter(([s, n]) => n >= list.length * 0.8 && all.filter((x) => x.includes(s)).length <= n * 3).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0];
+    if (best) out.push({ re: new RegExp(`(?<=[a-z,] )${esc(term)}\\b`), bad: [], stems: [best[0]] });
+  }
+  return out;
+}
+
+/** Все реплики черновика прямо из папки игры: сценарий и перевод, который видит игрок. */
+export function loadGameRows(root) {
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(root, "game", `zz_pd_translate.${name}.json`), "utf8"));
+  const ru = read("ru");
+  return read("strings").script.filter((e) => !e.x).map((e) => ({ c: path.basename(e.f).replace(/\.rpyc?$/, ""), n: e.l, f: e.f, s: e.s, w: (e.w || "").replace(/\{[^}]*\}/g, "").trim(), k: e.k, th: e.th || /^\W*\(.*\)\W*$/.test(e.t), t: e.t, ru: ru[e.t] || "" }));
+}
+
+/** Термины паспорта с готовыми парами форм: tl-work/ИГРА/terms.json */
+export function loadTerms(game) {
+  const file = path.join(TL_WORK_ROOT, game, "terms.json");
+  return game && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
 }
 
 /** Пол героев из паспорта: «**Cassie / Cassandra → Кэсси** (`cas`, **F**)». */
@@ -441,11 +517,14 @@ function main(argv) {
   const game = argv.find((a) => !a.startsWith("--"));
   const opt = Object.fromEntries(argv.filter((a) => a.startsWith("--")).map((a) => a.slice(2).split("=")));
   if (!game) throw new Error("Укажите игру: node scripts/tl-check.mjs ARTEMIS");
-  const rows = loadRows(game, { draft: "draft" in opt });
-  const { found, genders } = checkRows(rows, "draft" in opt ? loadRows(game, { fill: true }) : rows, loadOtherGames(game), passportGenders(game));
+  // Папка игры вместо имени: проверить весь черновик, который видит игрок.
+  const whole = fs.existsSync(path.join(game, "game", "zz_pd_translate.ru.json"));
+  const rows = whole ? loadGameRows(game) : loadRows(game, { draft: "draft" in opt });
+  const work = whole ? fs.readdirSync(TL_WORK_ROOT).find((d) => path.basename(game).toLowerCase().startsWith(d.toLowerCase())) || "" : game;
+  const { found, genders } = checkRows(rows, "draft" in opt ? loadRows(work, { fill: true }) : rows, loadOtherGames(work), passportGenders(work), loadTerms(work));
   const codes = opt.code ? opt.code.split(",") : null;
   const [from, to] = (opt.chunk || "0000-9999").split("-");
-  const show = found.filter((x) => (!codes || codes.includes(x.code)) && rows[x.i].c >= from && rows[x.i].c <= (to || from));
+  const show = found.filter((x) => (!codes || codes.includes(x.code)) && (whole || (rows[x.i].c >= from && rows[x.i].c <= (to || from))));
   const tally = {};
   for (const x of show) tally[x.code] = (tally[x.code] || 0) + 1;
   console.log(`Реплик: ${rows.length}. Подозрительных: ${new Set(show.map((x) => x.i)).size}`);
