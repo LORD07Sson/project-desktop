@@ -2878,6 +2878,23 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
         ("Оставь ", "Оставить "),
         ("Проявите ", "Проявить "),
         ("Прояви ", "Проявить "),
+        ("Позвольте ", "Позволить "),
+        ("Позволь ", "Позволить "),
+        ("Будь серьёзен", "Быть серьёзным"),
+        ("Будь серьезен", "Быть серьёзным"),
+        ("Будь осторожен", "Быть осторожным"),
+        ("Будь честен", "Быть честным"),
+        ("Будь добр", "Быть добрым"),
+        ("Будь вежлив", "Быть вежливым"),
+        ("Будь спокоен", "Быть спокойным"),
+        ("Будь терпелив", "Быть терпеливым"),
+        ("Будь уверен", "Быть уверенным"),
+        ("Будь готов", "Быть готовым"),
+        ("Будь силён", "Быть сильным"),
+        ("Будь смел", "Быть смелым"),
+        ("Будь скромен", "Быть скромным"),
+        ("Будь груб", "Быть грубым"),
+        ("Будь мил", "Быть милым"),
         ("Будь ", "Быть "),
         ("Заплатите ", "Заплатить "),
         ("Заплати ", "Заплатить "),
@@ -3025,38 +3042,61 @@ fn find_untranslated_common_en(orig: &str, tr: &str) -> Vec<String> {
     ];
     let bd = base_dict();
     let nd = names_dict();
-    let mut found = Vec::new();
+    let mut toks: Vec<(String, usize, usize)> = Vec::new();
+    let chars: Vec<char> = tr.chars().collect();
     let mut in_tag = false;
-    let mut word = String::new();
-    for c in tr.chars().chain(std::iter::once(' ')) {
+    let mut idx = 0usize;
+    while idx < chars.len() {
+        let c = chars[idx];
         if c == '{' || c == '[' || c == '⟦' {
             in_tag = true;
-            word.clear();
+            idx += 1;
             continue;
         }
         if in_tag {
             if c == '}' || c == ']' || c == '⟧' {
                 in_tag = false;
             }
+            idx += 1;
             continue;
         }
         if c.is_ascii_alphabetic() {
-            word.push(c);
-        } else {
-            if word.len() >= 3 && word.chars().next().is_some_and(|ch| ch.is_ascii_uppercase()) {
-                let lw = word.to_ascii_lowercase();
-                let is_common = bd.contains_key(lw.as_str())
-                    || matches!(lw.as_str(), "fucking" | "fuckin" | "freaking" | "goddamn");
-                if is_common
-                    && !ALLOWED_LOANS.contains(&lw.as_str())
-                    && !nd.contains_key(word.as_str())
-                    && contains_en_word(&orig.to_ascii_lowercase(), &lw)
-                    && !found.contains(&word)
-                {
-                    found.push(word.clone());
-                }
+            let start = idx;
+            while idx < chars.len() && chars[idx].is_ascii_alphabetic() {
+                idx += 1;
             }
-            word.clear();
+            let w: String = chars[start..idx].iter().collect();
+            toks.push((w, start, idx));
+        } else {
+            idx += 1;
+        }
+    }
+    let is_title_tok = |w: &str| w.len() >= 2 && w.chars().next().is_some_and(|ch| ch.is_ascii_uppercase());
+    let mut found = Vec::new();
+    for t in 0..toks.len() {
+        let (ref word, start, end) = toks[t];
+        if word.len() < 3 || !word.chars().next().is_some_and(|ch| ch.is_ascii_uppercase()) {
+            continue;
+        }
+        let prev_title = t > 0
+            && is_title_tok(&toks[t - 1].0)
+            && chars[toks[t - 1].2..start].iter().all(|c| c.is_whitespace() || *c == '-');
+        let next_title = t + 1 < toks.len()
+            && is_title_tok(&toks[t + 1].0)
+            && chars[end..toks[t + 1].1].iter().all(|c| c.is_whitespace() || *c == '-');
+        if prev_title || next_title {
+            continue;
+        }
+        let lw = word.to_ascii_lowercase();
+        let is_common = bd.contains_key(lw.as_str())
+            || matches!(lw.as_str(), "fucking" | "fuckin" | "freaking" | "goddamn");
+        if is_common
+            && !ALLOWED_LOANS.contains(&lw.as_str())
+            && !nd.contains_key(word.as_str())
+            && contains_en_word(&orig.to_ascii_lowercase(), &lw)
+            && !found.contains(word)
+        {
+            found.push(word.clone());
         }
     }
     found
@@ -8122,6 +8162,15 @@ fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
         "president", "principal", "dean", "coach", "agent", "inspector", "instructor", "master",
         "mistress", "prince", "princess", "king", "queen", "duke", "duchess", "aunt", "auntie",
         "uncle", "sister", "brother", "father", "mother",
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "all", "some", "any", "many", "most", "more", "other", "another", "every", "each",
+        "both", "few", "several", "only", "even", "still", "also", "then", "and", "but", "for",
+        "not", "normal", "regular", "ordinary", "simple", "basic", "common", "usual", "standard",
+        "real", "true", "fake", "new", "old", "young", "big", "small", "little", "large", "huge",
+        "tiny", "great", "bad", "evil", "stupid", "dumb", "crazy", "weird", "strange", "poor",
+        "rich", "dead", "alive", "free", "fucking", "fuckin", "freaking", "friggin", "goddamn",
+        "damn", "damned", "bloody", "cursed", "rotten", "dirty", "filthy", "nasty", "first",
+        "second", "third", "last", "next", "same", "such",
     ];
     let is_title_word = |w: &str| -> bool {
         let mut chs = w.chars();

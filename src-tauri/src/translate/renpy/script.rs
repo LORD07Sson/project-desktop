@@ -91,6 +91,8 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
     const EXT_WINDOW: usize = 8;
     let mut speaker_set: HashSet<String> = HashSet::new();
     let mut dyn_counts: HashMap<&str, usize> = HashMap::new();
+    let mut say_counts: HashMap<&str, usize> = HashMap::new();
+    let mut total_say = 0usize;
     let mut parent_of: HashMap<(&str, &str, u32), u32> = HashMap::new();
     for entry in script {
         if entry.b != 0 {
@@ -102,6 +104,8 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
         let w = entry.w.trim();
         if !w.is_empty() {
             speaker_set.insert(w.to_string());
+            *say_counts.entry(w).or_insert(0) += 1;
+            total_say += 1;
             if entry.dyn_name != 0 {
                 *dyn_counts.entry(w).or_insert(0) += 1;
             }
@@ -112,6 +116,22 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
         .max_by_key(|&(_, cnt)| cnt)
         .map(|(w, _)| w.to_string())
         .unwrap_or_default();
+    let main_hero: String = if !protag.is_empty() {
+        protag.clone()
+    } else {
+        let mut top: Vec<(&str, usize)> = say_counts.into_iter().collect();
+        top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        if let Some(&(who, n)) = top.first() {
+            let next = top.get(1).map_or(0, |t| t.1);
+            if n * 5 >= total_say && n * 2 >= next * 3 {
+                who.to_string()
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        }
+    };
     let names: Vec<&String> = speaker_set.iter().filter(|n| n.chars().count() >= 3).collect();
 
     let mut out = vec![String::new(); script.len()];
@@ -276,15 +296,13 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
             prev_other = ext.1;
             next_other = ext.2;
         }
-        if others.is_empty() {
-            let wide = scan_window(24);
-            others = wide.0;
-            prev_other = wide.1;
-            next_other = wide.2;
-        }
         if others.len() == 1 {
             out[i] = others.iter().next().unwrap().to_string();
-        } else if prev_other.is_some() && prev_other == next_other {
+        } else if !main_hero.is_empty()
+            && who.eq_ignore_ascii_case(&main_hero)
+            && prev_other.is_some()
+            && prev_other == next_other
+        {
             out[i] = prev_other.unwrap().to_string();
         } else if others.len() > 1 {
             multi.push((
