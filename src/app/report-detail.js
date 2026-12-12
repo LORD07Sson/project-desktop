@@ -511,7 +511,7 @@ export async function openReportDetail(publicId) {
         <button class="rd-tab" data-rd-tab="notifications">Уведомления<span class="rd-tab-bad" hidden></span></button>
         ${devModeActive() ? `<button class="rd-tab" data-rd-tab="dev">Служебное</button>` : ""}
         <nav class="rd-jump" aria-label="Разделы отчёта">
-          ${prodHtml || hasPipe ? `<button type="button" data-rd-jump="${prodHtml ? "#rd-prod" : "#rd-pipe-sec"}">${prodHtml ? "Производство" : "Пайплайн"}</button>` : ""}
+          ${prodHtml || hasPipe ? `<button type="button" data-rd-jump="${prodHtml ? "#rd-prod" : "#rd-pipe-sec"}">${prodHtml ? "Выпуск" : "Пайплайн"}</button>` : ""}
           <button type="button" data-rd-jump="#rd-notes">Заметки${openNotes.length ? `<span class="n">${openNotes.length}</span>` : ""}</button>
           <button type="button" data-rd-jump="#rd-files">Файлы${files.files.length + rawFileCount ? `<span class="n">${files.files.length + rawFileCount}</span>` : ""}</button>
         </nav>

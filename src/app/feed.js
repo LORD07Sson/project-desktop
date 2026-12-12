@@ -138,9 +138,17 @@ function groupHtml(item) {
     <div class="fd-group-row"><span class="fd-group-dot" style="--c:${a.color}"></span><span class="fd-verb">${esc(a.label)}</span>${ev.detail ? `<span class="fd-detail">${esc(ev.detail)}</span>` : ""}<time>${hhmm(parseTs(ev.created_at))}</time></div>`).join("")}</div>`;
 }
 
-function actorRoleHtml(ev) {
+function actorIsDev(ev) {
+  return Boolean(ev.actor_is_owner || (ev.actor_telegram_id && (state.isOwner || state.isDeveloper) && String(ev.actor_telegram_id) === String(state.telegramId)));
+}
+
+function actorRoleHtml(ev, isDev) {
   if (!ev.actor_telegram_id) return "";
   const roles = Array.isArray(ev.actor_roles) ? ev.actor_roles.filter(Boolean) : [];
+  if (isDev) {
+    const pill = `<span class="dev-pill note-dev-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13.5 6l-3 12"/></svg>DEV</span>`;
+    return roles.length ? `${pill}<span class="fd-tag">${esc(roles.join(" · "))}</span>` : pill;
+  }
   return `<span class="fd-tag">${esc(roles.length ? roles.join(" · ") : "без роли")}</span>`;
 }
 
@@ -148,6 +156,7 @@ function rowHtml(item, lastSeen) {
   const { ev, a } = item;
   const d = parseTs(ev.created_at);
   const isNew = lastSeen && ev.created_at > lastSeen;
+  const isDev = actorIsDev(ev);
   const openId = ev.public_id || (/^R-\d+$/.test(String(ev.detail || "").trim()) ? String(ev.detail).trim() : "");
   const linkable = !!openId;
   const result = resultHtml(item);
@@ -159,8 +168,8 @@ function rowHtml(item, lastSeen) {
       </span>
       <div class="fd-main">
         <div class="fd-line">
-          <b class="fd-actor">${esc(ev.actor || "система")}</b>
-          ${actorRoleHtml(ev)}
+          <b class="fd-actor${isDev ? " is-dev" : ""}">${esc(ev.actor || "система")}</b>
+          ${actorRoleHtml(ev, isDev)}
           <span class="fd-verb">${item.group ? `${item.group.length} ${plural(item.group.length, "изменение", "изменения", "изменений")} в` : esc(a.label)}</span>
           ${posterHtml(ev)}
           ${ev.public_id ? `<span class="fd-rid">${esc(ev.public_id)}</span>` : ""}

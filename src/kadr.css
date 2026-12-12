@@ -1144,7 +1144,7 @@ tr:hover .row-actions .icon-btn, tr:focus-within .row-actions .icon-btn { opacit
 .tm-av { position: relative; grid-row: span 2; margin-bottom: 12px; padding: 3px; border-radius: 50%; background: conic-gradient(from 210deg, var(--fire), var(--gold), rgba(255, 255, 255, .15), var(--fire)); }
 .tm-av .avatar.xl { border-radius: 50%; width: 66px; height: 66px; font-size: 24px; box-shadow: 0 0 0 3px var(--bg); }
 .tm-dot { position: absolute; border-radius: 50%; right: 5px; bottom: 5px; width: 12px; height: 12px; border: 0; background: var(--s-done); box-shadow: 0 0 0 2px var(--bg), 0 0 6px color-mix(in srgb, var(--s-done) 55%, transparent); }
-.tm-name { display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; white-space: nowrap; font-size: 15px; font-weight: 800; }
+.tm-name { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; white-space: nowrap; font-size: 15px; font-weight: 800; }
 .tm-role { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; margin-top: 3px; border-radius: var(--radius-pill); background: none; padding: 0; font-size: var(--fs-sm); font-weight: 500; color: var(--ink-dim); }
 .tm-state { grid-column: 1 / -1; margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; max-width: 100%; margin: 12px 0 14px; padding: 5px 11px; border-radius: var(--radius-pill); font-size: var(--fs-xs); font-weight: 600; background: var(--line-soft); color: var(--ink-soft); }
 .tm-state.free { background: rgba(95, 211, 148, .1); color: var(--s-done); }
@@ -3981,7 +3981,7 @@ body:has(.tab-panel[data-panel="nyaa"].active) .tb-banner { opacity: 0; }
 .note-item .meta { color: var(--ink-dim); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 6px; font-size: var(--fs-sm); }
 .note-av { width: 22px; height: 22px; font-size: var(--fs-2xs); flex: none; }
 .note-author { color: var(--ink); font-weight: 650; font-size: var(--fs-sm); }
-.note-author.is-dev, .tm-name-dev { background: linear-gradient(100deg, #fff 0%, #a78bfa 30%, #22d3ee 50%, #a78bfa 70%, #fff 100%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 12px rgba(167, 139, 250, .45)); animation: pff-dev-shine 5s linear infinite; }
+.note-author.is-dev, .tm-name-dev, .fd-actor.is-dev { background: linear-gradient(100deg, #fff 0%, #a78bfa 30%, #22d3ee 50%, #a78bfa 70%, #fff 100%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 12px rgba(167, 139, 250, .45)); animation: pff-dev-shine 5s linear infinite; }
 .note-dev-pill { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px 1px 5px; font-size: var(--fs-2xs); letter-spacing: .08em; color: #e9e3ff; background: linear-gradient(135deg, rgba(167, 139, 250, .35), rgba(34, 211, 238, .25)); box-shadow: 0 0 0 1px rgba(167, 139, 250, .55), 0 0 12px rgba(167, 139, 250, .4); }
 .note-dev-pill svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .note-role { padding: 1px 7px; border-radius: var(--radius-pill); background: rgba(var(--fire-rgb), .12); color: var(--fire); font-size: var(--fs-2xs); font-weight: 600; }

@@ -460,7 +460,7 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
   const dots = pipe.length ? `<span class="rd-fs-dots">${pipe.map(s => `<i class="${s.done || s.submitted_at ? "on" : ""}" title="${esc((s.user_name || "") + " · " + (s.role || ""))}"></i>`).join("")}</span>` : "";
   const voiceBody = `<div class="rd-fs-lines">
       <span class="${hasSubs ? "ok" : ""}"${!ownSubs && rawSubs ? ` title="Файл субтитров лежит в «Равках и субтитрах», сборка возьмёт его оттуда"` : ""}>Субтитры ${hasSubs ? (ownSubs ? "✓" : "✓ из равок") : "—"}</span>
-      ${pipe.length ? `<span class="${pipeLeft ? "" : "ok"}">Озвучка ${pipeDone}/${pipe.length} ${dots}</span>` : `<span class="${hasAudio ? "ok" : ""}">Звук ${hasAudio ? "✓" : "—"}</span>`}
+      ${pipe.length ? `<span class="${pipeLeft ? "" : "ok"}">Команда ${pipeDone}/${pipe.length} ${dots}</span>` : `<span class="${hasAudio ? "ok" : ""}">Звук ${hasAudio ? "✓" : "—"}</span>`}
     </div>`;
   const voiceState = pipeLeft ? "todo" : hasSubs || hasAudio || pipe.length ? "done" : "opt";
   const steps = [
@@ -479,7 +479,7 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
       ${x.body ? `<div class="rd-fs-act">${x.body}</div>` : ""}
     </li>`;
   return `<div class="rd-sec rd-prod" id="rd-prod">
-    <h3>Производство финала <span class="n">${released ? "серия выпущена" : `готово ${doneCount} из ${steps.length}`}</span></h3>
+    <h3>Выпуск серии <span class="n">${released ? "серия выпущена" : `готово ${doneCount} из ${steps.length}`}</span></h3>
     ${nowHtml}
     <ol class="rd-flow">${steps.map(stepHtml).join("")}</ol>
     <div id="rd-prod-asm"></div>

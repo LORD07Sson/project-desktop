@@ -69,7 +69,7 @@ function personHtml(u, maxLoad) {
       ${ban}
       <span class="tm-av">${avatarHtml(u.telegram_id, u.name, "xl")}${u.online ? `<i class="tm-dot" title="В сети"></i>` : ""}</span>
       <div class="tm-who">
-        <div class="tm-name">${u.is_owner ? `<span class="tm-name-dev">${esc(u.name)}</span><span class="dev-pill note-dev-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13.5 6l-3 12"/></svg>DEV</span>` : esc(u.name)}</div>
+        <div class="tm-name">${u.is_owner ? `<span class="tm-name-dev">${esc(u.name)}</span><span class="dev-pill">DEV</span>` : esc(u.name)}</div>
         <div class="tm-role${roles.length ? "" : " none"}">${roles.length ? roles.map(esc).join(" · ") : "без роли"}</div>
       </div>
       ${work}
