@@ -570,7 +570,7 @@ fn replace_leading_ru_word(text: &str, candidates: &[&str], replacement: &str) -
     text.to_string()
 }
 
-fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> String {
+fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile, is_vy: bool) -> String {
     let mut s = text.to_string();
     let en_low = en_lower(orig);
     let hash = stable_line_hash(orig);
@@ -591,7 +591,10 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
         .replace('’', "'")
         .to_ascii_lowercase();
 
-    let exact_override: Option<&str> = match core_en.as_str() {
+    let exact_override: Option<&str> = if is_vy {
+        None
+    } else {
+        match core_en.as_str() {
         "fuck you" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
             ["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]
         } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
@@ -723,6 +726,7 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             ["Прости", "Извини", "Мне жаль"][h3]
         }),
         _ => None,
+        }
     };
     if let Some(rep) = exact_override {
         return format!("{rep}{punct_end}");
@@ -7939,25 +7943,21 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
                 ("не останавливайся", ["только не останавливайся", "не останавливайся, ещё"][h]),
                 ("Дай мне больше", ["Мне нужно ещё", "Дай мне ещё"][h]),
                 ("Я хочу больше", ["Хочу ещё", "Мне нужно ещё"][h]),
-                ("Наполни меня", ["Кончи в меня", "Залей меня всю"][h]),
+                ("Наполни меня", ["Кончи в меня", "Залей меня"][h]),
             ] {
-                if s.contains(from) {
-                    s = s.replace(from, to);
-                }
+                s = replace_ru_phrase(&s, from, to);
             }
         }
         LineMood::Yandere => {
             let h = (stable_line_hash(orig) & 1) as usize;
             for &(from, to) in &[
-                ("Ты принадлежишь только мне", ["Ты только мой", "Ты никому больше не достанешься"][h]),
+                ("Ты принадлежишь только мне", ["Ты принадлежишь мне", "Ты никому больше не достанешься"][h]),
                 ("Никогда не оставляй меня", ["Никогда меня не бросай", "Ты никуда от меня не уйдёшь"][h]),
                 ("Не смотри на других", "Смотри только на меня"),
                 ("Мы будем вместе навсегда", "Мы теперь всегда будем вместе"),
                 ("Я люблю тебя больше всех", "Никто не полюбит тебя так, как я"),
             ] {
-                if s.contains(from) {
-                    s = s.replace(from, to);
-                }
+                s = replace_ru_phrase(&s, from, to);
             }
         }
         LineMood::Smart => {
@@ -8206,12 +8206,10 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
             for &(from, to) in &[
                 ("Иди к мамочке", "Иди сюда, к мамочке"),
                 ("Позволь мне позаботиться о тебе", "Дай-ка я о тебе позабочусь"),
-                ("Бедняжка", ["Ах ты бедняжка", "Бедненький"][h]),
-                ("О, ты краснеешь", "Ой, да ты покраснел"),
+                ("Бедняжка", ["Ах ты бедняжка", "Ну и бедняжка"][h]),
+                ("О, ты краснеешь", "Ой, да ты краснеешь"),
             ] {
-                if s.contains(from) {
-                    s = s.replace(from, to);
-                }
+                s = replace_ru_phrase(&s, from, to);
             }
         }
         LineMood::Dominant => {
@@ -10430,6 +10428,11 @@ fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
         "what", "why", "how", "when", "where", "who", "wait", "stop", "hey", "well", "yes", "nah",
         "yeah", "okay", "sure", "fine", "just", "now", "here", "there", "come", "look", "listen",
         "please", "sorry", "thanks", "hello", "good", "very", "really", "actually", "maybe", "never",
+        "miss", "mister", "mrs", "madam", "lady", "lord", "sir", "doctor", "professor", "captain",
+        "officer", "detective", "sergeant", "lieutenant", "major", "colonel", "general", "mayor",
+        "president", "principal", "dean", "coach", "agent", "inspector", "instructor", "master",
+        "mistress", "prince", "princess", "king", "queen", "duke", "duchess", "aunt", "auntie",
+        "uncle", "sister", "brother", "father", "mother",
     ];
     let is_title_word = |w: &str| -> bool {
         let mut chs = w.chars();
@@ -12835,8 +12838,16 @@ pub(crate) fn polish_line_full(
     }
     if kind == "say" && colloquial {
         if let Some(prof) = profile {
-            fixed = apply_voice_profile_ru(orig, &fixed, prof);
+            let is_vy = matches!(address_reg, AddressRegister::Vy | AddressRegister::VyPlural);
+            fixed = apply_voice_profile_ru(orig, &fixed, prof, is_vy);
         }
+    }
+    if en_lower(orig).contains("call me [") {
+        fixed = fixed
+            .replace("позвонить мне [", "называть меня [")
+            .replace("Позвонить мне [", "Называть меня [")
+            .replace("позвони мне [", "называй меня [")
+            .replace("Позвони мне [", "Называй меня [");
     }
     fixed = crate::translate::renpy::address::fix_pair(orig, &fixed);
     fixed = apply_game_terms_ru(orig, &fixed, speaker, game_terms);

@@ -213,10 +213,18 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
         let words: Vec<usize> = (i..end).filter(|&j| toks[j].1 == Kind::Word).collect();
         let low: Vec<String> = words.iter().map(|&j| toks[j].0.to_lowercase()).collect();
         let me = low.iter().position(|w| w == "я");
-        let other = low.iter().position(|w| OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['));
+        let other = low.iter().position(|w| {
+            !(w == "сам" && me.is_some()) && (OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
+        });
         let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
         for (k, &j) in words.iter().enumerate() {
             let after_me = me.is_some_and(|m| m < k && other.is_none_or(|o| o < m));
+            if after_me && ((female && low[k] == "сам") || (!female && low[k] == "сама")) {
+                let rep = if female { "сама" } else { "сам" };
+                toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(rep) } else { rep.into() };
+                changed = true;
+                continue;
+            }
             if after_me && k > 0 {
                 let m = me.unwrap_or(0);
                 let last = k + 1 == words.len() && closes;
@@ -305,11 +313,17 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
         let low: Vec<String> = words.iter().map(|&j| toks[j].0.to_lowercase()).collect();
         let ty = low.iter().position(|w| w == "ты");
         let other = low.iter().position(|w| {
-            w != "ты" && (w == "я" || OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
+            w != "ты" && !(w == "сам" && ty.is_some()) && (w == "я" || OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
         });
         let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
         for (k, &j) in words.iter().enumerate() {
             let after_ty = ty.is_some_and(|t| t < k && other.is_none_or(|o| o < t));
+            if after_ty && ((female && low[k] == "сам") || (!female && low[k] == "сама")) {
+                let rep = if female { "сама" } else { "сам" };
+                toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(rep) } else { rep.into() };
+                changed = true;
+                continue;
+            }
             let before_ty = ty.is_some_and(|t| {
                 k < t
                     && t - k <= 3
