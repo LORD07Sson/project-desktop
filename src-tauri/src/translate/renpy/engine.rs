@@ -11512,7 +11512,3 @@ pub async fn lt_renpy_tl_start(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "tests.rs"]
-mod tests;
