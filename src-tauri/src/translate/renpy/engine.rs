@@ -573,7 +573,160 @@ fn replace_leading_ru_word(text: &str, candidates: &[&str], replacement: &str) -
 fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> String {
     let mut s = text.to_string();
     let en_low = en_lower(orig);
-    let h = (stable_line_hash(orig) & 1) as usize;
+    let hash = stable_line_hash(orig);
+    let h = (hash & 1) as usize;
+    let h3 = (hash % 3) as usize;
+
+    let trim_orig = orig.trim();
+    let punct_end: String = trim_orig
+        .chars()
+        .rev()
+        .take_while(|c| matches!(c, '!' | '?' | '.' | '…'))
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    let core_en = trim_orig[..trim_orig.len().saturating_sub(punct_end.len())]
+        .trim()
+        .replace('’', "'")
+        .to_ascii_lowercase();
+
+    let exact_override: Option<&str> = match core_en.as_str() {
+        "fuck you" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
+            ["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["К чёрту", "Да ну вас", "Отстаньте"][h3]
+        } else if profile.profanity >= 1 {
+            ["Да иди ты", "Иди к чёрту", "К чёрту тебя"][h3]
+        } else {
+            ["Да иди ты", "Иди к чёрту", "Да ну тебя"][h3]
+        }),
+        "fuck off" | "piss off" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
+            ["Отъебись", "Вали нахуй", "Отвали нахуй"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Оставьте меня в покое", "Уйдите отсюда", "Отстаньте"][h3]
+        } else {
+            ["Отвали", "Отстань", "Вали отсюда"][h3]
+        }),
+        "go fuck yourself" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
+            ["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]
+        } else {
+            ["Иди к чёрту", "Да иди ты", "К чёрту тебя"][h3]
+        }),
+        "shut the fuck up" | "stfu" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
+            ["Заткнись нахуй", "Ебало закрой", "Завали хлебало"][h3]
+        } else {
+            ["Заткнись уже", "Да заткнись ты", "Захлопнись"][h3]
+        }),
+        "shut up" => Some(if profile.tsundere {
+            ["Заткнись уже", "Да замолчи ты", "Молчи"][h3]
+        } else if profile.register == VoiceRegister::Rude {
+            ["Заткнись", "Захлопнись", "Помолчи уже"][h3]
+        } else if profile.warm || matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Тише", "Помолчи", "Да ладно тебе"][h3]
+        } else {
+            ["Заткнись", "Да заткнись ты", "Замолчи"][h3]
+        }),
+        "what the fuck" | "wtf" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
+            ["Какого хуя", "Чё за херня", "Что за пиздец"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Что здесь происходит", "Что творится", "Да что это такое"][h3]
+        } else {
+            ["Какого чёрта", "Что за фигня", "Чё за бред"][h3]
+        }),
+        "what the hell" => Some(if profile.register == VoiceRegister::Rude {
+            ["Какого чёрта", "Чё за хрень", "Чё за фигня"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Что происходит", "Что здесь творится", "Что за безобразие"][h3]
+        } else {
+            ["Какого чёрта", "Что за чёрт", "Что вообще происходит"][h3]
+        }),
+        "whatever" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
+            ["Похуй", "Да похуй", "Плевать"][h3]
+        } else if profile.tsundere {
+            ["Да плевать", "Как хочешь", "Мне без разницы"][h3]
+        } else if profile.register == VoiceRegister::Rude || profile.register == VoiceRegister::Casual {
+            ["Да пофиг", "Как хочешь", "Ладно, проехали"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Как угодно", "Не важно", "Пусть будет так"][h3]
+        } else {
+            ["Как хочешь", "Всё равно", "Не важно"][h3]
+        }),
+        "i don't care" | "dont care" | "don't care" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
+            ["Мне похуй", "Да насрать", "Вообще похуй"][h3]
+        } else if profile.tsundere {
+            ["Мне вообще плевать", "Да мне всё равно", "Как будто мне есть дело"][h3]
+        } else if profile.register == VoiceRegister::Rude || profile.register == VoiceRegister::Casual {
+            ["Мне пофиг", "Да плевать", "Мне без разницы"][h3]
+        } else {
+            ["Мне всё равно", "Меня это не волнует", "Без разницы"][h3]
+        }),
+        "no way" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
+            ["Да ну нахуй", "Чё за бред", "Не может быть"][h3]
+        } else if profile.slang >= 2 {
+            ["Да ну нафиг", "Ты гонишь", "Да ладно"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Невероятно", "Не может быть", "Быть того не может"][h3]
+        } else {
+            ["Да ладно", "Не может быть", "Да ну"][h3]
+        }),
+        "bullshit" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
+            ["Пиздёж", "Хуйня какая-то", "Полный пиздёж"][h3]
+        } else if profile.register == VoiceRegister::Rude || profile.register == VoiceRegister::Casual {
+            ["Чушь собачья", "Бред какой-то", "Фигня"][h3]
+        } else {
+            ["Вздор", "Чепуха", "Ерунда"][h3]
+        }),
+        "damn it" | "dammit" | "goddammit" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
+            ["Блядь", "Твою ж мать", "Пиздец"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Чёрт возьми", "Вот досада", "Проклятье"][h3]
+        } else if profile.profanity >= 1 {
+            ["Чёрт", "Блин", "Чёрт побери"][h3]
+        } else {
+            ["Чёрт", "Блин", "Вот чёрт"][h3]
+        }),
+        "leave me alone" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
+            ["Отъебись от меня", "Вали нахуй", "Отвали нахуй"][h3]
+        } else if profile.register == VoiceRegister::Rude || profile.tsundere {
+            ["Отстань от меня", "Оставь меня в покое", "Отвали"][h3]
+        } else if profile.warm || profile.hesitant >= 0.14 {
+            ["Пожалуйста, оставь меня", "Оставь меня на минуту", "Не трогай меня сейчас"][h3]
+        } else {
+            ["Оставь меня в покое", "Отстань от меня", "Дай мне побыть в покое"][h3]
+        }),
+        "get out" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
+            ["Вали нахуй", "Проваливай нахуй", "Уёбывай"][h3]
+        } else if profile.register == VoiceRegister::Rude || profile.tsundere {
+            ["Вали отсюда", "Проваливай", "Убирайся"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Пожалуйста, выйдите", "Покиньте комнату", "Уходите"][h3]
+        } else {
+            ["Уходи", "Выйди отсюда", "Убирайся"][h3]
+        }),
+        "come on" | "c'mon" => Some(if profile.register == VoiceRegister::Rude || profile.register == VoiceRegister::Casual {
+            ["Да ладно", "Ну давай же", "Брось"][h3]
+        } else if profile.warm || profile.playful >= 0.15 {
+            ["Ну же", "Давай же", "Ну пожалуйста"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Ну что вы", "Полноте", "Давайте же"][h3]
+        } else {
+            ["Да ладно", "Ну же", "Давай"][h3]
+        }),
+        "sorry" | "i'm sorry" => Some(if profile.register == VoiceRegister::Rude && profile.slang >= 2 {
+            ["Ладно, сорян", "Ну извини", "Прости, ок"][h3]
+        } else if profile.warm || profile.hesitant >= 0.14 {
+            ["Прости меня", "Извини, пожалуйста", "Мне правда жаль"][h3]
+        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+            ["Приношу извинения", "Прошу прощения", "Извините"][h3]
+        } else {
+            ["Прости", "Извини", "Мне жаль"][h3]
+        }),
+        _ => None,
+    };
+    if let Some(rep) = exact_override {
+        return format!("{rep}{punct_end}");
+    }
 
     let is_okay_repeat = en_low.starts_with("okay, okay")
         || en_low.starts_with("okay okay")
@@ -639,6 +792,9 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             ("Полагаю,", "Пожалуй,"),
             ("полагаю,", "пожалуй,"),
             ("Что угодно.", "Да плевать."),
+            ("Я не забочусь о тебе", "Мне вообще плевать на тебя"),
+            ("Я делаю это не ради тебя", "Я это делаю не ради тебя, ясно"),
+            ("Не смотри на меня так", "Хватит так на меня пялиться"),
         ] {
             s = replace_ru_phrase(&s, from, to);
         }
@@ -664,8 +820,21 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             ("что ты делаешь", "чё творишь"),
             ("Послушай,", "Слышь,"),
             ("послушай,", "слышь,"),
+            ("Не глупи", "Не тупи"),
+            ("не глупи", "не тупи"),
+            ("Прекрати это", "Хватит уже"),
+            ("Успокойся", ["Остынь", "Угомонись"][h]),
+            ("Ты шутишь", ["Ты гонишь", "Ты издеваешься"][h]),
+            ("ты шутишь", ["ты гонишь", "ты издеваешься"][h]),
         ] {
             s = replace_ru_phrase(&s, from, to);
+        }
+        if en_low.contains("ridiculous") {
+            s = replace_ru_phrase(&s, "Это смешно", "Это бред");
+            s = replace_ru_phrase(&s, "это смешно", "это бред");
+        }
+        if profile.slang >= 2 {
+            s = replace_ru_phrase(&s, "Я не понимаю", ["Я чё-то не догоняю", "Ничего не понимаю"][h]);
         }
         for &(from, to) in &[
             ("на самом деле не ", "реально не "),
@@ -690,9 +859,19 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             ("безусловно,", "конечно,"),
             ("Не волнуйся,", "Не переживай,"),
             ("не волнуйся,", "не переживай,"),
+            ("Осторожнее", "Будь осторожнее"),
+            ("Я понимаю.", ["Я тебя понимаю.", "Понимаю."][h]),
         ] {
             s = replace_ru_phrase(&s, from, to);
         }
+    }
+
+    if profile.hesitant >= 0.14 && !matches!(profile.register, VoiceRegister::Rude | VoiceRegister::Formal) {
+        s = replace_ru_phrase(&s, "Я не знаю.", ["Я... не знаю.", "Не знаю даже."][h]);
+        s = replace_ru_phrase(&s, "Я думаю,", ["Мне кажется,", "Наверное,"][h]);
+    } else if profile.playful >= 0.15 && !matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+        s = replace_ru_phrase(&s, "Ты серьёзно?", ["Серьёзно что ли?", "Да ладно?"][h]);
+        s = replace_ru_phrase(&s, "Неужели?", ["Да ладно?", "Правда что ли?"][h]);
     }
 
     if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
@@ -704,6 +883,10 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile) -> S
             ("ваще", "вообще"),
             ("сорян", "извините"),
             ("звиняй", "извините"),
+            ("фигня", "ерунда"),
+            ("хрень", "ерунда"),
+            ("блин", "чёрт"),
+            ("чувак", "приятель"),
         ] {
             s = replace_ru_word(&s, bad, good);
         }
@@ -7399,10 +7582,16 @@ fn apply_angry_unhinged_ru(orig: &str, text: &str, colloquial: bool) -> String {
         ("Вы сошли с ума", "Ты совсем с ума сошёл"),
         ("вы сошли с ума", "ты совсем с ума сошёл"),
         ("Ты сошёл с ума", "Ты вообще с катушек слетел"),
+        ("Прекрати это", "Хватит уже"),
+        ("Оставь меня в покое", "Отстань от меня"),
+        ("Я ненавижу тебя", "Ненавижу тебя"),
     ] {
         if s.contains(from) {
             s = s.replace(from, to);
         }
+    }
+    if orig.contains('!') && low.contains("don't touch me") {
+        s = s.replace("Не трогай меня", "Руки убери");
     }
     if colloquial && (low.contains("batshit") || low.contains("apeshit") || low.contains("fucked in the head")) {
         s = s.replace("совсем сумасшедший", "на всю голову ебанутый");
@@ -7463,6 +7652,9 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
                 ("Встань на колени", "На колени"),
                 ("встань на колени", "на колени"),
                 ("Умоляй меня", "Умоляй"),
+                ("Посмотри на меня", "Смотри на меня"),
+                ("Слушай меня", "Слушай сюда"),
+                ("Не двигайся", "Не шевелись"),
             ] {
                 if s.contains(from) {
                     s = s.replace(from, to);
