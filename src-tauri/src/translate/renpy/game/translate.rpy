@@ -627,6 +627,10 @@ init -1999 python:
 
         for nm in char_names.values():
             add(nm, u"", u"name")
+            if u"{" in nm and u"}" in nm:
+                plain_nm = re_tag.sub(u"", nm).strip()
+                if plain_nm and plain_nm != nm:
+                    add(plain_nm, u"", u"name")
         if var_defaults:
             used_vars = set()
             for s in result:
@@ -949,7 +953,15 @@ init 998 python hide:
                 if hasattr(raw, "items"):
                     for k, v in raw.items():
                         if v and isinstance(v, (str, text_type)):
-                            TL_MAP[_to_text(k)] = _to_text(v)
+                            tk = _to_text(k)
+                            tv = _to_text(v)
+                            TL_MAP[tk] = tv
+                    for tk, tv in list(TL_MAP.items()):
+                        if tk.startswith(u"{") and tk.endswith(u"}"):
+                            kp = RE_TAG_SPLIT.sub(u"", tk).strip()
+                            vp = RE_TAG_SPLIT.sub(u"", tv).strip()
+                            if kp and kp != tk and len(kp) <= 60 and kp not in TL_MAP and vp and RE_CYRILLIC.search(vp):
+                                TL_MAP[kp] = vp
             except Exception:
                 pass
         if os.path.exists(AT_PATH):
@@ -1552,8 +1564,10 @@ init 998 python hide:
                             CHAR_INTERP_EXPRS.add(expr)
                             if len(SEEN_INTERP_EXPRS) < 200:
                                 SEEN_INTERP_EXPRS.add(expr)
-                    elif RE_NAME_VAL.match(tn) and tn.lower() not in NAME_STOP:
-                        CHAR_NAME_VALS.add(tn)
+                    else:
+                        plain_tn = RE_TAG_SPLIT.sub(u"", tn).strip()
+                        if RE_NAME_VAL.match(plain_tn) and plain_tn.lower() not in NAME_STOP:
+                            CHAR_NAME_VALS.add(plain_tn)
         except Exception:
             pass
 
