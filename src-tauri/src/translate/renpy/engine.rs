@@ -12041,21 +12041,26 @@ pub async fn lt_renpy_tl_start(
                                 Ok(translated_lines) => {
                                     let count = batch.len();
                                     let mut finals = Vec::with_capacity(count);
+                                    let mut skipped = 0usize;
                                     for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
+                                        let bad = |c: &str| {
+                                            translation_is_suspect(&it.orig, c)
+                                                || (!it.tokens.is_empty() && c == it.orig)
+                                        };
                                         let mut candidate = unshield_text(&tr, &it.tokens, &it.orig);
-                                        if translation_is_suspect(&it.orig, &candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
+                                        if bad(&candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
                                             let single = [it.shielded.clone()];
                                             if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 1).await {
                                                 if let Some(first) = retried.into_iter().next() {
                                                     let alt = unshield_text(&first, &it.tokens, &it.orig);
-                                                    if !translation_is_suspect(&it.orig, &alt) {
+                                                    if !bad(&alt) {
                                                         candidate = alt;
                                                     }
                                                 }
                                             }
                                         }
-                                        let still_suspect = translation_is_suspect(&it.orig, &candidate);
-                                        if still_suspect {
+                                        if bad(&candidate) {
+                                            skipped += 1;
                                             continue;
                                         }
                                         let save_to_tm = candidate != it.orig;
@@ -12064,6 +12069,7 @@ pub async fn lt_renpy_tl_start(
                                         let polished = apply_mood_ru(&it.orig, &game_post, it.mood, cfg_c.colloquial, false, 'U');
                                         finals.push((it.orig, tm_val, polished, save_to_tm));
                                     }
+                                    let ok_count = finals.len();
                                     {
                                         let mut rm = ru_c.lock().unwrap();
                                         let mut tm = tm_c.lock().unwrap();
@@ -12076,8 +12082,13 @@ pub async fn lt_renpy_tl_start(
                                             rm.insert(orig, polished);
                                         }
                                     }
-                                    tracker_c.translated.fetch_add(count, Ordering::Relaxed);
-                                    tracker_c.newly_done.fetch_add(count, Ordering::Relaxed);
+                                    if ok_count > 0 {
+                                        tracker_c.translated.fetch_add(ok_count, Ordering::Relaxed);
+                                        tracker_c.newly_done.fetch_add(ok_count, Ordering::Relaxed);
+                                    }
+                                    if skipped > 0 {
+                                        tracker_c.failed.fetch_add(skipped, Ordering::Relaxed);
+                                    }
                                 }
                                 Err(e) => {
                                     if e != "cancelled" {
@@ -12472,21 +12483,26 @@ pub async fn lt_renpy_tl_start(
                         Ok(translated_lines) => {
                             let count = batch.len();
                             let mut finals: Vec<(String, String, String, String, bool)> = Vec::with_capacity(count);
+                            let mut skipped = 0usize;
                             for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
+                                let bad = |c: &str| {
+                                    translation_is_suspect(&it.orig, c)
+                                        || (!it.tokens.is_empty() && c == it.orig)
+                                };
                                 let mut candidate = unshield_text(&tr, &it.tokens, &it.orig);
-                                if translation_is_suspect(&it.orig, &candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
+                                if bad(&candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
                                     let single = [it.shielded.clone()];
                                     if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 1).await {
                                         if let Some(first) = retried.into_iter().next() {
                                             let alt = unshield_text(&first, &it.tokens, &it.orig);
-                                            if !translation_is_suspect(&it.orig, &alt) {
+                                            if !bad(&alt) {
                                                 candidate = alt;
                                             }
                                         }
                                     }
                                 }
-                                let still_suspect = translation_is_suspect(&it.orig, &candidate);
-                                if still_suspect {
+                                if bad(&candidate) {
+                                    skipped += 1;
                                     continue;
                                 }
                                 let save_to_tm = candidate != it.orig;
@@ -12508,6 +12524,7 @@ pub async fn lt_renpy_tl_start(
                                 );
                                 finals.push((it.orig, it.source, tm_val, polished, save_to_tm));
                             }
+                            let ok_count = finals.len();
                             {
                                 let mut rm = ru_c.lock().unwrap();
                                 let mut tm = tm_c.lock().unwrap();
@@ -12520,8 +12537,13 @@ pub async fn lt_renpy_tl_start(
                                     rm.insert(orig, polished);
                                 }
                             }
-                            tracker_c.translated.fetch_add(count, Ordering::Relaxed);
-                            tracker_c.newly_done.fetch_add(count, Ordering::Relaxed);
+                            if ok_count > 0 {
+                                tracker_c.translated.fetch_add(ok_count, Ordering::Relaxed);
+                                tracker_c.newly_done.fetch_add(ok_count, Ordering::Relaxed);
+                            }
+                            if skipped > 0 {
+                                tracker_c.failed.fetch_add(skipped, Ordering::Relaxed);
+                            }
                         }
                         Err(e) => {
                             if e != "cancelled" {
