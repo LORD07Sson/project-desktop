@@ -1429,7 +1429,8 @@ init 998 python hide:
         if getattr(persistent, "pd_tl_off", False):
             return s
         t = _to_text(s)
-        if RE_CYRILLIC.search(t):
+        head = t.partition(u" {size=-")[0] if u" {size=-" in t else t
+        if RE_CYRILLIC.search(head):
             return s
         return _lookup(t, True)
 

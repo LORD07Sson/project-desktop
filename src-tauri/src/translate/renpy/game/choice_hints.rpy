@@ -229,8 +229,12 @@ init 999 python hide:
     char_names = {}
 
     native_ru = []
+    none_tl_ru = []
 
     CUSTOM_LANG = {}
+
+    def pd_tl_active():
+        return bool(getattr(store, "_pd_tl_installed", False)) and not bool(getattr(store.persistent, "pd_tl_off", False))
 
     def custom_lang_ru():
         fn = getattr(store, "t__", None)
@@ -260,6 +264,8 @@ init 999 python hide:
         return CUSTOM_LANG["ru"]
 
     def russian():
+        if pd_tl_active():
+            return True
         try:
             lang = (store._preferences.language or "").lower()
         except Exception:
@@ -269,6 +275,37 @@ init 999 python hide:
         own = custom_lang_ru()
         if own is not None:
             return own
+        if not none_tl_ru:
+            cyr = total = 0
+            try:
+                st = script.translator.strings.get(None)
+                if st is not None:
+                    for val in list(st.translations.values())[:200]:
+                        if isinstance(val, (text_type, str)) and re.search(u"[A-Za-zА-Яа-яЁё]", val):
+                            total += 1
+                            if re.search(u'[а-яА-ЯёЁ]', val):
+                                cyr += 1
+            except Exception:
+                pass
+            if total < 5:
+                try:
+                    for (_ident, l), node in list(script.translator.language_translates.items()):
+                        if l is not None:
+                            continue
+                        for n in getattr(node, "block", ()):
+                            if isinstance(n, ast.Say) and isinstance(n.what, (text_type, str)):
+                                total += 1
+                                if re.search(u'[а-яА-ЯёЁ]', n.what):
+                                    cyr += 1
+                                if total >= 200:
+                                    break
+                        if total >= 200:
+                            break
+                except Exception:
+                    pass
+            none_tl_ru.append(total >= 5 and cyr * 2 > total)
+        if none_tl_ru[0]:
+            return True
         # Default language: is the game itself written in Russian?
         if not native_ru:
             cyr = total = 0
@@ -297,12 +334,20 @@ init 999 python hide:
         except Exception:
             pass
         f = getattr(renpy, "translate_string", None)
-        if f is None:
-            return text
-        try:
-            return f(text)
-        except Exception:
-            return text
+        res = text
+        if f is not None:
+            try:
+                res = f(text)
+            except Exception:
+                res = text
+        if res == text and pd_tl_active():
+            lookup = getattr(store, "_pd_tl_lookup", None)
+            if callable(lookup):
+                try:
+                    res = lookup(text, True)
+                except Exception:
+                    pass
+        return res
 
     def character_name(word):
         # Map a stat named after a character ("alexa") to the name the game
