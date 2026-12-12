@@ -337,7 +337,6 @@ pub(crate) fn replace_leading_ru_word(text: &str, candidates: &[&str], replaceme
     text.to_string()
 }
 
-/// «Ты, блядь, шутишь?» → «Ты, чёрт возьми, шутишь?». После возгласа («Ох, блядь») хватает «чёрт».
 fn soften_inline_swear(text: &str) -> String {
     const SWEAR: &str = ", блядь";
     let mut out = String::with_capacity(text.len() + 16);
@@ -346,7 +345,7 @@ fn soften_inline_swear(text: &str) -> String {
         let (head, tail) = (&rest[..at], &rest[at + SWEAR.len()..]);
         out.push_str(head);
         let prev = out.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or("").to_lowercase();
-        let cry = prev.chars().all(|c| "аоуэыхй".contains(c)) // «Ахх», «Хаа», «Ох»
+        let cry = prev.chars().all(|c| "аоуэыхй".contains(c))
             || matches!(prev.as_str(), "ну" | "да" | "нет" | "вот" | "блядь" | "чёрт" | "возьми");
         let whole = !tail.starts_with(|c: char| c.is_alphabetic() || c == '-');
         out.push_str(if whole && !cry { ", чёрт возьми" } else { SWEAR });
@@ -665,7 +664,6 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
     }
 
     if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
-        // Иначе «типа того» станет «словно того».
         s = replace_ru_phrase(&s, "типа того", "что-то вроде того");
         for &(bad, good) in &[
             ("чё", "что"),

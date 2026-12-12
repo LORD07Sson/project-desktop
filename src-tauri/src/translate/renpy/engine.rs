@@ -463,7 +463,6 @@ pub(crate) fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, c
         return 'M';
     }
     match speaker_gender(trimmed) {
-        // Рассказчик «n» — обычно сам герой.
         'U' if matches!(low.as_str(), "n" | "narrator") => game_genders.get("").copied().unwrap_or('U'),
         g => g,
     }
@@ -958,7 +957,6 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                     while p < n && !tokens[p].1 && tokens[p].0.chars().all(|c| c == ' ') {
                         p += 1;
                     }
-                    // «такой похотливый урод»: род задаёт существительное после прилагательного.
                     if adj_then_noun(&tokens, p) {
                         steps += 1;
                         j += 1;
@@ -1032,7 +1030,6 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                                 k += 1;
                                 continue;
                             }
-                            // «была такой сильной»: творительный женского рода, уже верно.
                             if female && plw == "такой" && tokens.get(k + 2).is_some_and(|t| t.1 && t.0.to_lowercase().ends_with("ой")) {
                                 break;
                             }
@@ -1223,7 +1220,6 @@ fn apply_second_person_gender(text: &str, female: bool) -> String {
     out
 }
 
-/// С позиции `at` идут прилагательное и существительное мужского рода: «похотливый урод».
 fn adj_then_noun(tokens: &[(String, bool)], at: usize) -> bool {
     let (Some(adj), Some(gap), Some(noun)) = (tokens.get(at), tokens.get(at + 1), tokens.get(at + 2)) else { return false };
     adj.1
@@ -2608,7 +2604,6 @@ pub(crate) fn fix_dialogue_ty(orig: &str, text: &str, force_ty: bool, listener: 
         ("не принимайте это на свой счёт", "не принимай это на свой счёт"),
     ];
     let mut s = text.to_string();
-    // По границам слов: иначе «о вас» находится внутри «привело вас».
     for &(from, to) in PAIRS {
         s = crate::translate::renpy::voice::replace_ru_phrase(&s, from, to);
     }
@@ -9643,8 +9638,6 @@ struct TodoItem {
     address_reg: AddressRegister,
 }
 
-/// Предложения, которые Google оставил на английском посреди перевода: «Then do it. Как только ты закончишь…».
-/// Имена и названия («Harper Group», «Fucking Clankers») не считаются: нужны три слова, из них два со строчной.
 fn english_left(tr: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut start = 0usize;
@@ -9666,7 +9659,6 @@ fn english_left(tr: &str) -> Vec<String> {
             .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '⟦' | '⟧' | '[' | ']' | '{' | '}')))
             .filter(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphabetic() || matches!(c, '\'' | '’' | '-')))
             .collect();
-        // Латынь и другие языки оставляем как есть: в английском предложении почти всегда есть служебное слово.
         let english = words.iter().any(|w| {
             let w = w.to_ascii_lowercase().replace('’', "'");
             w.contains('\'')
@@ -9684,8 +9676,6 @@ fn english_left(tr: &str) -> Vec<String> {
     out
 }
 
-/// Просит Google перевести оставшееся на английском: сначала всю реплику ещё раз, потом только это предложение.
-/// `None` — не вышло, тогда остаётся прежний перевод.
 async fn mend_english_left(client: &reqwest::Client, it: &TodoItem, raw: &str, seed: usize) -> Option<String> {
     let left = english_left(raw);
     if left.is_empty() {
@@ -10673,6 +10663,9 @@ pub(crate) fn polish_line_full(
         // «Y-you» → Google «Вы», заикание «В-вы», потом «вы» → «ты»: буква должна снова совпасть («Т-ты»).
         fixed = restore_en_stutter_ru(orig, &fixed);
     }
+    if contains_en_word(&en_lower(orig), "cheers") {
+        fixed = fixed.replace("Твоё здоровье", "Ваше здоровье").replace("твоё здоровье", "ваше здоровье");
+    }
     copy_question_runs(orig, &fixed)
 }
 
@@ -11269,6 +11262,7 @@ pub async fn lt_renpy_tl_start(
                     let listener = listener_flags[item_idx];
                     let source = crate::translate::renpy::terms::hint_source(s, &game_terms);
                     let hinted = matches!(source, std::borrow::Cow::Owned(_));
+                    let ready = ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty());
                     if let Some(ov_hit) = overrides.get(s) {
                         ru_map.insert(s.clone(), ov_hit.clone());
                         cached_count += 1;
@@ -11281,7 +11275,7 @@ pub async fn lt_renpy_tl_start(
                     } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {
                         ru_map.insert(s.clone(), builtin_ui_lookup(s).unwrap().to_string());
                         cached_count += 1;
-                    } else if ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty()) {
+                    } else if ready && tm_lookup(&tm_guard, &source).is_some() {
                         cached_count += 1;
                     } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && english_left(hit).is_empty()) {
                         let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
@@ -11332,6 +11326,8 @@ pub async fn lt_renpy_tl_start(
                         }
                         fixed = crate::translate::renpy::terms::fix_forms(s, &fixed, &game_terms);
                         ru_map.insert(s.clone(), fixed);
+                        cached_count += 1;
+                    } else if ready {
                         cached_count += 1;
                     } else {
                         let (mut shielded, mut tokens) = shield_text(&source);

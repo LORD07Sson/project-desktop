@@ -1,23 +1,18 @@
-//! «Сосед» или «соседка», «друг» или «подруга»: в английском слово одно, пол виден из самой фразы или соседних реплик.
-
 use std::collections::HashMap;
 
 use crate::translate::renpy::engine::{adjust_past_verb_gender_ru, GameTerm};
 use crate::translate::renpy::gender::{split, strip_tags, Kind};
 use crate::translate::renpy::script::ScriptEntry;
 
-/// Сколько реплик вокруг смотреть.
 const NEAR: usize = 3;
 
 type Forms = [&'static str; 6];
 
 struct Role {
     en: &'static [&'static str],
-    /// Мужская и женская формы по падежам: именительный, родительный, дательный, винительный, творительный, предложный.
     ru: &'static [(Forms, Forms)],
 }
 
-/// Новое слово добавляется одной строкой: английские варианты, потом формы м/ж.
 const ROLES: &[Role] = &[
     Role {
         en: &["neighbor", "neighbour", "roommate"],
@@ -211,7 +206,6 @@ fn en_words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// 'F' — в тексте только «she/her», 'M' — только «he/him», 'U' — ни тех ни других, '?' — и те и другие.
 fn pronoun_gender(words: &[String]) -> char {
     let she = words.iter().any(|w| matches!(w.as_str(), "she" | "her" | "hers" | "herself" | "she's" | "she'd" | "she'll"));
     let he = words.iter().any(|w| matches!(w.as_str(), "he" | "him" | "his" | "himself" | "he's" | "he'd" | "he'll"));
@@ -223,7 +217,6 @@ fn pronoun_gender(words: &[String]) -> char {
     }
 }
 
-/// Роль, названная в реплике ровно один раз и в единственном числе.
 fn find_role(words: &[String]) -> Option<(usize, &'static Role)> {
     let mut found = None;
     for (n, w) in words.iter().enumerate() {
@@ -239,7 +232,6 @@ fn find_role(words: &[String]) -> Option<(usize, &'static Role)> {
     found
 }
 
-/// Между «you're» и «friend» может стоять только определение: «my best», «a really good».
 fn only_describes(words: &[String]) -> bool {
     !words.iter().any(|w| {
         w.ends_with("ing")
@@ -252,7 +244,6 @@ fn only_describes(words: &[String]) -> bool {
     })
 }
 
-/// Пол человека, которого в реплике назвали соседом, другом, вором и так далее.
 pub(crate) fn mentioned_gender(script: &[ScriptEntry], at: usize, speaker: char, listener: char) -> char {
     let entry = &script[at];
     let bare = strip_tags(&entry.t);
@@ -262,7 +253,6 @@ pub(crate) fn mentioned_gender(script: &[ScriptEntry], at: usize, speaker: char,
     }
     let Some((n, (role, kind))) = clauses.iter().enumerate().find_map(|(n, c)| find_role(c).map(|r| (n, r))) else { return 'U' };
     let words = &clauses[n];
-    // «You're my neighbor», «Are you a student», «She's my best friend»
     for b in (0..role).rev() {
         let who = match words[b].as_str() {
             w @ ("you're" | "i'm" | "she's" | "he's") => w.split('\'').next().unwrap_or(""),
@@ -289,7 +279,6 @@ pub(crate) fn mentioned_gender(script: &[ScriptEntry], at: usize, speaker: char,
         }
         break;
     }
-    // «My neighbor is loud, she never sleeps»
     if role <= 3 && !words[..role].iter().any(|w| matches!(w.as_str(), "her" | "his" | "she" | "he")) {
         match clauses.get(n + 1).and_then(|c| c.first()).map(String::as_str) {
             Some("she" | "she's") => return 'F',
@@ -297,12 +286,10 @@ pub(crate) fn mentioned_gender(script: &[ScriptEntry], at: usize, speaker: char,
             _ => {}
         }
     }
-    // Друзей у героя много: «she» в соседней реплике может быть не о них.
     let mine = words[..role].iter().rev().take(3).any(|w| w == "my");
     if !mine || kind.en.contains(&"friend") || pronoun_gender(&en_words(&entry.t)) != 'U' {
         return 'U';
     }
-    // В разговоре «she» рядом часто о ком-то третьем, поэтому соседние реплики смотрим только у мыслей и рассказа.
     let voice = strip_tags(&entry.w).trim().to_ascii_lowercase();
     if !matches!(voice.as_str(), "" | "n" | "narrator" | "thoughts" | "your thoughts") {
         return 'U';
@@ -321,7 +308,6 @@ pub(crate) fn mentioned_gender(script: &[ScriptEntry], at: usize, speaker: char,
     if found == '?' { 'U' } else { found }
 }
 
-/// «своим» → «своей», «нового» → «новую». `None` — слово не склоняется вместе с существительным.
 fn agree(word: &str, case: usize, female: bool) -> Option<String> {
     const PRONOUNS: &[&str] = &["мо", "тво", "сво"];
     const FULL: &[&str] = &["наш", "ваш", "эт", "одн", "сам"];
@@ -379,7 +365,6 @@ fn agree(word: &str, case: usize, female: bool) -> Option<String> {
     Some(format!("{stem}{}", end[case]))
 }
 
-/// Слово уже стоит в этом роде и падеже: «своим соседом» — да, «вечером сосед» — нет.
 fn agrees(word: &str, case: usize, female: bool) -> bool {
     let low = word.to_lowercase().replace('ё', "е");
     agree(&low, case, female).is_some_and(|w| w.replace('ё', "е") == low)
@@ -393,7 +378,6 @@ fn keep_case(was: &str, now: &str) -> String {
     }
 }
 
-/// «соседа» — и «нет соседа», и «вижу соседа»: у женского рода это разные слова.
 fn is_genitive(before: Option<&str>) -> bool {
     let Some(w) = before else { return false };
     if matches!(w, "у" | "от" | "до" | "из" | "без" | "для" | "возле" | "около" | "кроме" | "после" | "против" | "ради" | "с" | "со" | "нет") {
@@ -406,13 +390,11 @@ fn is_genitive(before: Option<&str>) -> bool {
     !verb.iter().any(|e| w.ends_with(e))
 }
 
-/// Приводит «сосед» и слова при нём к полу человека: «со своим соседом» → «со своей соседкой».
 pub(crate) fn fix_role_gender(orig: &str, text: &str, person: char, game_terms: &HashMap<String, GameTerm>) -> String {
     if person != 'F' && person != 'M' {
         return text.to_string();
     }
     let Some((_, role)) = find_role(&en_words(orig)) else { return text.to_string() };
-    // Слово задано в терминах игры: перевод выбрал сам пользователь.
     if game_terms.keys().any(|t| en_words(t).iter().any(|w| role.en.contains(&w.as_str()))) {
         return text.to_string();
     }
@@ -428,7 +410,6 @@ pub(crate) fn fix_role_gender(orig: &str, text: &str, person: char, game_terms: 
         }) else {
             continue;
         };
-        // Определения идут подряд прямо перед словом, без знаков между ними.
         let mut first = n;
         while first > 0 && toks[words[first - 1]..words[first]].iter().all(|t| t.1 != Kind::Break) {
             if !agrees(&toks[words[first - 1]].0, case, !female) {
@@ -452,7 +433,6 @@ pub(crate) fn fix_role_gender(orig: &str, text: &str, person: char, game_terms: 
         }
         toks[at].0 = keep_case(&toks[at].0, forms[case]);
         changed = true;
-        // «Какой же ты идиот» → «Какая же ты идиотка»
         if case == 0 {
             let clause = (0..at).rev().find(|&j| toks[j].1 == Kind::Break).map_or(0, |j| j + 1);
             for j in clause..at {
@@ -463,7 +443,6 @@ pub(crate) fn fix_role_gender(orig: &str, text: &str, person: char, game_terms: 
                 }
             }
         }
-        // «незнакомец, делающий» → «незнакомка, делающая»
         if toks.get(at + 1).is_some_and(|t| t.0 == ",") {
             if let Some(&next) = words.get(n + 1).filter(|&&w| toks[at + 2..w].iter().all(|t| t.1 != Kind::Break)) {
                 let low = toks[next].0.to_lowercase();
@@ -544,12 +523,10 @@ pub(crate) fn fix_role_gender(orig: &str, text: &str, person: char, game_terms: 
                 }
             }
         }
-        // «мой сосед ушёл» → «моя соседка ушла»
         if case == 0 {
             if let Some(&next) = words.get(n + 1).filter(|&&w| toks[at..w].iter().all(|t| t.1 != Kind::Break)) {
                 let last = toks.get(next + 1).is_none_or(|t| t.1 == Kind::Break);
                 if last && agrees(&toks[next].0, 0, !female) {
-                    // «мой сосед странный» → «моя соседка странная»
                     if let Some(rep) = agree(&toks[next].0, 0, female) {
                         toks[next].0 = rep;
                     }
