@@ -72,6 +72,7 @@ function startLiveWatch(publicId, overlay) {
   tick();
 }
 const postWanted = new Set();
+const assemblyDoneNotified = new Map();
 
 function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openPostWhenDone = false) {
   if (openPostWhenDone) postWanted.add(publicId);
@@ -161,13 +162,17 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
       seenActive = true;
       paint(st);
       if (st.stage === "done") {
-        toast(postWanted.has(publicId) && st.post_id ? "Финал собран, открываю редактор поста. Публикуете вы сами." : "Финал собран и прикреплён к отчёту.", "success");
-        if (postWanted.has(publicId) && st.post_id && !postOpened) {
-          postWanted.delete(publicId);
-          postOpened = true;
-          openChannelPostSheet(st.post_id);
+        const doneKey = `${st.started || ""}|${st.post_id || ""}|${st.message || ""}`;
+        if (assemblyDoneNotified.get(publicId) !== doneKey) {
+          assemblyDoneNotified.set(publicId, doneKey);
+          toast(postWanted.has(publicId) && st.post_id ? "Финал собран, открываю редактор поста. Публикуете вы сами." : "Финал собран и прикреплён к отчёту.", "success");
+          if (postWanted.has(publicId) && st.post_id && !postOpened) {
+            postWanted.delete(publicId);
+            postOpened = true;
+            openChannelPostSheet(st.post_id);
+          }
+          document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId } }));
         }
-        document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId } }));
         // С журналом проверки звука карточка остаётся до закрытия отчёта — чтобы его успели прочитать.
         if (!st.audio_check && !st.audio_log?.length) timer = setTimeout(stop, 6000);
         else assemblyWatchers.delete(publicId);
