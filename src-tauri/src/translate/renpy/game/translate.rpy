@@ -38,7 +38,7 @@ init -1999 python:
         re_char_image = re.compile(r'\bimage\s*=\s*(["\'])([^"\']+)\1')
         re_char_dyn = re.compile(r'\bdynamic\s*=\s*True\b')
         re_char_paren = re.compile(r'\bwhat_prefix\s*=\s*(["\'])\s*\(')
-        re_py_assign_str = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*$', re.M)
+        re_py_assign_str = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*\)?\s*$', re.M)
         re_py_assign_char = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])([^"\']*)\3|([A-Za-z_]\w*))', re.M)
         re_interp_name = re.compile(r'\[([A-Za-z_]\w*)\]')
 
