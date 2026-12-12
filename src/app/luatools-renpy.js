@@ -100,7 +100,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
       ? `<span><kbd>Alt+0</kbd> панель XUnity · <kbd>Alt+T</kbd> переключить перевод в игре</span>`
       : isUnreal
         ? `<span>Патч-пак подхватывается движком автоматически при запуске игры</span>`
-        : `<span><kbd>F9</kbd> переключить перевод · <kbd>Shift+F9</kbd> обновить словарь · <kbd>Alt+F9</kbd> шрифт</span>`;
+        : `<span><kbd>F9</kbd> переключить перевод · <kbd>Shift+F9</kbd> обновить словарь</span>`;
     const isActive = tl.enabled && (isUnity || tl.translated > 0);
     const canToggle = !tl.running && (tl.total > 0 || (isUnity && tl.enabled));
     box.innerHTML = `<div class="lt-mcard${isActive ? " is-active" : ""}">
