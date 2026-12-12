@@ -506,6 +506,15 @@ pub(crate) fn build_ru_and_at_maps(
                 *v = ed.to_string();
             }
         }
+        crate::translate::renpy::glossary::unify_game_names(
+            script,
+            overrides,
+            edit_index,
+            glossary,
+            game_terms,
+            ru_map,
+            &mut at_map,
+        );
         return at_map;
     }
 
@@ -687,6 +696,16 @@ pub(crate) fn build_ru_and_at_maps(
             );
         }
     }
+
+    crate::translate::renpy::glossary::unify_game_names(
+        script,
+        overrides,
+        edit_index,
+        glossary,
+        game_terms,
+        ru_map,
+        &mut at_map,
+    );
 
     at_map
 }

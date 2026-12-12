@@ -1586,6 +1586,19 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
         "принесите", "отнесите", "позовите", "сожгите", "подожгите", "прочтите", "живите",
         "зайдите", "сотрите", "выйдите", "войдите", "отойдите", "перейдите", "обойдите",
         "пройдите", "вытрите", "протрите", "отоприте", "заприте", "умрите", "прожгите",
+        "университете", "факультете", "комитете", "авторитете", "суверенитете", "приоритете",
+        "иммунитете", "менталитете", "паритете", "раритете", "кабинете", "интернете",
+        "секрете", "предмете", "портрете", "сюжете", "бюджете", "билете", "пакете",
+        "букете", "банкете", "браслете", "туалете", "скелете", "рулете", "омлете",
+        "жилете", "берете", "совете", "ответе", "свете", "цвете", "привете", "запрете",
+        "планете", "монете", "ракете", "газете", "кассете", "диете", "моменте",
+        "клиенте", "агенте", "студенте", "инциденте", "документе", "аргументе",
+        "фрагменте", "элементе", "инструменте", "континенте", "комплименте", "фундаменте",
+        "регламенте", "департаменте", "парламенте", "апартаменте", "эксперименте",
+        "месте", "тесте", "тексте", "контексте", "протесте", "аресте",
+        "элите", "защите", "орбите", "плите", "свите", "магните", "граните",
+        "визите", "кредите", "дефиците", "аппетите",
+        "полёте", "самолёте", "счёте", "расчёте", "учёте", "зачёте", "отчёте", "почёте", "переплёте",
     ];
     if NOUN_STOP.contains(&low.as_str()) {
         return None;
@@ -1651,6 +1664,7 @@ fn is_second_person_pl_present_ru(word: &str) -> bool {
         "сайте", "байте", "лайте", "файте", "кайте", "тайте", "месте", "тесте", "тексте",
         "лето", "лете", "диете", "планете", "монете", "ракете", "газете", "кассете",
         "секрете", "предмете", "портрете", "привете", "сюжете", "бюджете", "комитете",
+        "университете", "факультете", "авторитете", "приоритете", "иммунитете",
         "моменте", "клиенте", "агенте", "студенте", "инциденте", "документе", "аргументе",
         "элите", "защите", "орбите", "плите", "ните", "выходите", "приходите",
         "полёте", "самолёте", "счёте", "расчёте", "учёте", "зачёте", "налёте", "взлёте",
@@ -1739,6 +1753,88 @@ pub(crate) fn singularize_pl_short_pred_ru(word: &str, female: bool) -> Option<S
         ("откровенны", "откровенен", "откровенна"),
         ("испорчены", "испорчен", "испорчена"),
         ("обучены", "обучен", "обучена"),
+        ("вольны", "волен", "вольна"),
+        ("взволнованы", "взволнован", "взволнована"),
+        ("умны", "умён", "умна"),
+        ("общительны", "общителен", "общительна"),
+        ("неспособны", "неспособен", "неспособна"),
+        ("уникальны", "уникален", "уникальна"),
+        ("глупы", "глуп", "глупа"),
+        ("неправы", "неправ", "неправа"),
+        ("недовольны", "недоволен", "недовольна"),
+        ("неуверены", "неуверен", "неуверена"),
+        ("незнакомы", "незнаком", "незнакома"),
+        ("невиновны", "невиновен", "невиновна"),
+        ("виновны", "виновен", "виновна"),
+        ("полезны", "полезен", "полезна"),
+        ("бесполезны", "бесполезен", "бесполезна"),
+        ("опасны", "опасен", "опасна"),
+        ("безопасны", "безопасен", "безопасна"),
+        ("прекрасны", "прекрасен", "прекрасна"),
+        ("ужасны", "ужасен", "ужасна"),
+        ("очаровательны", "очарователен", "очаровательна"),
+        ("привлекательны", "привлекателен", "привлекательна"),
+        ("удивительны", "удивителен", "удивительна"),
+        ("замечательны", "замечателен", "замечательна"),
+        ("восхитительны", "восхитителен", "восхитительна"),
+        ("подозрительны", "подозрителен", "подозрительна"),
+        ("решительны", "решителен", "решительна"),
+        ("чувствительны", "чувствителен", "чувствительна"),
+        ("изобретательны", "изобретателен", "изобретательна"),
+        ("убедительны", "убедителен", "убедительна"),
+        ("соблазнительны", "соблазнителен", "соблазнительна"),
+        ("сексуальны", "сексуален", "сексуальна"),
+        ("нормальны", "нормален", "нормальна"),
+        ("идеальны", "идеален", "идеальна"),
+        ("лояльны", "лоялен", "лояльна"),
+        ("верны", "верен", "верна"),
+        ("неверны", "неверен", "неверна"),
+        ("скромны", "скромен", "скромна"),
+        ("упрямы", "упрям", "упряма"),
+        ("наивны", "наивен", "наивна"),
+        ("любопытны", "любопытен", "любопытна"),
+        ("скрытны", "скрытен", "скрытна"),
+        ("приятны", "приятен", "приятна"),
+        ("неприятны", "неприятен", "неприятна"),
+        ("активны", "активен", "активна"),
+        ("пассивны", "пассивен", "пассивна"),
+        ("агрессивны", "агрессивен", "агрессивна"),
+        ("импульсивны", "импульсивен", "импульсивна"),
+        ("талантливы", "талантлив", "талантлива"),
+        ("застенчивы", "застенчив", "застенчива"),
+        ("стеснительны", "стеснителен", "стеснительна"),
+        ("настойчивы", "настойчив", "настойчива"),
+        ("доверчивы", "доверчив", "доверчива"),
+        ("ревнивы", "ревнив", "ревнива"),
+        ("милы", "мил", "мила"),
+        ("злы", "зол", "зла"),
+        ("слабы", "слаб", "слаба"),
+        ("молоды", "молод", "молода"),
+        ("стары", "стар", "стара"),
+        ("богаты", "богат", "богата"),
+        ("бедны", "беден", "бедна"),
+        ("здоровы", "здоров", "здорова"),
+        ("усталы", "устал", "устала"),
+        ("обеспокоены", "обеспокоен", "обеспокоена"),
+        ("встревожены", "встревожен", "встревожена"),
+        ("смущены", "смущён", "смущена"),
+        ("шокированы", "шокирован", "шокирована"),
+        ("поражены", "поражён", "поражена"),
+        ("восхищены", "восхищён", "восхищена"),
+        ("очарованы", "очарован", "очарована"),
+        ("увлечены", "увлечён", "увлечена"),
+        ("сосредоточены", "сосредоточен", "сосредоточена"),
+        ("измучены", "измучен", "измучена"),
+        ("истощены", "истощён", "истощена"),
+        ("освобождены", "освобождён", "освобождена"),
+        ("приглашены", "приглашён", "приглашена"),
+        ("прощены", "прощён", "прощена"),
+        ("убеждены", "убеждён", "убеждена"),
+        ("вынуждены", "вынужден", "вынуждена"),
+        ("вооружены", "вооружён", "вооружена"),
+        ("окружены", "окружён", "окружена"),
+        ("пойманы", "пойман", "поймана"),
+        ("арестованы", "арестован", "арестована"),
         ("сами", "сам", "сама"),
     ];
     for &(pl, m, f) in PL_SHORT_PRED {
@@ -2042,6 +2138,7 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                 if tokens[k].1
                     && is_second_person_pl_present_ru(&tokens[k].0)
                     && !has_plural_subject_before(&tokens, k)
+                    && !is_after_prep_ru(&tokens, k)
                 {
                     if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[k].0, fem) {
                         tokens[k].0 = sg;
@@ -2055,6 +2152,35 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
         out.push_str(&tok);
     }
     out
+}
+
+fn is_after_prep_ru(tokens: &[(String, bool)], idx: usize) -> bool {
+    let mut k = idx;
+    let mut words_back = 0usize;
+    while k > 0 && words_back < 3 {
+        k -= 1;
+        if !tokens[k].1 {
+            if has_clause_break_punct(&tokens[k].0) {
+                return false;
+            }
+            continue;
+        }
+        let low = tokens[k].0.to_lowercase();
+        if matches!(low.as_str(), "в" | "во" | "на" | "о" | "об" | "обо" | "при" | "по" | "к" | "ко") {
+            return true;
+        }
+        let is_mod = low.ends_with("ом")
+            || low.ends_with("ем")
+            || low.ends_with("ём")
+            || low.ends_with("ой")
+            || low.ends_with("ей")
+            || matches!(low.as_str(), "его" | "её" | "ее" | "их");
+        if !is_mod {
+            return false;
+        }
+        words_back += 1;
+    }
+    false
 }
 
 pub(crate) fn conjugate_ty_verb_to_vy(word: &str) -> Option<String> {
@@ -3997,6 +4123,8 @@ fn fix_dialogue_imperatives(orig: &str, text: &str) -> String {
         ("Read.", " Читать.", " Читай.", " Читайте."),
         ("Read!", " Читать!", " Читай!", " Читайте!"),
         ("Go.", " Идти.", " Иди.", " Идите."),
+        ("Leave.", " Уйти.", " Уходи.", " Уходите."),
+        ("Leave!", " Уйти!", " Уходи!", " Уходите."),
         ("Go on.", " Продолжать.", " Продолжай.", " Продолжайте."),
         ("Go on!", " Продолжать!", " Давай!", " Давайте!"),
         ("Hurry up.", " Торопиться.", " Живее.", " Живее."),
@@ -7908,6 +8036,94 @@ fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
     out
 }
 
+fn rewrite_hit_on_flirt(text: &str) -> String {
+    const NOUN_BEFORE_HIT: &[&str] = &[
+        "a", "an", "the", "one", "any", "no", "that", "this", "his", "her", "my", "your",
+        "their", "single", "direct", "clean", "good", "solid", "lucky", "cheap", "critical",
+        "heavy", "hard", "first", "last", "next", "another", "extra", "free", "fatal", "mortal",
+    ];
+    const NOUN_BEFORE_HITS: &[&str] = &[
+        "two", "three", "four", "five", "few", "some", "any", "no", "more", "many", "several",
+        "multiple", "direct", "clean", "good", "solid", "heavy", "hard", "extra", "free",
+        "the", "those", "these", "my", "your", "his", "her", "their",
+    ];
+    const RULES: &[(&str, &str, bool)] = &[
+        ("hit on me", "flirt with me", false),
+        ("hits on me", "flirts with me", true),
+        ("hit on her", "flirt with her", false),
+        ("hits on her", "flirts with her", true),
+        ("hit on you", "flirt with you", false),
+    ];
+    let mut cur = text.to_string();
+    for &(from, to, is_pl) in RULES {
+        let needle: Vec<char> = from.chars().collect();
+        let nlen = needle.len();
+        let chars: Vec<char> = cur.chars().collect();
+        let len = chars.len();
+        if len < nlen {
+            continue;
+        }
+        let mut out = String::with_capacity(cur.len() + 16);
+        let mut i = 0;
+        let mut in_token = false;
+        let mut changed = false;
+        while i < len {
+            if chars[i] == '⟦' {
+                in_token = true;
+                out.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            if in_token {
+                if chars[i] == '⟧' {
+                    in_token = false;
+                }
+                out.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            if i + nlen <= len {
+                let prev_ok = i == 0 || !is_en_word_char(chars[i - 1]);
+                let next_ok = i + nlen == len || !is_en_word_char(chars[i + nlen]);
+                if prev_ok && next_ok && (0..nlen).all(|k| chars[i + k].to_ascii_lowercase() == needle[k]) {
+                    let prev_word: String = {
+                        let mut p = i;
+                        while p > 0 && chars[p - 1].is_whitespace() {
+                            p -= 1;
+                        }
+                        let end_w = p;
+                        while p > 0 && is_en_word_char(chars[p - 1]) {
+                            p -= 1;
+                        }
+                        chars[p..end_w].iter().map(|c| c.to_ascii_lowercase()).collect()
+                    };
+                    let blocked = if is_pl {
+                        NOUN_BEFORE_HITS.contains(&prev_word.as_str())
+                    } else {
+                        NOUN_BEFORE_HIT.contains(&prev_word.as_str())
+                    };
+                    if !blocked {
+                        if chars[i].is_ascii_uppercase() {
+                            out.push_str(&capitalize_first(to));
+                        } else {
+                            out.push_str(to);
+                        }
+                        i += nlen;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+            out.push(chars[i]);
+            i += 1;
+        }
+        if changed {
+            cur = out;
+        }
+    }
+    cur
+}
+
 fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool, scene_nsfw: bool) -> String {
     let straight = shielded.replace(['’', '‘'], "'");
     let mut s = shield_title_case_brands(&straight, tokens);
@@ -8250,13 +8466,8 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("head over to", "go over to"),
         ("heading over to", "going over to"),
         ("hitting on me", "flirting with me"),
-        ("hit on me", "flirt with me"),
-        ("hits on me", "flirts with me"),
         ("hitting on her", "flirting with her"),
-        ("hit on her", "flirt with her"),
-        ("hits on her", "flirts with her"),
         ("hitting on you", "flirting with you"),
-        ("hit on you", "flirt with you"),
         ("checking me out", "ogling me with interest"),
         ("checking her out", "ogling her with interest"),
         ("checking you out", "ogling you with interest"),
@@ -8323,12 +8534,48 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("half-ass it", "do it carelessly"),
         ("half-assing", "doing carelessly"),
         ("half-assed it", "did it carelessly"),
-        ("like hell i will", "no way in hell I will"),
-        ("like hell i'm", "no way in hell I'm"),
-        ("like hell he", "no way in hell he"),
-        ("like hell she", "no way in hell she"),
-        ("the hell i am", "no way I am"),
-        ("the hell it is", "no way it is"),
+        ("like hell i will", "I definitely will not"),
+        ("like hell i'm", "I am definitely not"),
+        ("like hell he's", "he is definitely not"),
+        ("like hell she's", "she is definitely not"),
+        ("like hell he will", "he will never"),
+        ("like hell she will", "she will never"),
+        ("the hell i am", "I am definitely not"),
+        ("the hell it is", "it is definitely not"),
+        ("there's no way in hell i'll", "I will never"),
+        ("there is no way in hell i'll", "I will never"),
+        ("there's no way in hell i will", "I will never"),
+        ("there is no way in hell i will", "I will never"),
+        ("there's no way in hell i'm", "I am definitely not"),
+        ("there is no way in hell i'm", "I am definitely not"),
+        ("there's no way in hell i'd", "I would never"),
+        ("there is no way in hell i'd", "I would never"),
+        ("no way in hell i'll", "I will never"),
+        ("no way in hell i will", "I will never"),
+        ("no way in hell i'm", "I am definitely not"),
+        ("no way in hell i am", "I am definitely not"),
+        ("no way in hell i'd", "I would never"),
+        ("no way in hell i would", "I would never"),
+        ("no way in hell we'll", "we will never"),
+        ("no way in hell we're", "we are definitely not"),
+        ("no way in hell you'll", "you will never"),
+        ("no way in hell you're", "you are definitely not"),
+        ("no way in hell he'll", "he will never"),
+        ("no way in hell he's", "he is definitely not"),
+        ("no way in hell she'll", "she will never"),
+        ("no way in hell she's", "she is definitely not"),
+        ("no way in hell they'll", "they will never"),
+        ("no way in hell they're", "they are definitely not"),
+        ("no way in hell it's", "it is definitely not"),
+        ("there's no way i'll", "I will never"),
+        ("there is no way i'll", "I will never"),
+        ("there's no way i'm", "I am definitely not"),
+        ("there is no way i'm", "I am definitely not"),
+        ("there's no way i'd", "I would never"),
+        ("no way i'll", "I will never"),
+        ("no way i will", "I will never"),
+        ("no way i'm", "I am definitely not"),
+        ("no way i'd", "I would never"),
         ("living rent-free in", "stuck nonstop in"),
         ("living rent free in", "stuck nonstop in"),
         ("lives rent-free in", "is stuck nonstop in"),
@@ -8381,7 +8628,6 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("look who's talking", "look who is lecturing me"),
         ("tell me about it", "I know that all too well"),
         ("cry about it", "go cry about it"),
-        ("who asked", "nobody asked"),
         ("don't waste my time", "stop wasting my time"),
         ("none of your business", "not your business at all"),
         ("stay out of this", "keep out of this"),
@@ -8421,6 +8667,7 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
     for &(from, to) in IDIOM_REWRITES {
         s = replace_en_phrase(&s, from, to);
     }
+    s = rewrite_hit_on_flirt(&s);
 
     const GENERAL_SHIELDS: &[(&str, &str)] = &[
         ("go get 'em, tiger", "порви их, тигр"),
@@ -9871,11 +10118,15 @@ fn collect_new_words(strings: &[String], glossary: &[GlossaryEntry], max_words: 
     out
 }
 
-fn en_consonant_skeleton(w: &str) -> String {
+pub(crate) fn en_consonant_skeleton(w: &str) -> String {
+    let chars: Vec<char> = w.to_ascii_lowercase().chars().collect();
     let mut out = String::new();
-    for ch in w.to_ascii_lowercase().chars() {
+    for (i, &ch) in chars.iter().enumerate() {
         let mapped = match ch {
-            'b' => 'b', 'c' | 'k' | 'q' => 'k', 'd' => 'd', 'f' | 'v' => 'f',
+            'b' => 'b',
+            'c' => if matches!(chars.get(i + 1), Some('e' | 'i' | 'y')) { 's' } else { 'k' },
+            'k' | 'q' => 'k',
+            'd' => 'd', 'f' | 'v' => 'f',
             'g' => 'g', 'h' => 'h', 'j' => 'j', 'l' => 'l', 'm' => 'm',
             'n' => 'n', 'p' => 'p', 'r' => 'r', 's' | 'z' => 's', 't' => 't',
             'w' => 'f', 'x' => 'k',
@@ -9888,7 +10139,7 @@ fn en_consonant_skeleton(w: &str) -> String {
     out
 }
 
-fn ru_consonant_skeleton(w: &str) -> String {
+pub(crate) fn ru_consonant_skeleton(w: &str) -> String {
     let mut out = String::new();
     for ch in w.to_lowercase().chars() {
         let mapped = match ch {
@@ -9904,7 +10155,7 @@ fn ru_consonant_skeleton(w: &str) -> String {
     out
 }
 
-fn looks_like_translit_ru(en: &str, ru: &str) -> bool {
+pub(crate) fn looks_like_translit_ru(en: &str, ru: &str) -> bool {
     let es = en_consonant_skeleton(en);
     let rs = ru_consonant_skeleton(ru);
     if es.is_empty() || rs.is_empty() {

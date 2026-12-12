@@ -1,14 +1,17 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use crate::translate::renpy::dict::{base_dict, names_dict};
+use crate::translate::renpy::edits::{AtEntry, EditIndex};
 use crate::translate::renpy::engine::{
-    capitalize_first, en_lower, is_in_base_dict_or_inflected, is_word_char, names_dict,
-    ExtractedItem,
+    capitalize_first, en_consonant_skeleton, en_lower, is_in_base_dict_or_inflected, is_word_char,
+    looks_like_translit_ru, match_case, ru_consonant_skeleton, ExtractedItem, GameTerm,
 };
-use crate::translate::renpy::gender::{sounds_like, strip_tags};
+use crate::translate::renpy::gender::{sounds_like, split, strip_tags, Kind};
+use crate::translate::renpy::script::ScriptEntry;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct GlossaryEntry {
@@ -255,4 +258,422 @@ pub(crate) fn shield_glossary(shielded: &str, tokens: &mut Vec<String>, glossary
         }
     }
     cur
+}
+
+fn ru_noun_forms(nom: &str) -> [String; 6] {
+    if let Some(stem) = nom.strip_suffix("ия") {
+        let s = format!("{stem}и");
+        return [
+            format!("{s}я"),
+            format!("{s}и"),
+            format!("{s}и"),
+            format!("{s}ю"),
+            format!("{s}ей"),
+            format!("{s}и"),
+        ];
+    }
+    if let Some(stem) = nom.strip_suffix("ий") {
+        let s = format!("{stem}и");
+        return [
+            format!("{s}й"),
+            format!("{s}я"),
+            format!("{s}ю"),
+            format!("{s}й"),
+            format!("{s}ем"),
+            format!("{s}и"),
+        ];
+    }
+    if let Some(stem) = nom.strip_suffix('е') {
+        return [
+            format!("{stem}е"),
+            format!("{stem}а"),
+            format!("{stem}у"),
+            format!("{stem}е"),
+            format!("{stem}ем"),
+            format!("{stem}е"),
+        ];
+    }
+    if let Some(stem) = nom.strip_suffix('о') {
+        return [
+            format!("{stem}о"),
+            format!("{stem}а"),
+            format!("{stem}у"),
+            format!("{stem}о"),
+            format!("{stem}ом"),
+            format!("{stem}е"),
+        ];
+    }
+    if let Some(stem) = nom.strip_suffix('а') {
+        let last = stem.chars().last().unwrap_or(' ');
+        let gen = if matches!(last, 'г' | 'к' | 'х' | 'ж' | 'ш' | 'ч' | 'щ') { "и" } else { "ы" };
+        let ins = if matches!(last, 'ж' | 'ш' | 'ч' | 'щ' | 'ц') { "ей" } else { "ой" };
+        return [
+            format!("{stem}а"),
+            format!("{stem}{gen}"),
+            format!("{stem}е"),
+            format!("{stem}у"),
+            format!("{stem}{ins}"),
+            format!("{stem}е"),
+        ];
+    }
+    if let Some(stem) = nom.strip_suffix('я') {
+        return [
+            format!("{stem}я"),
+            format!("{stem}и"),
+            format!("{stem}е"),
+            format!("{stem}ю"),
+            format!("{stem}ей"),
+            format!("{stem}е"),
+        ];
+    }
+    if let Some(stem) = nom.strip_suffix('й') {
+        return [
+            format!("{stem}й"),
+            format!("{stem}я"),
+            format!("{stem}ю"),
+            format!("{stem}я"),
+            format!("{stem}ем"),
+            format!("{stem}е"),
+        ];
+    }
+    if nom.chars().last().is_some_and(|c| {
+        matches!(
+            c,
+            'б' | 'в' | 'г' | 'д' | 'ж' | 'з' | 'к' | 'л' | 'м' | 'н' | 'п' | 'р' | 'с' | 'т' | 'ф' | 'х' | 'ц' | 'ч' | 'ш' | 'щ'
+        )
+    }) {
+        return [
+            nom.to_string(),
+            format!("{nom}а"),
+            format!("{nom}у"),
+            format!("{nom}а"),
+            format!("{nom}ом"),
+            format!("{nom}е"),
+        ];
+    }
+    [
+        nom.to_string(),
+        nom.to_string(),
+        nom.to_string(),
+        nom.to_string(),
+        nom.to_string(),
+        nom.to_string(),
+    ]
+}
+
+fn has_cap_word_en(orig: &str, word: &str) -> bool {
+    let up = word.to_ascii_uppercase();
+    let clean = strip_tags(orig);
+    let mut cur = String::new();
+    for c in clean.chars().chain(std::iter::once(' ')) {
+        if c.is_ascii_alphabetic() || c == '\'' || c == '’' {
+            cur.push(c);
+        } else if !cur.is_empty() {
+            let trimmed = cur.trim_matches(|ch: char| ch == '\'' || ch == '’');
+            let base = trimmed
+                .strip_suffix("'s")
+                .or_else(|| trimmed.strip_suffix("’s"))
+                .or_else(|| trimmed.strip_suffix("'S"))
+                .or_else(|| trimmed.strip_suffix("’S"))
+                .unwrap_or(trimmed);
+            if base == word || base == up {
+                return true;
+            }
+            cur.clear();
+        }
+    }
+    false
+}
+
+fn ru_matches_en_translit(en: &str, ru_low: &str) -> bool {
+    let es = en_consonant_skeleton(en);
+    let rs = ru_consonant_skeleton(ru_low);
+    if es.is_empty() || rs.is_empty() {
+        return false;
+    }
+    if es.len() <= 2 {
+        es == rs
+    } else {
+        looks_like_translit_ru(en, ru_low)
+    }
+}
+
+fn is_all_cyrillic(w: &str) -> bool {
+    !w.is_empty()
+        && w.chars()
+            .all(|c| ('\u{0410}'..='\u{044F}').contains(&c) || matches!(c, 'Ё' | 'ё'))
+}
+
+pub(crate) fn unify_game_names(
+    script: &[ScriptEntry],
+    overrides: &HashMap<String, String>,
+    edit_index: &EditIndex,
+    glossary: &[GlossaryEntry],
+    game_terms: &HashMap<String, GameTerm>,
+    ru_map: &mut HashMap<String, String>,
+    at_map: &mut HashMap<String, AtEntry>,
+) {
+    const COMMON_CAP_STOP: &[&str] = &[
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+        "January", "February", "March", "April", "June", "July", "August", "September",
+        "October", "November", "December", "English", "Russian", "Japanese", "American",
+        "French", "German", "Spanish", "Chinese", "Korean", "Italian", "Christmas",
+        "Halloween", "Earth", "Lord", "Miss", "Mister", "Doctor", "Professor", "Captain",
+        "Officer", "Agent", "President", "King", "Queen", "Prince", "Princess", "Mother",
+        "Father", "Sister", "Brother", "Well", "Okay", "Please", "Sorry", "Thanks",
+        "Thank", "Wait", "Stop", "Look", "Listen", "Come", "Here", "There", "What",
+        "Where", "When", "This", "That", "These", "Those", "Your", "They", "Their",
+    ];
+    const PLACE_SYNONYMS: &[(&str, &[&str])] = &[
+        ("sanctuary", &["святилище", "убежище", "санктуарий"]),
+        ("haven", &["убежище", "гавань", "приют", "пристанище"]),
+        ("citadel", &["цитадель", "крепость"]),
+        ("temple", &["храм", "святилище"]),
+        ("shrine", &["святилище", "храм", "алтарь"]),
+        ("vault", &["хранилище", "убежище", "склеп"]),
+        ("shelter", &["убежище", "приют"]),
+        ("fortress", &["крепость", "цитадель"]),
+        ("district", &["район", "округ", "квартал"]),
+        ("spire", &["шпиль", "башня"]),
+    ];
+
+    let mut skip_en: HashSet<String> = game_terms.keys().map(|k| k.to_ascii_lowercase()).collect();
+    for g in glossary {
+        if !g.auto {
+            skip_en.insert(g.src.trim().to_ascii_lowercase());
+        }
+    }
+
+    let mut speakers: HashSet<String> = HashSet::new();
+    for entry in script {
+        let w = strip_tags(&entry.w);
+        let w = w.trim();
+        if w.len() >= 4 && !w.contains(' ') {
+            let mut chs = w.chars();
+            if let Some(first) = chs.next() {
+                if first.is_ascii_uppercase() && chs.all(|c| c.is_ascii_lowercase()) {
+                    speakers.insert(w.to_string());
+                }
+            }
+        }
+    }
+
+    let mut mid_caps: HashMap<String, usize> = HashMap::new();
+    for orig in ru_map.keys() {
+        let clean = strip_tags(orig);
+        let mut at_start = true;
+        let mut cur = String::new();
+        for c in clean.chars().chain(std::iter::once(' ')) {
+            if c.is_ascii_alphabetic() || c == '\'' || c == '’' {
+                cur.push(c);
+            } else {
+                if !cur.is_empty() {
+                    let trimmed = cur.trim_matches(|ch: char| ch == '\'' || ch == '’');
+                    let base = trimmed
+                        .strip_suffix("'s")
+                        .or_else(|| trimmed.strip_suffix("’s"))
+                        .unwrap_or(trimmed);
+                    if !at_start && base.len() >= 4 {
+                        let mut chs = base.chars();
+                        if let Some(first) = chs.next() {
+                            if first.is_ascii_uppercase() && chs.all(|ch| ch.is_ascii_lowercase()) {
+                                *mid_caps.entry(base.to_string()).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                    cur.clear();
+                    at_start = false;
+                }
+                if matches!(c, '.' | '!' | '?' | '…' | '\n' | '"' | '—' | ':' | '*') {
+                    at_start = true;
+                }
+            }
+        }
+    }
+
+    let mut cand_set: HashSet<String> = HashSet::new();
+    for s in &speakers {
+        cand_set.insert(s.clone());
+    }
+    for (w, cnt) in &mid_caps {
+        if *cnt >= 2 {
+            cand_set.insert(w.clone());
+        }
+    }
+
+    let mut candidates: Vec<String> = cand_set
+        .into_iter()
+        .filter(|w| !COMMON_CAP_STOP.contains(&w.as_str()) && !skip_en.contains(&w.to_ascii_lowercase()))
+        .collect();
+    candidates.sort();
+
+    let nd = names_dict();
+    let bd = base_dict();
+    let mut rules: Vec<(String, HashMap<String, String>)> = Vec::new();
+
+    for cand in candidates {
+        let low_en = cand.to_ascii_lowercase();
+        let is_speaker = speakers.contains(&cand);
+        let name_pref = nd.get(cand.as_str()).map(|&(r, _)| r.to_lowercase());
+        let base_pref = bd
+            .get(low_en.as_str())
+            .copied()
+            .filter(|&r| !r.contains(' ') && r.chars().count() >= 4 && is_all_cyrillic(r))
+            .map(|r| r.to_lowercase());
+
+        let mut seeds: Vec<String> = Vec::new();
+        if let Some(ref np) = name_pref {
+            if !seeds.contains(np) {
+                seeds.push(np.clone());
+            }
+        }
+        if let Some(ref bp) = base_pref {
+            if !seeds.contains(bp) {
+                seeds.push(bp.clone());
+            }
+        }
+        if let Some(&(_, syns)) = PLACE_SYNONYMS.iter().find(|&&(k, _)| k == low_en.as_str()) {
+            for &syn in syns {
+                let s = syn.to_string();
+                if !seeds.contains(&s) {
+                    seeds.push(s);
+                }
+            }
+        }
+
+        let seed_forms: Vec<(String, [String; 6])> = seeds.iter().map(|s| (s.clone(), ru_noun_forms(s))).collect();
+        let mut variant_counts: HashMap<String, usize> = HashMap::new();
+        let mut extra_counts: HashMap<String, usize> = HashMap::new();
+
+        for (orig, ru) in ru_map.iter() {
+            if !has_cap_word_en(orig, &cand) {
+                continue;
+            }
+            for (tok, kind) in split(ru) {
+                if kind != Kind::Word {
+                    continue;
+                }
+                let rlow = tok.to_lowercase();
+                if rlow.chars().count() < 4 || !is_all_cyrillic(&rlow) {
+                    continue;
+                }
+                if let Some((seed_nom, _)) = seed_forms.iter().find(|(_, forms)| forms.iter().any(|f| f == &rlow)) {
+                    *variant_counts.entry(seed_nom.clone()).or_insert(0) += 1;
+                } else if tok.chars().next().is_some_and(char::is_uppercase) && ru_matches_en_translit(&cand, &rlow) {
+                    *extra_counts.entry(rlow).or_insert(0) += 1;
+                }
+            }
+        }
+
+        let mut extras: Vec<(String, usize)> = extra_counts.into_iter().collect();
+        extras.sort_by(|a, b| a.0.chars().count().cmp(&b.0.chars().count()).then_with(|| b.1.cmp(&a.1)));
+        let mut extra_noms: Vec<(String, [String; 6])> = Vec::new();
+        for (ew, ecnt) in extras {
+            if let Some((nom, _)) = extra_noms.iter().find(|(_, forms)| forms.iter().any(|f| f == &ew)) {
+                *variant_counts.entry(nom.clone()).or_insert(0) += ecnt;
+            } else {
+                let forms = ru_noun_forms(&ew);
+                extra_noms.push((ew.clone(), forms));
+                *variant_counts.entry(ew).or_insert(0) += ecnt;
+            }
+        }
+
+        let mut ranked: Vec<(String, usize, u8)> = variant_counts
+            .into_iter()
+            .filter(|(_, c)| *c > 0)
+            .map(|(nom, cnt)| {
+                let tie = if is_speaker && name_pref.as_deref() == Some(nom.as_str()) {
+                    2
+                } else if !is_speaker && base_pref.as_deref() == Some(nom.as_str()) {
+                    2
+                } else if name_pref.as_deref() == Some(nom.as_str()) || base_pref.as_deref() == Some(nom.as_str()) {
+                    1
+                } else {
+                    0
+                };
+                (nom, cnt, tie)
+            })
+            .collect();
+
+        if ranked.len() < 2 {
+            continue;
+        }
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| a.0.cmp(&b.0)));
+        let total: usize = ranked.iter().map(|x| x.1).sum();
+        if total < 3 || ranked[0].1 < 2 {
+            continue;
+        }
+        if ranked[0].1 == ranked[1].1 && ranked[0].2 == ranked[1].2 {
+            continue;
+        }
+
+        let winner_forms = ru_noun_forms(&ranked[0].0);
+        let mut repls: HashMap<String, String> = HashMap::new();
+        for (loser, _, _) in ranked.iter().skip(1) {
+            let loser_forms = ru_noun_forms(loser);
+            for idx in 0..6 {
+                let lf = &loser_forms[idx];
+                let wf = &winner_forms[idx];
+                if lf != wf && !winner_forms.iter().any(|w| w == lf) {
+                    repls.entry(lf.clone()).or_insert_with(|| wf.clone());
+                }
+            }
+        }
+        if !repls.is_empty() {
+            rules.push((cand, repls));
+        }
+    }
+
+    if rules.is_empty() {
+        return;
+    }
+
+    let apply_rules = |orig: &str, text: &str| -> Option<String> {
+        let mut active: Vec<&HashMap<String, String>> = Vec::new();
+        for (cand, repls) in &rules {
+            if has_cap_word_en(orig, cand) {
+                active.push(repls);
+            }
+        }
+        if active.is_empty() {
+            return None;
+        }
+        let mut toks = split(text);
+        let mut changed = false;
+        for (tok, kind) in &mut toks {
+            if *kind != Kind::Word {
+                continue;
+            }
+            let rlow = tok.to_lowercase();
+            for repls in &active {
+                if let Some(target) = repls.get(&rlow) {
+                    *tok = match_case(tok, target);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if changed {
+            Some(toks.into_iter().map(|(s, _)| s).collect())
+        } else {
+            None
+        }
+    };
+
+    for (orig, ru) in ru_map.iter_mut() {
+        if overrides.contains_key(orig) || edit_index.lookup_any(orig).is_some() {
+            continue;
+        }
+        if let Some(updated) = apply_rules(orig, ru) {
+            *ru = updated;
+        }
+    }
+    for entry in at_map.values_mut() {
+        if overrides.contains_key(&entry.t) || edit_index.lookup_any(&entry.t).is_some() {
+            continue;
+        }
+        if let Some(updated) = apply_rules(&entry.t, &entry.ru) {
+            entry.ru = updated;
+        }
+    }
 }

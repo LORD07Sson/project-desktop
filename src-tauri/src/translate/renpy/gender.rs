@@ -141,12 +141,33 @@ fn fem_phrases(text: &str) -> String {
 }
 
 fn only_you(orig: &str) -> bool {
+    const OBJ_BEFORE_YOU: &[&str] = &[
+        "to", "for", "with", "at", "on", "in", "of", "from", "about", "by", "like", "than",
+        "without", "against", "around", "behind", "beside", "between", "near", "over", "under",
+        "see", "saw", "seen", "meet", "met", "find", "found", "tell", "told", "ask", "asked",
+        "call", "called", "help", "helped", "miss", "missed", "love", "loved", "hate", "hated",
+        "need", "needed", "want", "wanted", "expect", "expected", "know", "knew", "remember",
+        "forgot", "hear", "heard", "watch", "watched", "let", "make", "made", "give", "gave",
+        "show", "showed", "leave", "left", "keep", "kept", "hold", "held", "touch", "touched",
+        "hurt", "kill", "save", "saved", "stop", "stopped", "thank", "thanked", "owe", "owed",
+        "blame", "forgive", "trust", "trusted", "believe", "believed", "follow", "followed",
+        "join", "joined", "warn", "warned", "promise", "promised", "thought", "figured",
+    ];
     let low = orig.replace('’', "'");
+    let words: Vec<&str> = low
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .collect();
     let mut you = false;
-    for w in low.split(|c: char| !(c.is_ascii_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()) {
+    for (idx, &w) in words.iter().enumerate() {
         let lw = w.to_ascii_lowercase();
-        if matches!(lw.as_str(), "you" | "you're" | "you've" | "you'd" | "you'll" | "your" | "yourself") {
+        if matches!(lw.as_str(), "you're" | "you've" | "you'd" | "you'll" | "yourself") {
             you = true;
+        } else if lw == "you" {
+            let prev = idx.checked_sub(1).map(|p| words[p].to_ascii_lowercase());
+            if prev.as_deref().is_none_or(|p| !OBJ_BEFORE_YOU.contains(&p)) {
+                you = true;
+            }
         } else if matches!(w, "I" | "I'm" | "I've" | "I'd" | "I'll")
             || matches!(
                 lw.as_str(),
@@ -365,7 +386,8 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
                 && !other_before
                 && (alone || dropped || thanks_before || vocative_before)
                 && low[..k].iter().all(|w| FILLER.contains(&w.as_str()) || EXTRA_FILLER.contains(&w.as_str()))
-                && !low[..k].iter().any(|w| matches!(w.as_str(), "меня" | "мне"));
+                && !low[..k].iter().any(|w| matches!(w.as_str(), "меня" | "мне"))
+                && !low.iter().any(|w| matches!(w.as_str(), "тебя" | "тебе" | "тобой" | "тобою"));
             let next_is_name = words.get(k + 1).is_some_and(|&n| toks[n].0.chars().next().is_some_and(char::is_uppercase));
             if pro_drop && !next_is_name && !thanks_before {
                 if let Some(rep) = short_form_dir(&low[k], &[], female) {

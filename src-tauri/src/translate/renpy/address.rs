@@ -182,8 +182,29 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
             let free = between.len() <= 5 && !between.iter().any(|w| OTHER_SUBJECT.contains(&w.as_str()) || matches!(w.as_str(), "и" | "или" | "что" | "кто" | "где" | "все" | "те"))
                 // «ты с Кассандрой были»: действуют двое.
                 && !between.windows(2).any(|p| matches!(p[0].as_str(), "с" | "со") && p[1].starts_with(NAME));
+            let after_prep = {
+                let mut ok = false;
+                let mut saw_mod = true;
+                for w in clause.iter().rev().take(3) {
+                    let raw = w.strip_prefix(NAME).unwrap_or(w.as_str()).to_lowercase();
+                    if matches!(raw.as_str(), "в" | "во" | "на" | "о" | "об" | "обо" | "при" | "по" | "к" | "ко") {
+                        ok = saw_mod;
+                        break;
+                    }
+                    saw_mod = raw.ends_with("ом")
+                        || raw.ends_with("ем")
+                        || raw.ends_with("ём")
+                        || raw.ends_with("ой")
+                        || raw.ends_with("ей")
+                        || matches!(raw.as_str(), "его" | "её" | "ее" | "их");
+                    if !saw_mod {
+                        break;
+                    }
+                }
+                ok
+            };
             let verb = low.ends_with("ли") || low.ends_with("лись") || low.ends_with("те") || low.ends_with("тесь");
-            (free && verb && low != "или" && low != "если").then(|| conjugate_vy_verb_to_ty_gender(&toks[i].0, listener == 'F')).flatten()
+            (free && !after_prep && verb && low != "или" && low != "если").then(|| conjugate_vy_verb_to_ty_gender(&toks[i].0, listener == 'F')).flatten()
         } else if opens && !asks(&toks, i) {
             // «Не смотрите!» — приказ, а «смотрите» без «не» бывает и вопросом.
             let no = clause.last().is_some_and(|w| w == "не") && matches!(low.as_str(), "смотрите" | "говорите" | "держите" | "носите" | "молчите" | "ходите" | "просите" | "шутите");

@@ -111,7 +111,12 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
     if trimmed.len() > 64 {
         return None;
     }
-    let punct_end: String = trimmed
+    let punct_start: String = trimmed
+        .chars()
+        .take_while(|c| matches!(c, '.' | '…'))
+        .collect();
+    let without_start = &trimmed[punct_start.len()..];
+    let punct_end: String = without_start
         .chars()
         .rev()
         .take_while(|c| matches!(c, '.' | '!' | '?' | '…'))
@@ -119,7 +124,7 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         .chars()
         .rev()
         .collect();
-    let core = trimmed.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '…')).trim();
+    let core = without_start.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '…')).trim();
     let low = core.to_ascii_lowercase().replace(['’', '‘'], "'");
     let fem = gender == 'F';
     let ru = match low.as_str() {
@@ -606,10 +611,19 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         "rude" if !punct_end.is_empty() => "Грубо",
         "morning" if !punct_end.is_empty() => "Доброе утро",
         "ready" if punct_end.contains('?') => "Готовы",
+        "correct" if !punct_end.is_empty() => "Верно",
+        "tsk" => "Тц",
+        "tsk, tsk" | "tsk tsk" => "Ай-ай-ай",
+        "stunning" if !punct_end.is_empty() => "Потрясающе",
+        "leave" if !punct_end.is_empty() => "Уходи",
+        "it's" if !punct_end.is_empty() => "Это",
+        "its" if punct_end == "..." || punct_end == "…" => "Это",
+        "off" if punct_end.contains('!') => "Прочь",
+        "no way in hell" => "Ни за что на свете",
         _ => return None,
     };
     let cased = match_case(core, ru);
-    Some(format!("{cased}{punct_end}"))
+    Some(format!("{punct_start}{cased}{punct_end}"))
 }
 
 pub(crate) fn builtin_ui_lookup(s: &str) -> Option<&'static str> {
