@@ -276,8 +276,16 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
             prev_other = ext.1;
             next_other = ext.2;
         }
+        if others.is_empty() {
+            let wide = scan_window(24);
+            others = wide.0;
+            prev_other = wide.1;
+            next_other = wide.2;
+        }
         if others.len() == 1 {
             out[i] = others.iter().next().unwrap().to_string();
+        } else if prev_other.is_some() && prev_other == next_other {
+            out[i] = prev_other.unwrap().to_string();
         } else if others.len() > 1 {
             multi.push((
                 i,

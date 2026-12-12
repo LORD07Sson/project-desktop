@@ -258,6 +258,8 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         "i love it" => "Мне безумно нравится",
         "i missed you" => if fem { "Я скучала по тебе" } else { "Я скучал по тебе" },
         "are you kidding me" | "are you kidding" => "Ты издеваешься",
+        "you're fucking kidding me" | "youre fucking kidding me" | "you are fucking kidding me" => "Да ты издеваешься",
+        "you're kidding me" | "youre kidding me" | "you are kidding me" => "Да ты шутишь",
         "you're kidding" | "youre kidding" => "Ты шутишь",
         "are you okay" | "are you ok" => "Ты в порядке",
         "are you sure" => "Точно",

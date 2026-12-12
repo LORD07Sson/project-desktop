@@ -605,6 +605,15 @@ fn adjust_short_pred_gender_ru(word: &str, female: bool) -> Option<String> {
         ("склонен", "склонна"), ("способен", "способна"), ("достоин", "достойна"),
         ("знаком", "знакома"), ("незнаком", "незнакома"),
         ("связан", "связана"), ("одет", "одета"), ("раздет", "раздета"),
+        ("великолепен", "великолепна"), ("прекрасен", "прекрасна"), ("чудесен", "чудесна"),
+        ("восхитителен", "восхитительна"), ("очарователен", "очаровательна"),
+        ("привлекателен", "привлекательна"), ("удивителен", "удивительна"),
+        ("замечателен", "замечательна"), ("идеален", "идеальна"), ("безупречен", "безупречна"),
+        ("неотразим", "неотразима"), ("уникален", "уникальна"), ("талантлив", "талантлива"),
+        ("ужасен", "ужасна"), ("отвратителен", "отвратительна"), ("жалок", "жалка"),
+        ("мил", "мила"), ("дорог", "дорога"), ("близок", "близка"),
+        ("верен", "верна"), ("неверен", "неверна"), ("любопытен", "любопытна"),
+        ("общителен", "общительна"), ("волен", "вольна"),
         ("тупой", "тупая"), ("глупый", "глупая"), ("такой", "такая"),
         ("лучший", "лучшая"), ("первый", "первая"), ("первым", "первой"),
         ("один", "одна"), ("пьяный", "пьяная"), ("сильный", "сильная"),
@@ -2786,11 +2795,31 @@ fn singularize_mixed_imperatives_ru(text: &str, force_ty: bool, replace_vash: bo
     out
 }
 
+fn split_lead_renpy_tags(s: &str) -> (&str, &str) {
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b'{' {
+            if let Some(rel) = s[i..].find('}') {
+                i += rel + 1;
+                continue;
+            }
+        }
+        break;
+    }
+    (&s[..i], &s[i..])
+}
+
 fn fix_menu_choice(orig: &str, text: &str) -> String {
-    let ot = orig.trim();
+    let (_, orig_body) = split_lead_renpy_tags(orig.trim());
+    let ot = orig_body.trim();
     if ot.starts_with('"') || ot.starts_with('\'') {
         return text.to_string();
     }
+    let (lead_tags, body) = split_lead_renpy_tags(text);
     const LEADS: &[(&str, &str)] = &[
         ("Поговорите ", "Поговорить "),
         ("Поговори ", "Поговорить "),
@@ -2798,6 +2827,10 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
         ("Поцелуй ", "Поцеловать "),
         ("Посмотрите ", "Посмотреть "),
         ("Посмотри ", "Посмотреть "),
+        ("Смотрите, ", "Смотреть, "),
+        ("Смотри, ", "Смотреть, "),
+        ("Смотрите ", "Смотреть "),
+        ("Смотри ", "Смотреть "),
         ("Спросите ", "Спросить "),
         ("Спроси ", "Спросить "),
         ("Скажите ", "Сказать "),
@@ -2878,11 +2911,14 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
         ("Подмигните", "Подмигнуть"),
     ];
     for &(from, to) in LEADS {
-        if let Some(rest) = text.strip_prefix(from) {
-            return format!("{to}{rest}");
+        if let Some(rest) = body.strip_prefix(from) {
+            return format!("{lead_tags}{to}{rest}");
         }
     }
-    crate::translate::renpy::learned::order_to_action(text).unwrap_or_else(|| text.to_string())
+    if let Some(act) = crate::translate::renpy::learned::order_to_action(body) {
+        return format!("{lead_tags}{act}");
+    }
+    text.to_string()
 }
 
 fn renpy_tags_valid(s: &str) -> bool {
@@ -2974,6 +3010,121 @@ fn format_placeholders_match(orig: &str, tr: &str) -> bool {
         out
     };
     extract(orig) == extract(tr)
+}
+
+fn find_untranslated_common_en(orig: &str, tr: &str) -> Vec<String> {
+    const ALLOWED_LOANS: &[&str] = &[
+        "ok", "okay", "vip", "rpg", "npc", "fps", "cpu", "gpu", "pdf", "url", "app", "pro",
+        "max", "mini", "plus", "club", "bar", "pub", "spa", "sex", "top", "pop", "rap", "rock",
+        "jazz", "boss", "game", "start", "stop", "menu", "save", "load", "auto", "skip", "back",
+        "exit", "quit", "play", "music", "audio", "video", "photo", "email", "mail", "chat",
+        "post", "like", "link", "site", "web", "online", "wifi", "phone", "smart", "super",
+        "mega", "ultra", "cyber", "neon", "star", "bro", "dude", "hey", "wow", "oops", "hmm",
+        "ugh", "meh", "nah", "yep", "yup", "nope", "bye", "hello", "enter", "space", "shift",
+        "ctrl", "alt", "tab", "esc",
+    ];
+    let bd = base_dict();
+    let nd = names_dict();
+    let mut found = Vec::new();
+    let mut in_tag = false;
+    let mut word = String::new();
+    for c in tr.chars().chain(std::iter::once(' ')) {
+        if c == '{' || c == '[' || c == '⟦' {
+            in_tag = true;
+            word.clear();
+            continue;
+        }
+        if in_tag {
+            if c == '}' || c == ']' || c == '⟧' {
+                in_tag = false;
+            }
+            continue;
+        }
+        if c.is_ascii_alphabetic() {
+            word.push(c);
+        } else {
+            if word.len() >= 3 && word.chars().next().is_some_and(|ch| ch.is_ascii_uppercase()) {
+                let lw = word.to_ascii_lowercase();
+                let is_common = bd.contains_key(lw.as_str())
+                    || matches!(lw.as_str(), "fucking" | "fuckin" | "freaking" | "goddamn");
+                if is_common
+                    && !ALLOWED_LOANS.contains(&lw.as_str())
+                    && !nd.contains_key(word.as_str())
+                    && contains_en_word(&orig.to_ascii_lowercase(), &lw)
+                    && !found.contains(&word)
+                {
+                    found.push(word.clone());
+                }
+            }
+            word.clear();
+        }
+    }
+    found
+}
+
+fn lowercase_en_words(shielded: &str, targets: &[String]) -> String {
+    let mut out = String::with_capacity(shielded.len());
+    let mut in_tok = false;
+    let mut word = String::new();
+    for c in shielded.chars() {
+        if c == '⟦' {
+            if !word.is_empty() {
+                if targets.iter().any(|t| t == &word) {
+                    out.push_str(&word.to_ascii_lowercase());
+                } else {
+                    out.push_str(&word);
+                }
+                word.clear();
+            }
+            in_tok = true;
+            out.push(c);
+            continue;
+        }
+        if in_tok {
+            if c == '⟧' {
+                in_tok = false;
+            }
+            out.push(c);
+            continue;
+        }
+        if c.is_ascii_alphabetic() {
+            word.push(c);
+        } else {
+            if !word.is_empty() {
+                if targets.iter().any(|t| t == &word) {
+                    out.push_str(&word.to_ascii_lowercase());
+                } else {
+                    out.push_str(&word);
+                }
+                word.clear();
+            }
+            out.push(c);
+        }
+    }
+    if !word.is_empty() {
+        if targets.iter().any(|t| t == &word) {
+            out.push_str(&word.to_ascii_lowercase());
+        } else {
+            out.push_str(&word);
+        }
+    }
+    out
+}
+
+fn restore_lead_cap_ru(orig: &str, tr: &str) -> String {
+    let (_, ob) = split_lead_renpy_tags(orig.trim());
+    let orig_up = ob.chars().next().is_some_and(|c| c.is_ascii_uppercase());
+    if !orig_up {
+        return tr.to_string();
+    }
+    let (lt, tb) = split_lead_renpy_tags(tr);
+    let mut chs = tb.chars();
+    let Some(first) = chs.next() else { return tr.to_string() };
+    if first.is_lowercase() {
+        format!("{lt}{}{}", first.to_uppercase(), chs.as_str())
+    } else {
+        tr.to_string()
+    }
 }
 
 fn translation_is_suspect(orig: &str, tr: &str) -> bool {
@@ -8535,6 +8686,7 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("make out with", "passionately kiss"),
         ("locking tongues", "passionately kissing"),
         ("locked tongues", "passionately kissed"),
+        ("the issue you wanted", "the magazine issue you wanted"),
         ("we were making out", "we were passionately kissing"),
         ("they were making out", "they were passionately kissing"),
         ("start making out", "start passionately kissing"),
@@ -8737,6 +8889,9 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
     s = rewrite_hit_on_flirt(&s);
 
     const GENERAL_SHIELDS: &[(&str, &str)] = &[
+        ("you're fucking kidding me", "да ты издеваешься"),
+        ("youre fucking kidding me", "да ты издеваешься"),
+        ("you are fucking kidding me", "да ты издеваешься"),
         ("go get 'em, tiger", "порви их, тигр"),
         ("get 'em, tiger", "порви их, тигр"),
         ("easy there, stud", "полегче, красавчик"),
@@ -11473,6 +11628,26 @@ pub async fn lt_renpy_tl_start(
                                 if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
                                     skipped += 1;
                                     continue;
+                                }
+                                if !tracker_c.cancel.load(Ordering::Relaxed) {
+                                    let leftover = find_untranslated_common_en(&it.orig, &candidate);
+                                    if !leftover.is_empty() {
+                                        let retry_src = lowercase_en_words(&it.shielded, &leftover);
+                                        if retry_src != it.shielded {
+                                            let single = [retry_src];
+                                            if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 2).await {
+                                                if let Some(first) = retried.into_iter().next() {
+                                                    let alt = unshield_text(&first, &it.tokens, &it.orig);
+                                                    if !translation_is_suspect(&it.orig, &alt)
+                                                        && !dropped_tok(&first)
+                                                        && find_untranslated_common_en(&it.orig, &alt).len() < leftover.len()
+                                                    {
+                                                        candidate = restore_lead_cap_ru(&it.orig, &alt);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 let save_to_tm = candidate != it.orig;
                                 let tm_val = postprocess_ru(&it.orig, &candidate, false);

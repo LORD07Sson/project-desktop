@@ -93,7 +93,32 @@ pub(crate) fn you_all(low: &str) -> bool {
 /// «Weren't you heroes?», «you're friends»: о нескольких людях.
 pub(crate) fn you_are_many(low: &str) -> bool {
     const BE: &[&str] = &["you're", "you are", "you were", "are you", "were you", "aren't you", "weren't you"];
+    const ALL_AUX: &[&str] = &[
+        "you've", "you have", "you'd", "you had", "you would", "you'll", "you will",
+        "you can", "you could", "you should", "you must", "you might", "you may",
+        "have you", "haven't you", "do you", "don't you", "did you", "didn't you",
+        "can you", "can't you", "could you", "would you", "will you", "won't you",
+    ];
     const MANY: &[&str] = &["heroes", "friends", "lovers", "sisters", "brothers", "siblings", "twins", "partners", "enemies", "strangers", "cowards", "idiots", "hunters", "soldiers", "criminals", "monsters", "animals", "both", "two"];
+    let aux_all = ALL_AUX.iter().any(|aux| {
+        whole(low, aux).any(|at| {
+            let glued = low[at + aux.len()..].starts_with(' ');
+            let mut peek = low[at + aux.len()..].split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty());
+            let all = peek.next() == Some("all");
+            let word = peek.next();
+            glued && all && word.is_some_and(|w| {
+                !matches!(
+                    w,
+                    "right" | "alright" | "alone" | "set" | "the" | "this" | "that" | "these" | "those"
+                        | "my" | "your" | "our" | "his" | "her" | "their" | "of" | "about" | "over"
+                        | "day" | "night" | "week" | "time" | "good" | "fine" | "done" | "ready"
+                )
+            })
+        })
+    });
+    if aux_all {
+        return true;
+    }
     BE.iter().any(|be| {
         whole(low, be).any(|at| {
             let mut next = low[at + be.len()..].split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
