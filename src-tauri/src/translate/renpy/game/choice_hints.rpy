@@ -3481,7 +3481,7 @@ init -5 python hide:
         _pd_ui_d["bar_bg"] = _pd_box("_pd_barbg.png", 3, (34, 27, 56, 255))
         _pd_ui_d["bar_em"] = _pd_box("_pd_barem.png", 3, (94, 224, 168, 255))
         _pd_ui_d["bar_vi"] = _pd_box("_pd_barvi.png", 3, (167, 123, 255, 255))
-        _pd_ui_d["neon"] = renpy.display.im.Data(_pd_grad_data(256, 3, (99, 102, 241, 255), (168, 85, 247, 255), (56, 189, 248, 255)), "_pd_neon.png")
+        _pd_ui_d["neon"] = Frame(renpy.display.im.Data(_pd_grad_data(256, 3, (99, 102, 241, 255), (168, 85, 247, 255), (56, 189, 248, 255)), "_pd_neon.png"), 0, 0)
     except Exception:
         pass
 
@@ -3692,7 +3692,11 @@ screen pd_menu():
                 background None
                 padding (16, 1, 16, 0)
                 xfill True
-                add _pd_surf("neon", Solid("#a77bff", ysize=3)) xfill True ysize 3
+                frame:
+                    background _pd_surf("neon", "#a77bff")
+                    xfill True
+                    ysize 3
+                    padding (0, 0)
             frame:
                 background None
                 padding (24, 14, 24, 12)
