@@ -8308,6 +8308,96 @@ fn glossary_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_glossary.json"))
 }
 
+fn transliterate_surname_ru(surname: &str) -> Option<String> {
+    if let Some(&(ru, _)) = names_dict().get(surname) {
+        return Some(ru.to_string());
+    }
+    const SURNAMES: &[(&str, &str)] = &[
+        ("Sparrow", "Спэрроу"), ("Graves", "Грейвс"), ("Black", "Блэк"), ("White", "Уайт"),
+        ("Green", "Грин"), ("Brown", "Браун"), ("Gray", "Грей"), ("Grey", "Грей"),
+        ("Stone", "Стоун"), ("Wolf", "Вульф"), ("Fox", "Фокс"), ("Frost", "Фрост"),
+        ("Snow", "Сноу"), ("Storm", "Сторм"), ("Winter", "Уинтер"), ("Summer", "Саммер"),
+        ("Spring", "Спринг"), ("King", "Кинг"), ("Knight", "Найт"), ("Bishop", "Бишоп"),
+        ("Prince", "Принс"), ("Duke", "Дьюк"), ("Baker", "Бейкер"), ("Miller", "Миллер"),
+        ("Cook", "Кук"), ("Fisher", "Фишер"), ("Hunter", "Хантер"), ("Taylor", "Тейлор"),
+        ("Walker", "Уокер"), ("Parker", "Паркер"), ("Cooper", "Купер"), ("Carter", "Картер"),
+        ("Mason", "Мейсон"), ("Turner", "Тёрнер"), ("Hill", "Хилл"), ("Wood", "Вуд"),
+        ("Woods", "Вудс"), ("Cross", "Кросс"), ("Field", "Филд"), ("Fields", "Филдс"),
+        ("Bell", "Белл"), ("Banks", "Бэнкс"), ("Brooks", "Брукс"), ("Burns", "Бёрнс"),
+        ("Bush", "Буш"), ("Church", "Чёрч"), ("Cole", "Коул"), ("Crane", "Крейн"),
+        ("Ford", "Форд"), ("Glass", "Гласс"), ("Gold", "Голд"), ("Hall", "Холл"),
+        ("Hart", "Харт"), ("Head", "Хед"), ("Hood", "Худ"), ("Hunt", "Хант"),
+        ("Lane", "Лейн"), ("Long", "Лонг"), ("Love", "Лав"), ("Marsh", "Марш"),
+        ("Moon", "Мун"), ("Moss", "Мосс"), ("Page", "Пейдж"), ("Park", "Парк"),
+        ("Price", "Прайс"), ("Reed", "Рид"), ("Rice", "Райс"), ("Rose", "Роуз"),
+        ("Sharp", "Шарп"), ("Short", "Шорт"), ("Steel", "Стил"), ("Sweet", "Суит"),
+        ("Ward", "Уорд"), ("West", "Вест"), ("Wild", "Уайлд"), ("Young", "Янг"),
+    ];
+    if let Some(&(_, ru)) = SURNAMES.iter().find(|&&(en, _)| en == surname) {
+        return Some(ru.to_string());
+    }
+    if is_in_base_dict_or_inflected(&surname.to_ascii_lowercase()) {
+        return crate::translate::renpy::gender::sounds_like(surname);
+    }
+    None
+}
+
+fn build_titled_surname_glossary(items: &[ExtractedItem], existing: &[GlossaryEntry]) -> Vec<GlossaryEntry> {
+    const TITLES: &[(&str, &str)] = &[
+        ("Professor", "Профессор"), ("Prof.", "Проф."), ("Doctor", "Доктор"), ("Dr.", "Доктор"),
+        ("Mr.", "Мистер"), ("Mister", "Мистер"), ("Mrs.", "Миссис"), ("Ms.", "Мисс"), ("Miss", "Мисс"),
+        ("Officer", "Офицер"), ("Captain", "Капитан"), ("Capt.", "Капитан"), ("Detective", "Детектив"),
+        ("Sergeant", "Сержант"), ("Sgt.", "Сержант"), ("Lieutenant", "Лейтенант"), ("Lt.", "Лейтенант"),
+        ("Major", "Майор"), ("Colonel", "Полковник"), ("General", "Генерал"), ("Mayor", "Мэр"),
+        ("Coach", "Тренер"), ("Director", "Директор"), ("Principal", "Директор"), ("Dean", "Декан"),
+        ("Inspector", "Инспектор"), ("Instructor", "Инструктор"), ("Agent", "Агент"),
+        ("Lady", "Леди"), ("Lord", "Лорд"), ("Sir", "Сэр"),
+    ];
+    const STOP_NEXT: &[&str] = &[
+        "You", "And", "The", "This", "That", "What", "Here", "There", "Right", "Sure",
+        "Good", "Nice", "Well", "Please", "Sorry", "Thanks", "Yes", "No", "Wait", "Stop",
+        "Come", "Look", "Listen", "Your", "Please",
+    ];
+    let mut out = existing.to_vec();
+    let mut seen: HashSet<String> = existing.iter().map(|e| e.src.to_ascii_lowercase()).collect();
+    let mut scan_text = |raw: &str| {
+        let clean = crate::translate::renpy::gender::strip_tags(raw);
+        let words: Vec<&str> = clean.split_whitespace().collect();
+        for pair in words.windows(2) {
+            let t_raw = pair[0].trim_start_matches(|c: char| !c.is_ascii_alphabetic());
+            let Some(&(_, t_ru)) = TITLES.iter().find(|&&(en, _)| en.eq_ignore_ascii_case(t_raw)) else { continue };
+            let s_raw = pair[1]
+                .trim_matches(|c: char| !c.is_ascii_alphabetic() && c != '\'' && c != '’')
+                .split(['\'', '’'])
+                .next()
+                .unwrap_or("");
+            if s_raw.len() < 4 || STOP_NEXT.contains(&s_raw) {
+                continue;
+            }
+            let mut chs = s_raw.chars();
+            let Some(first) = chs.next() else { continue };
+            if !first.is_ascii_uppercase() || !chs.all(|c| c.is_ascii_lowercase()) {
+                continue;
+            }
+            let Some(s_ru) = transliterate_surname_ru(s_raw) else { continue };
+            let src = format!("{t_raw} {s_raw}");
+            let key = src.to_ascii_lowercase();
+            if seen.insert(key) {
+                out.push(GlossaryEntry {
+                    src,
+                    dst: format!("{t_ru} {s_ru}"),
+                    auto: false,
+                });
+            }
+        }
+    };
+    for it in items {
+        scan_text(&it.w);
+        scan_text(&it.t);
+    }
+    out
+}
+
 fn load_glossary(app: &AppHandle) -> Vec<GlossaryEntry> {
     glossary_path(app)
         .and_then(|p| std::fs::read_to_string(p).ok())
@@ -13413,6 +13503,7 @@ pub async fn lt_renpy_tl_start(
             let speaker_profiles = Arc::new(infer_speaker_profiles(&items, &scene_nsfw_flags, &game_voices.profiles));
             let listener_flags = infer_listener_genders(&items, &listener_names, &game_genders);
             let address_regs = infer_address_registers(&items, &listener_names, &game_voices.address);
+            let game_glossary = build_titled_surname_glossary(&items, &glossary);
             let mut todo: Vec<TodoItem> = Vec::new();
             let mut cached_count = 0usize;
             {
@@ -13435,7 +13526,7 @@ pub async fn lt_renpy_tl_start(
                     } else if let Some(ed_hit) = edit_index.lookup_any(s) {
                         ru_map.insert(s.clone(), ed_hit.to_string());
                         cached_count += 1;
-                    } else if let Some(gl_hit) = glossary_exact_match(s, &glossary) {
+                    } else if let Some(gl_hit) = glossary_exact_match(s, &game_glossary) {
                         ru_map.insert(s.clone(), gl_hit.to_string());
                         cached_count += 1;
                     } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {
@@ -13461,7 +13552,7 @@ pub async fn lt_renpy_tl_start(
                         );
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
-                    } else if let Some(auto_gl) = glossary_exact_match_filtered(s, &glossary, true).filter(|_| !hinted) {
+                    } else if let Some(auto_gl) = glossary_exact_match_filtered(s, &game_glossary, true).filter(|_| !hinted) {
                         let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
                         let fixed = polish_line_full(
                             s,
@@ -13495,7 +13586,7 @@ pub async fn lt_renpy_tl_start(
                         cached_count += 1;
                     } else {
                         let (mut shielded, mut tokens) = shield_text(&source);
-                        shielded = shield_glossary(&shielded, &mut tokens, &glossary);
+                        shielded = shield_glossary(&shielded, &mut tokens, &game_glossary);
                         shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw);
                         todo.push(TodoItem {
                             orig: s.clone(),
