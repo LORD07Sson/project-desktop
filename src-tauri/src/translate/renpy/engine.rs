@@ -8090,6 +8090,82 @@ fn rewrite_hit_on_flirt(text: &str) -> String {
     cur
 }
 
+fn shield_en_sentence_start(text: &str, tokens: &mut Vec<String>, from: &str, ru: &str) -> String {
+    let needle: Vec<char> = from.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let nlen = needle.len();
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    if nlen == 0 || len < nlen {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut i = 0;
+    let mut in_token = false;
+    let mut changed = false;
+    while i < len {
+        if chars[i] == '⟦' {
+            in_token = true;
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if in_token {
+            if chars[i] == '⟧' {
+                in_token = false;
+            }
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if i + nlen <= len {
+            let next_ok = i + nlen == len || !is_en_word_char(chars[i + nlen]);
+            let at_start = {
+                let mut p = i;
+                let mut ok = true;
+                while p > 0 {
+                    let prev = chars[p - 1];
+                    if prev.is_whitespace() {
+                        p -= 1;
+                        continue;
+                    }
+                    if prev == '⟧' {
+                        while p > 0 && chars[p - 1] != '⟦' {
+                            p -= 1;
+                        }
+                        if p > 0 {
+                            p -= 1;
+                        }
+                        continue;
+                    }
+                    ok = matches!(prev, '.' | '!' | '?' | '…' | '\n' | '"' | '—' | '–' | '*');
+                    break;
+                }
+                ok
+            };
+            if at_start && next_ok && (0..nlen).all(|k| chars[i + k].to_ascii_lowercase() == needle[k]) {
+                let val = if chars[i].is_ascii_uppercase() {
+                    capitalize_first(ru)
+                } else {
+                    ru.to_string()
+                };
+                let idx = tokens.len();
+                tokens.push(val);
+                out.push_str(&format!("⟦{idx}⟧"));
+                i += nlen;
+                changed = true;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    if changed {
+        out
+    } else {
+        text.to_string()
+    }
+}
+
 fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool, scene_nsfw: bool) -> String {
     let straight = shielded.replace(['’', '‘'], "'");
     let mut s = shield_title_case_brands(&straight, tokens);
@@ -8640,10 +8716,6 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("get 'em, tiger", "порви их, тигр"),
         ("easy there, stud", "полегче, красавчик"),
         ("easy there,", "полегче,"),
-        ("now, now", "ну-ну"),
-        ("now now", "ну-ну"),
-        ("my, my", "ой-ой"),
-        ("my my", "ой-ой"),
         ("tsk, tsk", "ай-ай-ай"),
         ("tsk tsk", "ай-ай-ай"),
         ("spill the beans", "выкладывай всё"),
@@ -8775,6 +8847,14 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
     ];
     for &(from, ru) in GENERAL_SHIELDS {
         s = shield_en_phrase(&s, tokens, from, ru);
+    }
+    for &(from, ru) in &[
+        ("now, now", "ну-ну"),
+        ("now now", "ну-ну"),
+        ("my, my", "ой-ой"),
+        ("my my", "ой-ой"),
+    ] {
+        s = shield_en_sentence_start(&s, tokens, from, ru);
     }
     if colloquial {
         const COLLOQ_SHIELDS: &[(&str, &str)] = &[
