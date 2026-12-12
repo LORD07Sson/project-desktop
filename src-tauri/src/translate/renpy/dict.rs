@@ -315,6 +315,8 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         "hang on" => "Погоди",
         "hold on" => "Подожди",
         "wait up" => "Подожди меня",
+        "wait for you" if !punct_start.is_empty() => if fem { "ждала тебя" } else { "ждал тебя" },
+        "wait for you" => "Подожду тебя",
         "wait a sec" | "wait a second" => "Секунду",
         "wait a minute" => "Погоди минутку",
         "check this out" => "Зацени",
