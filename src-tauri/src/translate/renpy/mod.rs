@@ -11,6 +11,7 @@
 //! - `data/` — словари, `game/` — моды, которые кладутся в игру
 
 pub mod address;
+pub mod dict;
 pub mod edits;
 pub mod engine;
 pub mod gender;
@@ -20,3 +21,4 @@ pub mod mood;
 pub mod passport;
 pub mod script;
 pub mod terms;
+pub mod voice;
