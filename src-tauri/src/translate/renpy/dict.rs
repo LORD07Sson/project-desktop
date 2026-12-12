@@ -615,6 +615,8 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         "noted" => "Принято",
         "jealous" if punct_end.contains('?') => "Ревнуешь",
         "smooth" if !punct_end.is_empty() => "Ловко",
+        "nice save" | "good save" | "smooth save" => "Ловко вышло",
+        "oh, nice save" | "oh nice save" | "ah, nice save" | "ah nice save" => "Ох, ловко вышло",
         "kidding" if !punct_end.is_empty() => "Шучу",
         "rude" if !punct_end.is_empty() => "Грубо",
         "morning" if !punct_end.is_empty() => "Доброе утро",
