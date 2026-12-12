@@ -665,6 +665,8 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
     }
 
     if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
+        // Иначе «типа того» станет «словно того».
+        s = replace_ru_phrase(&s, "типа того", "что-то вроде того");
         for &(bad, good) in &[
             ("чё", "что"),
             ("щас", "сейчас"),

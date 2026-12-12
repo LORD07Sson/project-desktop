@@ -9643,6 +9643,72 @@ struct TodoItem {
     address_reg: AddressRegister,
 }
 
+/// Предложения, которые Google оставил на английском посреди перевода: «Then do it. Как только ты закончишь…».
+/// Имена и названия («Harper Group», «Fucking Clankers») не считаются: нужны три слова, из них два со строчной.
+fn english_left(tr: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut start = 0usize;
+    let mut chars = tr.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let next = chars.peek().map(|&(_, n)| n);
+        let ends = c == '\n' || (matches!(c, '.' | '!' | '?' | '…') && next.is_none_or(char::is_whitespace));
+        if !ends && next.is_some() {
+            continue;
+        }
+        let end = at + c.len_utf8();
+        let part = tr[start..end].trim();
+        start = end;
+        if part.chars().any(is_cyrillic_char) {
+            continue;
+        }
+        let words: Vec<&str> = part
+            .split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '⟦' | '⟧' | '[' | ']' | '{' | '}')))
+            .filter(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphabetic() || matches!(c, '\'' | '’' | '-')))
+            .collect();
+        // Латынь и другие языки оставляем как есть: в английском предложении почти всегда есть служебное слово.
+        let english = words.iter().any(|w| {
+            let w = w.to_ascii_lowercase().replace('’', "'");
+            w.contains('\'')
+                || matches!(
+                    w.as_str(),
+                    "the" | "a" | "an" | "i" | "you" | "he" | "she" | "it" | "we" | "they" | "my" | "your" | "his" | "her" | "our" | "their" | "him" | "them" | "this" | "that"
+                        | "is" | "are" | "was" | "were" | "be" | "do" | "did" | "does" | "have" | "has" | "had" | "will" | "would" | "can" | "could" | "not" | "to" | "of" | "for"
+                        | "and" | "with" | "from" | "what" | "who" | "why" | "how" | "where" | "when" | "if" | "but" | "then" | "just" | "let" | "get" | "go"
+                )
+        });
+        if english && words.len() >= 3 && words.iter().filter(|w| w.starts_with(|c: char| c.is_ascii_lowercase())).count() >= 2 {
+            out.push(part.to_string());
+        }
+    }
+    out
+}
+
+/// Просит Google перевести оставшееся на английском: сначала всю реплику ещё раз, потом только это предложение.
+/// `None` — не вышло, тогда остаётся прежний перевод.
+async fn mend_english_left(client: &reqwest::Client, it: &TodoItem, raw: &str, seed: usize) -> Option<String> {
+    let left = english_left(raw);
+    if left.is_empty() {
+        return None;
+    }
+    let good = |r: &str| {
+        english_left(r).is_empty()
+            && (0..it.tokens.len()).all(|idx| r.contains(&format!("⟦{idx}⟧")))
+            && !translation_is_suspect(&it.orig, &unshield_text(r, &it.tokens, &it.orig))
+    };
+    if let Ok(again) = translate_batch_google(client, &[it.shielded.clone()], seed).await {
+        if let Some(whole) = again.into_iter().next().filter(|r| good(r)) {
+            return Some(whole);
+        }
+    }
+    let parts = translate_batch_google(client, &left, seed + 1).await.ok()?;
+    let mut fixed = raw.to_string();
+    for (en, ru) in left.iter().zip(&parts) {
+        fixed = fixed.replacen(en.as_str(), ru.trim(), 1);
+    }
+    good(&fixed).then_some(fixed)
+}
+
 static RATE_LIMIT_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 
 fn now_epoch_ms() -> u64 {
@@ -10851,7 +10917,7 @@ pub async fn lt_renpy_tl_start(
                         } else if let Some(ui_hit) = builtin_ui_lookup(s) {
                             ru_map.insert(s.clone(), ui_hit.to_string());
                             cached_count += 1;
-                        } else if let Some(hit) = tm_lookup(&tm_guard, s) {
+                        } else if let Some(hit) = tm_lookup(&tm_guard, s).filter(|hit| english_left(hit).is_empty()) {
                             let mut fixed = postprocess_ru(s, hit, cfg.colloquial);
                             fixed = apply_mood_ru(s, &fixed, detect_line_mood(s), cfg.colloquial, false, 'U');
                             ru_map.insert(s.clone(), fixed);
@@ -10935,6 +11001,12 @@ pub async fn lt_renpy_tl_start(
                                                         candidate = alt;
                                                     }
                                                 }
+                                            }
+                                        }
+                                        if !tracker_c.cancel.load(Ordering::Relaxed) {
+                                            if let Some(mended) = mend_english_left(&client_c, &it, &raw_tr, bidx + 1).await {
+                                                candidate = unshield_text(&mended, &it.tokens, &it.orig);
+                                                raw_tr = mended;
                                             }
                                         }
                                         if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
@@ -11209,9 +11281,9 @@ pub async fn lt_renpy_tl_start(
                     } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {
                         ru_map.insert(s.clone(), builtin_ui_lookup(s).unwrap().to_string());
                         cached_count += 1;
-                    } else if ru_map.contains_key(s) {
+                    } else if ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty()) {
                         cached_count += 1;
-                    } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit)) {
+                    } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && english_left(hit).is_empty()) {
                         let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
                         let fixed = polish_line_full(
                             s,
@@ -11380,6 +11452,12 @@ pub async fn lt_renpy_tl_start(
                                                 candidate = alt;
                                             }
                                         }
+                                    }
+                                }
+                                if !tracker_c.cancel.load(Ordering::Relaxed) {
+                                    if let Some(mended) = mend_english_left(&client_c, &it, &raw_tr, bidx + 1).await {
+                                        candidate = unshield_text(&mended, &it.tokens, &it.orig);
+                                        raw_tr = mended;
                                     }
                                 }
                                 if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
