@@ -720,6 +720,9 @@ init 998 python hide:
     TR_CONS = u"bcdfghjklmnpqrstvwxz"
     RE_PAGE = re.compile(r"^Page\s+(\d+|[AQ])$", re.I)
     RE_SLOT = re.compile(r"^Slot\s+(\d+)$", re.I)
+    RE_HUD_SEP = re.compile(r"(\s*,\s*|\s+[-|/·]\s+)")
+    RE_HUD_NUM = re.compile(r"^[#№]?\d+(?:[:./]\d+)*$")
+    RE_INTERP_TOKEN = re.compile(r"(\[[^\[\]]+\])")
     RE_DYNAMIC_NUM = (
         (re.compile(r"^Day\s+(\d+)$", re.I), u"День", u"ДЕНЬ", u"день"),
         (re.compile(r"^Week\s+(\d+)$", re.I), u"Неделя", u"НЕДЕЛЯ", u"неделя"),
@@ -776,6 +779,8 @@ init 998 python hide:
         u"Cancel": u"Отмена",
         u"Confirm": u"Подтвердить",
         u"Close": u"Закрыть",
+        u"Hide": u"Скрыть",
+        u"Show": u"Показать",
         u"Apply": u"Применить",
         u"Reset": u"Сбросить",
         u"Default": u"По умолчанию",
@@ -890,6 +895,8 @@ init 998 python hide:
 
     TL_MAP = json.loads("{}")
     AT_MAP = json.loads("{}")
+    TL_TEMPLATES = []
+    TPL_CACHE = json.loads("{}")
     TL_META = json.loads('{"extracted": 0, "translated": 0, "mtime": 0.0, "at_mtime": 0.0, "checked": 0.0}')
     ORIG_FONTS = json.loads("{}")
     ORIG_STYLE_FONTS = json.loads("{}")
@@ -945,6 +952,7 @@ init 998 python hide:
     def _load_tl():
         TL_MAP.clear()
         AT_MAP.clear()
+        raw_count = 0
         if os.path.exists(RU_PATH):
             try:
                 TL_META["mtime"] = float(os.path.getmtime(RU_PATH))
@@ -956,11 +964,12 @@ init 998 python hide:
                             tk = _to_text(k)
                             tv = _to_text(v)
                             TL_MAP[tk] = tv
+                    raw_count = len(TL_MAP)
                     for tk, tv in list(TL_MAP.items()):
                         if tk.startswith(u"{") and tk.endswith(u"}"):
                             kp = RE_TAG_SPLIT.sub(u"", tk).strip()
                             vp = RE_TAG_SPLIT.sub(u"", tv).strip()
-                            if kp and kp != tk and len(kp) <= 60 and kp not in TL_MAP and vp and RE_CYRILLIC.search(vp):
+                            if kp and kp != tk and kp not in TL_MAP and vp and RE_CYRILLIC.search(vp):
                                 TL_MAP[kp] = vp
             except Exception:
                 pass
@@ -979,14 +988,117 @@ init 998 python hide:
             except Exception:
                 pass
         TL_META["checked"] = time.time()
-        TL_META["translated"] = len(TL_MAP)
+        TL_META["translated"] = raw_count
         for k in TL_MAP:
             if u"[" in k:
                 for expr in RE_INTERP_EXPR.findall(k):
                     if len(SEEN_INTERP_EXPRS) < 200:
                         SEEN_INTERP_EXPRS.add(expr)
+        _build_templates()
         _seed_store_names()
         _write_status()
+
+    def _build_templates():
+        del TL_TEMPLATES[:]
+        TPL_CACHE.clear()
+        seen_tpl = set()
+        for tk, tv in TL_MAP.items():
+            if len(TL_TEMPLATES) >= 250:
+                break
+            if u"[" not in tk or u"]" not in tk or u"\n" in tk or len(tk) > 100 or tk == tv:
+                continue
+            if not RE_CYRILLIC.search(tv):
+                continue
+            ck = RE_TAG_SPLIT.sub(u"", tk).strip() if (tk.startswith(u"{") and tk.endswith(u"}")) else tk
+            cv = RE_TAG_SPLIT.sub(u"", tv).strip() if (tk.startswith(u"{") and tk.endswith(u"}")) else tv
+            if u"[" not in ck or u"[" not in cv:
+                continue
+            kparts = RE_INTERP_TOKEN.split(ck)
+            if len(kparts) < 3 or len(kparts) > 7:
+                continue
+            klits = kparts[0::2]
+            kphs = kparts[1::2]
+            if len(set(kphs)) != len(kphs):
+                continue
+            if not any(RE_ASCII_WORD.search(p) for p in klits):
+                continue
+            if not all(ph in cv for ph in kphs):
+                continue
+            anchor_prefix = klits[0] if klits[0] else u""
+            anchor_sub = u""
+            if not anchor_prefix:
+                for lit in klits[1:]:
+                    if lit and len(lit) > len(anchor_sub):
+                        anchor_sub = lit
+                if not anchor_sub:
+                    continue
+            ph_idx = {}
+            for pi, ph in enumerate(kphs):
+                ph_idx[ph] = pi + 1
+            vparts = RE_INTERP_TOKEN.split(cv)
+            out_parts = []
+            for vp in vparts:
+                if vp in ph_idx:
+                    out_parts.append((True, ph_idx[vp]))
+                elif vp:
+                    out_parts.append((False, vp))
+            sig = (tuple(klits), tuple(out_parts))
+            if sig in seen_tpl:
+                continue
+            seen_tpl.add(sig)
+            pat = [u"^"]
+            last_i = len(kparts) - 1
+            for pi, kp in enumerate(kparts):
+                if pi % 2 == 0:
+                    pat.append(re.escape(kp))
+                else:
+                    pat.append(u"(.+)" if (pi == last_i - 1 and not kparts[last_i]) else u"(.+?)")
+            pat.append(u"$")
+            try:
+                rx = re.compile(u"".join(pat))
+            except Exception:
+                continue
+            TL_TEMPLATES.append((anchor_prefix, anchor_sub, rx, out_parts))
+
+    def _lookup_template(t):
+        if not TL_TEMPLATES or not t or len(t) > 140 or u"\n" in t:
+            return None
+        if t in TPL_CACHE:
+            return TPL_CACHE[t]
+        res = None
+        for anchor_prefix, anchor_sub, rx, out_parts in TL_TEMPLATES:
+            if anchor_prefix and not t.startswith(anchor_prefix):
+                continue
+            if anchor_sub and anchor_sub not in t:
+                continue
+            m = rx.match(t)
+            if not m:
+                continue
+            groups = m.groups()
+            if any(len(g) > 40 or u"\n" in g for g in groups):
+                continue
+            tr_groups = []
+            for g in groups:
+                tg = g
+                if RE_ASCII_WORD.search(g) and not RE_CYRILLIC.search(g):
+                    hit = _lookup_one(g, True)
+                    if hit is not None:
+                        tg = hit
+                    elif RE_NAME_VAL.match(g) and g.lower() not in NAME_STOP:
+                        for en_val, ru_val in _collect_live_names():
+                            if en_val == g:
+                                tg = ru_val
+                                break
+                tr_groups.append(tg)
+            out = []
+            for is_idx, val in out_parts:
+                out.append(tr_groups[val - 1] if is_idx else val)
+            res = u"".join(out)
+            break
+        if len(TPL_CACHE) > 2048:
+            TPL_CACHE.clear()
+        TPL_CACHE[t] = res
+        return res
 
     def _maybe_reload_tl():
         now = time.time()
@@ -1041,7 +1153,7 @@ init 998 python hide:
             pass
         return None
 
-    def _lookup_builtin(t):
+    def _lookup_builtin_single(t):
         hit = BUILTIN_UI.get(t)
         if hit is not None:
             return hit
@@ -1077,6 +1189,34 @@ init 998 python hide:
             tail = m.group(2)
             tail_tr = TL_MAP.get(tail) or BUILTIN_UI.get(tail) or tail
             return u"Вы потеряли " + m.group(1) + u" " + tail_tr
+        return None
+
+    def _lookup_builtin(t):
+        hit = _lookup_builtin_single(t)
+        if hit is not None:
+            return hit
+        if len(t) <= 64 and RE_HUD_SEP.search(t):
+            segs = RE_HUD_SEP.split(t)
+            if len(segs) >= 3:
+                out = []
+                changed = False
+                ok = True
+                for idx, seg in enumerate(segs):
+                    if idx % 2 == 1:
+                        out.append(seg)
+                        continue
+                    if not seg or RE_HUD_NUM.match(seg):
+                        out.append(seg)
+                        continue
+                    sub = _lookup_builtin_single(seg)
+                    if sub is None:
+                        ok = False
+                        break
+                    if sub != seg:
+                        changed = True
+                    out.append(sub)
+                if ok and changed:
+                    return u"".join(out)
         return None
 
     def _lookup_one(t, ui_first):
@@ -1747,6 +1887,17 @@ init 998 python hide:
                     return nh + sep + tail
             return s
         res = _lookup(t, True)
+        if res == t:
+            thit = _lookup_template(t)
+            if thit is not None:
+                return thit
+            st = t.strip()
+            if st != t:
+                thit = _lookup_template(st)
+                if thit is not None:
+                    lpad = t[: len(t) - len(t.lstrip())]
+                    rpad = t[len(t.rstrip()) :]
+                    return lpad + thit + rpad
         if res == t and RE_ASCII_WORD.search(t):
             plain = RE_TAG_SPLIT.sub(u"", t).strip(u" \t\r\n.,!?…—–\"'()")
             if RE_NAME_VAL.match(plain) and plain.lower() not in NAME_STOP:
@@ -1763,6 +1914,10 @@ init 998 python hide:
             _load_tl()
         _apply_font()
         _write_status()
+        try:
+            renpy.save_persistent()
+        except Exception:
+            pass
         renpy.notify(u"\u041f\u0435\u0440\u0435\u0432\u043e\u0434 RU: \u0412\u042b\u041a\u041b" if persistent.pd_tl_off else (u"\u041f\u0435\u0440\u0435\u0432\u043e\u0434 RU: \u0412\u041a\u041b (%d)" % TL_META["translated"]))
         renpy.restart_interaction()
 
@@ -1776,6 +1931,10 @@ init 998 python hide:
     def _pd_tl_toggle_font():
         persistent.pd_tl_keep_font = not bool(getattr(persistent, "pd_tl_keep_font", False))
         _apply_font()
+        try:
+            renpy.save_persistent()
+        except Exception:
+            pass
         renpy.notify(u"Шрифт игры" if persistent.pd_tl_keep_font else u"Шрифт: авто-кириллица")
         renpy.restart_interaction()
 
