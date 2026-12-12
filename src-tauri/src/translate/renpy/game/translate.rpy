@@ -32,6 +32,9 @@ init -1999 python:
         re_py_str = re.compile(
             r'(?:renpy\.notify|renpy\.input|renpy\.confirm|Character|DynamicCharacter|Notify|Confirm)\s*\(\s*(?:_\(\s*)?(["\'])((?:\\.|(?!\1).){2,400})\1'
         )
+        re_py_input_def = re.compile(
+            r'renpy\.input\s*\([^)]*\bdefault\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,30})\1'
+        )
         re_sl_str = re.compile(r'^(?:_\(\s*)?(["\'])((?:\\.|(?!\1).)+)\1\s*\)?$')
         re_str_val = re.compile(r'^(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\1\s*\)?$')
         re_char_call = re.compile(r'(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])([^"\']*)\2|([A-Za-z_]\w*))')
@@ -516,6 +519,8 @@ init -1999 python:
                     if src:
                         for m in re_py_str.finditer(src):
                             add(unescape_py(m.group(2)), u"", u"ui")
+                        for md in re_py_input_def.finditer(src):
+                            add(unescape_py(md.group(2)).strip(), u"", u"name")
                 elif isinstance(stmt, ast.TranslateString):
                     add(getattr(stmt, "old", None), u"", u"ui")
                 else:
@@ -529,6 +534,15 @@ init -1999 python:
 
         for nm in char_names.values():
             add(nm, u"", u"name")
+        if var_defaults:
+            used_vars = set()
+            for s in result:
+                if u"[" in s:
+                    for vn in re_interp_name.findall(s):
+                        if vn in var_defaults:
+                            used_vars.add(vn)
+            for vn in used_vars:
+                add(var_defaults[vn], u"", u"name")
 
         try:
             tmp_path = strings_path + ".tmp"
@@ -575,6 +589,38 @@ init 998 python hide:
     EXTRACT_FLAG = os.path.join(GAME_DIR, "zz_pd_translate.extract")
 
     RE_CYRILLIC = re.compile(u"[\u0410-\u042f\u0430-\u044f\u0401\u0451]")
+    RE_INTERP_EXPR = re.compile(r"\[([A-Za-z_][\w\.]*)(?:![^\]:\]]+)?(?::[^\]]+)?\]")
+    RE_ASCII_WORD = re.compile(r"[A-Za-z]{2,}")
+    RE_NAME_VAL = re.compile(r"^[A-Za-z][A-Za-z'\-]{1,24}(?: [A-Za-z][A-Za-z'\-]{1,24})?$")
+    RE_TAG_SPLIT = re.compile(r"(\{[^{}]*\}|\[[^\[\]]*\])")
+    RE_NAME_VAR_HINT = re.compile(r"(?:^|_|\.)(mc|pc|hero|player|protag|name|fname|lname|nick|surname|first|last|char|girl|boy|mom|dad|sis|bro|friend|wife|gf|bf|pet)(?:$|_|\d)", re.I)
+    NAME_STOP = set((
+        u"ok", u"hp", u"mp", u"xp", u"sp", u"ap", u"vip", u"gps", u"sms", u"tv", u"pc", u"ai",
+        u"am", u"pm", u"id", u"ui", u"vr", u"dj", u"ceo", u"fbi", u"cia", u"pdf", u"usb", u"rng",
+        u"true", u"false", u"none", u"null", u"yes", u"no", u"on", u"off", u"save", u"load",
+        u"back", u"menu", u"start", u"quit", u"skip", u"auto", u"page", u"slot", u"day", u"night",
+        u"morning", u"evening", u"afternoon", u"monday", u"tuesday", u"wednesday", u"thursday",
+        u"friday", u"saturday", u"sunday", u"english", u"russian", u"discord", u"patreon",
+        u"steam", u"google", u"youtube", u"windows", u"android", u"linux", u"mac", u"iphone", u"renpy",
+    ))
+    SEEN_INTERP_EXPRS = set()
+    CHAR_INTERP_EXPRS = set()
+    CHAR_NAME_VALS = set()
+    TR_MULTI = (
+        (u"sch", u"ш"), (u"tch", u"тч"), (u"igh", u"ай"), (u"ough", u"о"), (u"tion", u"шн"),
+        (u"ck", u"к"), (u"ch", u"ч"), (u"sh", u"ш"), (u"th", u"т"), (u"ph", u"ф"),
+        (u"wh", u"у"), (u"kn", u"н"), (u"wr", u"р"), (u"qu", u"кв"), (u"gh", u""),
+        (u"ee", u"и"), (u"oo", u"у"), (u"ea", u"и"), (u"ou", u"ау"), (u"ow", u"оу"),
+        (u"ai", u"ей"), (u"ay", u"ей"), (u"ey", u"ей"), (u"ie", u"и"), (u"au", u"о"),
+        (u"aw", u"о"), (u"eu", u"ю"), (u"ew", u"ью"), (u"oi", u"ой"), (u"oy", u"ой"),
+    )
+    TR_SINGLE = {
+        u"a": u"а", u"b": u"б", u"d": u"д", u"e": u"е", u"f": u"ф", u"h": u"х",
+        u"i": u"и", u"j": u"дж", u"k": u"к", u"l": u"л", u"m": u"м", u"n": u"н",
+        u"o": u"о", u"p": u"п", u"q": u"к", u"r": u"р", u"s": u"с", u"t": u"т",
+        u"u": u"у", u"v": u"в", u"w": u"в", u"x": u"кс", u"z": u"з",
+    }
+    TR_CONS = u"bcdfghjklmnpqrstvwxz"
     RE_PAGE = re.compile(r"^Page\s+(\d+|[AQ])$", re.I)
     RE_SLOT = re.compile(r"^Slot\s+(\d+)$", re.I)
     RE_DYNAMIC_NUM = (
@@ -829,6 +875,12 @@ init 998 python hide:
                 pass
         TL_META["checked"] = time.time()
         TL_META["translated"] = len(TL_MAP)
+        for k in TL_MAP:
+            if u"[" in k:
+                for expr in RE_INTERP_EXPR.findall(k):
+                    if len(SEEN_INTERP_EXPRS) < 200:
+                        SEEN_INTERP_EXPRS.add(expr)
+        _seed_store_names()
         _write_status()
 
     def _maybe_reload_tl():
@@ -1393,6 +1445,156 @@ init 998 python hide:
         except Exception:
             pass
 
+    def _seed_store_names():
+        try:
+            for k, v in list(store.__dict__.items()):
+                if k.startswith("_"):
+                    continue
+                nm = getattr(v, "name", None)
+                if isinstance(nm, (str, text_type)) and (getattr(v, "kind", None) is not None or hasattr(v, "who_args")):
+                    tn = _to_text(nm).strip()
+                    if u"[" in tn:
+                        for expr in RE_INTERP_EXPR.findall(tn):
+                            CHAR_INTERP_EXPRS.add(expr)
+                            if len(SEEN_INTERP_EXPRS) < 200:
+                                SEEN_INTERP_EXPRS.add(expr)
+                    elif RE_NAME_VAL.match(tn) and tn.lower() not in NAME_STOP:
+                        CHAR_NAME_VALS.add(tn)
+        except Exception:
+            pass
+
+    def _record_interps(s):
+        if not s:
+            return
+        t = _to_text(s)
+        if u"[" not in t or len(SEEN_INTERP_EXPRS) >= 200:
+            return
+        for expr in RE_INTERP_EXPR.findall(t):
+            SEEN_INTERP_EXPRS.add(expr)
+            if len(SEEN_INTERP_EXPRS) >= 200:
+                break
+
+    def _resolve_interp_expr(expr):
+        try:
+            obj = store
+            for part in expr.split(u"."):
+                if isinstance(obj, dict):
+                    if part not in obj:
+                        return None
+                    obj = obj[part]
+                else:
+                    obj = getattr(obj, part)
+            if isinstance(obj, (str, text_type)):
+                val = _to_text(obj).strip()
+                if RE_NAME_VAL.match(val):
+                    return val
+        except Exception:
+            pass
+        return None
+
+    def _translit_word_ru(word):
+        w = word.lower()
+        if not re.match(r"^[a-z]+$", w):
+            return word
+        n = len(w)
+        magic = None
+        if 4 <= n <= 5 and w[-1] == u"e" and w[-2] in TR_CONS and w[-3] in u"aiy" and w[-4] in TR_CONS:
+            magic = n - 3
+        out = []
+        i = 0
+        while i < n:
+            if i == magic:
+                out.append(u"ей" if w[i] == u"a" else u"ай")
+                i += 1
+                continue
+            if i == n - 1 and w[i] == u"e" and magic is not None:
+                i += 1
+                continue
+            matched = False
+            for src, dst in TR_MULTI:
+                if w.startswith(src, i):
+                    out.append(dst)
+                    i += len(src)
+                    matched = True
+                    break
+            if matched:
+                continue
+            ch = w[i]
+            nxt = w[i + 1] if i + 1 < n else u""
+            if ch == u"c":
+                out.append(u"с" if nxt in u"eiy" else u"к")
+            elif ch == u"g":
+                out.append(u"дж" if nxt in u"eiy" else u"г")
+            elif ch == u"y":
+                out.append(u"й" if (i == 0 or (i > 0 and w[i - 1] not in TR_CONS)) else u"и")
+            else:
+                out.append(TR_SINGLE.get(ch, ch))
+            i += 1
+        res = u"".join(out)
+        if word.isupper():
+            return res.upper()
+        if word[:1].isupper():
+            return res[:1].upper() + res[1:]
+        return res
+
+    def _translate_name_val(val, allow_translit):
+        hit = TL_MAP.get(val)
+        if not hit:
+            hit = TL_MAP.get(val.title())
+        if hit and RE_CYRILLIC.search(hit) and u" " not in hit.strip() or (hit and RE_CYRILLIC.search(hit) and u" " in val):
+            r = hit.strip()
+            return r.upper() if val.isupper() else r
+        if not allow_translit or not val[:1].isupper():
+            return None
+        parts = []
+        for w in val.split(u" "):
+            parts.append(u"-".join(_translit_word_ru(p) for p in w.split(u"-")))
+        ru = u" ".join(parts)
+        return ru if RE_CYRILLIC.search(ru) else None
+
+    def _collect_live_names():
+        pairs = {}
+        for expr in SEEN_INTERP_EXPRS:
+            val = _resolve_interp_expr(expr)
+            if not val or val.lower() in NAME_STOP or val in pairs:
+                continue
+            is_name_var = (expr in CHAR_INTERP_EXPRS) or bool(RE_NAME_VAR_HINT.search(expr))
+            ru = _translate_name_val(val, is_name_var)
+            if ru and ru != val:
+                pairs[val] = ru
+        for val in CHAR_NAME_VALS:
+            if val in pairs or val.lower() in NAME_STOP:
+                continue
+            ru = _translate_name_val(val, True)
+            if ru and ru != val:
+                pairs[val] = ru
+        if not pairs:
+            return ()
+        return sorted(pairs.items(), key=lambda kv: len(kv[0]), reverse=True)
+
+    def _replace_names_in_cyr(text):
+        pairs = _collect_live_names()
+        if not pairs:
+            return text
+        segs = RE_TAG_SPLIT.split(text)
+        changed = False
+        for i in range(0, len(segs), 2):
+            seg = segs[i]
+            if not seg or not RE_ASCII_WORD.search(seg):
+                continue
+            new_seg = seg
+            for en_val, ru_val in pairs:
+                if en_val in new_seg:
+                    new_seg = re.sub(
+                        u"(?<![A-Za-z])" + re.escape(en_val) + u"(?![A-Za-z])",
+                        lambda _m, r=ru_val: r,
+                        new_seg,
+                    )
+            if new_seg != seg:
+                segs[i] = new_seg
+                changed = True
+        return u"".join(segs) if changed else text
+
     if os.path.exists(EXTRACT_FLAG) or not os.path.exists(STRINGS_PATH):
         _extract_strings()
     else:
@@ -1412,9 +1614,9 @@ init 998 python hide:
             return s
         _maybe_reload_tl()
         at_hit = _lookup_at(s)
-        if at_hit is not None:
-            return at_hit
-        return _lookup(s)
+        out = at_hit if at_hit is not None else _lookup(s)
+        _record_interps(out)
+        return out
 
     config.say_menu_text_filter = _pd_say_filter
 
@@ -1429,10 +1631,21 @@ init 998 python hide:
         if getattr(persistent, "pd_tl_off", False):
             return s
         t = _to_text(s)
-        head = t.partition(u" {size=-")[0] if u" {size=-" in t else t
+        head, sep, tail = t.partition(u" {size=-") if u" {size=-" in t else (t, u"", u"")
         if RE_CYRILLIC.search(head):
+            if RE_ASCII_WORD.search(head):
+                nh = _replace_names_in_cyr(head)
+                if nh != head:
+                    return nh + sep + tail
             return s
-        return _lookup(t, True)
+        res = _lookup(t, True)
+        if res == t:
+            st = t.strip()
+            if RE_NAME_VAL.match(st) and st.lower() not in NAME_STOP:
+                for en_val, ru_val in _collect_live_names():
+                    if en_val == st:
+                        return t.replace(st, ru_val, 1)
+        return res
 
     config.replace_text = _pd_replace_text
 
