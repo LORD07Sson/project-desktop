@@ -397,26 +397,6 @@ fn apply_game_terms_ru(orig: &str, text: &str, speaker: &str, terms: &HashMap<St
             }
             continue;
         }
-        if !klow.contains(' ') && !klow.contains('.') {
-            s = replace_ascii_word(&s, key, target_ru);
-            if let Some(first) = target_ru.chars().next() {
-                let low_ru = format!("{}{}", first.to_lowercase(), &target_ru[first.len_utf8()..]);
-                s = replace_ascii_word(&s, &klow, &low_ru);
-            }
-        } else if s.contains(key.as_str()) {
-            s = s.replace(key.as_str(), target_ru);
-        }
-        for v in &term.ru_variants {
-            let vl = v.to_lowercase();
-            if vl.is_empty() {
-                continue;
-            }
-            for ci in 0..6 {
-                let v_form = decline_ru_name(&vl, "", ci).to_lowercase();
-                let t_form = decline_ru_name(target_ru, &term.decl, ci);
-                s = replace_ru_word(&s, &v_form, &t_form);
-            }
-        }
         if !term.plural.is_empty() && contains_en_word(&en_low, &format!("{klow}s")) {
             s = replace_ascii_word(&s, &format!("{key}s"), &term.plural);
             s = replace_ascii_word(&s, &format!("{klow}s"), &term.plural.to_lowercase());
@@ -430,6 +410,22 @@ fn apply_game_terms_ru(orig: &str, text: &str, speaker: &str, terms: &HashMap<St
                     let t_form = decline_ru_name(&term.plural, "m_pl", ci);
                     s = replace_ru_word(&s, &v_form, &t_form);
                 }
+            }
+        }
+        s = replace_ascii_word(&s, key, target_ru);
+        if let Some(first) = target_ru.chars().next() {
+            let low_ru = format!("{}{}", first.to_lowercase(), &target_ru[first.len_utf8()..]);
+            s = replace_ascii_word(&s, &klow, &low_ru);
+        }
+        for v in &term.ru_variants {
+            let vl = v.to_lowercase();
+            if vl.is_empty() {
+                continue;
+            }
+            for ci in 0..6 {
+                let v_form = decline_ru_name(&vl, "", ci).to_lowercase();
+                let t_form = decline_ru_name(target_ru, &term.decl, ci);
+                s = replace_ru_word(&s, &v_form, &t_form);
             }
         }
     }
