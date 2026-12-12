@@ -416,10 +416,11 @@ export async function openReportDetail(publicId) {
     const rawFileCountLabel = `${rawFileCount} ${rawFileCountTail}`;
     const rawSubs = (raws.raws || []).filter(r => r.kind === "subs")
       .reduce((n, r) => n + (r.files || (r.present ? [{ name: r.name }] : [])).filter(f => RAW_SUBS_RE.test(f.name || "")).length, 0);
+    const canStatus = canEdit && !detail.dub_only;
     const steps = STATUS_PATH.map(([st, lbl], i) => {
       const curIdx = STATUS_PATH.findIndex(([s]) => s === detail.status);
       const cls = st === detail.status ? " cur" : curIdx > i ? " done" : "";
-      return `<button class="rd-step${cls}" data-set-status="${st}" style="--c:var(${STATUS_COLOR_VAR[st]});"${canEdit ? "" : " disabled title=\"Только просмотр\""}><i></i>${lbl}</button>`;
+      return `<button class="rd-step${cls}" data-set-status="${st}" style="--c:var(${STATUS_COLOR_VAR[st]});"${canStatus ? "" : ` disabled title="${detail.dub_only ? "Менять статус даббер не может" : "Только просмотр"}"`}><i></i>${lbl}</button>`;
     }).join("");
     const side = detail.status === "revision" || detail.status === "cancelled" ? detail.status : "";
 
@@ -592,7 +593,7 @@ export async function openReportDetail(publicId) {
             <div class="rd-meta-row"><span>Приоритет</span>
               ${canEdit ? `<button class="rd-meta-btn" id="chip-priority"><span class="priority-chip ${esc(detail.priority)}"><span class="dot"></span>${esc(detail.priority_label)}</span></button>` : `<div class="rd-meta-btn" aria-disabled="true"><span class="priority-chip ${esc(detail.priority)}"><span class="dot"></span>${esc(detail.priority_label)}</span></div>`}</div>
             <div class="rd-meta-row"><span>Статус</span>
-              ${canEdit ? `<button class="rd-meta-btn" id="chip-status"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></button>` : `<div class="rd-meta-btn" aria-disabled="true"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></div>`}</div>
+              ${canStatus ? `<button class="rd-meta-btn" id="chip-status"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></button>` : `<div class="rd-meta-btn" aria-disabled="true"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></div>`}</div>
               <div class="rd-dl"><span>Создан</span><span>${esc(authorName)} · ${esc(formatWhen(detail.created_at))}</span></div>
               ${detail.title_id ? "" : `<div class="rd-dl"><span>Тайтл</span><span class="rd-dl-off">не привязан</span></div>`}
             </div>
@@ -608,7 +609,7 @@ export async function openReportDetail(publicId) {
 
     const sheet = overlay.querySelector(".sheet");
     sheet.querySelector(".rd-ban")?.addEventListener("error", e => e.currentTarget.closest(".rd-hero").classList.add("no-ban"));
-    if (canEdit) sheet.querySelectorAll("[data-set-status]").forEach(b => b.addEventListener("click", async () => {
+    if (canStatus) sheet.querySelectorAll("[data-set-status]").forEach(b => b.addEventListener("click", async () => {
       const status = b.dataset.setStatus;
       if (status === detail.status) return;
       try {
@@ -691,8 +692,8 @@ export async function openReportDetail(publicId) {
         toast(`Не удалось открыть окно: ${e}`, "error");
       }
     });
+    if (canStatus) sheet.querySelector("#chip-status")?.addEventListener("click", () => changeStatusDialog([publicId], render, detail.status));
     if (canEdit) {
-      sheet.querySelector("#chip-status").addEventListener("click", () => changeStatusDialog([publicId], render, detail.status));
       sheet.querySelector("#chip-assign")?.addEventListener("click", () => assignDialog([publicId], render));
       sheet.querySelector("#chip-priority").addEventListener("click", () => priorityDialog(publicId, render, detail.priority));
       sheet.querySelector("#chip-deadline").addEventListener("click", () => deadlineDialog(publicId, detail.deadline, render));
