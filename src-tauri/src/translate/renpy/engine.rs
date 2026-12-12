@@ -6747,7 +6747,7 @@ fn fix_idioms_ru(en_low: &str, text: &str) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) const LINE_MOOD_COUNT: usize = 20;
+pub(crate) const LINE_MOOD_COUNT: usize = 23;
 
 pub(crate) enum LineMood {
     Neutral = 0,
@@ -6770,6 +6770,9 @@ pub(crate) enum LineMood {
     Smart = 17,
     FamilyIntimate = 18,
     Strict = 19,
+    Sarcastic = 20,
+    Kuudere = 21,
+    Gyaru = 22,
 }
 
 impl LineMood {
@@ -6794,6 +6797,9 @@ impl LineMood {
             17 => Self::Smart,
             18 => Self::FamilyIntimate,
             19 => Self::Strict,
+            20 => Self::Sarcastic,
+            21 => Self::Kuudere,
+            22 => Self::Gyaru,
             _ => Self::Neutral,
         }
     }
@@ -7441,10 +7447,17 @@ pub(crate) fn score_line_moods(orig: &str) -> [u16; LINE_MOOD_COUNT] {
     const FAMILY_INTIMATE_PHRASES: &[&str] = &[
         "big brother", "little brother", "big sis", "little sis", "big sister", "little sister",
         "stepbro", "stepsis", "stepbrother", "stepsister", "step-brother", "step-sister",
-        "stepmom", "step-mom", "stepmother", "we're siblings", "we are siblings",
-        "we're family", "mom will hear", "dad will hear", "don't tell mom", "don't tell dad",
-        "our little secret", "what if mom finds out", "what if dad finds out",
-        "we shouldn't be doing this", "onii-chan", "onee-chan", "oniichan", "oneechan",
+        "stepmom", "step-mom", "stepmother", "stepdad", "step-dad", "stepfather",
+        "my aunt", "auntie", "my cousin", "step-cousin",
+        "we're siblings", "we are siblings", "we're family", "we are family",
+        "we're related", "we are related", "not blood related", "not really related",
+        "you're my brother", "you're my sister", "i'm your sister", "i'm your brother",
+        "i'm your mom", "i'm your aunt", "mom will hear", "dad will hear",
+        "don't tell mom", "don't tell dad", "our little secret", "keep this between us",
+        "what if mom finds out", "what if dad finds out", "if anyone finds out",
+        "we shouldn't be doing this", "under the same roof", "in the next room",
+        "door is unlocked", "lock the door", "they'll hear us", "they might hear",
+        "onii-chan", "onee-chan", "oniichan", "oneechan",
     ];
     for &p in FAMILY_INTIMATE_PHRASES {
         if low.contains(p) { sc[LineMood::FamilyIntimate as usize] += 4; }
@@ -7463,6 +7476,45 @@ pub(crate) fn score_line_moods(orig: &str) -> [u16; LINE_MOOD_COUNT] {
     }
     for &w in STRICT_WORDS {
         if contains_en_word(&low, w) { sc[LineMood::Strict as usize] += 3; }
+    }
+
+    const SARCASTIC_PHRASES: &[&str] = &[
+        "oh, brilliant", "how original", "genius idea", "no shit", "what a surprise",
+        "color me surprised", "gee, thanks", "oh, really now", "good luck with that",
+        "cry me a river", "boo hoo", "yeah, right", "sure, whatever you say",
+        "shocking, truly", "my hero", "slow clap",
+    ];
+    const SARCASTIC_WORDS: &[&str] = &["sarcasm", "sarcastic", "shocking", "brilliant"];
+    for &p in SARCASTIC_PHRASES {
+        if low.contains(p) { sc[LineMood::Sarcastic as usize] += 4; }
+    }
+    for &w in SARCASTIC_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Sarcastic as usize] += 2; }
+    }
+
+    const KUUDERE_PHRASES: &[&str] = &[
+        "waste of time", "doesn't matter", "as you wish", "if you insist",
+        "suit yourself", "not interested", "how tedious", "how troublesome",
+        "how bothersome", "meaningless", "irrelevant",
+    ];
+    const KUUDERE_WORDS: &[&str] = &["irrelevant", "pointless", "tedious", "troublesome", "bothersome", "indifferent"];
+    for &p in KUUDERE_PHRASES {
+        if low.contains(p) { sc[LineMood::Kuudere as usize] += 3; }
+    }
+    for &w in KUUDERE_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Kuudere as usize] += 3; }
+    }
+
+    const GYARU_PHRASES: &[&str] = &[
+        "omg", "spill the tea", "like, totally", "for realsies", "so extra",
+        "party hard", "total vibe", "omg no way", "you're so cute",
+    ];
+    const GYARU_WORDS: &[&str] = &["bestie", "totes", "vibes", "slay", "lowkey", "highkey", "adorbs", "hottie", "selfie"];
+    for &p in GYARU_PHRASES {
+        if low.contains(p) { sc[LineMood::Gyaru as usize] += 3; }
+    }
+    for &w in GYARU_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Gyaru as usize] += 3; }
     }
 
     sc
@@ -7520,6 +7572,12 @@ pub(crate) fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; LINE_MOOD_CO
     if has(&["think", "ponder", "glasses", "curious", "analyze"]) {
         sc[LineMood::Smart as usize] += 2;
     }
+    if has(&["smug", "eyeroll", "skeptic", "unimpressed", "sarcas"]) {
+        sc[LineMood::Sarcastic as usize] += 3;
+    }
+    if has(&["blank", "deadpan", "stoic", "expressionless", "kuudere"]) {
+        sc[LineMood::Kuudere as usize] += 3;
+    }
     if has(&["happy", "smile", "warm", "gentle", "kind", "laugh", "cheerful"]) {
         sc[LineMood::Warm as usize] += 3;
     }
@@ -7571,7 +7629,7 @@ fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
                 );
             if is_short_ambiguous && prev_mood != LineMood::Neutral {
                 match prev_mood {
-                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere | LineMood::Strict => LineMood::Cold,
+                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere | LineMood::Strict | LineMood::Kuudere => LineMood::Cold,
                     LineMood::Aroused
                     | LineMood::Masochist
                     | LineMood::Nympho
@@ -7579,7 +7637,9 @@ fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
                     | LineMood::Flirty
                     | LineMood::Playful
                     | LineMood::Yandere
-                    | LineMood::FamilyIntimate => prev_mood,
+                    | LineMood::FamilyIntimate
+                    | LineMood::Sarcastic
+                    | LineMood::Gyaru => prev_mood,
                     _ => LineMood::Neutral,
                 }
             } else {
@@ -7797,19 +7857,40 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
             }
         }
         LineMood::FamilyIntimate if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
             for &(from, to) in &[
                 ("Старший брат", "Братик"),
                 ("старший брат", "братик"),
+                ("Младший брат", "Братик"),
+                ("младший брат", "братик"),
                 ("Младшая сестра", "Сестрёнка"),
                 ("младшая сестра", "сестрёнка"),
-                ("Наш маленький секрет", "Пусть это останется между нами"),
-                ("наш маленький секрет", "пусть это останется между нами"),
-                ("Мы не должны этого делать", "Нам вообще-то нельзя"),
-                ("мы не должны этого делать", "нам вообще-то нельзя"),
+                ("Сводный брат", "Братик"),
+                ("сводный брат", "братик"),
+                ("Сводная сестра", "Сестрёнка"),
+                ("сводная сестра", "сестрёнка"),
+                ("Наш маленький секрет", ["Пусть это останется между нами", "Это наш секрет"][h]),
+                ("наш маленький секрет", ["пусть это останется между нами", "это наш секрет"][h]),
+                ("Мы не должны этого делать", ["Нам вообще-то нельзя", "Нам нельзя этого делать"][h]),
+                ("мы не должны этого делать", ["нам вообще-то нельзя", "нам нельзя этого делать"][h]),
                 ("Что, если мама узнает", "А если мама узнает"),
                 ("Что если мама узнает", "А если мама узнает"),
+                ("Что, если папа узнает", "А если папа узнает"),
+                ("Что если папа узнает", "А если папа узнает"),
                 ("Мама может услышать", "Тише, мама услышит"),
+                ("Папа может услышать", "Тише, папа услышит"),
+                ("Они могут услышать", "Тише, нас услышат"),
                 ("Не говори маме", "Только маме ни слова"),
+                ("Не говори папе", "Только папе ни слова"),
+                ("Никому не говори", "Только никому ни слова"),
+                ("Мы родственники", ["Мы же родня", "Мы же одна семья"][h]),
+                ("Мы не кровные родственники", "Мы же не родные по крови"),
+                ("Мы брат и сестра", "Мы же брат и сестра"),
+                ("Дверь не заперта", "Дверь ведь не заперта"),
+                ("Запри дверь", "Закрой дверь на замок"),
+                ("В соседней комнате", "За стенкой"),
+                ("в соседней комнате", "за стенкой"),
+                ("Что мы делаем", "Что мы вообще творим"),
             ] {
                 if s.contains(from) {
                     s = s.replace(from, to);
@@ -7826,6 +7907,96 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
                 ("Делай это правильно", "Делай как положено"),
                 ("Это приказ", "Это не обсуждается"),
                 ("Обрати внимание", "Слушай внимательно"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Sarcastic => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Какая неожиданность", ["Ну надо же, какой сюрприз", "Вот это неожиданность"][h]),
+                ("Удачи с этим", "Ну-ну, удачи с этим"),
+                ("Поплачь мне реку", "Ой, да ладно, не ной"),
+                ("О, блестяще", ["Ну просто блеск", "Гениально"][h]),
+                ("Как оригинально", ["Ну очень оригинально", "Вот это оригинальность"][h]),
+                ("Да, конечно", ["Ага, конечно", "Ну да, конечно"][h]),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Kuudere => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Пустая трата времени", ["Зря время тратим", "Пустая трата времени"][h]),
+                ("Как пожелаешь", ["Как хочешь", "Дело твоё"][h]),
+                ("Меня это не интересует", "Мне это неинтересно"),
+                ("Это не имеет значения", "Неважно"),
+                ("Как утомительно", "Какая морока"),
+                ("Я понимаю.", "Ясно."),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Gyaru if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("О боже мой", ["Офигеть", "Божечки"][h]),
+                ("Это потрясающе", ["Это просто огонь", "Вообще топ"][h]),
+                ("Ты такой милый", "Ты такой милашка"),
+                ("Расскажи мне всё", "Выкладывай всё"),
+                ("Серьёзно?", ["Да ладно?", "Реально?"][h]),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Flirty if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Нравится то, что ты видишь", ["Нравится, что видишь", "Любуешься?"][h]),
+                ("Ты милый", ["Ты такой милый", "Симпатичный ты"][h]),
+                ("Мои глаза здесь наверху", "Глаза повыше"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Scared => {
+            for &(from, to) in &[
+                ("Не подходи ко мне", "Не подходи"),
+                ("Держись подальше от меня", "Отойди от меня"),
+                ("Пожалуйста, не делай мне больно", "Прошу, не трогай меня"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Sad => {
+            for &(from, to) in &[
+                ("Никого это не волнует", "Никому нет дела"),
+                ("Мне так одиноко", "Так одиноко"),
+                ("Не оставляй меня", "Не бросай меня"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Aroused if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Ты сводишь меня с ума", ["Я от тебя с ума схожу", "Ты меня с ума сводишь"][h]),
+                ("Я так хочу тебя", ["Я безумно тебя хочу", "Как же я тебя хочу"][h]),
+                ("Прикоснись ко мне", "Трогай меня"),
             ] {
                 if s.contains(from) {
                     s = s.replace(from, to);

@@ -404,7 +404,7 @@ pub(crate) fn infer_dynamic_moods_from_script(script: &[ScriptEntry]) -> Vec<Lin
                 );
             if is_short_ambiguous && prev_mood != LineMood::Neutral {
                 match prev_mood {
-                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere | LineMood::Strict => LineMood::Cold,
+                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere | LineMood::Strict | LineMood::Kuudere => LineMood::Cold,
                     LineMood::Aroused
                     | LineMood::Masochist
                     | LineMood::Nympho
@@ -412,7 +412,9 @@ pub(crate) fn infer_dynamic_moods_from_script(script: &[ScriptEntry]) -> Vec<Lin
                     | LineMood::Flirty
                     | LineMood::Playful
                     | LineMood::Yandere
-                    | LineMood::FamilyIntimate => prev_mood,
+                    | LineMood::FamilyIntimate
+                    | LineMood::Sarcastic
+                    | LineMood::Gyaru => prev_mood,
                     _ => LineMood::Neutral,
                 }
             } else {
