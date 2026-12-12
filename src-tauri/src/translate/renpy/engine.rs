@@ -9474,7 +9474,8 @@ fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
         if silly {
             out = replace_ru_word(&out, "глупенький", "глупенькая");
         }
-        return apply_second_person_gender(&out, true);
+        let out = apply_second_person_gender(&out, true);
+        return crate::translate::renpy::gender::fix_far_second_person(orig, &out, true);
     }
     if listener == 'M' {
         let mut out = text.to_string();
@@ -9487,7 +9488,8 @@ fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
         if silly {
             out = replace_ru_word(&out, "глупенькая", "глупенький");
         }
-        return apply_second_person_gender(&out, false);
+        let out = apply_second_person_gender(&out, false);
+        return crate::translate::renpy::gender::fix_far_second_person(orig, &out, false);
     }
     text.to_string()
 }
@@ -11958,9 +11960,10 @@ pub(crate) fn polish_line_full(
     }
     if gender == 'F' {
         fixed = fix_female_first_person(&fixed);
-        fixed = crate::translate::renpy::gender::fix_far_first_person(orig, &fixed);
+        fixed = crate::translate::renpy::gender::fix_far_first_person(orig, &fixed, true);
     } else if gender == 'M' {
         fixed = fix_male_first_person(&fixed);
+        fixed = crate::translate::renpy::gender::fix_far_first_person(orig, &fixed, false);
     }
     fixed = crate::translate::renpy::gender::singular_after_ty(&fixed, listener);
     fixed = fix_listener_gender(orig, &fixed, listener);

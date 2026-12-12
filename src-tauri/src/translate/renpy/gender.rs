@@ -140,20 +140,72 @@ fn fem_phrases(text: &str) -> String {
     s
 }
 
-pub(crate) fn fix_far_first_person(orig: &str, text: &str) -> String {
-    // Чужая речь в кавычках остаётся как есть.
+fn only_you(orig: &str) -> bool {
+    let low = orig.replace('’', "'");
+    let mut you = false;
+    for w in low.split(|c: char| !(c.is_ascii_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()) {
+        let lw = w.to_ascii_lowercase();
+        if matches!(lw.as_str(), "you" | "you're" | "you've" | "you'd" | "you'll" | "your" | "yourself") {
+            you = true;
+        } else if matches!(w, "I" | "I'm" | "I've" | "I'd" | "I'll")
+            || matches!(
+                lw.as_str(),
+                "he" | "she" | "he's" | "she's" | "he'd" | "she'd" | "it" | "it's" | "who" | "who's"
+                    | "someone" | "somebody" | "everyone" | "nobody" | "guy" | "man" | "dude"
+                    | "woman" | "girl" | "boy" | "father" | "dad" | "brother" | "mother" | "mom" | "sister"
+                    | "they" | "they're" | "they've" | "they'd"
+            )
+        {
+            return false;
+        }
+    }
+    you
+}
+
+fn drops_you(orig: &str) -> bool {
+    let low = orig.replace('’', "'");
+    let words: Vec<String> = low
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    if words.is_empty() || words.len() > 6 {
+        return false;
+    }
+    if words.iter().any(|w| {
+        matches!(
+            w.as_str(),
+            "i" | "i'm" | "i've" | "i'd" | "i'll" | "he" | "she" | "he's" | "she's" | "it" | "it's" | "they" | "they're" | "we" | "we're"
+        )
+    }) {
+        return false;
+    }
+    let head = words.iter().find(|w| {
+        !matches!(
+            w.as_str(),
+            "hey" | "so" | "well" | "still" | "already" | "just" | "finally" | "really" | "not" | "never" | "ever"
+        )
+    });
+    head.is_some_and(|w| {
+        matches!(
+            w.as_str(),
+            "ready" | "sure" | "done" | "finished" | "awake" | "forgot" | "understood" | "heard" | "missed" | "glad" | "happy" | "tired" | "hungry" | "slept" | "got" | "did"
+        )
+    })
+}
+
+pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> String {
     if text.contains('«') {
         return text.to_string();
     }
-    let text = &fem_phrases(text);
+    let text = if female { fem_phrases(text) } else { text.to_string() };
     let alone = only_self(orig);
     let dropped = drops_i(orig);
     if !dropped && !orig.contains('I') {
-        return text.to_string();
+        return text;
     }
-    let mut toks = split(text);
+    let mut toks = split(&text);
     let mut changed = false;
-    // Кто действовал в прошлой части предложения, кроме «я».
     let mut other_before = false;
     let mut i = 0;
     while i < toks.len() {
@@ -168,51 +220,176 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str) -> String {
             if after_me && k > 0 {
                 let m = me.unwrap_or(0);
                 let last = k + 1 == words.len() && closes;
-                if let Some(fem) = short_form(&low[k], &low[m + 1..k]).or_else(|| if last { full_form(&low[k], &low[m + 1..k]) } else { None }) {
-                    toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&fem) } else { fem };
-                    if low[k - 1] == "таким" {
-                        toks[words[k - 1]].0 = "такой".into();
-                    } else if low[k - 1] == "такой" && low[k].ends_with(['й']) {
-                        toks[words[k - 1]].0 = "такая".into();
+                let adj = short_form_dir(&low[k], &low[m + 1..k], female)
+                    .or_else(|| if female && last { full_form(&low[k], &low[m + 1..k]) } else { None });
+                if let Some(rep) = adj {
+                    toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&rep) } else { rep };
+                    if female {
+                        if low[k - 1] == "таким" {
+                            toks[words[k - 1]].0 = "такой".into();
+                        } else if low[k - 1] == "такой" && low[k].ends_with(['й']) {
+                            toks[words[k - 1]].0 = "такая".into();
+                        }
                     }
                     changed = true;
                     continue;
                 }
             }
-            // «Рад, что смогла помочь»: о себе, но без «я».
-            if dropped && k == 0 && (i == 0 || closes_sentence(&toks[..j])) && matches!(low[k].as_str(), "рад" | "счастлив" | "доволен") {
-                if let Some(fem) = short_form(&low[k], &[]) {
-                    toks[j].0 = if toks[j].0.starts_with(char::is_uppercase) { upper_first(&fem) } else { fem };
-                    changed = true;
-                    continue;
+            if dropped && k == 0 && (i == 0 || closes_sentence(&toks[..j])) {
+                let is_lead_short = if female {
+                    matches!(low[k].as_str(), "рад" | "счастлив" | "доволен" | "готов" | "уверен")
+                } else {
+                    matches!(low[k].as_str(), "рада" | "счастлива" | "довольна" | "готова" | "уверена")
+                };
+                if is_lead_short {
+                    if let Some(rep) = short_form_dir(&low[k], &[], female) {
+                        toks[j].0 = if toks[j].0.starts_with(char::is_uppercase) { upper_first(&rep) } else { rep };
+                        changed = true;
+                        continue;
+                    }
                 }
             }
-            if !is_past(&low[k]) || noun_position(k.checked_sub(1).map(|p| &low[p])) {
+            if !is_past_dir(&low[k], female) || noun_position(k.checked_sub(1).map(|p| &low[p])) {
                 continue;
             }
-            let Some(fem) = adjust_past_verb_gender_ru(&toks[j].0, true).filter(|f| *f != toks[j].0) else { continue };
+            let Some(rep) = adjust_past_verb_gender_ru(&toks[j].0, female).filter(|f| *f != toks[j].0) else { continue };
             let near_me = me.is_some_and(|m| m < k && other.is_none_or(|o| o < m));
             let opens = me.is_none()
                 && other.is_none()
                 && !other_before
                 && low[..k].iter().all(|w| FILLER.contains(&w.as_str()))
                 && !low[..k].iter().any(|w| w == "меня")
-                // «Вечер, безусловно, был приятным»
-                && low[k] != "был";
+                && !matches!(low[k].as_str(), "был" | "была");
             let next_is_name = words.get(k + 1).is_some_and(|&n| toks[n].0.chars().next().is_some_and(char::is_uppercase));
             if near_me || (opens && !next_is_name && (alone || dropped)) {
-                toks[j].0 = fem;
+                toks[j].0 = rep;
                 changed = true;
             }
         }
         if !words.is_empty() {
             let lone_name = words.len() == 1 && i > 0 && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase);
-            // «Спасибо, что проверил»: речь о собеседнике.
             let thanks = low.iter().any(|w| matches!(w.as_str(), "спасибо" | "благодарю"));
             other_before = other.is_some() || lone_name || thanks;
         }
         if toks.get(end).is_some_and(|t| matches!(t.0.as_str(), "." | "!" | "?" | "…")) && words.len() > 1 {
             other_before = false;
+        }
+        i = end + 1;
+    }
+    if !changed {
+        return text;
+    }
+    toks.into_iter().map(|(s, _)| s).collect()
+}
+
+pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> String {
+    const EXTRA_FILLER: &[&str] = &[
+        "где", "куда", "откуда", "зачем", "почему", "что-то", "разве", "неужели",
+        "всё-таки", "все-таки", "хорошо", "отлично", "плохо", "быстро", "долго",
+        "тут", "здесь", "там", "уж", "хоть", "ведь", "ли", "ль", "еще",
+    ];
+    if text.contains('«') {
+        return text.to_string();
+    }
+    let alone = only_you(orig);
+    let dropped = drops_you(orig);
+    let mut toks = split(text);
+    let mut changed = false;
+    let mut other_before = false;
+    let mut thanks_before = false;
+    let mut vocative_before = false;
+    let mut i = 0;
+    while i < toks.len() {
+        let end = (i..toks.len()).find(|&j| toks[j].1 == Kind::Break).unwrap_or(toks.len());
+        let words: Vec<usize> = (i..end).filter(|&j| toks[j].1 == Kind::Word).collect();
+        let low: Vec<String> = words.iter().map(|&j| toks[j].0.to_lowercase()).collect();
+        let ty = low.iter().position(|w| w == "ты");
+        let other = low.iter().position(|w| {
+            w != "ты" && (w == "я" || OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
+        });
+        let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
+        for (k, &j) in words.iter().enumerate() {
+            let after_ty = ty.is_some_and(|t| t < k && other.is_none_or(|o| o < t));
+            let before_ty = ty.is_some_and(|t| {
+                k < t
+                    && t - k <= 3
+                    && other.is_none_or(|o| o > t)
+                    && low[k + 1..t].iter().all(|w| {
+                        matches!(
+                            w.as_str(),
+                            "ли" | "ль" | "бы" | "же" | "уже" | "ещё" | "еще" | "не" | "ни" | "тоже" | "всё" | "все" | "так"
+                        )
+                    })
+            });
+            if after_ty && k > 0 {
+                let t = ty.unwrap_or(0);
+                let last = k + 1 == words.len() && closes;
+                let adj = short_form_dir(&low[k], &low[t + 1..k], female)
+                    .or_else(|| if female && last { full_form(&low[k], &low[t + 1..k]) } else { None });
+                if let Some(rep) = adj {
+                    toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&rep) } else { rep };
+                    if female {
+                        if low[k - 1] == "таким" {
+                            toks[words[k - 1]].0 = "такой".into();
+                        } else if low[k - 1] == "такой" && low[k].ends_with(['й']) {
+                            toks[words[k - 1]].0 = "такая".into();
+                        }
+                    }
+                    changed = true;
+                    continue;
+                }
+            }
+            if before_ty {
+                if let Some(rep) = short_form_dir(&low[k], &[], female) {
+                    toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&rep) } else { rep };
+                    changed = true;
+                    continue;
+                }
+            }
+            let pro_drop = ty.is_none()
+                && other.is_none()
+                && !other_before
+                && (alone || dropped || thanks_before || vocative_before)
+                && low[..k].iter().all(|w| FILLER.contains(&w.as_str()) || EXTRA_FILLER.contains(&w.as_str()))
+                && !low[..k].iter().any(|w| matches!(w.as_str(), "меня" | "мне"));
+            let next_is_name = words.get(k + 1).is_some_and(|&n| toks[n].0.chars().next().is_some_and(char::is_uppercase));
+            if pro_drop && !next_is_name && !thanks_before {
+                if let Some(rep) = short_form_dir(&low[k], &[], female) {
+                    toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&rep) } else { rep };
+                    changed = true;
+                    continue;
+                }
+            }
+            if !is_past_dir(&low[k], female) || noun_position(k.checked_sub(1).map(|p| &low[p])) {
+                continue;
+            }
+            let Some(rep) = adjust_past_verb_gender_ru(&toks[j].0, female).filter(|f| *f != toks[j].0) else { continue };
+            let allow_byl = !matches!(low[k].as_str(), "был" | "была")
+                || low[..k].iter().any(|w| matches!(w.as_str(), "где" | "куда" | "откуда" | "зачем" | "почему" | "когда"));
+            if after_ty || before_ty || (pro_drop && !next_is_name && allow_byl) {
+                toks[j].0 = rep;
+                changed = true;
+            }
+        }
+        if !words.is_empty() {
+            let thanks_now = low.iter().any(|w| matches!(w.as_str(), "спасибо" | "благодарю"));
+            let voc_now = words.len() <= 2
+                && toks.get(end).is_some_and(|t| t.0 == ",")
+                && ((words.len() == 1 && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase))
+                    || low.iter().any(|w| {
+                        matches!(
+                            w.as_str(),
+                            "эй" | "слушай" | "послушай" | "милый" | "милая" | "дорогой" | "дорогая" | "детка" | "малыш" | "малышка" | "бро" | "дружище"
+                        )
+                    }));
+            thanks_before = thanks_now;
+            vocative_before = voc_now;
+            other_before = other.is_some() && !thanks_now && !voc_now;
+        }
+        if toks.get(end).is_some_and(|t| matches!(t.0.as_str(), "." | "!" | "?" | "…")) && words.len() > 1 {
+            other_before = false;
+            thanks_before = false;
+            vocative_before = false;
         }
         i = end + 1;
     }
@@ -227,9 +404,9 @@ fn upper_first(s: &str) -> String {
     it.next().map(|c| c.to_uppercase().chain(it).collect()).unwrap_or_default()
 }
 
-/// «я в стрессе и возбуждён» → «возбуждена»
-fn short_form(low: &str, between: &[String]) -> Option<String> {
+fn short_form_dir(low: &str, between: &[String], female: bool) -> Option<String> {
     const SHORT: &[(&str, &str)] = &[
+        ("прав", "права"), ("здоров", "здорова"),
         ("возбуждён", "возбуждена"), ("возбужден", "возбуждена"), ("мёртв", "мертва"), ("мертв", "мертва"), ("хорош", "хороша"), ("плох", "плоха"),
         ("честен", "честна"), ("намерен", "намерена"), ("уверен", "уверена"), ("готов", "готова"), ("рад", "рада"), ("должен", "должна"),
         ("согласен", "согласна"), ("виноват", "виновата"), ("занят", "занята"), ("свободен", "свободна"), ("счастлив", "счастлива"), ("голоден", "голодна"),
@@ -243,11 +420,14 @@ fn short_form(low: &str, between: &[String]) -> Option<String> {
         ("терпелив", "терпелива"), ("подавлен", "подавлена"), ("ранен", "ранена"), ("спокоен", "спокойна"), ("ошеломлён", "ошеломлена"), ("ошеломлен", "ошеломлена"),
         ("стабилен", "стабильна"), ("нестабилен", "нестабильна"), ("невиновен", "невиновна"), ("виновен", "виновна"), ("силён", "сильна"), ("силен", "сильна"), ("слаб", "слаба"), ("достоин", "достойна"), ("устал", "устала"), ("предан", "предана"), ("бессилен", "бессильна"), ("беспомощен", "беспомощна"), ("болен", "больна"), ("красив", "красива"), ("умён", "умна"), ("умен", "умна"), ("глуп", "глупа"), ("смел", "смела"), ("храбр", "храбра"), ("груб", "груба"), ("жесток", "жестока"), ("вежлив", "вежлива"), ("серьёзен", "серьёзна"), ("внимателен", "внимательна"), ("опасен", "опасна"), ("полезен", "полезна"), ("бесполезен", "бесполезна"), ("безоружен", "безоружна"), ("одержим", "одержима"), ("осквернён", "осквернена"), ("проклят", "проклята"), ("спасён", "спасена"), ("обречён", "обречена"), ("потерян", "потеряна"), ("поражён", "поражена"), ("возмущён", "возмущена"), ("взбешён", "взбешена"), ("озадачен", "озадачена"), ("восхищён", "восхищена"), ("очарован", "очарована"), ("настроен", "настроена"), ("подготовлен", "подготовлена"), ("вооружён", "вооружена"), ("наслышан", "наслышана"), ("безумен", "безумна"), ("невинен", "невинна"), ("наивен", "наивна"), ("упрям", "упряма"), ("горд", "горда"), ("сыт", "сыта"), ("трезв", "трезва"), ("одет", "одета"), ("раздет", "раздета"), ("прощён", "прощена"), ("прощен", "прощена"), ("противен", "противна"), ("создан", "создана"), ("рождён", "рождена"), ("рожден", "рождена"), ("избран", "избрана"), ("приговорён", "приговорена"), ("заперт", "заперта"), ("связан", "связана"),
     ];
-    // «я вижу, он готов» отсечено раньше; здесь не пускаем «я знаю, Колт готов».
     if between.iter().any(|w| w == "кто" || w == "как") {
         return None;
     }
-    SHORT.iter().find(|(m, _)| *m == low).map(|(_, f)| f.to_string())
+    if female {
+        SHORT.iter().find(|(m, _)| *m == low).map(|(_, f)| f.to_string())
+    } else {
+        SHORT.iter().find(|(_, f)| *f == low).map(|(m, _)| m.to_string())
+    }
 }
 
 /// «я такой настойчивый» → «такая настойчивая», «быть таким глупым» → «такой глупой»
@@ -283,12 +463,23 @@ fn full_form(low: &str, between: &[String]) -> Option<String> {
     None
 }
 
-fn is_past(low: &str) -> bool {
+fn is_past_dir(low: &str, female: bool) -> bool {
     const NOUNS: &[&str] = &["предел", "отдел", "раздел", "карнавал", "коктейл", "провал", "перевал", "обвал", "завал", "похвал", "бокал", "накал", "запал", "развал"];
     if low.contains('-') || NOUNS.contains(&low) {
         return false;
     }
-    low.ends_with('л') || low.ends_with("лся") || matches!(low, "мог" | "смог" | "помог" | "принёс" | "принес" | "спас" | "привык" | "ошибся" | "залез")
+    if female {
+        low.ends_with('л')
+            || low.ends_with("лся")
+            || matches!(
+                low,
+                "мог" | "смог" | "помог" | "принёс" | "принес" | "унёс" | "унес" | "спас" | "привык" | "ошибся"
+                    | "залез" | "вылез" | "слез" | "влез" | "исчез" | "замёрз" | "замерз" | "умер" | "лёг" | "лег" | "прилёг" | "прилег"
+                    | "шёл" | "шел" | "нёс" | "нес" | "вёл" | "вел"
+            )
+    } else {
+        low.ends_with("ла") || low.ends_with("лась")
+    }
 }
 
 /// Женские имена героев в нижнем регистре: по ним правится «Киндра сказал».
