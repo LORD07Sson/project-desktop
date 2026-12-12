@@ -10597,23 +10597,26 @@ pub async fn lt_renpy_tl_start(
                                     let mut finals = Vec::with_capacity(count);
                                     let mut skipped = 0usize;
                                     for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
-                                        let bad = |c: &str| {
-                                            translation_is_suspect(&it.orig, c)
-                                                || (!it.tokens.is_empty() && c == it.orig)
+                                        let dropped_tok = |raw: &str| {
+                                            (0..it.tokens.len()).any(|idx| !raw.contains(&format!("⟦{idx}⟧")))
                                         };
-                                        let mut candidate = unshield_text(&tr, &it.tokens, &it.orig);
-                                        if bad(&candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
+                                        let mut raw_tr = tr;
+                                        let mut candidate = unshield_text(&raw_tr, &it.tokens, &it.orig);
+                                        if (translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr))
+                                            && !tracker_c.cancel.load(Ordering::Relaxed)
+                                        {
                                             let single = [it.shielded.clone()];
                                             if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 1).await {
                                                 if let Some(first) = retried.into_iter().next() {
                                                     let alt = unshield_text(&first, &it.tokens, &it.orig);
-                                                    if !bad(&alt) {
+                                                    if !translation_is_suspect(&it.orig, &alt) && !dropped_tok(&first) {
+                                                        raw_tr = first;
                                                         candidate = alt;
                                                     }
                                                 }
                                             }
                                         }
-                                        if bad(&candidate) {
+                                        if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
                                             skipped += 1;
                                             continue;
                                         }
@@ -11039,23 +11042,26 @@ pub async fn lt_renpy_tl_start(
                             let mut finals: Vec<(String, String, String, String, bool)> = Vec::with_capacity(count);
                             let mut skipped = 0usize;
                             for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
-                                let bad = |c: &str| {
-                                    translation_is_suspect(&it.orig, c)
-                                        || (!it.tokens.is_empty() && c == it.orig)
+                                let dropped_tok = |raw: &str| {
+                                    (0..it.tokens.len()).any(|idx| !raw.contains(&format!("⟦{idx}⟧")))
                                 };
-                                let mut candidate = unshield_text(&tr, &it.tokens, &it.orig);
-                                if bad(&candidate) && !tracker_c.cancel.load(Ordering::Relaxed) {
+                                let mut raw_tr = tr;
+                                let mut candidate = unshield_text(&raw_tr, &it.tokens, &it.orig);
+                                if (translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr))
+                                    && !tracker_c.cancel.load(Ordering::Relaxed)
+                                {
                                     let single = [it.shielded.clone()];
                                     if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 1).await {
                                         if let Some(first) = retried.into_iter().next() {
                                             let alt = unshield_text(&first, &it.tokens, &it.orig);
-                                            if !bad(&alt) {
+                                            if !translation_is_suspect(&it.orig, &alt) && !dropped_tok(&first) {
+                                                raw_tr = first;
                                                 candidate = alt;
                                             }
                                         }
                                     }
                                 }
-                                if bad(&candidate) {
+                                if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
                                     skipped += 1;
                                     continue;
                                 }

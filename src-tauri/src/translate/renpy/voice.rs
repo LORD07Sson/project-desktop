@@ -4,7 +4,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::translate::renpy::engine::{
-    contains_en_word, detect_en_leading_stutter, en_lower, is_cyrillic_char, is_stop_word,
+    contains_en_word, en_lower, is_cyrillic_char, is_stop_word,
     prev_is_letter, replace_ru_word, ExtractedItem, RENPY_TL_VOICES,
 };
 
