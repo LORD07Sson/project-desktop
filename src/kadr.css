@@ -3981,6 +3981,9 @@ body:has(.tab-panel[data-panel="nyaa"].active) .tb-banner { opacity: 0; }
 .note-item .meta { color: var(--ink-dim); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 6px; font-size: var(--fs-sm); }
 .note-av { width: 22px; height: 22px; font-size: var(--fs-2xs); flex: none; }
 .note-author { color: var(--ink); font-weight: 650; font-size: var(--fs-sm); }
+.note-author.is-dev { background: linear-gradient(100deg, #fff 0%, #a78bfa 30%, #22d3ee 50%, #a78bfa 70%, #fff 100%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 12px rgba(167, 139, 250, .45)); animation: pff-dev-shine 5s linear infinite; }
+.note-dev-pill { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px 1px 5px; font-size: var(--fs-2xs); letter-spacing: .08em; color: #e9e3ff; background: linear-gradient(135deg, rgba(167, 139, 250, .35), rgba(34, 211, 238, .25)); box-shadow: 0 0 0 1px rgba(167, 139, 250, .55), 0 0 12px rgba(167, 139, 250, .4); }
+.note-dev-pill svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .note-role { padding: 1px 7px; border-radius: var(--radius-pill); background: rgba(var(--fire-rgb), .12); color: var(--fire); font-size: var(--fs-2xs); font-weight: 600; }
 .note-item .meta time, .note-edited { color: var(--ink-dim); }
 .note-res { color: #4fd18b; font-weight: 600; }
@@ -4213,11 +4216,11 @@ select.fsel-native { display: none !important; }
 @keyframes pff-dev-shine { to { background-position: -220% 0; } }
 @keyframes pff-dev-scan { 0% { top: -30%; } 60%, 100% { top: 110%; } }
 @media (prefers-reduced-motion: reduce) {
-  .pf-folio .pff-hero.is-dev::before, .pf-folio .pff-hero.is-dev .pff-av::before, .pf-folio .pff-hero.is-dev .pff-hi b, .pff-dev-fx::after { animation: none; }
+  .pf-folio .pff-hero.is-dev::before, .pf-folio .pff-hero.is-dev .pff-av::before, .pf-folio .pff-hero.is-dev .pff-hi b, .pff-dev-fx::after, .note-author.is-dev { animation: none; }
   .pff-dev-fx::after { display: none; }
 }
 :root[data-motion="off"] .pf-folio .pff-hero.is-dev::before, :root[data-motion="off"] .pf-folio .pff-hero.is-dev .pff-av::before,
-:root[data-motion="off"] .pf-folio .pff-hero.is-dev .pff-hi b { animation: none; }
+:root[data-motion="off"] .pf-folio .pff-hero.is-dev .pff-hi b, :root[data-motion="off"] .note-author.is-dev { animation: none; }
 :root[data-motion="off"] .pff-dev-fx::after { display: none; }
 
 /* Narrow windows (min window width is 760px). */

@@ -241,7 +241,7 @@ export function noteHtml(n, ctx = {}) {
   const role = who && who.roles && who.roles.length ? who.roles.join(", ") : "";
   const mine = n.author_telegram_id && String(n.author_telegram_id) === String(ctx.me);
   const isDev = !!(n.author_is_owner || (who && (who.is_owner || who.is_developer)) || (mine && ctx.owner));
-  const devBadge = isDev ? `<span class="dev-pill">DEV</span>` : "";
+  const devBadge = isDev ? `<span class="dev-pill note-dev-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>DEV</span>` : "";
   const editing = ctx.editing === n.id;
   const tally = body && !editing ? tallyHtml(body, ctx.roster) : null;
   const text = editing
@@ -257,7 +257,7 @@ export function noteHtml(n, ctx = {}) {
   return `<div class="note-item${t ? " timed" : ""}${n.resolved_at ? " resolved" : ""}${n.parent_id ? " reply" : ""}" data-note-id="${n.id}">
     <div class="meta">
       <span class="avatar-bubble note-av"${n.author_telegram_id ? ` data-avatar-for="${esc(n.author_telegram_id)}"` : ""}>${esc(initials(author || "?"))}</span>
-      <b class="note-author">${esc(author)}</b>${devBadge}${role ? `<span class="note-role">${esc(role)}</span>` : ""}
+      <b class="note-author${isDev ? " is-dev" : ""}">${esc(author)}</b>${devBadge}${role ? `<span class="note-role">${esc(role)}</span>` : ""}
       <time title="${esc(formatWhen(n.created_at))}">${esc(relTime(n.created_at))}</time>${n.edited_at ? `<span class="note-edited" title="${esc(formatWhen(n.edited_at))}">· изменено</span>` : ""}
       ${n.resolved_at ? `<span class="note-res" title="${esc(formatWhen(n.resolved_at))}">✓ исправлено${n.resolved_by ? ` · ${esc(n.resolved_by)}` : ""}</span>` : ""}
       ${acts}
