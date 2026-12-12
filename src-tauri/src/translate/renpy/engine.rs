@@ -5354,6 +5354,11 @@ fn idioms_ru_table() -> &'static Vec<(String, String, String)> {
     })
 }
 
+fn idioms_en_table() -> &'static Vec<(&'static str, &'static str)> {
+    static TABLE: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    TABLE.get_or_init(|| include_str!("data/idioms_en.tsv").lines().filter_map(|l| l.trim().split_once('\t')).collect())
+}
+
 fn fix_idioms_ru(en_low: &str, text: &str) -> String {
     let mut s = text.to_string();
     for (en_needle, bad_ru, good_ru) in idioms_ru_table() {
@@ -5433,7 +5438,10 @@ fn fix_idioms_ru(en_low: &str, text: &str) -> String {
             }
         }
     }
-    if en_low.contains("piece of cake") {
+    let real_cake = ["cut", "eat", "ate", "eating", "want", "wants", "wanted", "bring", "brought", "give", "gave", "grab", "take", "took", "another", "last", "try", "order", "ordered", "share", "bake", "plate"]
+        .iter()
+        .any(|w| contains_en_word(en_low, w));
+    if en_low.contains("piece of cake") && !real_cake {
         for &(from, to) in &[
             ("Кусок торта", "Раз плюнуть"),
             ("кусок торта", "раз плюнуть"),
@@ -8719,6 +8727,12 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
     ];
     for &(from, to) in IDIOM_REWRITES {
         s = replace_en_phrase(&s, from, to);
+    }
+    let en_low = en_lower(&s);
+    for (from, to) in idioms_en_table() {
+        if en_low.contains(from) {
+            s = replace_en_phrase(&s, from, to);
+        }
     }
     s = rewrite_hit_on_flirt(&s);
 
