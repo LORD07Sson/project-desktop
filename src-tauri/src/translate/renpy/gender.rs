@@ -149,7 +149,7 @@ fn only_you(orig: &str) -> bool {
         "need", "needed", "want", "wanted", "expect", "expected", "know", "knew", "remember",
         "forgot", "hear", "heard", "watch", "watched", "let", "make", "made", "give", "gave",
         "show", "showed", "leave", "left", "keep", "kept", "hold", "held", "touch", "touched",
-        "hurt", "kill", "save", "saved", "stop", "stopped", "thank", "thanked", "owe", "owed",
+        "hurt", "kill", "save", "saved", "stop", "stopped", "owe", "owed",
         "blame", "forgive", "trust", "trusted", "believe", "believed", "follow", "followed",
         "join", "joined", "warn", "warned", "promise", "promised", "thought", "figured",
     ];
@@ -418,7 +418,7 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
                             "эй" | "слушай" | "послушай" | "милый" | "милая" | "дорогой" | "дорогая" | "детка" | "малыш" | "малышка" | "бро" | "дружище"
                         )
                     }));
-            thanks_before = thanks_now;
+            thanks_before = thanks_now || (thanks_before && voc_now);
             vocative_before = voc_now;
             other_before = other.is_some() && !thanks_now && !voc_now;
         }

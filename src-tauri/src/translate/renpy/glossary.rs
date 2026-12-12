@@ -7,8 +7,8 @@ use tauri::{AppHandle, Manager};
 use crate::translate::renpy::dict::{base_dict, names_dict};
 use crate::translate::renpy::edits::{AtEntry, EditIndex};
 use crate::translate::renpy::engine::{
-    capitalize_first, en_consonant_skeleton, en_lower, is_in_base_dict_or_inflected, is_word_char,
-    looks_like_translit_ru, match_case, ru_consonant_skeleton, ExtractedItem, GameTerm,
+    capitalize_first, en_lower, is_in_base_dict_or_inflected, is_word_char,
+    match_case, ExtractedItem, GameTerm,
 };
 use crate::translate::renpy::gender::{sounds_like, split, strip_tags, Kind};
 use crate::translate::renpy::script::ScriptEntry;
@@ -385,19 +385,6 @@ fn has_cap_word_en(orig: &str, word: &str) -> bool {
     false
 }
 
-fn ru_matches_en_translit(en: &str, ru_low: &str) -> bool {
-    let es = en_consonant_skeleton(en);
-    let rs = ru_consonant_skeleton(ru_low);
-    if es.is_empty() || rs.is_empty() {
-        return false;
-    }
-    if es.len() <= 2 {
-        es == rs
-    } else {
-        looks_like_translit_ru(en, ru_low)
-    }
-}
-
 fn is_all_cyrillic(w: &str) -> bool {
     !w.is_empty()
         && w.chars()
@@ -423,6 +410,8 @@ pub(crate) fn unify_game_names(
         "Father", "Sister", "Brother", "Well", "Okay", "Please", "Sorry", "Thanks",
         "Thank", "Wait", "Stop", "Look", "Listen", "Come", "Here", "There", "What",
         "Where", "When", "This", "That", "These", "Those", "Your", "They", "Their",
+        "Magic", "Light", "Stage", "Rank", "Third", "First", "Second", "Fourth", "Fifth",
+        "Level", "Class", "Skill", "Power", "Guard", "Shield", "Weapon", "Armor", "Item",
     ];
     const PLACE_SYNONYMS: &[(&str, &[&str])] = &[
         ("sanctuary", &["святилище", "убежище", "санктуарий"]),
@@ -436,6 +425,76 @@ pub(crate) fn unify_game_names(
         ("district", &["район", "округ", "квартал"]),
         ("spire", &["шпиль", "башня"]),
     ];
+    const NAME_VARIANTS: &[(&str, &[&str])] = &[
+        ("eden", &["эдем", "иден"]),
+        ("hayes", &["хейс", "хейз"]),
+        ("lucia", &["люсия", "лючия"]),
+        ("silver", &["сильвер", "серебро"]),
+        ("chloe", &["хлоя", "клои", "хлои"]),
+        ("claire", &["клэр", "клер"]),
+        ("clare", &["клэр", "клер"]),
+        ("rachel", &["рэйчел", "рейчел"]),
+        ("elena", &["елена", "элена"]),
+        ("sophia", &["софия", "софья"]),
+        ("sofia", &["софия", "софья"]),
+        ("julia", &["джулия", "юлия"]),
+        ("natalia", &["наталия", "наталья"]),
+        ("jason", &["джейсон", "ясон"]),
+        ("ethan", &["итан", "этан"]),
+        ("evan", &["эван", "иван"]),
+        ("aiden", &["эйден", "айден"]),
+        ("kaiden", &["кайден", "кейден"]),
+        ("caden", &["кейден", "каден"]),
+        ("marcus", &["маркус", "марк"]),
+        ("lucas", &["лукас", "люк"]),
+        ("noah", &["ноа", "ной"]),
+        ("liam", &["лиам", "лайам"]),
+        ("elijah", &["элайджа", "илья"]),
+        ("isaac", &["айзек", "исаак"]),
+        ("gabriel", &["габриэль", "гавриил"]),
+        ("michael", &["майкл", "михаил"]),
+        ("daniel", &["дэниел", "даниэль"]),
+        ("samuel", &["сэмюэл", "самуил"]),
+        ("david", &["дэвид", "давид"]),
+        ("thomas", &["томас", "фома"]),
+        ("peter", &["питер", "пётр"]),
+        ("paul", &["пол", "павел"]),
+        ("simon", &["саймон", "симон"]),
+        ("jacob", &["джейкоб", "якоб"]),
+        ("joseph", &["джозеф", "иосиф"]),
+        ("sarah", &["сара", "сарра"]),
+        ("hannah", &["ханна", "анна"]),
+        ("rebecca", &["ребекка", "ревекка"]),
+        ("helena", &["хелена", "елена"]),
+        ("irene", &["айрин", "ирина"]),
+        ("alice", &["элис", "алиса"]),
+        ("celine", &["селин", "селина"]),
+        ("serena", &["серена", "сирена"]),
+        ("catherine", &["кэтрин", "катерина"]),
+        ("katherine", &["кэтрин", "катерина"]),
+        ("elizabeth", &["элизабет", "елизавета"]),
+        ("stephanie", &["стефани", "стефания"]),
+        ("melanie", &["мелани", "мелания"]),
+        ("emily", &["эмили", "эмилия"]),
+        ("natalie", &["натали", "наталья"]),
+        ("valerie", &["валери", "валерия"]),
+        ("zoe", &["зои", "зоя"]),
+        ("maya", &["майя", "мая"]),
+        ("leah", &["лиа", "лея"]),
+        ("naomi", &["наоми", "ноэми"]),
+        ("scarlett", &["скарлетт", "скарлет"]),
+        ("charlotte", &["шарлотта", "шарлотт"]),
+        ("violet", &["вайолет", "виолетта"]),
+        ("hazel", &["хейзел", "хэйзел"]),
+        ("grace", &["грейс", "грэйс"]),
+        ("faith", &["фейт", "фэйт"]),
+        ("chase", &["чейз", "чейс"]),
+        ("blake", &["блейк", "блэйк"]),
+        ("drake", &["дрейк", "дрэйк"]),
+        ("jake", &["джейк", "джэйк"]),
+        ("kate", &["кейт", "кэйт"]),
+        ("jade", &["джейд", "джэйд"]),
+    ];
 
     let mut skip_en: HashSet<String> = game_terms.keys().map(|k| k.to_ascii_lowercase()).collect();
     for g in glossary {
@@ -448,7 +507,7 @@ pub(crate) fn unify_game_names(
     for entry in script {
         let w = strip_tags(&entry.w);
         let w = w.trim();
-        if w.len() >= 4 && !w.contains(' ') {
+        if w.len() >= 3 && !w.contains(' ') {
             let mut chs = w.chars();
             if let Some(first) = chs.next() {
                 if first.is_ascii_uppercase() && chs.all(|c| c.is_ascii_lowercase()) {
@@ -473,7 +532,7 @@ pub(crate) fn unify_game_names(
                         .strip_suffix("'s")
                         .or_else(|| trimmed.strip_suffix("’s"))
                         .unwrap_or(trimmed);
-                    if !at_start && base.len() >= 4 {
+                    if !at_start && base.len() >= 3 {
                         let mut chs = base.chars();
                         if let Some(first) = chs.next() {
                             if first.is_ascii_uppercase() && chs.all(|ch| ch.is_ascii_lowercase()) {
@@ -509,11 +568,12 @@ pub(crate) fn unify_game_names(
 
     let nd = names_dict();
     let bd = base_dict();
-    let mut rules: Vec<(String, HashMap<String, String>)> = Vec::new();
+    let mut rules: Vec<(String, bool, HashMap<String, String>)> = Vec::new();
 
     for cand in candidates {
         let low_en = cand.to_ascii_lowercase();
         let is_speaker = speakers.contains(&cand);
+        let is_place = PLACE_SYNONYMS.iter().any(|&(k, _)| k == low_en.as_str());
         let name_pref = nd.get(cand.as_str()).map(|&(r, _)| r.to_lowercase());
         let base_pref = bd
             .get(low_en.as_str())
@@ -522,14 +582,12 @@ pub(crate) fn unify_game_names(
             .map(|r| r.to_lowercase());
 
         let mut seeds: Vec<String> = Vec::new();
-        if let Some(ref np) = name_pref {
-            if !seeds.contains(np) {
-                seeds.push(np.clone());
-            }
-        }
-        if let Some(ref bp) = base_pref {
-            if !seeds.contains(bp) {
-                seeds.push(bp.clone());
+        if let Some(&(_, vars)) = NAME_VARIANTS.iter().find(|&&(k, _)| k == low_en.as_str()) {
+            for &v in vars {
+                let s = v.to_string();
+                if !seeds.contains(&s) {
+                    seeds.push(s);
+                }
             }
         }
         if let Some(&(_, syns)) = PLACE_SYNONYMS.iter().find(|&&(k, _)| k == low_en.as_str()) {
@@ -540,10 +598,25 @@ pub(crate) fn unify_game_names(
                 }
             }
         }
+        if is_speaker {
+            if let Some(ref np) = name_pref {
+                if !seeds.contains(np) {
+                    seeds.push(np.clone());
+                }
+            }
+            if let Some(ref bp) = base_pref {
+                if !seeds.contains(bp) {
+                    seeds.push(bp.clone());
+                }
+            }
+        }
+
+        if seeds.len() < 2 {
+            continue;
+        }
 
         let seed_forms: Vec<(String, [String; 6])> = seeds.iter().map(|s| (s.clone(), ru_noun_forms(s))).collect();
         let mut variant_counts: HashMap<String, usize> = HashMap::new();
-        let mut extra_counts: HashMap<String, usize> = HashMap::new();
 
         for (orig, ru) in ru_map.iter() {
             if !has_cap_word_en(orig, &cand) {
@@ -553,28 +626,16 @@ pub(crate) fn unify_game_names(
                 if kind != Kind::Word {
                     continue;
                 }
+                if !is_place && !tok.chars().next().is_some_and(char::is_uppercase) {
+                    continue;
+                }
                 let rlow = tok.to_lowercase();
-                if rlow.chars().count() < 4 || !is_all_cyrillic(&rlow) {
+                if rlow.chars().count() < 3 || !is_all_cyrillic(&rlow) {
                     continue;
                 }
                 if let Some((seed_nom, _)) = seed_forms.iter().find(|(_, forms)| forms.iter().any(|f| f == &rlow)) {
                     *variant_counts.entry(seed_nom.clone()).or_insert(0) += 1;
-                } else if tok.chars().next().is_some_and(char::is_uppercase) && ru_matches_en_translit(&cand, &rlow) {
-                    *extra_counts.entry(rlow).or_insert(0) += 1;
                 }
-            }
-        }
-
-        let mut extras: Vec<(String, usize)> = extra_counts.into_iter().collect();
-        extras.sort_by(|a, b| a.0.chars().count().cmp(&b.0.chars().count()).then_with(|| b.1.cmp(&a.1)));
-        let mut extra_noms: Vec<(String, [String; 6])> = Vec::new();
-        for (ew, ecnt) in extras {
-            if let Some((nom, _)) = extra_noms.iter().find(|(_, forms)| forms.iter().any(|f| f == &ew)) {
-                *variant_counts.entry(nom.clone()).or_insert(0) += ecnt;
-            } else {
-                let forms = ru_noun_forms(&ew);
-                extra_noms.push((ew.clone(), forms));
-                *variant_counts.entry(ew).or_insert(0) += ecnt;
             }
         }
 
@@ -620,7 +681,7 @@ pub(crate) fn unify_game_names(
             }
         }
         if !repls.is_empty() {
-            rules.push((cand, repls));
+            rules.push((cand, is_place, repls));
         }
     }
 
@@ -629,10 +690,10 @@ pub(crate) fn unify_game_names(
     }
 
     let apply_rules = |orig: &str, text: &str| -> Option<String> {
-        let mut active: Vec<&HashMap<String, String>> = Vec::new();
-        for (cand, repls) in &rules {
+        let mut active: Vec<(bool, &HashMap<String, String>)> = Vec::new();
+        for (cand, is_place, repls) in &rules {
             if has_cap_word_en(orig, cand) {
-                active.push(repls);
+                active.push((*is_place, repls));
             }
         }
         if active.is_empty() {
@@ -644,8 +705,12 @@ pub(crate) fn unify_game_names(
             if *kind != Kind::Word {
                 continue;
             }
+            let is_cap = tok.chars().next().is_some_and(char::is_uppercase);
             let rlow = tok.to_lowercase();
-            for repls in &active {
+            for &(is_place, repls) in &active {
+                if !is_place && !is_cap {
+                    continue;
+                }
                 if let Some(target) = repls.get(&rlow) {
                     *tok = match_case(tok, target);
                     changed = true;

@@ -2138,7 +2138,6 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
                 if tokens[k].1
                     && is_second_person_pl_present_ru(&tokens[k].0)
                     && !has_plural_subject_before(&tokens, k)
-                    && !is_after_prep_ru(&tokens, k)
                 {
                     if let Some(sg) = conjugate_vy_verb_to_ty_gender(&tokens[k].0, fem) {
                         tokens[k].0 = sg;
@@ -2152,35 +2151,6 @@ fn convert_vy_clauses_to_ty(text: &str, force_standalone_vy: bool, listener: cha
         out.push_str(&tok);
     }
     out
-}
-
-fn is_after_prep_ru(tokens: &[(String, bool)], idx: usize) -> bool {
-    let mut k = idx;
-    let mut words_back = 0usize;
-    while k > 0 && words_back < 3 {
-        k -= 1;
-        if !tokens[k].1 {
-            if has_clause_break_punct(&tokens[k].0) {
-                return false;
-            }
-            continue;
-        }
-        let low = tokens[k].0.to_lowercase();
-        if matches!(low.as_str(), "в" | "во" | "на" | "о" | "об" | "обо" | "при" | "по" | "к" | "ко") {
-            return true;
-        }
-        let is_mod = low.ends_with("ом")
-            || low.ends_with("ем")
-            || low.ends_with("ём")
-            || low.ends_with("ой")
-            || low.ends_with("ей")
-            || matches!(low.as_str(), "его" | "её" | "ее" | "их");
-        if !is_mod {
-            return false;
-        }
-        words_back += 1;
-    }
-    false
 }
 
 pub(crate) fn conjugate_ty_verb_to_vy(word: &str) -> Option<String> {
@@ -4124,7 +4094,7 @@ fn fix_dialogue_imperatives(orig: &str, text: &str) -> String {
         ("Read!", " Читать!", " Читай!", " Читайте!"),
         ("Go.", " Идти.", " Иди.", " Идите."),
         ("Leave.", " Уйти.", " Уходи.", " Уходите."),
-        ("Leave!", " Уйти!", " Уходи!", " Уходите."),
+        ("Leave!", " Уйти!", " Уходи!", " Уходите!"),
         ("Go on.", " Продолжать.", " Продолжай.", " Продолжайте."),
         ("Go on!", " Продолжать!", " Давай!", " Давайте!"),
         ("Hurry up.", " Торопиться.", " Живее.", " Живее."),

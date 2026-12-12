@@ -475,7 +475,7 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         "oh, you're horny" | "oh, youre horny" | "oh you're horny" | "oh, you're honry" | "oh, youre honry" | "oh you're honry" | "oh, you horny" | "oh, you honry" if colloquial => "Оу, ты хорни",
         "you're horny" | "youre horny" | "you horny" | "you're honry" | "youre honry" | "you honry" | "are you horny" | "are you honry" if colloquial => "Ты хорни",
         "so horny" | "so honry" if colloquial => "Так хорни",
-        "horny" | "honry" | "horni" if colloquial && !punct_end.is_empty() => "Хорни",
+        "horny" | "honry" | "horni" if colloquial && !punct_end.is_empty() && punct_start.is_empty() => "Хорни",
         "bonk, go to horny jail" | "bonk go to horny jail" => "Бонк, в хорни-тюрьму",
         "go to horny jail" => "В хорни-тюрьму",
         "horny jail" => "Хорни-тюрьма",
@@ -622,7 +622,13 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         "no way in hell" => "Ни за что на свете",
         _ => return None,
     };
-    let cased = match_case(core, ru);
+    let mut cased = match_case(core, ru);
+    if !punct_start.is_empty() && core.chars().next().is_some_and(char::is_lowercase) {
+        let mut chs = cased.chars();
+        if let Some(first) = chs.next() {
+            cased = first.to_lowercase().chain(chs).collect();
+        }
+    }
     Some(format!("{punct_start}{cased}{punct_end}"))
 }
 
