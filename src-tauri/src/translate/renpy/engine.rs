@@ -6746,9 +6746,9 @@ fn fix_idioms_ru(en_low: &str, text: &str) -> String {
     s
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) const LINE_MOOD_COUNT: usize = 23;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LineMood {
     Neutral = 0,
     Formal = 1,
