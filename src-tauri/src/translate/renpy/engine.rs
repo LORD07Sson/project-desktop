@@ -899,6 +899,8 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile, is_v
             ("какой пиздец", "какая жесть"),
             ("Полный пиздец", "Полная жесть"),
             ("полный пиздец", "полная жесть"),
+            ("Это пиздец", "Это жесть"),
+            ("это пиздец", "это жесть"),
             ("Пиздец!", "Жесть!"),
             ("Пиздец.", "Жесть."),
         ] {
@@ -1848,6 +1850,9 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
         "jealous" if punct_end.contains('?') => "Ревнуешь",
         "smooth" if !punct_end.is_empty() => "Ловко",
         "kidding" if !punct_end.is_empty() => "Шучу",
+        "rude" if !punct_end.is_empty() => "Грубо",
+        "morning" if !punct_end.is_empty() => "Доброе утро",
+        "ready" if punct_end.contains('?') => "Готовы",
         _ => return None,
     };
     let cased = match_case(core, ru);
@@ -4113,7 +4118,7 @@ fn format_placeholders_match(orig: &str, tr: &str) -> bool {
                 if i + 1 < b.len() && b[i + 1] == b'(' {
                     if let Some(end) = s[i + 2..].find(')') {
                         let mut after = i + 2 + end + 1;
-                        while after < b.len() && matches!(b[after], b'-' | b'+' | b' ' | b'#' | b'.' | b'0'..=b'9') {
+                        while after < b.len() && matches!(b[after], b'-' | b'+' | b'#' | b'.' | b'0'..=b'9') {
                             after += 1;
                         }
                         if after < b.len() && matches!(b[after], b's' | b'd' | b'f' | b'i' | b'r') {
@@ -4124,7 +4129,7 @@ fn format_placeholders_match(orig: &str, tr: &str) -> bool {
                     }
                 } else {
                     let mut after = i + 1;
-                    while after < b.len() && matches!(b[after], b'-' | b'+' | b' ' | b'#' | b'.' | b'0'..=b'9') {
+                    while after < b.len() && matches!(b[after], b'-' | b'+' | b'#' | b'.' | b'0'..=b'9') {
                         after += 1;
                     }
                     if after < b.len() && matches!(b[after], b's' | b'd' | b'f' | b'i' | b'r') {
@@ -12051,20 +12056,12 @@ pub async fn lt_renpy_tl_start(
                                         }
                                         let still_suspect = translation_is_suspect(&it.orig, &candidate);
                                         if still_suspect {
-                                            candidate = it.orig.clone();
+                                            continue;
                                         }
-                                        let save_to_tm = !still_suspect && candidate != it.orig;
-                                        let tm_val = if still_suspect {
-                                            it.orig.clone()
-                                        } else {
-                                            postprocess_ru(&it.orig, &candidate, false)
-                                        };
-                                        let polished = if still_suspect {
-                                            it.orig.clone()
-                                        } else {
-                                            let game_post = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
-                                            apply_mood_ru(&it.orig, &game_post, it.mood, cfg_c.colloquial, false, 'U')
-                                        };
+                                        let save_to_tm = candidate != it.orig;
+                                        let tm_val = postprocess_ru(&it.orig, &candidate, false);
+                                        let game_post = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
+                                        let polished = apply_mood_ru(&it.orig, &game_post, it.mood, cfg_c.colloquial, false, 'U');
                                         finals.push((it.orig, tm_val, polished, save_to_tm));
                                     }
                                     {
@@ -12490,33 +12487,25 @@ pub async fn lt_renpy_tl_start(
                                 }
                                 let still_suspect = translation_is_suspect(&it.orig, &candidate);
                                 if still_suspect {
-                                    candidate = it.orig.clone();
+                                    continue;
                                 }
-                                let save_to_tm = !still_suspect && candidate != it.orig;
-                                let tm_val = if still_suspect {
-                                    it.orig.clone()
-                                } else {
-                                    postprocess_ru(&it.orig, &candidate, false)
-                                };
+                                let save_to_tm = candidate != it.orig;
+                                let tm_val = postprocess_ru(&it.orig, &candidate, false);
                                 let spk_prof = sp_c.get(&it.speaker.trim().to_ascii_lowercase());
-                                let polished = if still_suspect {
-                                    it.orig.clone()
-                                } else {
-                                    polish_line_full(
-                                        &it.orig,
-                                        &tm_val,
-                                        &it.kind,
-                                        it.mood,
-                                        it.gender,
-                                        it.listener,
-                                        &it.speaker,
-                                        it.address_reg,
-                                        spk_prof,
-                                        &gg_c,
-                                        &gt_c,
-                                        cfg_c.colloquial,
-                                    )
-                                };
+                                let polished = polish_line_full(
+                                    &it.orig,
+                                    &tm_val,
+                                    &it.kind,
+                                    it.mood,
+                                    it.gender,
+                                    it.listener,
+                                    &it.speaker,
+                                    it.address_reg,
+                                    spk_prof,
+                                    &gg_c,
+                                    &gt_c,
+                                    cfg_c.colloquial,
+                                );
                                 finals.push((it.orig, it.source, tm_val, polished, save_to_tm));
                             }
                             {
