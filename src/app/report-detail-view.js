@@ -237,8 +237,11 @@ export function noteHtml(n, ctx = {}) {
   const autoCaption = n.attach && n.text === `📎 ${n.attach.name}`;
   const body = autoCaption ? "" : (t ? t.rest : n.text);
   const who = (state.users || []).find(u => String(u.telegram_id) === String(n.author_telegram_id));
+  const author = (who && who.name) || n.author || "система";
   const role = who && who.roles && who.roles.length ? who.roles.join(", ") : "";
   const mine = n.author_telegram_id && String(n.author_telegram_id) === String(ctx.me);
+  const isDev = !!(n.author_is_owner || (who && (who.is_owner || who.is_developer)) || (mine && ctx.owner));
+  const devBadge = isDev ? `<span class="dev-pill">DEV</span>` : "";
   const editing = ctx.editing === n.id;
   const tally = body && !editing ? tallyHtml(body, ctx.roster) : null;
   const text = editing
@@ -253,8 +256,8 @@ export function noteHtml(n, ctx = {}) {
     </span>` : "";
   return `<div class="note-item${t ? " timed" : ""}${n.resolved_at ? " resolved" : ""}${n.parent_id ? " reply" : ""}" data-note-id="${n.id}">
     <div class="meta">
-      <span class="avatar-bubble note-av"${n.author_telegram_id ? ` data-avatar-for="${esc(n.author_telegram_id)}"` : ""}>${esc(initials(n.author || "?"))}</span>
-      <b class="note-author">${esc(n.author)}</b>${role ? `<span class="note-role">${esc(role)}</span>` : ""}
+      <span class="avatar-bubble note-av"${n.author_telegram_id ? ` data-avatar-for="${esc(n.author_telegram_id)}"` : ""}>${esc(initials(author || "?"))}</span>
+      <b class="note-author">${esc(author)}</b>${devBadge}${role ? `<span class="note-role">${esc(role)}</span>` : ""}
       <time title="${esc(formatWhen(n.created_at))}">${esc(relTime(n.created_at))}</time>${n.edited_at ? `<span class="note-edited" title="${esc(formatWhen(n.edited_at))}">· изменено</span>` : ""}
       ${n.resolved_at ? `<span class="note-res" title="${esc(formatWhen(n.resolved_at))}">✓ исправлено${n.resolved_by ? ` · ${esc(n.resolved_by)}` : ""}</span>` : ""}
       ${acts}

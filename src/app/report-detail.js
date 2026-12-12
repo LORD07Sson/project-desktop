@@ -396,7 +396,7 @@ export async function openReportDetail(publicId) {
     }
     const topNotes = orderedNotes.filter(n => !(n.parent_id && noteIds.has(n.parent_id)));
     const openNotes = topNotes.filter(n => !n.resolved_at), doneNotes = topNotes.filter(n => n.resolved_at);
-    const noteCtx = { canEdit, me: state.telegramId, owner: !!state.isDeveloper, editing: editingNote,
+    const noteCtx = { canEdit, me: state.telegramId, owner: !!(state.isDeveloper || state.isOwner), editing: editingNote,
       roster: { people: rosterPeople(detail.assignees, state.users), aliases: roster.aliases || {}, canBind: canEdit, art: castArt } };
     const noteThread = n => noteHtml(n, noteCtx) + ((repliesOf.get(n.id) || []).length
       ? `<div class="note-replies">${repliesOf.get(n.id).map(r => noteHtml(r, noteCtx)).join("")}</div>` : "");
