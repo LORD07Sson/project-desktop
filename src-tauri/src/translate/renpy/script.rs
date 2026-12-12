@@ -380,6 +380,87 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
         }
     }
 
+    for (i, entry) in script.iter().enumerate() {
+        if entry.k != "menu" || entry.x != 0 || !out[i].is_empty() {
+            continue;
+        }
+        let voc: Vec<&&String> = names
+            .iter()
+            .filter(|n| is_vocative_name(&entry.t, n))
+            .collect();
+        if voc.len() == 1 {
+            out[i] = voc[0].to_string();
+            continue;
+        }
+        if let Some(kin) = detect_kinship_vocative(&entry.t, "") {
+            out[i] = kin.to_string();
+            continue;
+        }
+        let f = entry.f.as_str();
+        let s = entry.s.as_str();
+        let b = entry.b;
+        let anc = branch_ancestors(&parent_of, f, s, b);
+
+        let mut fwd_listener: Option<String> = None;
+        let mut fwd_other: Option<String> = None;
+        let mut child_b: Option<u32> = None;
+        let mut seen_say = 0usize;
+        for j in (i + 1)..script.len() {
+            let ej = &script[j];
+            if ej.f != f || ej.s != s || ej.k == "menu" {
+                break;
+            }
+            if child_b.is_none() && ej.b != b && branch_ancestors(&parent_of, f, s, ej.b).contains(&b) {
+                child_b = Some(ej.b);
+            }
+            if let Some(cb) = child_b {
+                if ej.b != cb && !branch_ancestors(&parent_of, f, s, ej.b).contains(&cb) {
+                    break;
+                }
+            }
+            if ej.k == "say" && ej.th == 0 {
+                let w = ej.w.trim();
+                if !w.is_empty() {
+                    seen_say += 1;
+                    if !out[j].is_empty() && (w.eq_ignore_ascii_case(&protag) || ej.t == entry.t) {
+                        fwd_listener = Some(out[j].clone());
+                        break;
+                    }
+                    if fwd_other.is_none() && !w.eq_ignore_ascii_case(&protag) {
+                        fwd_other = Some(w.to_string());
+                    }
+                    if seen_say >= 4 {
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(l) = fwd_listener {
+            out[i] = l;
+            continue;
+        }
+
+        let mut back_other: Option<String> = None;
+        let mut j = i;
+        while j > 0 {
+            j -= 1;
+            let ej = &script[j];
+            if ej.f != f || ej.s != s {
+                break;
+            }
+            if ej.k == "say" && ej.th == 0 && (ej.b == b || anc.contains(&ej.b)) {
+                let w = ej.w.trim();
+                if !w.is_empty() && !w.eq_ignore_ascii_case(&protag) {
+                    back_other = Some(w.to_string());
+                    break;
+                }
+            }
+        }
+        if let Some(l) = fwd_other.or(back_other) {
+            out[i] = l;
+        }
+    }
+
     out
 }
 
