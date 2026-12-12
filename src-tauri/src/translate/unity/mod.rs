@@ -136,7 +136,16 @@ pub fn unity_set(root: &Path, enable: bool) -> Result<(), String> {
 
 pub fn unity_clear(root: &Path) -> Result<(), String> {
     let bep = root.join("BepInEx");
-    if bep.join(UNITY_MARKER).is_file() {
+    let has_other_plugins = fs::read_dir(bep.join("plugins"))
+        .ok()
+        .map(|rd| {
+            rd.flatten().any(|e| {
+                let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                name != "xunity.autotranslator" && name != "xunity.resourceRedirector".to_ascii_lowercase()
+            })
+        })
+        .unwrap_or(false);
+    if bep.join(UNITY_MARKER).is_file() && !has_other_plugins {
         let _ = fs::remove_dir_all(&bep);
         for f in ["winhttp.dll", "doorstop_config.ini", ".doorstop_version", "changelog.txt"] {
             let _ = fs::remove_file(root.join(f));
@@ -146,6 +155,7 @@ pub fn unity_clear(root: &Path) -> Result<(), String> {
         let _ = fs::remove_dir_all(bep.join("plugins").join("XUnity.AutoTranslator"));
         let _ = fs::remove_file(bep.join("config").join("AutoTranslatorConfig.ini"));
         let _ = fs::remove_dir_all(bep.join("Translation").join("ru"));
+        let _ = fs::remove_file(bep.join(UNITY_MARKER));
     }
     Ok(())
 }

@@ -57,23 +57,26 @@ pub fn unreal_state(paks_dir: &Path) -> (bool, usize, usize) {
 }
 
 pub fn unreal_set(paks_dir: &Path, enable: bool) -> Result<(), String> {
-    let active = paks_dir.join(UNREAL_PAK_NAME);
-    let off = paks_dir.join(UNREAL_PAK_OFF);
-    if enable {
-        if active.is_file() {
-            return Ok(());
+    let mut toggled = false;
+    if let Ok(rd) = fs::read_dir(paks_dir) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if enable && name.starts_with("zzz_pd_translate_") && name.ends_with("_P.pak.off") {
+                let dst = paks_dir.join(name.trim_end_matches(".off"));
+                fs::rename(entry.path(), dst).map_err(|e| e.to_string())?;
+                toggled = true;
+            } else if !enable && name.starts_with("zzz_pd_translate_") && name.ends_with("_P.pak") {
+                let dst = paks_dir.join(format!("{name}.off"));
+                let _ = fs::remove_file(&dst);
+                fs::rename(entry.path(), dst).map_err(|e| e.to_string())?;
+                toggled = true;
+            }
         }
-        if off.is_file() {
-            return fs::rename(&off, &active).map_err(|e| e.to_string());
-        }
-        return Err("Патч перевода Unreal ещё не создан, нажмите «Перевести»".into());
-    } else {
-        if active.is_file() {
-            let _ = fs::remove_file(&off);
-            return fs::rename(&active, &off).map_err(|e| e.to_string());
-        }
-        Ok(())
     }
+    if enable && !toggled && !paks_dir.join(UNREAL_PAK_NAME).is_file() {
+        return Err("Патч перевода Unreal ещё не создан, нажмите «Перевести»".into());
+    }
+    Ok(())
 }
 
 pub fn unreal_ru_path(paks_dir: &Path) -> PathBuf {
@@ -81,6 +84,14 @@ pub fn unreal_ru_path(paks_dir: &Path) -> PathBuf {
 }
 
 pub fn unreal_clear(paks_dir: &Path) -> Result<(), String> {
+    if let Ok(rd) = fs::read_dir(paks_dir) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("zzz_pd_translate_") && (name.ends_with("_P.pak") || name.ends_with("_P.pak.off")) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
     let _ = fs::remove_file(paks_dir.join(UNREAL_PAK_NAME));
     let _ = fs::remove_file(paks_dir.join(UNREAL_PAK_OFF));
     let _ = fs::remove_file(paks_dir.join(UNREAL_META_FILE));
@@ -347,31 +358,45 @@ pub fn write_unreal_patch_pak(
     locres_files: &[LocresFile],
     translated: &HashMap<String, String>,
 ) -> Result<(), String> {
-    let pak_path = paks_dir.join(UNREAL_PAK_NAME);
-    let tmp_path = paks_dir.join("zzz_pd_translate_P.pak.tmp");
-    let f = fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
-
-    let mount_point = locres_files
-        .first()
-        .map(|l| l.mount_point.clone())
-        .unwrap_or_else(|| "../../../".into());
-    let pak_version = locres_files
-        .first()
-        .map(|l| l.pak_version)
-        .unwrap_or(repak::Version::V3);
-
-    let mut writer = repak::PakBuilder::new().writer(BufWriter::new(f), pak_version, mount_point, None);
-    for lf in locres_files {
-        let payload = lf.serialize(translated)?;
-        writer
-            .write_file(&lf.rel_path, false, &payload)
-            .map_err(|e| e.to_string())?;
+    if let Ok(rd) = fs::read_dir(paks_dir) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("zzz_pd_translate_") && (name.ends_with("_P.pak") || name.ends_with("_P.pak.off")) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
-    let mut bw = writer.write_index().map_err(|e| e.to_string())?;
-    bw.flush().map_err(|e| e.to_string())?;
-    drop(bw);
-
-    let _ = fs::remove_file(&pak_path);
+    let _ = fs::remove_file(paks_dir.join(UNREAL_PAK_NAME));
     let _ = fs::remove_file(paks_dir.join(UNREAL_PAK_OFF));
-    fs::rename(&tmp_path, &pak_path).map_err(|e| e.to_string())
+
+    let mut groups: Vec<(String, repak::Version, Vec<&LocresFile>)> = Vec::new();
+    for lf in locres_files {
+        if let Some(g) = groups.iter_mut().find(|g| g.0 == lf.mount_point && g.1 == lf.pak_version) {
+            g.2.push(lf);
+        } else {
+            groups.push((lf.mount_point.clone(), lf.pak_version, vec![lf]));
+        }
+    }
+    for (idx, (mount_point, pak_version, files)) in groups.into_iter().enumerate() {
+        let pak_name = if idx == 0 {
+            UNREAL_PAK_NAME.to_string()
+        } else {
+            format!("zzz_pd_translate_{}_P.pak", idx + 1)
+        };
+        let pak_path = paks_dir.join(&pak_name);
+        let tmp_path = paks_dir.join(format!("{pak_name}.tmp"));
+        let f = fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
+        let mut writer = repak::PakBuilder::new().writer(BufWriter::new(f), pak_version, mount_point, None);
+        for lf in files {
+            let payload = lf.serialize(translated)?;
+            writer
+                .write_file(&lf.rel_path, false, &payload)
+                .map_err(|e| e.to_string())?;
+        }
+        let mut bw = writer.write_index().map_err(|e| e.to_string())?;
+        bw.flush().map_err(|e| e.to_string())?;
+        drop(bw);
+        fs::rename(&tmp_path, &pak_path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }

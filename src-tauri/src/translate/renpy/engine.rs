@@ -905,6 +905,10 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile, is_v
             ("ёбаное", "чёртово"),
             ("ёбаные", "чёртовы"),
             ("нахуй", "к чёрту"),
+            ("охуеть", "ого"),
+            ("пиздец", "жесть"),
+            ("хуйня", "ерунда"),
+            ("ебать", "чёрт"),
         ] {
             s = replace_ru_word(&s, hard, soft);
         }
@@ -1834,6 +1838,9 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
         "like what you see" => "Нравится то, что видишь",
         "bad boy" => "Плохой мальчик",
         "don't look at me" | "dont look at me" => "Не смотри на меня",
+        "gross" if !punct_end.is_empty() => "Фу",
+        "figures" if !punct_end.is_empty() => "Ожидаемо",
+        "noted" if !punct_end.is_empty() => "Принято",
         _ => return None,
     };
     let cased = match_case(core, ru);
@@ -4037,6 +4044,88 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
     crate::translate::renpy::learned::order_to_action(text).unwrap_or_else(|| text.to_string())
 }
 
+fn renpy_tags_valid(s: &str) -> bool {
+    let chars: Vec<char> = s.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    let mut stack: Vec<String> = Vec::new();
+    while i < n {
+        if chars[i] == '{' {
+            if i + 1 < n && chars[i + 1] == '{' {
+                i += 2;
+                continue;
+            }
+            let Some(rel_end) = chars[i + 1..].iter().position(|&c| c == '}') else {
+                return false;
+            };
+            let end = i + 1 + rel_end;
+            let body: String = chars[i + 1..end].iter().collect();
+            let b = body.trim();
+            if let Some(rest) = b.strip_prefix('/') {
+                let tag = rest.split('=').next().unwrap_or("").trim().to_ascii_lowercase();
+                if tag.is_empty() {
+                    if stack.pop().is_none() {
+                        return false;
+                    }
+                } else {
+                    match stack.last() {
+                        Some(top) if top == &tag => {
+                            stack.pop();
+                        }
+                        _ => return false,
+                    }
+                }
+            } else {
+                let tag = b.split('=').next().unwrap_or("").trim().to_ascii_lowercase();
+                if matches!(
+                    tag.as_str(),
+                    "b" | "i" | "u" | "s" | "color" | "size" | "font" | "alpha" | "outlinecolor" | "a" | "k" | "cps" | "plain" | "rt" | "rb" | "sc" | "alt" | "noalt"
+                ) {
+                    stack.push(tag);
+                }
+            }
+            i = end + 1;
+            continue;
+        }
+        i += 1;
+    }
+    stack.is_empty()
+}
+
+fn format_placeholders_match(orig: &str, tr: &str) -> bool {
+    let extract = |s: &str| -> Vec<String> {
+        let b = s.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0usize;
+        while i < b.len() {
+            if b[i] == b'%' {
+                if i + 1 < b.len() && b[i + 1] == b'%' {
+                    i += 2;
+                    continue;
+                }
+                if i + 1 < b.len() && b[i + 1] == b'(' {
+                    if let Some(end) = s[i + 2..].find(')') {
+                        let after = i + 2 + end + 1;
+                        if after < b.len() && matches!(b[after], b's' | b'd' | b'f' | b'i' | b'r') {
+                            out.push(s[i..=after].to_string());
+                            i = after + 1;
+                            continue;
+                        }
+                    }
+                } else if i + 1 < b.len() && matches!(b[i + 1], b's' | b'd' | b'f' | b'i' | b'r') {
+                    out.push(s[i..=i + 1].to_string());
+                    i += 2;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        out.sort();
+        out
+    };
+    extract(orig) == extract(tr)
+}
+
 fn translation_is_suspect(orig: &str, tr: &str) -> bool {
     let t = tr.trim();
     if t.is_empty() || t.contains('⟦') || t.contains('⟧') {
@@ -4047,6 +4136,12 @@ fn translation_is_suspect(orig: &str, tr: &str) -> bool {
         || orig.matches('[').count() != t.matches('[').count()
         || orig.matches(']').count() != t.matches(']').count()
     {
+        return true;
+    }
+    if orig.contains('{') && renpy_tags_valid(orig) && !renpy_tags_valid(t) {
+        return true;
+    }
+    if orig.contains('%') && !format_placeholders_match(orig, t) {
         return true;
     }
     let mut en_run = 0usize;
@@ -4111,6 +4206,8 @@ fn builtin_ui_lookup(s: &str) -> Option<&'static str> {
     match s.trim() {
         "Back" => Some("Назад"),
         "History" => Some("История"),
+        "Log" => Some("История"),
+        "Text Log" => Some("История"),
         "Skip" => Some("Пропуск"),
         "Skipping" => Some("Пропуск"),
         "Auto" => Some("Авто"),
@@ -5607,10 +5704,6 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         const CALQUES: &[(&str, &str)] = &[
             ("Что вверх", "Как дела"),
             ("что вверх", "как дела"),
-            ("Мой плохой", "Мой косяк"),
-            ("мой плохой", "мой косяк"),
-            ("Нет проблем", "Без проблем"),
-            ("нет проблем", "без проблем"),
             ("О боже мой", "Боже мой"),
             ("о боже мой", "боже мой"),
             ("Держи своих лошадей", "Притормози"),
@@ -5642,6 +5735,14 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             }
         }
         let orig_low_calq = en_lower(orig);
+        if orig_low_calq.contains("my bad") {
+            s = replace_ru_phrase(&s, "Мой плохой", "Мой косяк");
+            s = replace_ru_phrase(&s, "мой плохой", "мой косяк");
+        }
+        if orig_low_calq.contains("no problem") && !s.to_lowercase().contains("у меня нет проблем") {
+            s = replace_ru_phrase(&s, "Нет проблем", "Без проблем");
+            s = replace_ru_phrase(&s, "нет проблем", "без проблем");
+        }
         if orig_low_calq.contains("lost it") {
             s = s.replace("не совсем его потерял", "не совсем спятил");
             s = s.replace("ещё не потерял его", "ещё не сошёл с ума");
@@ -8025,11 +8126,11 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
                 ("Хватит бездельничать", "Хватит отлынивать"),
                 ("Делай это правильно", "Делай как положено"),
                 ("Это приказ", "Это не обсуждается"),
-                ("Обрати внимание", "Слушай внимательно"),
             ] {
-                if s.contains(from) {
-                    s = s.replace(from, to);
-                }
+                s = replace_ru_phrase(&s, from, to);
+            }
+            if !s.contains("Обрати внимание на") {
+                s = replace_ru_phrase(&s, "Обрати внимание", "Слушай внимательно");
             }
         }
         LineMood::Sarcastic => {
@@ -10854,7 +10955,6 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("how come?", "how did that happen?"),
         ("how come ", "why is it that "),
         ("long time no see", "haven't seen you in a long time"),
-        ("i can't help it", "i can't control myself"),
         ("i couldn't help it", "i couldn't resist"),
         ("make up your mind", "decide already"),
         ("made up my mind", "decided"),
@@ -13698,7 +13798,7 @@ pub async fn lt_renpy_tl_start(
                                     }
                                 }
                                 let save_to_tm = candidate != it.orig && !translation_is_suspect(&it.orig, &candidate);
-                                let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
+                                let tm_val = postprocess_ru(&it.orig, &candidate, false);
                                 let spk_prof = sp_c.get(&it.speaker.trim().to_ascii_lowercase());
                                 let polished = polish_line_full(
                                     &it.orig,
