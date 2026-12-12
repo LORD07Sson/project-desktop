@@ -1027,8 +1027,6 @@ init 999 python hide:
             if REPLAY_END.search(s):
                 add(out, (EXIT_WORD, EXIT_COLOR))
                 continue
-            if RNG_CALL.search(s):
-                add(out, (RNG_WORD, RNG_COLOR))
             if CG_CALL.search(s):
                 add(out, (LEWD_WORD, u"#f08ac0"))
             pf = PY_FLOW.search(s)
