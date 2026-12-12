@@ -3500,32 +3500,30 @@ init -5 python hide:
         except Exception:
             return 0
 
-    _pd_f_reg = "zz_pd_translate.font.ttf" if os.path.exists(os.path.join(config.gamedir, "zz_pd_translate.font.ttf")) else "DejaVuSans.ttf"
-    _pd_f_bold = "zz_pd_translate.font.bold.ttf" if os.path.exists(os.path.join(config.gamedir, "zz_pd_translate.font.bold.ttf")) else "DejaVuSans-Bold.ttf"
     store._pd_surf = _pd_surf
     store._pd_bar_w = _pd_bar_w
-    store._pd_f_reg = _pd_f_reg
-    store._pd_f_bold = _pd_f_bold
 
 style pd_text is default:
-    font store._pd_f_reg
-    size 15
-    color "#ede9f8"
+    font "DejaVuSans.ttf"
+    hinting "auto"
+    size 16
+    color "#f0ecf9"
     outlines []
     line_spacing 3
 
 style pd_dim is pd_text:
     size 13
-    color "#988eb3"
+    color "#a298bd"
 
 style pd_head is pd_text:
-    font store._pd_f_bold
-    size 17
+    font "DejaVuSans-Bold.ttf"
+    hinting "auto"
+    size 18
     color "#ffffff"
 
 style pd_accent is pd_text:
-    size 14
-    color "#cbb6ff"
+    size 15
+    color "#d0beff"
 
 style pd_button is default:
     padding (13, 6)
@@ -3536,7 +3534,7 @@ style pd_button is default:
 
 style pd_button_text is pd_text:
     size 14
-    color "#d2c9eb"
+    color "#d8d0ef"
     hover_color "#ffffff"
     selected_color "#ffffff"
 
@@ -3549,7 +3547,7 @@ style pd_tab_btn is default:
 
 style pd_tab_btn_text is pd_text:
     size 14
-    color "#b2a7d2"
+    color "#bbb0d8"
     hover_color "#ffffff"
     selected_color "#ffffff"
 
@@ -3559,8 +3557,8 @@ style pd_close_btn is default:
     hover_background _pd_surf("close_h", "#ef535066")
 
 style pd_close_btn_text is pd_text:
-    size 14
-    color "#cfc6e8"
+    size 15
+    color "#d8d0ef"
     hover_color "#ffffff"
 
 style pd_vscrollbar is default:
