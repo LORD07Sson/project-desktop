@@ -287,6 +287,7 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
     let mut changed = false;
     let mut she_before = false;
     let mut other_before = false;
+    let mut me_hesitated = false;
     let mut i = 0;
     while i < toks.len() {
         let end = (i..toks.len()).find(|&j| toks[j].1 == Kind::Break).unwrap_or(toks.len());
@@ -299,7 +300,8 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
         });
         let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
         for (k, &j) in words.iter().enumerate() {
-            let after_me = me.is_some_and(|m| m < k && other.is_none_or(|o| o < m));
+            let after_me = me.is_some_and(|m| m < k && other.is_none_or(|o| o < m))
+                || (me_hesitated && me.is_none() && other.is_none());
             if female && me_alone && low[k] == "одного" && k + 1 == words.len() && low[..k].iter().any(|w| w == "меня") {
                 toks[j].0 = "одну".into();
                 changed = true;
@@ -318,14 +320,14 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
                 changed = true;
                 continue;
             }
-            if after_me && k > 0 {
-                let m = me.unwrap_or(0);
+            if after_me && (me.is_some() || me_hesitated) {
+                let between = if let Some(m) = me { &low[m + 1..k] } else { &low[..k] };
                 let last = k + 1 == words.len() && closes;
-                let adj = short_form_dir(&low[k], &low[m + 1..k], female)
-                    .or_else(|| if female && last { full_form(&low[k], &low[m + 1..k]) } else { None });
+                let adj = short_form_dir(&low[k], between, female)
+                    .or_else(|| if female && last { full_form(&low[k], between) } else { None });
                 if let Some(rep) = adj {
                     toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&rep) } else { rep };
-                    if female {
+                    if female && k > 0 {
                         if low[k - 1] == "таким" {
                             toks[words[k - 1]].0 = "такой".into();
                         } else if low[k - 1] == "такой" && low[k].ends_with(['й']) {
@@ -365,7 +367,8 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
                 continue;
             }
             let Some(rep) = adjust_past_verb_gender_ru(&toks[j].0, female).filter(|f| *f != toks[j].0) else { continue };
-            let near_me = me.is_some_and(|m| m < k && other.is_none_or(|o| o < m));
+            let near_me = me.is_some_and(|m| m < k && other.is_none_or(|o| o < m))
+                || (me_hesitated && me.is_none() && other.is_none());
             let opens = me.is_none()
                 && other.is_none()
                 && !other_before
@@ -388,6 +391,11 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
             } else if has_she_subject(&low) {
                 she_before = true;
             }
+            let pause_break = toks.get(end).is_some_and(|t| {
+                matches!(t.0.as_str(), "…" | "—" | "–")
+                    || (t.0 == "." && toks.get(end + 1).is_some_and(|n| n.0 == "."))
+            });
+            me_hesitated = pause_break && other.is_none() && low.last().is_some_and(|w| w == "я");
         }
         if toks.get(end).is_some_and(|t| matches!(t.0.as_str(), "." | "!" | "?" | "…")) {
             she_before = false;
@@ -424,6 +432,7 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
     let mut other_before = false;
     let mut thanks_before = false;
     let mut vocative_before = false;
+    let mut ty_hesitated = false;
     let mut i = 0;
     while i < toks.len() {
         let end = (i..toks.len()).find(|&j| toks[j].1 == Kind::Break).unwrap_or(toks.len());
@@ -437,7 +446,8 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
         });
         let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
         for (k, &j) in words.iter().enumerate() {
-            let after_ty = ty.is_some_and(|t| t < k && other.is_none_or(|o| o < t));
+            let after_ty = ty.is_some_and(|t| t < k && other.is_none_or(|o| o < t))
+                || (ty_hesitated && ty.is_none() && other.is_none());
             if after_ty && ((female && low[k] == "сам") || (!female && low[k] == "сама")) {
                 let rep = if female { "сама" } else { "сам" };
                 toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(rep) } else { rep.into() };
@@ -455,14 +465,14 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
                         )
                     })
             });
-            if after_ty && k > 0 {
-                let t = ty.unwrap_or(0);
+            if after_ty && (ty.is_some() || ty_hesitated) {
+                let between = if let Some(t) = ty { &low[t + 1..k] } else { &low[..k] };
                 let last = k + 1 == words.len() && closes;
-                let adj = short_form_dir(&low[k], &low[t + 1..k], female)
-                    .or_else(|| if female && last { full_form(&low[k], &low[t + 1..k]) } else { None });
+                let adj = short_form_dir(&low[k], between, female)
+                    .or_else(|| if female && last { full_form(&low[k], between) } else { None });
                 if let Some(rep) = adj {
                     toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&rep) } else { rep };
-                    if female {
+                    if female && k > 0 {
                         if low[k - 1] == "таким" {
                             toks[words[k - 1]].0 = "такой".into();
                         } else if low[k - 1] == "такой" && low[k].ends_with(['й']) {
@@ -538,6 +548,11 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
             thanks_before = thanks_now || (thanks_before && voc_now);
             vocative_before = voc_now;
             other_before = other.is_some() && !thanks_now && !voc_now;
+            let pause_break = toks.get(end).is_some_and(|t| {
+                matches!(t.0.as_str(), "…" | "—" | "–")
+                    || (t.0 == "." && toks.get(end + 1).is_some_and(|n| n.0 == "."))
+            });
+            ty_hesitated = pause_break && other.is_none() && low.last().is_some_and(|w| w == "ты");
         }
         if toks.get(end).is_some_and(|t| matches!(t.0.as_str(), "." | "!" | "?" | "…")) && words.len() > 1 {
             other_before = false;
