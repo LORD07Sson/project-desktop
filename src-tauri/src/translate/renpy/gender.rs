@@ -624,15 +624,24 @@ fn full_form(low: &str, between: &[String]) -> Option<String> {
         "такой", "такая", "таким", "же", "очень", "слишком", "довольно", "не", "просто", "немного", "достаточно", "самый", "самая", "самым", "настолько",
         "всегда", "была", "быть", "могла", "буду", "кажусь", "казалась", "кажешься", "выгляжу", "выглядишь", "бы", "уже", "всё", "ещё", "совсем", "ужасно", "чертовски", "реально", "действительно", "стала", "и", "тоже", "здесь", "тут",
     ];
-    if between.is_empty() || !between.iter().all(|w| DEGREE.contains(&w.as_str())) || low.chars().count() < 5 {
+    if !between.iter().all(|w| DEGREE.contains(&w.as_str())) || low.chars().count() < 5 {
         return None;
     }
-    let soft = |stem: &str| stem.ends_with('н') && matches!(stem, "последн" | "лишн" | "син" | "крайн");
+    let soft = |stem: &str| stem.ends_with('н') && matches!(stem, "последн" | "лишн" | "син" | "крайн" | "искренн" | "древн");
     if let Some(stem) = low.strip_suffix("ый") {
+        if low == "который" {
+            return None;
+        }
         return Some(format!("{stem}ая"));
     }
     if let Some(stem) = low.strip_suffix("ий") {
-        return Some(if soft(stem) { format!("{stem}яя") } else { format!("{stem}ая") });
+        if soft(stem) {
+            return Some(format!("{stem}яя"));
+        }
+        if stem.ends_with(['к', 'г', 'х', 'ш', 'щ', 'ч', 'ж']) {
+            return Some(format!("{stem}ая"));
+        }
+        return None;
     }
     let was = between.iter().any(|w| matches!(w.as_str(), "быть" | "была" | "буду" | "стала" | "кажусь" | "казалась" | "кажешься" | "выгляжу" | "выглядишь"));
     if was {
