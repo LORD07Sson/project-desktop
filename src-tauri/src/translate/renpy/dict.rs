@@ -622,6 +622,7 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         "its" if punct_end == "..." || punct_end == "…" => "Это",
         "off" if punct_end.contains('!') => "Прочь",
         "no way in hell" => "Ни за что на свете",
+        "then do it" => "Тогда сделай это",
         "typical" if !punct_end.is_empty() => "Типично",
         "beautiful" | "pretty" if !punct_end.is_empty() => "Красиво",
         "cute" if !punct_end.is_empty() => "Мило",

@@ -467,20 +467,72 @@ pub(crate) fn fix_role_gender(orig: &str, text: &str, person: char, game_terms: 
         if toks.get(at + 1).is_some_and(|t| t.0 == ",") {
             if let Some(&next) = words.get(n + 1).filter(|&&w| toks[at + 2..w].iter().all(|t| t.1 != Kind::Break)) {
                 let low = toks[next].0.to_lowercase();
-                // «мой друг, который ушёл» → «моя подруга, которая ушла»
-                let which = if female {
-                    [("который", "которая"), ("которого", "которую"), ("которому", "которой"), ("которым", "которой")]
-                } else {
-                    [("которая", "который"), ("которую", "которого"), ("", ""), ("", "")]
+                let mut rel_pos = n + 1;
+                let mut rel_prep: Option<String> = None;
+                let is_rel_prep = |w: &str| {
+                    matches!(
+                        w,
+                        "с" | "со" | "о" | "об" | "обо" | "к" | "ко" | "у" | "от" | "до" | "из" | "из-за"
+                            | "без" | "для" | "против" | "ради" | "возле" | "около" | "вокруг" | "после"
+                            | "вместо" | "кроме" | "про" | "через" | "за" | "под" | "над" | "перед" | "между"
+                            | "в" | "во" | "на" | "при" | "по" | "рядом"
+                    )
                 };
-                if let Some((from, to)) = which.iter().find(|(from, _)| *from == low) {
-                    toks[next].0 = (*to).into();
-                    if matches!(*from, "который" | "которая") {
-                        let verb = words[n + 2..].iter().copied().take_while(|&w| toks[next..w].iter().all(|t| t.1 != Kind::Break)).find_map(|w| {
-                            adjust_past_verb_gender_ru(&toks[w].0, female).filter(|v| *v != toks[w].0).map(|v| (w, v))
-                        });
-                        if let Some((w, v)) = verb {
-                            toks[w].0 = v;
+                if is_rel_prep(&low) {
+                    let mut p = n + 1;
+                    while p < n + 3 {
+                        let Some(&pw) = words.get(p).filter(|&&w| toks[at + 2..w].iter().all(|t| t.1 != Kind::Break)) else { break };
+                        let pl = toks[pw].0.to_lowercase();
+                        if is_rel_prep(&pl) {
+                            rel_prep = Some(pl);
+                            p += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    rel_pos = p;
+                }
+                if let Some(&rel_tok) = words.get(rel_pos).filter(|&&w| toks[at + 2..w].iter().all(|t| t.1 != Kind::Break)) {
+                    let rlow = toks[rel_tok].0.to_lowercase();
+                    let rel_rep: Option<&str> = if female {
+                        match rlow.as_str() {
+                            "который" => Some("которая"),
+                            "которого" => {
+                                if matches!(
+                                    rel_prep.as_deref(),
+                                    Some("у" | "от" | "до" | "из" | "из-за" | "без" | "для" | "против" | "ради" | "возле" | "около" | "вокруг" | "после" | "вместо" | "кроме")
+                                ) {
+                                    Some("которой")
+                                } else {
+                                    Some("которую")
+                                }
+                            }
+                            "которому" | "которым" | "котором" => Some("которой"),
+                            _ => None,
+                        }
+                    } else {
+                        match rlow.as_str() {
+                            "которая" => Some("который"),
+                            "которую" => Some("которого"),
+                            "которой" => match rel_prep.as_deref() {
+                                Some("с" | "со" | "над" | "под" | "перед" | "между" | "за") => Some("которым"),
+                                Some("о" | "об" | "обо" | "в" | "во" | "на" | "при") => Some("котором"),
+                                Some("к" | "ко" | "по") => Some("которому"),
+                                Some("у" | "от" | "до" | "из" | "из-за" | "без" | "для" | "против" | "ради" | "возле" | "около" | "вокруг" | "после" | "вместо" | "кроме") => Some("которого"),
+                                _ => None,
+                            },
+                            _ => None,
+                        }
+                    };
+                    if let Some(to) = rel_rep {
+                        toks[rel_tok].0 = to.into();
+                        if matches!(rlow.as_str(), "который" | "которая") {
+                            let verb = words[rel_pos + 1..].iter().copied().take_while(|&w| toks[rel_tok..w].iter().all(|t| t.1 != Kind::Break)).find_map(|w| {
+                                adjust_past_verb_gender_ru(&toks[w].0, female).filter(|v| *v != toks[w].0).map(|v| (w, v))
+                            });
+                            if let Some((w, v)) = verb {
+                                toks[w].0 = v;
+                            }
                         }
                     }
                 }
