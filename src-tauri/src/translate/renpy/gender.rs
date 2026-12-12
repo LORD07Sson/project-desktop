@@ -22,6 +22,12 @@ const FILLER: &[&str] = &[
     "об", "этом", "это", "тебя", "тебе", "меня", "мне", "его", "её", "их", "ему", "ей", "им", "вас", "вам", "себя", "себе", "чего", "потому", "хотя", "или", "кажется",
 ];
 
+/// С большой буквы перед запятой, но не обращение: «Ой, забыл».
+const NOT_CALL: &[&str] = &[
+    "ой", "ох", "ах", "ух", "уф", "эх", "эм", "хм", "ага", "угу", "нет", "ладно", "хорошо", "окей", "ок", "боже", "чёрт", "черт", "блин", "блядь",
+    "прости", "извини", "простите", "извините", "конечно", "наверное", "возможно", "значит", "короче", "честно", "кстати", "итак", "вау",
+];
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
     Word,
@@ -78,13 +84,27 @@ fn only_self(orig: &str) -> bool {
 
 /// «Forgot to tell you», «Understood.»: о себе, но без «I».
 fn drops_i(orig: &str) -> bool {
+    let orig = &orig.replace('’', "'");
     let words: Vec<String> = orig
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '\''))
         .filter(|w| !w.is_empty())
         .take(3)
         .map(str::to_ascii_lowercase)
         .collect();
-    let head = words.iter().find(|w| !matches!(w.as_str(), "just" | "only" | "almost" | "so" | "oh" | "and" | "but" | "well" | "yeah" | "okay" | "also"));
+    // «Not sure.», «Got it.» — о себе, а «Not tired?», «Got it?» — уже вопрос собеседнику.
+    let states = !orig.contains('?');
+    let at = words.iter().position(|w| {
+        !matches!(w.as_str(), "just" | "only" | "almost" | "so" | "oh" | "and" | "but" | "well" | "yeah" | "okay" | "also") && !(states && w == "not")
+    });
+    let head = at.map(|i| &words[i]);
+    if states
+        && head.is_some_and(|w| {
+            matches!(w.as_str(), "ready" | "sure" | "couldn't")
+                || (w == "got" && at.and_then(|i| words.get(i + 1)).is_some_and(|n| matches!(n.as_str(), "it" | "him" | "her" | "them")))
+        })
+    {
+        return true;
+    }
     head.is_some_and(|w| matches!(w.as_str(), "understood" | "heard" | "told" | "forgot" | "thought" | "figured" | "wanted" | "saw" | "glad" | "happy" | "pleased" | "tired" | "hate" | "lost" | "kept"))
 }
 
@@ -123,12 +143,40 @@ pub(crate) fn sounds_like(name: &str) -> Option<String> {
     Some(upper_first(&out))
 }
 
+/// «Должен признать», «Должен ли я»: в русском «я» опущено или стоит после, а в английском фраза начинается с «I must».
+fn starts_with_duty(orig: &str) -> bool {
+    let low = orig.replace('’', "'").to_ascii_lowercase();
+    let low = strip_tags(&low);
+    let low = low.trim_start_matches(|c: char| !c.is_ascii_alphabetic());
+    ["i must ", "i have to ", "i've got to ", "i gotta ", "i should ", "i need to "].iter().any(|p| low.starts_with(p))
+}
+
+/// Кончается ли вопросом предложение, в котором стоит этот разрыв.
+fn sentence_asks(toks: &[(String, Kind)], end: usize) -> bool {
+    let stop = |t: &(String, Kind)| matches!(t.0.as_str(), "." | "!" | "?" | "…");
+    toks[end.min(toks.len())..].iter().skip_while(|t| !stop(t)).take_while(|t| stop(t)).any(|t| t.0 == "?")
+}
+
+/// «я тот, кто рад» → «я та, кто рада»
+fn fem_who(text: &str, from: &str, to: &str) -> String {
+    let Some(at) = text.find(from) else { return text.to_string() };
+    let after = at + from.len();
+    if text[..at].ends_with(char::is_alphabetic) || !text[after..].starts_with(' ') {
+        return text.to_string();
+    }
+    let word: String = text[after + 1..].chars().take_while(|c| c.is_alphabetic()).collect();
+    let fem = short_form_dir(&word, &[], true).or_else(|| if is_past_dir(&word, true) { adjust_past_verb_gender_ru(&word, true) } else { None });
+    format!("{}{to} {}{}", &text[..at], fem.as_deref().unwrap_or(&word), &text[after + 1 + word.len()..])
+}
+
 /// Обороты о себе, где слово в роде стоит не рядом с «я».
 fn fem_phrases(text: &str) -> String {
     let mut s = text.to_string();
     for (m, f) in [
         ("делай меня своим", "делай меня своей"), ("делайте меня своим", "делайте меня своей"), ("делал меня своим", "делал меня своей"),
         ("тот же старый я", "та же старая я"), ("все та же старая я", "всё та же старая я"), ("Все та же старая я", "Всё та же старая я"),
+        ("умру следующим", "умру следующей"), ("буду следующим", "буду следующей"), ("стану следующим", "стану следующей"),
+        ("умру первым", "умру первой"), ("пойду первым", "пойду первой"), ("буду первым", "буду первой"), ("умру последним", "умру последней"),
         (", как должен был", ", как должна была"), ("я тебе противен", "я тебе противна"), ("Я тебе противен", "Я тебе противна"),
     ] {
         if let Some(at) = s.find(m) {
@@ -136,6 +184,9 @@ fn fem_phrases(text: &str) -> String {
                 s.replace_range(at..at + m.len(), f);
             }
         }
+    }
+    for (m, f) in [("я тот, кто", "я та, кто"), ("Я тот, кто", "Я та, кто")] {
+        s = fem_who(&s, m, f);
     }
     s
 }
@@ -222,7 +273,12 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
     let text = if female { fem_phrases(text) } else { text.to_string() };
     let alone = only_self(orig);
     let dropped = drops_i(orig);
-    if !dropped && !orig.contains('I') {
+    let duty = starts_with_duty(orig);
+    let en = orig.replace('’', "'").to_ascii_lowercase();
+    let myself = en.contains("myself");
+    let me_alone = en.contains("me alone");
+    let glad = ["Рад ", "Рада "].iter().any(|w| text.contains(w));
+    if !dropped && !glad && !me_alone && !orig.contains('I') {
         return text;
     }
     let mut toks = split(&text);
@@ -234,13 +290,28 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
         let words: Vec<usize> = (i..end).filter(|&j| toks[j].1 == Kind::Word).collect();
         let low: Vec<String> = words.iter().map(|&j| toks[j].0.to_lowercase()).collect();
         let me = low.iter().position(|w| w == "я");
+        // «Сам бы не сказал лучше» ← «Couldn't have said it better myself»
+        let self_lead = myself && me.is_none() && low.first().is_some_and(|w| w == "сам" || w == "сама");
         let other = low.iter().position(|w| {
-            !(w == "сам" && me.is_some()) && (OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
+            !(w == "сам" && (me.is_some() || self_lead)) && (OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
         });
         let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
         for (k, &j) in words.iter().enumerate() {
             let after_me = me.is_some_and(|m| m < k && other.is_none_or(|o| o < m));
-            if after_me && ((female && low[k] == "сам") || (!female && low[k] == "сама")) {
+            if female && me_alone && low[k] == "одного" && k + 1 == words.len() && low[..k].iter().any(|w| w == "меня") {
+                toks[j].0 = "одну".into();
+                changed = true;
+                continue;
+            }
+            // «Должен ли я»
+            if me.is_some_and(|m| k < m && low[k + 1..m].iter().all(|w| matches!(w.as_str(), "ли" | "ль" | "бы" | "же"))) && k == 0 {
+                if let Some(rep) = short_form_dir(&low[k], &[], female) {
+                    toks[j].0 = if toks[j].0.starts_with(char::is_uppercase) { upper_first(&rep) } else { rep };
+                    changed = true;
+                    continue;
+                }
+            }
+            if (after_me || (self_lead && k == 0)) && ((female && low[k] == "сам") || (!female && low[k] == "сама")) {
                 let rep = if female { "сама" } else { "сам" };
                 toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(rep) } else { rep.into() };
                 changed = true;
@@ -264,7 +335,18 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
                     continue;
                 }
             }
-            if dropped && k == 0 && (i == 0 || closes_sentence(&toks[..j])) {
+            let leads = low[..k].iter().all(|w| matches!(w.as_str(), "не" | "ещё" | "очень" | "так" | "пока" | "совсем"))
+                && (i == 0 || closes_sentence(&toks[..words[0]]));
+            let own_glad = other.is_none() && matches!(low[k].as_str(), "рад" | "рада") && !sentence_asks(&toks, end);
+            let own_duty = duty && i == 0 && k == 0 && me.is_none() && other.is_none() && matches!(low[k].as_str(), "должен" | "должна");
+            if leads && own_duty {
+                if let Some(rep) = short_form_dir(&low[k], &[], female) {
+                    toks[j].0 = if toks[j].0.starts_with(char::is_uppercase) { upper_first(&rep) } else { rep };
+                    changed = true;
+                    continue;
+                }
+            }
+            if leads && (dropped || own_glad) {
                 let is_lead_short = if female {
                     matches!(low[k].as_str(), "рад" | "счастлив" | "доволен" | "готов" | "уверен")
                 } else {
@@ -286,7 +368,7 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
             let opens = me.is_none()
                 && other.is_none()
                 && !other_before
-                && low[..k].iter().all(|w| FILLER.contains(&w.as_str()))
+                && low[..k].iter().enumerate().all(|(n, w)| FILLER.contains(&w.as_str()) || (n == 0 && self_lead))
                 && !low[..k].iter().any(|w| w == "меня")
                 && !matches!(low[k].as_str(), "был" | "была");
             let next_is_name = words.get(k + 1).is_some_and(|&n| toks[n].0.chars().next().is_some_and(char::is_uppercase));
@@ -296,7 +378,7 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
             }
         }
         if !words.is_empty() {
-            let lone_name = words.len() == 1 && i > 0 && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase);
+            let lone_name = words.len() == 1 && i > 0 && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase) && !FILLER.contains(&low[0].as_str());
             let thanks = low.iter().any(|w| matches!(w.as_str(), "спасибо" | "благодарю"));
             other_before = other.is_some() || lone_name || thanks;
         }
@@ -321,7 +403,10 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
         return text.to_string();
     }
     let alone = only_you(orig);
-    let dropped = drops_you(orig);
+    let drops = drops_you(orig);
+    // «Finally awake.» говорят и без вопроса, остальное без вопроса — о себе: «Happy to help.»
+    let awake = orig.to_ascii_lowercase().contains("awake");
+    let text = &if female { fem_who(text, "была тем, кто", "была той, кто") } else { text.to_string() };
     let mut toks = split(text);
     let mut changed = false;
     let mut other_before = false;
@@ -332,6 +417,8 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
         let end = (i..toks.len()).find(|&j| toks[j].1 == Kind::Break).unwrap_or(toks.len());
         let words: Vec<usize> = (i..end).filter(|&j| toks[j].1 == Kind::Word).collect();
         let low: Vec<String> = words.iter().map(|&j| toks[j].0.to_lowercase()).collect();
+        let asks = sentence_asks(&toks, end);
+        let dropped = drops && (asks || awake);
         let ty = low.iter().position(|w| w == "ты");
         let other = low.iter().position(|w| {
             w != "ты" && !(w == "сам" && ty.is_some()) && (w == "я" || OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
@@ -389,7 +476,7 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
                 && !low[..k].iter().any(|w| matches!(w.as_str(), "меня" | "мне"))
                 && !low.iter().any(|w| matches!(w.as_str(), "тебя" | "тебе" | "тобой" | "тобою"));
             let next_is_name = words.get(k + 1).is_some_and(|&n| toks[n].0.chars().next().is_some_and(char::is_uppercase));
-            if pro_drop && !next_is_name && !thanks_before {
+            if pro_drop && !next_is_name && !thanks_before && (asks || !matches!(low[k].as_str(), "рад" | "рада")) {
                 if let Some(rep) = short_form_dir(&low[k], &[], female) {
                     toks[j].0 = if toks[j].0.chars().next().is_some_and(char::is_uppercase) { upper_first(&rep) } else { rep };
                     changed = true;
@@ -411,7 +498,7 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
             let thanks_now = low.iter().any(|w| matches!(w.as_str(), "спасибо" | "благодарю"));
             let voc_now = words.len() <= 2
                 && toks.get(end).is_some_and(|t| t.0 == ",")
-                && ((words.len() == 1 && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase))
+                && ((words.len() == 1 && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase) && !FILLER.contains(&low[0].as_str()) && !NOT_CALL.contains(&low[0].as_str()))
                     || low.iter().any(|w| {
                         matches!(
                             w.as_str(),
@@ -496,7 +583,7 @@ fn short_form_dir(low: &str, between: &[String], female: bool) -> Option<String>
 fn full_form(low: &str, between: &[String]) -> Option<String> {
     const DEGREE: &[&str] = &[
         "такой", "такая", "таким", "же", "очень", "слишком", "довольно", "не", "просто", "немного", "достаточно", "самый", "самая", "самым", "настолько",
-        "всегда", "была", "быть", "могла", "буду", "бы", "уже", "всё", "ещё", "совсем", "ужасно", "чертовски", "реально", "действительно", "стала", "и", "тоже", "здесь", "тут",
+        "всегда", "была", "быть", "могла", "буду", "кажусь", "казалась", "кажешься", "выгляжу", "выглядишь", "бы", "уже", "всё", "ещё", "совсем", "ужасно", "чертовски", "реально", "действительно", "стала", "и", "тоже", "здесь", "тут",
     ];
     if between.is_empty() || !between.iter().all(|w| DEGREE.contains(&w.as_str())) || low.chars().count() < 5 {
         return None;
@@ -508,7 +595,7 @@ fn full_form(low: &str, between: &[String]) -> Option<String> {
     if let Some(stem) = low.strip_suffix("ий") {
         return Some(if soft(stem) { format!("{stem}яя") } else { format!("{stem}ая") });
     }
-    let was = between.iter().any(|w| matches!(w.as_str(), "быть" | "была" | "буду" | "стала"));
+    let was = between.iter().any(|w| matches!(w.as_str(), "быть" | "была" | "буду" | "стала" | "кажусь" | "казалась" | "кажешься" | "выгляжу" | "выглядишь"));
     if was {
         let odd = [("твоим", "твоей"), ("моим", "моей"), ("своим", "своей"), ("одним", "одной"), ("самим", "самой"), ("чужим", "чужой"), ("большим", "большой")];
         if let Some((_, fem)) = odd.iter().find(|(m, _)| *m == low) {

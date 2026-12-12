@@ -741,6 +741,9 @@ pub(crate) fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<Str
         ("растёр", "растёрла"), ("растер", "растерла"),
         ("запер", "заперла"), ("заперся", "заперлась"), ("отпер", "отперла"),
         ("упёрся", "упёрлась"), ("уперся", "уперлась"), ("замёр", "замерла"), ("замер", "замерла"),
+        ("внёс", "внесла"), ("внес", "внесла"), ("ввёл", "ввела"), ("ввел", "ввела"),
+        ("привёз", "привезла"), ("привез", "привезла"), ("отвёз", "отвезла"), ("отвез", "отвезла"),
+        ("довёз", "довезла"), ("довез", "довезла"), ("зажёг", "зажгла"), ("зажег", "зажгла"),
         ("вынес", "вынесла"), ("перенёс", "перенесла"), ("перенес", "перенесла"),
         ("отнёс", "отнесла"), ("отнес", "отнесла"), ("отнёсся", "отнеслась"), ("отнесся", "отнеслась"),
         ("занёс", "занесла"), ("занес", "занесла"), ("понёс", "понесла"), ("понес", "понесла"),
@@ -781,7 +784,7 @@ pub(crate) fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<Str
         "школа", "сила", "пила", "скала", "стрела", "пчела", "игла", "метла", "смола",
         "акула", "формула", "молекула", "капсула", "гранула", "дела", "тела", "вилла",
         "горилла", "могила", "текила", "перила", "чернила", "правила", "крыла", "зола",
-        "пола", "кола", "юла", "тула", "дула", "начала", "мала", "цела", "мила",
+        "пола", "кола", "юла", "тула", "дула", "начала", "сначала", "мала", "цела", "мила",
     ];
     let char_len = low.chars().count();
     if female {
@@ -951,6 +954,12 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                     while p < n && !tokens[p].1 && tokens[p].0.chars().all(|c| c == ' ') {
                         p += 1;
                     }
+                    // «такой похотливый урод»: род задаёт существительное после прилагательного.
+                    if adj_then_noun(&tokens, p) {
+                        steps += 1;
+                        j += 1;
+                        continue;
+                    }
                     let modifies_noun = p < n
                         && tokens[p].1
                         && tokens[p].0.to_lowercase() != "неряха"
@@ -1018,6 +1027,10 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                                 psteps += 1;
                                 k += 1;
                                 continue;
+                            }
+                            // «была такой сильной»: творительный женского рода, уже верно.
+                            if female && plw == "такой" && tokens.get(k + 2).is_some_and(|t| t.1 && t.0.to_lowercase().ends_with("ой")) {
+                                break;
                             }
                             if let Some(padj) = adjust_short_pred_gender_ru(&tokens[k].0, female) {
                                 tokens[k].0 = padj;
@@ -1206,6 +1219,16 @@ fn apply_second_person_gender(text: &str, female: bool) -> String {
     out
 }
 
+/// С позиции `at` идут прилагательное и существительное мужского рода: «похотливый урод».
+fn adj_then_noun(tokens: &[(String, bool)], at: usize) -> bool {
+    let (Some(adj), Some(gap), Some(noun)) = (tokens.get(at), tokens.get(at + 1), tokens.get(at + 2)) else { return false };
+    adj.1
+        && ["ый", "ий", "ой"].iter().any(|e| adj.0.to_lowercase().ends_with(e))
+        && gap.0.chars().all(|c| c == ' ')
+        && noun.1
+        && next_cyr_word_is_noun(&noun.0)
+}
+
 fn next_cyr_word_is_noun(rest: &str) -> bool {
     let rest = rest.trim_start_matches(' ');
     let w: String = rest.chars().take_while(|c| is_cyrillic_char(*c)).collect();
@@ -1231,6 +1254,8 @@ fn next_cyr_word_is_noun(rest: &str) -> bool {
         "и", "а", "но", "же", "ли", "бы", "как", "что", "чтобы", "если", "когда", "то", "так",
         "уже", "ещё", "тоже", "даже", "вообще", "сейчас", "сегодня", "тогда", "раньше", "потом",
         "после", "до", "для", "из", "без", "при", "под", "над", "через", "перед", "между", "про", "ради",
+        "на", "во", "со", "от", "об", "ко", "за", "по", "не", "ни", "там", "тут", "здесь", "теперь", "всегда", "иногда", "никогда",
+        "потому", "лишь", "только", "ты", "он", "мы", "вы", "сам", "сама", "порой", "редко", "часто",
     ];
     !ADJ_END.iter().any(|e| lw.ends_with(e)) && !NOT_NOUN.contains(&lw.as_str())
 }
@@ -2579,10 +2604,9 @@ pub(crate) fn fix_dialogue_ty(orig: &str, text: &str, force_ty: bool, listener: 
         ("не принимайте это на свой счёт", "не принимай это на свой счёт"),
     ];
     let mut s = text.to_string();
+    // По границам слов: иначе «о вас» находится внутри «привело вас».
     for &(from, to) in PAIRS {
-        if s.contains(from) {
-            s = s.replace(from, to);
-        }
+        s = crate::translate::renpy::voice::replace_ru_phrase(&s, from, to);
     }
     let has_ty = s
         .split(|c: char| !is_cyrillic_char(c))
@@ -8749,6 +8773,8 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("*sighs*", "*вздыхает*"),
         ("*gasp*", "*ахает*"),
         ("*gasps*", "*ахает*"),
+        ("*crack*", "*хруст*"),
+        ("*cracks*", "*хруст*"),
         ("*gulp*", "*сглатывает*"),
         ("*gulps*", "*сглатывает*"),
         ("*chuckle*", "*усмехается*"),
@@ -11486,3 +11512,7 @@ pub async fn lt_renpy_tl_start(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
