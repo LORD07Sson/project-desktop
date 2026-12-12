@@ -280,7 +280,8 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
     let myself = en.contains("myself");
     let me_alone = en.contains("me alone");
     let glad = ["Рад ", "Рада "].iter().any(|w| text.contains(w));
-    if !dropped && !glad && !me_alone && !orig.contains('I') {
+    let has_conj = [" и ", " но ", " а ", " или ", " да "].iter().any(|w| text.contains(w));
+    if !dropped && !glad && !me_alone && !has_conj && !orig.contains('I') {
         return text;
     }
     let mut toks = split(&text);
@@ -376,8 +377,19 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
                 && low[..k].iter().enumerate().all(|(n, w)| FILLER.contains(&w.as_str()) || (n == 0 && self_lead))
                 && !low[..k].iter().any(|w| w == "меня")
                 && !matches!(low[k].as_str(), "был" | "была");
+            let coord = other.is_none()
+                && k >= 2
+                && (0..k - 1).any(|v| {
+                    let prev_w = toks[words[v]].0.to_lowercase();
+                    is_past_dir(&prev_w, !female)
+                        && low[v + 1..k].iter().any(|w| matches!(w.as_str(), "и" | "а" | "но" | "да" | "или"))
+                        && low[v + 1..k].iter().all(|w| {
+                            matches!(w.as_str(), "и" | "а" | "но" | "да" | "или" | "сразу" | "потом" | "затем" | "вдруг" | "быстро" | "тихо")
+                                || FILLER.contains(&w.as_str())
+                        })
+                });
             let next_is_name = words.get(k + 1).is_some_and(|&n| toks[n].0.chars().next().is_some_and(char::is_uppercase));
-            if near_me || (opens && !next_is_name && (alone || dropped)) {
+            if near_me || coord || (opens && !next_is_name && (alone || dropped)) {
                 toks[j].0 = rep;
                 changed = true;
             }
