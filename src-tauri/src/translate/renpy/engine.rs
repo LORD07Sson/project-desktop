@@ -6747,6 +6747,8 @@ fn fix_idioms_ru(en_low: &str, text: &str) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) const LINE_MOOD_COUNT: usize = 20;
+
 pub(crate) enum LineMood {
     Neutral = 0,
     Formal = 1,
@@ -6764,6 +6766,10 @@ pub(crate) enum LineMood {
     Masochist = 13,
     Nympho = 14,
     Dominant = 15,
+    Yandere = 16,
+    Smart = 17,
+    FamilyIntimate = 18,
+    Strict = 19,
 }
 
 impl LineMood {
@@ -6784,6 +6790,10 @@ impl LineMood {
             13 => Self::Masochist,
             14 => Self::Nympho,
             15 => Self::Dominant,
+            16 => Self::Yandere,
+            17 => Self::Smart,
+            18 => Self::FamilyIntimate,
+            19 => Self::Strict,
             _ => Self::Neutral,
         }
     }
@@ -7165,8 +7175,8 @@ fn restore_en_stutter_ru(orig: &str, text: &str) -> String {
     out
 }
 
-pub(crate) fn score_line_moods(orig: &str) -> [u16; 16] {
-    let mut sc = [0u16; 16];
+pub(crate) fn score_line_moods(orig: &str) -> [u16; LINE_MOOD_COUNT] {
+    let mut sc = [0u16; LINE_MOOD_COUNT];
     let low = en_lower(orig);
 
     const FORMAL_PHRASES: &[&str] = &[
@@ -7349,6 +7359,10 @@ pub(crate) fn score_line_moods(orig: &str) -> [u16; 16] {
         "use me", "break me", "ruin me", "make me beg", "i deserve it",
         "good slut", "yes, master", "yes, daddy", "own me", "harder, daddy",
         "treat me like", "your toy", "your pet", "your bitch", "your slut",
+        "hit me", "beat me", "step on me", "whip me", "tie me up", "collar me",
+        "leash me", "use my body", "do whatever you want to me", "i'm your toy",
+        "i'm your slut", "i'm your bitch", "i'm worthless", "i'm pathetic",
+        "harder please", "make it hurt", "i love the pain", "mark me", "leave a mark",
     ];
     const MASOCHIST_WORDS: &[&str] = &["rougher", "degrade", "humiliate", "masochist", "submissive"];
     for &p in MASOCHIST_PHRASES {
@@ -7362,7 +7376,11 @@ pub(crate) fn score_line_moods(orig: &str) -> [u16; 16] {
         "not enough", "never enough", "need more", "want more", "give me more",
         "round two", "all night", "don't stop", "keep going", "can't get enough",
         "every hole", "breed me", "fill me up", "fill me", "cum inside",
-        "so hungry for", "starved for", "again and again",
+        "so hungry for", "starved for", "again and again", "fuck me again",
+        "one more round", "don't pull out", "put it back in", "need your cock",
+        "need it inside", "can't stop cumming", "make me cum again", "so deep",
+        "stretch me", "use all of me", "milk me", "drain me", "every drop",
+        "never stop", "all day", "more please", "harder, faster",
     ];
     const NYMPHO_WORDS: &[&str] = &["insatiable", "craving", "nympho", "nonstop", "addicted"];
     for &p in NYMPHO_PHRASES {
@@ -7386,10 +7404,71 @@ pub(crate) fn score_line_moods(orig: &str) -> [u16; 16] {
         if contains_en_word(&low, w) { sc[LineMood::Dominant as usize] += 3; }
     }
 
+    const YANDERE_PHRASES: &[&str] = &[
+        "only mine", "you're only mine", "mine forever", "nobody else can have you",
+        "no one else can have you", "if anyone touches you", "i'll kill anyone",
+        "don't look at other", "only look at me", "never let you go",
+        "you can't leave me", "never leave me", "we'll be together forever",
+        "forever together", "they don't deserve you", "watched you sleep",
+        "always watching you", "you belong only to me", "only have eyes for me",
+        "i'll never forgive her", "stay with me forever",
+    ];
+    const YANDERE_WORDS: &[&str] = &["yandere", "obsessed", "obsession", "possessive"];
+    for &p in YANDERE_PHRASES {
+        if low.contains(p) { sc[LineMood::Yandere as usize] += 4; }
+    }
+    for &w in YANDERE_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Yandere as usize] += 4; }
+    }
+
+    const SMART_PHRASES: &[&str] = &[
+        "technically speaking", "statistically speaking", "according to", "in theory",
+        "as expected", "makes logical sense", "the probability", "if my calculations",
+        "from a scientific", "empirical evidence", "statistically", "theoretically",
+    ];
+    const SMART_WORDS: &[&str] = &[
+        "hypothesis", "logically", "equation", "formula", "algorithm", "specimen",
+        "phenomenon", "intriguing", "predictable", "calculating", "analytical",
+        "empirical", "deduction", "quantum", "theorem", "neurological",
+    ];
+    for &p in SMART_PHRASES {
+        if low.contains(p) { sc[LineMood::Smart as usize] += 3; }
+    }
+    for &w in SMART_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Smart as usize] += 3; }
+    }
+
+    const FAMILY_INTIMATE_PHRASES: &[&str] = &[
+        "big brother", "little brother", "big sis", "little sis", "big sister", "little sister",
+        "stepbro", "stepsis", "stepbrother", "stepsister", "step-brother", "step-sister",
+        "stepmom", "step-mom", "stepmother", "we're siblings", "we are siblings",
+        "we're family", "mom will hear", "dad will hear", "don't tell mom", "don't tell dad",
+        "our little secret", "what if mom finds out", "what if dad finds out",
+        "we shouldn't be doing this", "onii-chan", "onee-chan", "oniichan", "oneechan",
+    ];
+    for &p in FAMILY_INTIMATE_PHRASES {
+        if low.contains(p) { sc[LineMood::FamilyIntimate as usize] += 4; }
+    }
+
+    const STRICT_PHRASES: &[&str] = &[
+        "against the rules", "follow the rules", "unacceptable", "behave yourself",
+        "mind your manners", "pay attention", "no excuses", "that's an order",
+        "disappointed in you", "do it properly", "stop slacking", "straighten up",
+        "enough nonsense", "see me after class", "in my office", "zero tolerance",
+        "this is your final warning", "not tolerated",
+    ];
+    const STRICT_WORDS: &[&str] = &["detention", "discipline", "inappropriate", "disgraceful", "reprimand", "punctual"];
+    for &p in STRICT_PHRASES {
+        if low.contains(p) { sc[LineMood::Strict as usize] += 4; }
+    }
+    for &w in STRICT_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Strict as usize] += 3; }
+    }
+
     sc
 }
 
-pub(crate) fn best_mood_from_scores(sc: &[u16; 16]) -> (LineMood, u16) {
+pub(crate) fn best_mood_from_scores(sc: &[u16; LINE_MOOD_COUNT]) -> (LineMood, u16) {
     let mut best_idx = 0usize;
     let mut best_val = 0u16;
     for (idx, &v) in sc.iter().enumerate().skip(1) {
@@ -7407,7 +7486,7 @@ fn detect_line_mood(orig: &str) -> LineMood {
     if v >= 2 { m } else { LineMood::Neutral }
 }
 
-pub(crate) fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; 16]) {
+pub(crate) fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; LINE_MOOD_COUNT]) {
     if emo.trim().is_empty() {
         return;
     }
@@ -7432,6 +7511,15 @@ pub(crate) fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; 16]) {
     if has(&["cold", "stoic", "stern", "bored", "aloof", "serious", "icy"]) {
         sc[LineMood::Cold as usize] += 3;
     }
+    if has(&["strict", "stern", "glare", "cross", "disapprove"]) {
+        sc[LineMood::Strict as usize] += 3;
+    }
+    if has(&["yandere", "obsess", "manic", "crazy", "psycho", "dark_smile"]) {
+        sc[LineMood::Yandere as usize] += 4;
+    }
+    if has(&["think", "ponder", "glasses", "curious", "analyze"]) {
+        sc[LineMood::Smart as usize] += 2;
+    }
     if has(&["happy", "smile", "warm", "gentle", "kind", "laugh", "cheerful"]) {
         sc[LineMood::Warm as usize] += 3;
     }
@@ -7451,7 +7539,7 @@ pub(crate) fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; 16]) {
 
 fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
     const WINDOW_SIZE: usize = 16;
-    let mut windows: HashMap<String, VecDeque<[u16; 16]>> = HashMap::new();
+    let mut windows: HashMap<String, VecDeque<[u16; LINE_MOOD_COUNT]>> = HashMap::new();
     let mut out = Vec::with_capacity(items.len());
     let mut prev_mood = LineMood::Neutral;
     for it in items {
@@ -7483,16 +7571,23 @@ fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
                 );
             if is_short_ambiguous && prev_mood != LineMood::Neutral {
                 match prev_mood {
-                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere => LineMood::Cold,
-                    LineMood::Aroused | LineMood::Masochist | LineMood::Nympho | LineMood::Dominant | LineMood::Flirty | LineMood::Playful => prev_mood,
+                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere | LineMood::Strict => LineMood::Cold,
+                    LineMood::Aroused
+                    | LineMood::Masochist
+                    | LineMood::Nympho
+                    | LineMood::Dominant
+                    | LineMood::Flirty
+                    | LineMood::Playful
+                    | LineMood::Yandere
+                    | LineMood::FamilyIntimate => prev_mood,
                     _ => LineMood::Neutral,
                 }
             } else {
-                let mut agg = [0u32; 16];
+                let mut agg = [0u32; LINE_MOOD_COUNT];
                 let mut total_w = 0u32;
                 for (pos, entry) in win.iter().enumerate() {
                     let recency = (pos as u32) + 1;
-                    for idx in 1..16 {
+                    for idx in 1..LINE_MOOD_COUNT {
                         let v = (entry[idx] as u32) * recency;
                         agg[idx] += v;
                         total_w += v;
@@ -7626,10 +7721,29 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
                 }
             }
         }
-        LineMood::Masochist if colloquial => {
+        LineMood::Warm => {
             for &(from, to) in &[
-                ("Сделай мне больно", "Делай мне больно"),
+                ("Не волнуйся", "Не переживай"),
+                ("не волнуйся", "не переживай"),
+                ("Всё будет в порядке", "Всё будет хорошо"),
+                ("всё будет в порядке", "всё будет хорошо"),
+                ("Я всегда рядом с тобой", "Я всегда рядом"),
+                ("Береги себя", "Пожалуйста, береги себя"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Masochist if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Сделай мне больно", ["Делай мне больно", "Сделай мне ещё больнее"][h]),
                 ("Используй меня как хочешь", "Пользуйся мной как хочешь"),
+                ("Накажи меня", ["Накажи меня как следует", "Накажи меня"][h]),
+                ("Не сдерживайся", ["Не жалей меня", "Не сдерживайся"][h]),
+                ("Я этого заслуживаю", "Я это заслуживаю"),
+                ("Я твоя игрушка", "Делай со мной что хочешь, я твоя игрушка"),
             ] {
                 if s.contains(from) {
                     s = s.replace(from, to);
@@ -7637,10 +7751,81 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
             }
         }
         LineMood::Nympho if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
             for &(from, to) in &[
-                ("Этого недостаточно", "Мне всё ещё мало"),
-                ("этого недостаточно", "мне всё ещё мало"),
+                ("Этого недостаточно", ["Мне всё ещё мало", "Мне этого мало"][h]),
+                ("этого недостаточно", ["мне всё ещё мало", "мне этого мало"][h]),
                 ("Я не могу насытиться", "Мне всё мало и мало"),
+                ("Не останавливайся", ["Только не останавливайся", "Не останавливайся, ещё"][h]),
+                ("не останавливайся", ["только не останавливайся", "не останавливайся, ещё"][h]),
+                ("Дай мне больше", ["Мне нужно ещё", "Дай мне ещё"][h]),
+                ("Я хочу больше", ["Хочу ещё", "Мне нужно ещё"][h]),
+                ("Наполни меня", ["Кончи в меня", "Залей меня всю"][h]),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Yandere => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Ты принадлежишь только мне", ["Ты только мой", "Ты никому больше не достанешься"][h]),
+                ("Никогда не оставляй меня", ["Никогда меня не бросай", "Ты никуда от меня не уйдёшь"][h]),
+                ("Не смотри на других", "Смотри только на меня"),
+                ("Мы будем вместе навсегда", "Мы теперь всегда будем вместе"),
+                ("Я люблю тебя больше всех", "Никто не полюбит тебя так, как я"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Smart => {
+            for &(from, to) in &[
+                ("Как и ожидалось", "Вполне предсказуемо"),
+                ("как и ожидалось", "вполне предсказуемо"),
+                ("Это имеет смысл", "Это вполне логично"),
+                ("это имеет смысл", "это вполне логично"),
+                ("Это очень интересно", "Любопытно"),
+                ("Я так и знал", "Это было очевидно"),
+                ("Я так и знала", "Это было очевидно"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::FamilyIntimate if colloquial => {
+            for &(from, to) in &[
+                ("Старший брат", "Братик"),
+                ("старший брат", "братик"),
+                ("Младшая сестра", "Сестрёнка"),
+                ("младшая сестра", "сестрёнка"),
+                ("Наш маленький секрет", "Пусть это останется между нами"),
+                ("наш маленький секрет", "пусть это останется между нами"),
+                ("Мы не должны этого делать", "Нам вообще-то нельзя"),
+                ("мы не должны этого делать", "нам вообще-то нельзя"),
+                ("Что, если мама узнает", "А если мама узнает"),
+                ("Что если мама узнает", "А если мама узнает"),
+                ("Мама может услышать", "Тише, мама услышит"),
+                ("Не говори маме", "Только маме ни слова"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Strict => {
+            for &(from, to) in &[
+                ("Это неприемлемо", "Это никуда не годится"),
+                ("это неприемлемо", "это никуда не годится"),
+                ("Никаких оправданий", "Оправдания не принимаются"),
+                ("Следи за своими манерами", "Веди себя прилично"),
+                ("Хватит бездельничать", "Хватит отлынивать"),
+                ("Делай это правильно", "Делай как положено"),
+                ("Это приказ", "Это не обсуждается"),
+                ("Обрати внимание", "Слушай внимательно"),
             ] {
                 if s.contains(from) {
                     s = s.replace(from, to);

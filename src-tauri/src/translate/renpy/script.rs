@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::translate::renpy::engine::{
     apply_sprite_emotion_scores, best_mood_from_scores, count_soft_nsfw_en, ctx_has_hard_nsfw,
     ctx_has_sfw_reset, has_ambiguous_come_en, has_hard_nsfw_en, has_sfw_anchor_en,
-    is_strong_sfw_reset_en, is_vocative_name, score_line_moods, ExtractedItem, LineMood,
+    is_strong_sfw_reset_en, is_vocative_name, score_line_moods, ExtractedItem, LineMood, LINE_MOOD_COUNT,
 };
 
 #[allow(dead_code)]
@@ -359,7 +359,7 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
 
 pub(crate) fn infer_dynamic_moods_from_script(script: &[ScriptEntry]) -> Vec<LineMood> {
     const WINDOW_SIZE: usize = 16;
-    let mut windows: HashMap<String, VecDeque<[u16; 16]>> = HashMap::new();
+    let mut windows: HashMap<String, VecDeque<[u16; LINE_MOOD_COUNT]>> = HashMap::new();
     let mut out = Vec::with_capacity(script.len());
     let mut prev_mood = LineMood::Neutral;
     let mut prev_scope: Option<(&str, &str, u32)> = None;
@@ -404,21 +404,23 @@ pub(crate) fn infer_dynamic_moods_from_script(script: &[ScriptEntry]) -> Vec<Lin
                 );
             if is_short_ambiguous && prev_mood != LineMood::Neutral {
                 match prev_mood {
-                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere => LineMood::Cold,
+                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere | LineMood::Strict => LineMood::Cold,
                     LineMood::Aroused
                     | LineMood::Masochist
                     | LineMood::Nympho
                     | LineMood::Dominant
                     | LineMood::Flirty
-                    | LineMood::Playful => prev_mood,
+                    | LineMood::Playful
+                    | LineMood::Yandere
+                    | LineMood::FamilyIntimate => prev_mood,
                     _ => LineMood::Neutral,
                 }
             } else {
-                let mut agg = [0u32; 16];
+                let mut agg = [0u32; LINE_MOOD_COUNT];
                 let mut total_w = 0u32;
                 for (pos, w_entry) in win.iter().enumerate() {
                     let recency = (pos as u32) + 1;
-                    for idx in 1..16 {
+                    for idx in 1..LINE_MOOD_COUNT {
                         let v = (w_entry[idx] as u32) * recency;
                         agg[idx] += v;
                         total_w += v;
