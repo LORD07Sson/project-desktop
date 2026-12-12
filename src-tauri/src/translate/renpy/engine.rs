@@ -8151,7 +8151,7 @@ fn is_hero(word: &str) -> bool {
     HERO_NAMES.read().is_ok_and(|k| k.contains(word))
 }
 
-fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>, game_terms: &HashMap<String, GameTerm>) -> String {
+fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
     const STOP: &[&str] = &[
         "the", "this", "that", "these", "those", "you", "your", "our", "his", "her", "its", "their",
         "what", "why", "how", "when", "where", "who", "wait", "stop", "hey", "well", "yes", "nah",
@@ -8172,21 +8172,13 @@ fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>, game_terms: &H
         "damn", "damned", "bloody", "cursed", "rotten", "dirty", "filthy", "nasty", "first",
         "second", "third", "last", "next", "same", "such",
     ];
-    let is_title_shape = |w: &str| -> bool {
+    let is_title_word = |w: &str| -> bool {
         let mut chs = w.chars();
         let Some(first) = chs.next() else { return false };
-        first.is_ascii_uppercase() && w.len() >= 3 && chs.all(|c| c.is_ascii_lowercase())
-    };
-    let is_stop = |w: &str| -> bool { STOP.contains(&w.to_ascii_lowercase().as_str()) };
-    let in_game_terms = |w: &str| -> bool {
-        let lw = w.to_ascii_lowercase();
-        game_terms.keys().any(|k| {
-            let kl = k.to_ascii_lowercase();
-            kl == lw
-                || lw.strip_suffix('s').is_some_and(|s| s == kl)
-                || lw.strip_suffix("es").is_some_and(|s| s == kl)
-                || lw.strip_suffix("ies").is_some_and(|s| kl.strip_suffix('y') == Some(s))
-        })
+        first.is_ascii_uppercase()
+            && w.len() >= 3
+            && chs.all(|c| c.is_ascii_lowercase())
+            && !STOP.contains(&w.to_ascii_lowercase().as_str())
     };
     let bytes = text.as_bytes();
     let n = bytes.len();
@@ -8199,36 +8191,23 @@ fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>, game_terms: &H
                 j += 1;
             }
             let w1 = &text[i..j];
-            if is_title_shape(w1) && j + 1 < n && bytes[j] == b' ' && bytes[j + 1].is_ascii_uppercase() {
+            if is_title_word(w1) && j + 1 < n && bytes[j] == b' ' && bytes[j + 1].is_ascii_uppercase() {
                 let mut k = j + 1;
                 while k < n && bytes[k].is_ascii_alphabetic() {
                     k += 1;
                 }
                 let w2 = &text[j + 1..k];
-                if is_title_shape(w2) && !is_stop(w2) {
+                if is_title_word(w2) {
+                    let l1 = w1.to_ascii_lowercase();
                     let l2 = w2.to_ascii_lowercase();
-                    if is_stop(w1) {
-                        let not_person = !names_dict().contains_key(w2) && !is_hero(w2);
-                        if in_game_terms(w2) && !is_in_base_dict_or_inflected(&l2) && not_person {
-                            let idx = tokens.len();
-                            tokens.push(w2.to_string());
-                            out.push_str(w1);
-                            out.push(' ');
-                            out.push_str(&format!("⟦{idx}⟧"));
-                            i = k;
-                            continue;
-                        }
-                    } else {
-                        let l1 = w1.to_ascii_lowercase();
-                        let non_dict = !is_in_base_dict_or_inflected(&l1) || !is_in_base_dict_or_inflected(&l2);
-                        let not_person = !names_dict().contains_key(w1) && !names_dict().contains_key(w2) && !is_hero(w1) && !is_hero(w2);
-                        if non_dict && not_person {
-                            let idx = tokens.len();
-                            tokens.push(text[i..k].to_string());
-                            out.push_str(&format!("⟦{idx}⟧"));
-                            i = k;
-                            continue;
-                        }
+                    let non_dict = !is_in_base_dict_or_inflected(&l1) || !is_in_base_dict_or_inflected(&l2);
+                    let not_person = !names_dict().contains_key(w1) && !names_dict().contains_key(w2) && !is_hero(w1) && !is_hero(w2);
+                    if non_dict && not_person {
+                        let idx = tokens.len();
+                        tokens.push(text[i..k].to_string());
+                        out.push_str(&format!("⟦{idx}⟧"));
+                        i = k;
+                        continue;
                     }
                 }
             }
@@ -8404,9 +8383,9 @@ fn shield_en_sentence_start(text: &str, tokens: &mut Vec<String>, from: &str, ru
     }
 }
 
-fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool, scene_nsfw: bool, game_terms: &HashMap<String, GameTerm>) -> String {
+fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool, scene_nsfw: bool) -> String {
     let straight = shielded.replace(['’', '‘'], "'");
-    let mut s = shield_title_case_brands(&straight, tokens, game_terms);
+    let mut s = shield_title_case_brands(&straight, tokens);
     s = normalize_en_tokens(&s, tokens);
     let low = s.to_ascii_lowercase();
 
@@ -11166,7 +11145,7 @@ pub async fn lt_renpy_tl_start(
                         } else {
                             let (mut shielded, mut tokens) = shield_text(s);
                             shielded = shield_glossary(&shielded, &mut tokens, &glossary);
-                            shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, line_nsfw, &HashMap::new());
+                            shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, line_nsfw);
                             todo.push(TodoItem {
                                 orig: s.clone(),
                                 source: s.clone(),
@@ -11571,7 +11550,7 @@ pub async fn lt_renpy_tl_start(
                     } else {
                         let (mut shielded, mut tokens) = shield_text(&source);
                         shielded = shield_glossary(&shielded, &mut tokens, &game_glossary);
-                        shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw, &game_terms);
+                        shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw);
                         todo.push(TodoItem {
                             orig: s.clone(),
                             source: source.to_string(),
