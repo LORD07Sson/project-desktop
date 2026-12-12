@@ -4363,6 +4363,52 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             s = s.replace(bad, good);
         }
     }
+    if orig.contains("- ") && s.contains('-') {
+        let mut rebuilt = String::with_capacity(s.len() + 8);
+        let chars: Vec<char> = s.chars().collect();
+        let mut idx = 0;
+        while idx < chars.len() {
+            if chars[idx] == '-'
+                && idx > 0
+                && is_cyrillic_char(chars[idx - 1])
+                && chars.get(idx + 1) == Some(&' ')
+                && chars.get(idx + 2).is_some()
+            {
+                rebuilt.push_str(" — ");
+                idx += 2;
+                continue;
+            }
+            rebuilt.push(chars[idx]);
+            idx += 1;
+        }
+        s = rebuilt;
+        for w in [
+            "подожди", "подождите", "погоди", "погодите", "стой", "стойте",
+            "нет", "стоп", "хотя", "точнее", "вернее",
+        ] {
+            let pat = format!("-{w}");
+            if s.contains(&pat) {
+                let mut out = String::with_capacity(s.len() + 4);
+                let mut rest = s.as_str();
+                while let Some(pos) = rest.find(&pat) {
+                    let before = &rest[..pos];
+                    let after = &rest[pos + pat.len()..];
+                    let prev_cyr = before.chars().next_back().is_some_and(is_cyrillic_char);
+                    let next_bound = after.chars().next().is_none_or(|c| !c.is_alphabetic());
+                    if prev_cyr && next_bound {
+                        out.push_str(before);
+                        out.push_str(" — ");
+                        out.push_str(w);
+                    } else {
+                        out.push_str(&rest[..pos + pat.len()]);
+                    }
+                    rest = after;
+                }
+                out.push_str(rest);
+                s = out;
+            }
+        }
+    }
 
     if orig.trim_start().to_ascii_lowercase().starts_with("locked") && s.starts_with("Заблокировано") {
         s = format!("Заперто{}", &s["Заблокировано".len()..]);
