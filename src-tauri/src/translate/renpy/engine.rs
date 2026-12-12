@@ -3618,37 +3618,23 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
             let low = if hash % 2 == 0 { "блядь" } else { "твою мать" };
             out = out.replace("Чёрт возьми", cap).replace("чёрт возьми", low);
         }
-        if out.contains(", чёрт возьми,") {
-            let repl = if en_low.contains("fuck") {
-                if hash % 2 == 0 { ", блядь," } else { ", чёрт," }
-            } else if hash % 2 == 0 {
-                ", блин,"
-            } else {
-                ", чёрт,"
-            };
-            out = out.replace(", чёрт возьми,", repl);
+        if out.contains(", чёрт возьми,") && en_low.contains("fuck") && hash % 2 == 0 {
+            out = out.replace(", чёрт возьми,", ", блядь,");
         }
-        if out.contains(", чёрт возьми") {
-            let repl = if en_low.contains("fuck") {
-                if hash % 2 == 0 { ", блядь" } else { ", чёрт" }
-            } else if hash % 2 == 0 {
-                ", блин"
-            } else {
-                ", чёрт"
-            };
-            out = out.replace(", чёрт возьми", repl);
+        if out.contains(", чёрт возьми") && en_low.contains("fuck") && hash % 2 == 0 {
+            out = out.replace(", чёрт возьми", ", блядь");
         }
         if en_low.contains("dammit")
             || en_low.contains("goddammit")
             || en_low.contains("damn it")
             || en_low.contains("god damn it")
         {
-            let cap = if hash % 2 == 0 { "Чёрт" } else { "Блин" };
-            let low = if hash % 2 == 0 { "чёрт" } else { "блин" };
-            out = out.replace("Чёрт возьми", cap).replace("чёрт возьми", low);
-        }
-        if contains_en_word(&en_low, "hell") && out.contains("чёрт возьми,") {
-            out = out.replace("чёрт возьми,", "чёрт,");
+            for pfx in ["Ах, ", "Ох, ", "Эх, "] {
+                let pat = format!("{pfx}чёрт возьми");
+                if out.contains(&pat) {
+                    out = out.replace(&pat, &format!("{pfx}чёрт"));
+                }
+            }
         }
     }
 
@@ -8540,6 +8526,8 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
         ("making out with", "passionately kissing"),
         ("made out with", "passionately kissed"),
         ("make out with", "passionately kiss"),
+        ("locking tongues", "passionately kissing"),
+        ("locked tongues", "passionately kissed"),
         ("we were making out", "we were passionately kissing"),
         ("they were making out", "they were passionately kissing"),
         ("start making out", "start passionately kissing"),

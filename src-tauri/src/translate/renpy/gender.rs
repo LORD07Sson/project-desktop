@@ -377,12 +377,16 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
                 changed = true;
             }
         }
+        let is_ellipsis = toks.get(end).is_some_and(|t| {
+            t.0 == "…" || (t.0 == "." && toks.get(end + 1).is_some_and(|n| n.0 == "."))
+        });
         if !words.is_empty() {
             let lone_name = words.len() == 1 && i > 0 && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase) && !FILLER.contains(&low[0].as_str());
             let thanks = low.iter().any(|w| matches!(w.as_str(), "спасибо" | "благодарю"));
-            other_before = other.is_some() || lone_name || thanks;
+            let paused_noun = is_ellipsis && me.is_none() && low.iter().any(|w| !FILLER.contains(&w.as_str()));
+            other_before = other.is_some() || lone_name || thanks || paused_noun;
         }
-        if toks.get(end).is_some_and(|t| matches!(t.0.as_str(), "." | "!" | "?" | "…")) && words.len() > 1 {
+        if toks.get(end).is_some_and(|t| matches!(t.0.as_str(), "." | "!" | "?")) && !is_ellipsis && words.len() > 1 {
             other_before = false;
         }
         i = end + 1;
@@ -496,9 +500,28 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
         }
         if !words.is_empty() {
             let thanks_now = low.iter().any(|w| matches!(w.as_str(), "спасибо" | "благодарю"));
+            let not_voc_word = |w: &str| {
+                is_past_verb_only_ru(w)
+                    || matches!(
+                        w,
+                        "да" | "нет" | "ну" | "ладно" | "хорошо" | "конечно" | "понятно" | "ясно"
+                            | "верно" | "точно" | "правда" | "честно" | "кстати" | "короче" | "вообще"
+                            | "значит" | "итак" | "прости" | "извини" | "подожди" | "погоди" | "стой"
+                            | "смотри" | "знаешь" | "видишь" | "понимаешь" | "думаю" | "знаю" | "помню"
+                            | "кажется" | "наверное" | "видимо" | "возможно" | "привет" | "пока"
+                            | "блин" | "чёрт" | "черт" | "боже" | "господи" | "ой" | "ах" | "ох" | "эх"
+                            | "хм" | "эм" | "понял" | "поняла" | "забыл" | "забыла" | "слышал" | "слышала"
+                            | "видел" | "видела" | "знал" | "знала" | "думал" | "думала" | "хотел" | "хотела"
+                            | "мог" | "могла" | "был" | "была" | "стал" | "стала"
+                    )
+            };
             let voc_now = words.len() <= 2
                 && toks.get(end).is_some_and(|t| t.0 == ",")
-                && ((words.len() == 1 && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase) && !FILLER.contains(&low[0].as_str()) && !NOT_CALL.contains(&low[0].as_str()))
+                && ((words.len() == 1
+                    && toks[words[0]].0.chars().next().is_some_and(char::is_uppercase)
+                    && !FILLER.contains(&low[0].as_str())
+                    && !NOT_CALL.contains(&low[0].as_str())
+                    && !not_voc_word(&low[0]))
                     || low.iter().any(|w| {
                         matches!(
                             w.as_str(),
