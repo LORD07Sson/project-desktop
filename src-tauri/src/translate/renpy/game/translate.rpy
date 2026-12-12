@@ -740,6 +740,7 @@ init 998 python hide:
         (re.compile(r"^Rank\s+(\d+)$", re.I), u"Ранг", u"РАНГ", u"ранг"),
         (re.compile(r"^Save\s+(\d+)$", re.I), u"Сохранение", u"СОХРАНЕНИЕ", u"сохранение"),
         (re.compile(r"^Quest\s+(\d+)$", re.I), u"Задание", u"ЗАДАНИЕ", u"задание"),
+        (re.compile(r"^Sympathy:\s*(-?\d+(?:\.\d+)?(?:\s*/\s*-?\d+(?:\.\d+)?)?)$", re.I), u"Симпатия:", u"СИМПАТИЯ:", u"симпатия:"),
     )
     RE_GAINED = re.compile(r"^You\s+(gained|received)\s+(\+?\d+)\s+(.+)$", re.I)
     RE_LOST = re.compile(r"^You\s+lost\s+(\d+)\s+(.+)$", re.I)
