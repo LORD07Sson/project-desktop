@@ -3586,7 +3586,7 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
                 .replace("Чёрт возьми, нет", cap)
                 .replace("чёрт возьми, нет", low);
         }
-        if en_low.contains("why the hell not") {
+        if en_low.contains("why the hell not") || en_low.contains("why the fuck not") {
             out = out
                 .replace("Почему, чёрт возьми, нет", "А почему бы и нет")
                 .replace("почему, чёрт возьми, нет", "а почему бы и нет");

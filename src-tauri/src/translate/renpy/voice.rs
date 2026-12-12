@@ -337,6 +337,25 @@ pub(crate) fn replace_leading_ru_word(text: &str, candidates: &[&str], replaceme
     text.to_string()
 }
 
+/// «Ты, блядь, шутишь?» → «Ты, чёрт возьми, шутишь?». После возгласа («Ох, блядь») хватает «чёрт».
+fn soften_inline_swear(text: &str) -> String {
+    const SWEAR: &str = ", блядь";
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut rest = text;
+    while let Some(at) = rest.find(SWEAR) {
+        let (head, tail) = (&rest[..at], &rest[at + SWEAR.len()..]);
+        out.push_str(head);
+        let prev = out.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or("").to_lowercase();
+        let cry = prev.chars().all(|c| "аоуэыхй".contains(c)) // «Ахх», «Хаа», «Ох»
+            || matches!(prev.as_str(), "ну" | "да" | "нет" | "вот" | "блядь" | "чёрт" | "возьми");
+        let whole = !tail.starts_with(|c: char| c.is_alphabetic() || c == '-');
+        out.push_str(if whole && !cry { ", чёрт возьми" } else { SWEAR });
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
 pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile, is_vy: bool) -> String {
     let mut s = text.to_string();
     let en_low = en_lower(orig);
@@ -664,6 +683,7 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
     }
 
     if profile.profanity <= 1 {
+        s = soften_inline_swear(&s);
         s = s.replace("Б-блядь", "Ч-чёрт").replace("б-блядь", "ч-чёрт");
         for &(from, to) in &[
             ("Какой пиздец", "Какая жесть"),
