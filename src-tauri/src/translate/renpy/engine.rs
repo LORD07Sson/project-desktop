@@ -4382,31 +4382,64 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             idx += 1;
         }
         s = rebuilt;
-        for w in [
-            "подожди", "подождите", "погоди", "погодите", "стой", "стойте",
-            "нет", "стоп", "хотя", "точнее", "вернее",
-        ] {
-            let pat = format!("-{w}");
-            if s.contains(&pat) {
-                let mut out = String::with_capacity(s.len() + 4);
-                let mut rest = s.as_str();
-                while let Some(pos) = rest.find(&pat) {
-                    let before = &rest[..pos];
-                    let after = &rest[pos + pat.len()..];
-                    let prev_cyr = before.chars().next_back().is_some_and(is_cyrillic_char);
-                    let next_bound = after.chars().next().is_none_or(|c| !c.is_alphabetic());
-                    if prev_cyr && next_bound {
-                        out.push_str(before);
-                        out.push_str(" — ");
-                        out.push_str(w);
-                    } else {
-                        out.push_str(&rest[..pos + pat.len()]);
+        if s.contains('-') {
+            const HYPHEN_PARTICLES: &[&str] = &[
+                "то", "либо", "нибудь", "ка", "таки", "де", "с", "же", "ли", "бы", "за", "под",
+            ];
+            const HYPHEN_PREFIXES: &[&str] = &[
+                "по", "из", "кое", "пол", "полу", "вице", "экс", "мини", "макси", "супер",
+                "ультра", "мега", "анти", "контр", "псевдо", "квази", "кибер", "авто", "аудио",
+                "видео", "фото", "веб", "онлайн", "офлайн", "тёмно", "темно", "светло", "ярко",
+                "бледно", "чёрно", "черно", "бело", "красно", "сине", "зелёно", "зелено",
+                "жёлто", "желто", "серо", "розово", "голубо", "северо", "юго", "мало", "много",
+                "высоко", "низко", "обще", "военно", "научно", "премьер", "генерал", "штаб",
+                "шеф", "мастер", "блиц", "экспресс", "тест", "бета", "альфа", "шоу", "бизнес",
+                "пресс", "арт", "поп", "рок", "топ", "стрит", "хард", "софт", "дарк", "лайт",
+                "микро", "макро", "нано", "гипер", "экстра", "архи", "интер", "транс", "само",
+                "взаимо",
+            ];
+            let chars: Vec<char> = s.chars().collect();
+            let mut out = String::with_capacity(s.len() + 8);
+            let mut idx = 0;
+            while idx < chars.len() {
+                if chars[idx] == '-'
+                    && idx > 0
+                    && is_cyrillic_char(chars[idx - 1])
+                    && chars.get(idx + 1).is_some_and(|&c| is_cyrillic_char(c))
+                {
+                    let mut lstart = idx;
+                    while lstart > 0 && is_cyrillic_char(chars[lstart - 1]) {
+                        lstart -= 1;
                     }
-                    rest = after;
+                    let mut rend = idx + 1;
+                    while rend < chars.len() && is_cyrillic_char(chars[rend]) {
+                        rend += 1;
+                    }
+                    let lword: String = chars[lstart..idx].iter().collect::<String>().to_lowercase();
+                    let rword: String = chars[idx + 1..rend].iter().collect::<String>().to_lowercase();
+                    let is_adj_pair = lword.ends_with('о')
+                        && [
+                            "ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие",
+                            "ого", "его", "ому", "ему", "ым", "им", "ом", "ем", "ую", "юю",
+                        ]
+                        .iter()
+                        .any(|suf| rword.ends_with(suf));
+                    let keep_hyphen = lword.chars().count() < 3
+                        || rword.chars().count() < 2
+                        || lword == rword
+                        || HYPHEN_PARTICLES.contains(&rword.as_str())
+                        || HYPHEN_PREFIXES.contains(&lword.as_str())
+                        || is_adj_pair;
+                    if !keep_hyphen {
+                        out.push_str(" — ");
+                        idx += 1;
+                        continue;
+                    }
                 }
-                out.push_str(rest);
-                s = out;
+                out.push(chars[idx]);
+                idx += 1;
             }
+            s = out;
         }
     }
 
@@ -8443,6 +8476,33 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
     let straight = shielded.replace(['’', '‘'], "'");
     let mut s = shield_title_case_brands(&straight, tokens);
     s = normalize_en_tokens(&s, tokens);
+    if s.contains("- ") {
+        let chars: Vec<char> = s.chars().collect();
+        let mut out = String::with_capacity(s.len() + 8);
+        let mut idx = 0;
+        let mut in_tok = false;
+        while idx < chars.len() {
+            let c = chars[idx];
+            if c == '⟦' {
+                in_tok = true;
+            } else if c == '⟧' {
+                in_tok = false;
+            } else if !in_tok
+                && c == '-'
+                && idx > 0
+                && chars[idx - 1].is_ascii_alphabetic()
+                && chars.get(idx + 1) == Some(&' ')
+                && chars.get(idx + 2).is_some_and(|n| n.is_ascii_alphabetic())
+            {
+                out.push_str(" — ");
+                idx += 2;
+                continue;
+            }
+            out.push(c);
+            idx += 1;
+        }
+        s = out;
+    }
     let low = s.to_ascii_lowercase();
 
     if colloquial {
