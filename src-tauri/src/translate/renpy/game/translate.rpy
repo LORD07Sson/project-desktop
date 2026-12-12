@@ -43,7 +43,23 @@ init -1999 python:
         re_char_paren = re.compile(r'\bwhat_prefix\s*=\s*(["\'])\s*\(')
         re_py_assign_str = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*\)?\s*$', re.M)
         re_py_assign_char = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])([^"\']*)\3|([A-Za-z_]\w*))', re.M)
+        re_py_char_rename = re.compile(r'^\s*([A-Za-z_]\w*)\.name\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*\)?\s*$', re.M)
         re_interp_name = re.compile(r'\[([A-Za-z_]\w*)\]')
+        placeholder_names = set((
+            u"?", u"??", u"???", u"????", u"unknown", u"stranger", u"voice",
+            u"mysterious", u"mysterious voice", u"mysterious girl", u"mysterious woman",
+            u"mysterious man", u"someone", u"nobody", u"woman", u"man", u"girl", u"boy", u"guy",
+        ))
+        def is_placeholder_name(name):
+            if not name:
+                return True
+            t = to_text(name).strip()
+            if not t:
+                return True
+            low = t.lower()
+            if low in placeholder_names:
+                return True
+            return all(c in u"?._-* " for c in t)
 
         def to_text(v):
             if v is None:
@@ -192,8 +208,11 @@ init -1999 python:
                 if vn and src:
                     ms = re_str_val.match(src)
                     if ms:
-                        if cname == "Default" or vn not in var_defaults:
-                            var_defaults[vn] = ms.group(2).strip()
+                        val = ms.group(2).strip()
+                        if (cname == "Default" or vn not in var_defaults or is_placeholder_name(var_defaults.get(vn))) and not is_placeholder_name(val):
+                            var_defaults[vn] = val
+                        elif vn not in var_defaults:
+                            var_defaults[vn] = val
                     else:
                         mc = re_char_call.search(src)
                         if mc:
@@ -215,7 +234,7 @@ init -1999 python:
                     for ms in re_py_assign_str.finditer(src):
                         vn = ms.group(1)
                         val = ms.group(3).strip()
-                        if vn not in var_defaults and val not in (u"Me", u"me"):
+                        if val not in (u"Me", u"me") and (vn not in var_defaults or (is_placeholder_name(var_defaults[vn]) and not is_placeholder_name(val))):
                             var_defaults[vn] = val
                     for mc in re_py_assign_char.finditer(src):
                         vn = mc.group(1)
@@ -223,7 +242,7 @@ init -1999 python:
                         ref = (mc.group(4) if mc.group(4) is not None else (mc.group(5) or u"")).strip()
                         if u"[" in ref and u"]" in ref:
                             is_d = True
-                        if vn and ref and vn not in raw_char_refs:
+                        if vn and ref and (vn not in raw_char_refs or (is_placeholder_name(raw_char_refs[vn]) and not is_placeholder_name(ref))):
                             raw_char_refs[vn] = ref
                             if is_d:
                                 char_is_dyn[vn] = True
@@ -232,6 +251,11 @@ init -1999 python:
                                 char_images[vn] = mi.group(2).strip().lower()
                             if re_char_paren.search(src):
                                 char_is_thought[vn] = True
+                    for mr in re_py_char_rename.finditer(src):
+                        vn = mr.group(1)
+                        val = mr.group(3).strip()
+                        if vn and val and not is_placeholder_name(val) and (vn not in raw_char_refs or is_placeholder_name(raw_char_refs[vn])):
+                            raw_char_refs[vn] = val
 
         def clean_char_ref(ref):
             if not ref or ref == u"None":
@@ -261,6 +285,7 @@ init -1999 python:
                 if u"thought" in resolved.lower():
                     char_is_thought[k] = True
 
+        char_colors = {}
         try:
             for k, v in list(store.__dict__.items()):
                 if k.startswith("_"):
@@ -277,13 +302,48 @@ init -1999 python:
                     wp = getattr(v, "what_prefix", None)
                     if isinstance(wp, (str, text_type)) and wp.strip().startswith(u"("):
                         char_is_thought[tk] = True
+                    wa = getattr(v, "who_args", None)
+                    if isinstance(wa, dict):
+                        col = wa.get("color")
+                        if isinstance(col, (str, text_type)):
+                            c_norm = to_text(col).strip().lower()
+                            if c_norm and c_norm not in (u"#fff", u"#ffffff", u"#000", u"#000000", u"white", u"black"):
+                                char_colors[tk] = c_norm
                     tn = clean_char_ref(raw_nm)
-                    if tn:
+                    if tn and not (tk in char_names and not is_placeholder_name(char_names[tk]) and is_placeholder_name(tn)):
                         char_names[tk] = tn
                         if u"thought" in tn.lower():
                             char_is_thought[tk] = True
         except Exception:
             pass
+
+        color_to_real = {}
+        for tk, col in char_colors.items():
+            nm = char_names.get(tk)
+            if nm and not is_placeholder_name(nm):
+                color_to_real.setdefault(col, set()).add(nm)
+        for tk, nm in list(char_names.items()):
+            if not is_placeholder_name(nm):
+                continue
+            col = char_colors.get(tk)
+            if col and len(color_to_real.get(col, ())) == 1:
+                char_names[tk] = next(iter(color_to_real[col]))
+                continue
+            base_k = re.sub(r'(?:_?(?:unk|unknown|mystery|q|hidden|anon|stranger|\?))$', '', tk, flags=re.I)
+            if base_k and base_k != tk and base_k in char_names and not is_placeholder_name(char_names[base_k]):
+                char_names[tk] = char_names[base_k]
+
+        img_tag_to_name = {}
+        for tk, tag in char_images.items():
+            nm = char_names.get(tk)
+            if tag and nm and not is_placeholder_name(nm):
+                img_tag_to_name.setdefault(tag, nm)
+        for tk, nm in char_names.items():
+            if not is_placeholder_name(nm):
+                if len(tk) >= 3:
+                    img_tag_to_name.setdefault(tk.lower(), nm)
+                if len(nm) >= 3:
+                    img_tag_to_name.setdefault(nm.lower(), nm)
 
         def resolve_who(who):
             if not who:
@@ -381,6 +441,19 @@ init -1999 python:
                 elif isinstance(stmt, ast.Say):
                     raw_who = to_text(getattr(stmt, "who", None) or "").strip()
                     who = resolve_who(raw_who)
+                    if is_placeholder_name(who):
+                        if len(walk_state["sprites"]) == 1:
+                            only_tag = next(iter(walk_state["sprites"].keys()))
+                            mapped = img_tag_to_name.get(only_tag)
+                            if mapped:
+                                who = mapped
+                        elif walk_state["scene"]:
+                            sc_hits = set()
+                            for tok in re.split(r"[^a-z]+", walk_state["scene"]):
+                                if len(tok) >= 3 and tok in img_tag_to_name:
+                                    sc_hits.add(img_tag_to_name[tok])
+                            if len(sc_hits) == 1:
+                                who = next(iter(sc_hits))
                     what = to_text(getattr(stmt, "what", None) or "")
                     if not what:
                         continue
