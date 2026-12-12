@@ -1733,12 +1733,12 @@ init 998 python hide:
                     return nh + sep + tail
             return s
         res = _lookup(t, True)
-        if res == t:
-            st = t.strip()
-            if RE_NAME_VAL.match(st) and st.lower() not in NAME_STOP:
-                for en_val, ru_val in _collect_live_names():
-                    if en_val == st:
-                        return t.replace(st, ru_val, 1)
+        if res == t and RE_ASCII_WORD.search(t):
+            plain = RE_TAG_SPLIT.sub(u"", t).strip(u" \t\r\n.,!?…—–\"'()")
+            if RE_NAME_VAL.match(plain) and plain.lower() not in NAME_STOP:
+                for en_val, _ru_val in _collect_live_names():
+                    if en_val == plain:
+                        return _replace_names_in_cyr(t)
         return res
 
     config.replace_text = _pd_replace_text
