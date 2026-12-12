@@ -7,10 +7,14 @@ import { openRolesSheet } from "./roles.js";
 import { switchTab } from "./tabs.js";
 import { openDmWith } from "./messages.js";
 
-const rolesOf = u => {
+const displayRolesOf = u => {
   const roles = Array.isArray(u.roles) ? u.roles : (u.role ? [u.role] : []);
   const clean = roles.filter(role => role && role.toLowerCase() !== "user");
   return clean.length ? clean : (u.is_owner ? ["DEV"] : []);
+};
+const rolesOf = u => {
+  const roles = displayRolesOf(u);
+  return u.is_owner && !roles.includes("DEV") ? [...roles, "DEV"] : roles;
 };
 const roleOf = u => rolesOf(u).join(", ");
 
@@ -53,7 +57,7 @@ function matches(u) {
 }
 
 function personHtml(u, maxLoad) {
-  const roles = rolesOf(u);
+  const roles = displayRolesOf(u);
   const load = maxLoad ? Math.round((u.assigned / maxLoad) * 100) : 0;
   const extra = u.current && u.assigned > 1 ? ` +${u.assigned - 1}` : "";
   const work = u.paused_until
