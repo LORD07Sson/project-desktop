@@ -49,6 +49,7 @@ init -1999 python:
             u"?", u"??", u"???", u"????", u"unknown", u"stranger", u"voice",
             u"mysterious", u"mysterious voice", u"mysterious girl", u"mysterious woman",
             u"mysterious man", u"someone", u"nobody", u"woman", u"man", u"girl", u"boy", u"guy",
+            u"student", u"person",
         ))
         def is_placeholder_name(name):
             if not name:
@@ -322,6 +323,11 @@ init -1999 python:
             nm = char_names.get(tk)
             if nm and not is_placeholder_name(nm):
                 color_to_real.setdefault(col, set()).add(nm)
+        real_by_low = {}
+        for tk, nm in char_names.items():
+            if not is_placeholder_name(nm):
+                real_by_low[tk.lower()] = nm
+                real_by_low[nm.lower()] = nm
         for tk, nm in list(char_names.items()):
             if not is_placeholder_name(nm):
                 continue
@@ -330,8 +336,22 @@ init -1999 python:
                 char_names[tk] = next(iter(color_to_real[col]))
                 continue
             base_k = re.sub(r'(?:_?(?:unk|unknown|mystery|q|hidden|anon|stranger|\?))$', '', tk, flags=re.I)
-            if base_k and base_k != tk and base_k in char_names and not is_placeholder_name(char_names[base_k]):
-                char_names[tk] = char_names[base_k]
+            if base_k and base_k != tk and base_k.lower() in real_by_low:
+                char_names[tk] = real_by_low[base_k.lower()]
+                continue
+            parts = [re.sub(r'\d+$', '', p).lower() for p in tk.split(u"_") if p]
+            matched_nm = None
+            for p in parts:
+                if len(p) >= 3 and p in real_by_low:
+                    matched_nm = real_by_low[p]
+                    break
+            if matched_nm:
+                char_names[tk] = matched_nm
+                continue
+            if any(p in (u"woman", u"girl", u"lady", u"female") for p in parts):
+                char_names[tk] = u"Woman"
+            elif any(p in (u"man", u"boy", u"guy", u"male") for p in parts):
+                char_names[tk] = u"Man"
 
         img_tag_to_name = {}
         for tk, tag in char_images.items():
@@ -620,7 +640,7 @@ init -1999 python:
         try:
             tmp_path = strings_path + ".tmp"
             with io.open(tmp_path, "w", encoding="utf-8") as f:
-                f.write(to_text(json.dumps({"version": 3, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
+                f.write(to_text(json.dumps({"version": 4, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
             if os.path.exists(strings_path):
                 try:
                     os.remove(strings_path)

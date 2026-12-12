@@ -9568,6 +9568,9 @@ fn load_extracted_data(game: &Path) -> (Vec<ExtractedItem>, Vec<crate::translate
     let p = game.join(RENPY_TL_STRINGS);
     if let Ok(text) = std::fs::read_to_string(&p) {
         if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
+            if parsed.version < 4 {
+                return (Vec::new(), Vec::new());
+            }
             let items = if !parsed.items.is_empty() {
                 parsed.items
             } else {
@@ -11503,7 +11506,8 @@ pub async fn lt_renpy_tl_start(
                     } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {
                         ru_map.insert(s.clone(), builtin_ui_lookup(s).unwrap().to_string());
                         cached_count += 1;
-                    } else if ready && tm_lookup(&tm_guard, &source).is_some() {
+                    } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
+                        ru_map.insert(s.clone(), phrase_hit);
                         cached_count += 1;
                     } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && english_left(hit).is_empty()) {
                         let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
@@ -11544,9 +11548,6 @@ pub async fn lt_renpy_tl_start(
                     } else if let Some(name_hit) = name_dict_lookup(s) {
                         ru_map.insert(s.clone(), crate::translate::renpy::terms::fix_forms(s, &name_hit, &game_terms));
                         cached_count += 1;
-                    } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
-                        ru_map.insert(s.clone(), phrase_hit);
-                        cached_count += 1;
                     } else if let Some(base_hit) = base_dict_lookup(s).filter(|_| !hinted) {
                         let mut fixed = postprocess_ru(s, &base_hit, cfg.colloquial);
                         if item.k == "say" && cfg.colloquial {
@@ -11556,6 +11557,24 @@ pub async fn lt_renpy_tl_start(
                         ru_map.insert(s.clone(), fixed);
                         cached_count += 1;
                     } else if ready {
+                        if let Some(prev_ru) = ru_map.get(s).cloned() {
+                            let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
+                            let fixed = polish_line_full(
+                                s,
+                                &prev_ru,
+                                &item.k,
+                                mood,
+                                gender,
+                                listener,
+                                &item.w,
+                                address_regs[item_idx],
+                                spk_prof,
+                                &game_genders,
+                                &game_terms,
+                                cfg.colloquial,
+                            );
+                            ru_map.insert(s.clone(), fixed);
+                        }
                         cached_count += 1;
                     } else {
                         let (mut shielded, mut tokens) = shield_text(&source);
