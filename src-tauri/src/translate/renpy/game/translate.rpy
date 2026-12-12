@@ -1335,7 +1335,8 @@ init 998 python hide:
 
     def _apply_font():
         use_tl = not getattr(persistent, "pd_tl_off", False)
-        use_cyr = use_tl and bool(getattr(persistent, "pd_tl_custom_font", False))
+        use_cyr = use_tl and (not getattr(persistent, "pd_tl_keep_font", False))
+        use_scale = use_tl and bool(getattr(persistent, "pd_tl_scale_font", False))
         try:
             if "default" not in ORIG_FONTS:
                 ORIG_FONTS["default"] = getattr(style.default, "font", None)
@@ -1412,7 +1413,7 @@ init 998 python hide:
             lbl_factor = _calibrate_scale(pref_pairs, orig_btn_font, repl_btn_font, gui_lbl_base, 0.62, 0.94, 0.84)
             dlg_factor = _calibrate_scale(dlg_pairs, orig_dlg_font, repl_dlg_font, gui_dlg_base, 0.64, 0.96, 0.86)
 
-            if use_cyr and not TL_META.get("xoff_scaled"):
+            if use_scale and not TL_META.get("xoff_scaled"):
                 _scale_nav_xoffsets(nav_factor)
                 TL_META["xoff_scaled"] = 1
 
@@ -1445,7 +1446,7 @@ init 998 python hide:
                 ):
                     if gattr in ORIG_GUI_SIZES:
                         og = ORIG_GUI_SIZES[gattr]
-                        if use_cyr and isinstance(og, (int, float)) and og > 16:
+                        if use_scale and isinstance(og, (int, float)) and og > 16:
                             setattr(gui_ns, gattr, _scaled_px(og, factor))
                         else:
                             setattr(gui_ns, gattr, og)
@@ -1525,7 +1526,7 @@ init 998 python hide:
                             ORIG_SIZES[st_name] = getattr(st_obj, "size", None)
                         orig_sz = ORIG_SIZES[st_name]
                         base_sz = gui_base if (gui_base is not None and (orig_sz is None or orig_sz == def_size)) else orig_sz
-                        if use_cyr and isinstance(base_sz, (int, float)) and base_sz > 16:
+                        if use_scale and isinstance(base_sz, (int, float)) and base_sz > 16:
                             st_obj.size = _scaled_px(base_sz, factor)
                         else:
                             st_obj.size = orig_sz
@@ -1759,9 +1760,9 @@ init 998 python hide:
         renpy.restart_interaction()
 
     def _pd_tl_toggle_font():
-        persistent.pd_tl_custom_font = not bool(getattr(persistent, "pd_tl_custom_font", False))
+        persistent.pd_tl_keep_font = not bool(getattr(persistent, "pd_tl_keep_font", False))
         _apply_font()
-        renpy.notify(u"Шрифт перевода: авто" if persistent.pd_tl_custom_font else u"Шрифт игры (по умолчанию)")
+        renpy.notify(u"Шрифт игры" if persistent.pd_tl_keep_font else u"Шрифт: авто-кириллица")
         renpy.restart_interaction()
 
     def _pd_tl_stats():

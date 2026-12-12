@@ -3758,7 +3758,7 @@ screen pd_tab_settings():
             if getattr(store, "_pd_tl_installed", False):
                 $ pd_tl_tr, pd_tl_ex = store._pd_tl_stats()
                 $ pd_tl_on = not bool(getattr(persistent, "pd_tl_off", False))
-                $ pd_tl_cyr = bool(getattr(persistent, "pd_tl_custom_font", False))
+                $ pd_tl_cyr = not bool(getattr(persistent, "pd_tl_keep_font", False))
                 frame:
                     style "pd_card"
                     xfill True
