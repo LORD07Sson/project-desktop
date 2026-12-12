@@ -501,7 +501,8 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
         if !words.is_empty() {
             let thanks_now = low.iter().any(|w| matches!(w.as_str(), "спасибо" | "благодарю"));
             let not_voc_word = |w: &str| {
-                is_past_verb_only_ru(w)
+                is_past_verb_only_ru(w, false)
+                    || is_past_verb_only_ru(w, true)
                     || matches!(
                         w,
                         "да" | "нет" | "ну" | "ладно" | "хорошо" | "конечно" | "понятно" | "ясно"
