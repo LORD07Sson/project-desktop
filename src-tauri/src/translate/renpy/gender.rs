@@ -279,7 +279,7 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
     let en = orig.replace('’', "'").to_ascii_lowercase();
     let myself = en.contains("myself");
     let me_alone = en.contains("me alone");
-    let glad = ["Рад ", "Рада "].iter().any(|w| text.contains(w));
+    let glad = ["Рад ", "Рада ", "Рад,", "Рада,", "Согласен", "Согласна", "Благодарен", "Благодарна"].iter().any(|w| text.contains(w));
     let has_conj = [" и ", " но ", " а ", " или ", " да "].iter().any(|w| text.contains(w));
     if !dropped && !glad && !me_alone && !has_conj && !orig.contains('I') {
         return text;
@@ -289,6 +289,7 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
     let mut she_before = false;
     let mut other_before = false;
     let mut me_hesitated = false;
+    let mut me_in_sentence = false;
     let mut i = 0;
     while i < toks.len() {
         let end = (i..toks.len()).find(|&j| toks[j].1 == Kind::Break).unwrap_or(toks.len());
@@ -341,7 +342,9 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
             }
             let leads = low[..k].iter().all(|w| matches!(w.as_str(), "не" | "ещё" | "очень" | "так" | "пока" | "совсем"))
                 && (i == 0 || closes_sentence(&toks[..words[0]]));
-            let own_glad = other.is_none() && matches!(low[k].as_str(), "рад" | "рада") && !sentence_asks(&toks, end);
+            let own_glad = other.is_none()
+                && matches!(low[k].as_str(), "рад" | "рада" | "согласен" | "согласна" | "благодарен" | "благодарна")
+                && !sentence_asks(&toks, end);
             let own_duty = duty && i == 0 && k == 0 && me.is_none() && other.is_none() && matches!(low[k].as_str(), "должен" | "должна");
             if leads && own_duty {
                 if let Some(rep) = short_form_dir(&low[k], &[], female) {
@@ -352,9 +355,9 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
             }
             if leads && (dropped || own_glad) {
                 let is_lead_short = if female {
-                    matches!(low[k].as_str(), "рад" | "счастлив" | "доволен" | "готов" | "уверен")
+                    matches!(low[k].as_str(), "рад" | "счастлив" | "доволен" | "готов" | "уверен" | "согласен" | "благодарен")
                 } else {
-                    matches!(low[k].as_str(), "рада" | "счастлива" | "довольна" | "готова" | "уверена")
+                    matches!(low[k].as_str(), "рада" | "счастлива" | "довольна" | "готова" | "уверена" | "согласна" | "благодарна")
                 };
                 if is_lead_short {
                     if let Some(rep) = short_form_dir(&low[k], &[], female) {
@@ -388,8 +391,20 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
                                 || FILLER.contains(&w.as_str())
                         })
                 });
+            let sub_me = me_in_sentence
+                && me.is_none()
+                && other.is_none()
+                && !other_before
+                && k >= 1
+                && low[..k].iter().all(|w| {
+                    matches!(
+                        w.as_str(),
+                        "где" | "куда" | "откуда" | "когда" | "как" | "сколько" | "что" | "чтобы" | "если" | "хотя" | "пока" | "потому" | "поэтому"
+                    ) || FILLER.contains(&w.as_str())
+                })
+                && !matches!(low[k].as_str(), "был" | "была");
             let next_is_name = words.get(k + 1).is_some_and(|&n| toks[n].0.chars().next().is_some_and(char::is_uppercase));
-            if near_me || coord || (opens && !next_is_name && (alone || dropped)) {
+            if near_me || coord || (sub_me && !next_is_name) || (opens && !next_is_name && (alone || dropped)) {
                 toks[j].0 = rep;
                 changed = true;
             }
@@ -403,6 +418,11 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
             } else if has_she_subject(&low) {
                 she_before = true;
             }
+            if me.is_some() && other.is_none() {
+                me_in_sentence = true;
+            } else if other.is_some() {
+                me_in_sentence = false;
+            }
             let pause_break = toks.get(end).is_some_and(|t| {
                 matches!(t.0.as_str(), "…" | "—" | "–")
                     || (t.0 == "." && toks.get(end + 1).is_some_and(|n| n.0 == "."))
@@ -411,6 +431,7 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
         }
         if toks.get(end).is_some_and(|t| matches!(t.0.as_str(), "." | "!" | "?" | "…")) {
             she_before = false;
+            me_in_sentence = false;
             let paused = toks[end].0 == "…" || toks.get(end + 1).is_some_and(|t| t.0 == ".");
             let goes_on = paused
                 && toks[end..].iter().find(|t| t.1 == Kind::Word).is_some_and(|t| t.0 == "или");
@@ -634,6 +655,15 @@ fn short_form_dir(low: &str, between: &[String], female: bool) -> Option<String>
         ("мил", "мила"), ("дорог", "дорога"), ("близок", "близка"),
         ("верен", "верна"), ("неверен", "неверна"), ("любопытен", "любопытна"),
         ("общителен", "общительна"), ("волен", "вольна"),
+        ("молод", "молода"), ("стар", "стара"), ("добр", "добра"),
+        ("похож", "похожа"), ("нужен", "нужна"), ("важен", "важна"),
+        ("интересен", "интересна"), ("приятен", "приятна"), ("неприятен", "неприятна"),
+        ("склонен", "склонна"), ("привычен", "привычна"),
+        ("заинтересован", "заинтересована"), ("испуган", "испугана"),
+        ("утомлён", "утомлена"), ("утомлен", "утомлена"),
+        ("обижен", "обижена"), ("рассержен", "рассержена"),
+        ("раздражён", "раздражена"), ("раздражен", "раздражена"),
+        ("сосредоточен", "сосредоточена"), ("растерян", "растеряна"),
     ];
     if between.iter().any(|w| w == "кто" || w == "как") {
         return None;
