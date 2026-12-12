@@ -6746,7 +6746,7 @@ fn fix_idioms_ru(en_low: &str, text: &str) -> String {
     s
 }
 
-pub(crate) const LINE_MOOD_COUNT: usize = 23;
+pub(crate) const LINE_MOOD_COUNT: usize = 30;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LineMood {
@@ -6773,6 +6773,13 @@ pub(crate) enum LineMood {
     Sarcastic = 20,
     Kuudere = 21,
     Gyaru = 22,
+    Goth = 23,
+    Tech = 24,
+    Catgirl = 25,
+    Puppy = 26,
+    Rich = 27,
+    Tomboy = 28,
+    Milf = 29,
 }
 
 impl LineMood {
@@ -6800,6 +6807,13 @@ impl LineMood {
             20 => Self::Sarcastic,
             21 => Self::Kuudere,
             22 => Self::Gyaru,
+            23 => Self::Goth,
+            24 => Self::Tech,
+            25 => Self::Catgirl,
+            26 => Self::Puppy,
+            27 => Self::Rich,
+            28 => Self::Tomboy,
+            29 => Self::Milf,
             _ => Self::Neutral,
         }
     }
@@ -7517,6 +7531,101 @@ pub(crate) fn score_line_moods(orig: &str) -> [u16; LINE_MOOD_COUNT] {
         if contains_en_word(&low, w) { sc[LineMood::Gyaru as usize] += 3; }
     }
 
+    const GOTH_PHRASES: &[&str] = &[
+        "dead inside", "black soul", "eternal night", "the void", "meaningless existence",
+        "so bleak", "pain is beauty", "into the abyss", "darkness consumes",
+    ];
+    const GOTH_WORDS: &[&str] = &[
+        "abyss", "macabre", "gothic", "cemetery", "graveyard", "existential",
+        "conformist", "normie", "bleak", "morbid", "nihilism", "mortal",
+    ];
+    for &p in GOTH_PHRASES {
+        if low.contains(p) { sc[LineMood::Goth as usize] += 4; }
+    }
+    for &w in GOTH_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Goth as usize] += 3; }
+    }
+
+    const TECH_PHRASES: &[&str] = &[
+        "stack overflow", "frame rate", "gg ez", "source code", "in the code",
+        "fix the bug", "hack the", "boot up", "reboot the", "hardcoded",
+    ];
+    const TECH_WORDS: &[&str] = &[
+        "debugging", "debug", "compiler", "compile", "codebase", "firewall",
+        "exploit", "backdoor", "decrypt", "encryption", "syntax", "runtime",
+        "segfault", "glitch", "buggy", "kernel", "localhost", "database",
+        "deploy", "overclock", "lagging", "speedrun", "nerfed", "buffed",
+        "noob", "afk", "respawn", "hacker", "coding", "programmer",
+    ];
+    for &p in TECH_PHRASES {
+        if low.contains(p) { sc[LineMood::Tech as usize] += 4; }
+    }
+    for &w in TECH_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Tech as usize] += 3; }
+    }
+
+    const CATGIRL_PHRASES: &[&str] = &[
+        "scratch behind", "behind my ears", "pet my head", "my tail", "my ears",
+        "don't touch my tail", "head pats", "headpats", "purrs softly",
+    ];
+    const CATGIRL_WORDS: &[&str] = &[
+        "nya", "nyaa", "nyaaa", "nyan", "meow", "purr", "purrs", "purring",
+        "catnip", "headpat", "hisses", "neko", "kitty",
+    ];
+    for &p in CATGIRL_PHRASES {
+        if low.contains(p) { sc[LineMood::Catgirl as usize] += 4; }
+    }
+    for &w in CATGIRL_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Catgirl as usize] += 4; }
+    }
+
+    const PUPPY_PHRASES: &[&str] = &[
+        "good puppy", "little puppy", "your puppy", "wag my tail", "wagging my tail",
+        "belly rub", "belly rubs", "good doggy", "be a good dog", "collar and leash",
+        "welcome home", "pat my head",
+    ];
+    const PUPPY_WORDS: &[&str] = &["woof", "arf", "bark", "barks", "walkies", "doggy", "puppy"];
+    for &p in PUPPY_PHRASES {
+        if low.contains(p) { sc[LineMood::Puppy as usize] += 4; }
+    }
+    for &w in PUPPY_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Puppy as usize] += 4; }
+    }
+
+    const RICH_PHRASES: &[&str] = &[
+        "beneath me", "my estate", "my butler", "my chauffeur", "filthy rich",
+        "money can buy", "how tacky", "how pedestrian", "high society", "ohoho", "ohohoho",
+    ];
+    const RICH_WORDS: &[&str] = &["peasant", "commoner", "commoners", "uncultured", "vulgar", "plebeian", "champagne", "tacky"];
+    for &p in RICH_PHRASES {
+        if low.contains(p) { sc[LineMood::Rich as usize] += 4; }
+    }
+    for &w in RICH_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Rich as usize] += 3; }
+    }
+
+    const TOMBOY_PHRASES: &[&str] = &[
+        "arm wrestle", "spar with me", "kick your ass", "beat your ass", "bring it on",
+        "don't underestimate me", "hit the gym", "bench press", "race you", "chicken out",
+        "bet you can't", "let's spar",
+    ];
+    const TOMBOY_WORDS: &[&str] = &["sparring", "pushups", "workout", "wimp", "wuss", "tomboy"];
+    for &p in TOMBOY_PHRASES {
+        if low.contains(p) { sc[LineMood::Tomboy as usize] += 4; }
+    }
+    for &w in TOMBOY_WORDS {
+        if contains_en_word(&low, w) { sc[LineMood::Tomboy as usize] += 3; }
+    }
+
+    const MILF_PHRASES: &[&str] = &[
+        "ara ara", "ara-ara", "my, my", "come to mommy", "let mommy", "mommy's",
+        "be a dear", "young man", "youth these days", "let me take care of you",
+        "poor thing", "oh, you're blushing", "such a naughty",
+    ];
+    for &p in MILF_PHRASES {
+        if low.contains(p) { sc[LineMood::Milf as usize] += 4; }
+    }
+
     sc
 }
 
@@ -7578,6 +7687,12 @@ pub(crate) fn apply_sprite_emotion_scores(emo: &str, sc: &mut [u16; LINE_MOOD_CO
     if has(&["blank", "deadpan", "stoic", "expressionless", "kuudere"]) {
         sc[LineMood::Kuudere as usize] += 3;
     }
+    if has(&["goth", "gloomy", "brood"]) {
+        sc[LineMood::Goth as usize] += 3;
+    }
+    if has(&["neko", "cat", "meow"]) {
+        sc[LineMood::Catgirl as usize] += 3;
+    }
     if has(&["happy", "smile", "warm", "gentle", "kind", "laugh", "cheerful"]) {
         sc[LineMood::Warm as usize] += 3;
     }
@@ -7629,7 +7744,7 @@ fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
                 );
             if is_short_ambiguous && prev_mood != LineMood::Neutral {
                 match prev_mood {
-                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere | LineMood::Strict | LineMood::Kuudere => LineMood::Cold,
+                    LineMood::Angry | LineMood::Cold | LineMood::Tsundere | LineMood::Strict | LineMood::Kuudere | LineMood::Goth => LineMood::Cold,
                     LineMood::Aroused
                     | LineMood::Masochist
                     | LineMood::Nympho
@@ -7639,7 +7754,11 @@ fn infer_dynamic_moods(items: &[ExtractedItem]) -> Vec<LineMood> {
                     | LineMood::Yandere
                     | LineMood::FamilyIntimate
                     | LineMood::Sarcastic
-                    | LineMood::Gyaru => prev_mood,
+                    | LineMood::Gyaru
+                    | LineMood::Catgirl
+                    | LineMood::Puppy
+                    | LineMood::Tomboy
+                    | LineMood::Milf => prev_mood,
                     _ => LineMood::Neutral,
                 }
             } else {
@@ -7997,6 +8116,98 @@ fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, colloquial:
                 ("Ты сводишь меня с ума", ["Я от тебя с ума схожу", "Ты меня с ума сводишь"][h]),
                 ("Я так хочу тебя", ["Я безумно тебя хочу", "Как же я тебя хочу"][h]),
                 ("Прикоснись ко мне", "Трогай меня"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Goth => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Мне всё равно", ["Всё тлен", "Без разницы"][h]),
+                ("Как скучно", "Смертная тоска"),
+                ("Это бессмысленно", "Всё равно всё бессмысленно"),
+                ("Пустота внутри", "Внутри одна пустота"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Tech if colloquial => {
+            for &(from, to) in &[
+                ("Программная ошибка", "Баг"),
+                ("программная ошибка", "баг"),
+                ("ошибка в коде", "баг в коде"),
+                ("исправить ошибку", "пофиксить баг"),
+                ("перезагрузить систему", "ребутнуть систему"),
+                ("Он тормозит", "Он лагает"),
+                ("Это глюк", "Это баг"),
+                ("Слишком легко", "Изи"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Catgirl if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Погладь меня по голове", ["Погладь меня по головке", "Почеши за ушком"][h]),
+                ("Не трогай мой хвост", "Эй, не трогай мой хвостик"),
+                ("Мурлычет", "Мурчит"),
+                ("мурлычет", "мурчит"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Puppy if colloquial => {
+            for &(from, to) in &[
+                ("Погладь мой живот", "Почеши мне животик"),
+                ("Добро пожаловать домой", "С возвращением домой"),
+                ("Я буду хорошей", "Я буду послушной"),
+                ("Хорошая собака", "Хороший пёсик"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Rich => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Как вульгарно", ["Какая вульгарность", "Фи, какая пошлость"][h]),
+                ("Деньги не проблема", "Цена не имеет значения"),
+                ("Простолюдин", ["Плебей", "Простолюдин"][h]),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Tomboy if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Надеру тебе задницу", ["Я тебе щас наваляю", "Надеру тебе зад"][h]),
+                ("Не недооценивай меня", "Не вздумай меня недооценивать"),
+                ("Пойдём в спортзал", "Погнали в качалку"),
+                ("Давай попробуй", "Ну давай, рискни"),
+            ] {
+                if s.contains(from) {
+                    s = s.replace(from, to);
+                }
+            }
+        }
+        LineMood::Milf if colloquial => {
+            let h = (stable_line_hash(orig) & 1) as usize;
+            for &(from, to) in &[
+                ("Иди к мамочке", "Иди сюда, к мамочке"),
+                ("Позволь мне позаботиться о тебе", "Дай-ка я о тебе позабочусь"),
+                ("Бедняжка", ["Ах ты бедняжка", "Бедненький"][h]),
+                ("О, ты краснеешь", "Ой, да ты покраснел"),
             ] {
                 if s.contains(from) {
                     s = s.replace(from, to);
