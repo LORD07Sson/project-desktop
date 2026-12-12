@@ -614,6 +614,8 @@ pub(crate) fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_n
         "correct" if !punct_end.is_empty() => "Верно",
         "tsk" => "Тц",
         "tsk, tsk" | "tsk tsk" => "Ай-ай-ай",
+        "now now" | "now, now" => "Ну-ну",
+        "my my" | "my, my" => "Ой-ой",
         "stunning" if !punct_end.is_empty() => "Потрясающе",
         "leave" if !punct_end.is_empty() => "Уходи",
         "it's" if !punct_end.is_empty() => "Это",

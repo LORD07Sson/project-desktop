@@ -260,7 +260,17 @@ pub(crate) fn shield_glossary(shielded: &str, tokens: &mut Vec<String>, glossary
     cur
 }
 
-fn ru_noun_forms(nom: &str) -> [String; 6] {
+fn ru_noun_forms(nom: &str, fem_indecl: bool) -> [String; 6] {
+    if fem_indecl {
+        return [
+            nom.to_string(),
+            nom.to_string(),
+            nom.to_string(),
+            nom.to_string(),
+            nom.to_string(),
+            nom.to_string(),
+        ];
+    }
     if let Some(stem) = nom.strip_suffix("ия") {
         let s = format!("{stem}и");
         return [
@@ -425,75 +435,38 @@ pub(crate) fn unify_game_names(
         ("district", &["район", "округ", "квартал"]),
         ("spire", &["шпиль", "башня"]),
     ];
-    const NAME_VARIANTS: &[(&str, &[&str])] = &[
-        ("eden", &["эдем", "иден"]),
-        ("hayes", &["хейс", "хейз"]),
-        ("lucia", &["люсия", "лючия"]),
-        ("silver", &["сильвер", "серебро"]),
-        ("chloe", &["хлоя", "клои", "хлои"]),
-        ("claire", &["клэр", "клер"]),
-        ("clare", &["клэр", "клер"]),
-        ("rachel", &["рэйчел", "рейчел"]),
-        ("elena", &["елена", "элена"]),
-        ("sophia", &["софия", "софья"]),
-        ("sofia", &["софия", "софья"]),
-        ("julia", &["джулия", "юлия"]),
-        ("natalia", &["наталия", "наталья"]),
-        ("jason", &["джейсон", "ясон"]),
-        ("ethan", &["итан", "этан"]),
-        ("evan", &["эван", "иван"]),
-        ("aiden", &["эйден", "айден"]),
-        ("kaiden", &["кайден", "кейден"]),
-        ("caden", &["кейден", "каден"]),
-        ("marcus", &["маркус", "марк"]),
-        ("lucas", &["лукас", "люк"]),
-        ("noah", &["ноа", "ной"]),
-        ("liam", &["лиам", "лайам"]),
-        ("elijah", &["элайджа", "илья"]),
-        ("isaac", &["айзек", "исаак"]),
-        ("gabriel", &["габриэль", "гавриил"]),
-        ("michael", &["майкл", "михаил"]),
-        ("daniel", &["дэниел", "даниэль"]),
-        ("samuel", &["сэмюэл", "самуил"]),
-        ("david", &["дэвид", "давид"]),
-        ("thomas", &["томас", "фома"]),
-        ("peter", &["питер", "пётр"]),
-        ("paul", &["пол", "павел"]),
-        ("simon", &["саймон", "симон"]),
-        ("jacob", &["джейкоб", "якоб"]),
-        ("joseph", &["джозеф", "иосиф"]),
-        ("sarah", &["сара", "сарра"]),
-        ("hannah", &["ханна", "анна"]),
-        ("rebecca", &["ребекка", "ревекка"]),
-        ("helena", &["хелена", "елена"]),
-        ("irene", &["айрин", "ирина"]),
-        ("alice", &["элис", "алиса"]),
-        ("celine", &["селин", "селина"]),
-        ("serena", &["серена", "сирена"]),
-        ("catherine", &["кэтрин", "катерина"]),
-        ("katherine", &["кэтрин", "катерина"]),
-        ("elizabeth", &["элизабет", "елизавета"]),
-        ("stephanie", &["стефани", "стефания"]),
-        ("melanie", &["мелани", "мелания"]),
-        ("emily", &["эмили", "эмилия"]),
-        ("natalie", &["натали", "наталья"]),
-        ("valerie", &["валери", "валерия"]),
-        ("zoe", &["зои", "зоя"]),
-        ("maya", &["майя", "мая"]),
-        ("leah", &["лиа", "лея"]),
-        ("naomi", &["наоми", "ноэми"]),
-        ("scarlett", &["скарлетт", "скарлет"]),
-        ("charlotte", &["шарлотта", "шарлотт"]),
-        ("violet", &["вайолет", "виолетта"]),
-        ("hazel", &["хейзел", "хэйзел"]),
-        ("grace", &["грейс", "грэйс"]),
-        ("faith", &["фейт", "фэйт"]),
-        ("chase", &["чейз", "чейс"]),
-        ("blake", &["блейк", "блэйк"]),
-        ("drake", &["дрейк", "дрэйк"]),
-        ("jake", &["джейк", "джэйк"]),
-        ("kate", &["кейт", "кэйт"]),
-        ("jade", &["джейд", "джэйд"]),
+    const NAME_VARIANTS: &[(&str, bool, &[&str])] = &[
+        ("eden", false, &["эдем", "иден"]),
+        ("hayes", false, &["хейс", "хейз"]),
+        ("lucia", false, &["люсия", "лючия"]),
+        ("silver", false, &["сильвер", "серебро"]),
+        ("claire", true, &["клэр", "клер"]),
+        ("clare", true, &["клэр", "клер"]),
+        ("rachel", true, &["рэйчел", "рейчел"]),
+        ("elena", false, &["елена", "элена"]),
+        ("sophia", false, &["софия", "софья"]),
+        ("sofia", false, &["софия", "софья"]),
+        ("natalia", false, &["наталия", "наталья"]),
+        ("ethan", false, &["итан", "этан"]),
+        ("aiden", false, &["эйден", "айден"]),
+        ("kaiden", false, &["кайден", "кейден"]),
+        ("caden", false, &["кейден", "каден"]),
+        ("david", false, &["дэвид", "давид"]),
+        ("simon", false, &["саймон", "симон"]),
+        ("jacob", false, &["джейкоб", "якоб"]),
+        ("sarah", false, &["сара", "сарра"]),
+        ("rebecca", false, &["ребекка", "ревекка"]),
+        ("maya", false, &["майя", "мая"]),
+        ("scarlett", true, &["скарлетт", "скарлет"]),
+        ("hazel", true, &["хейзел", "хэйзел"]),
+        ("grace", true, &["грейс", "грэйс"]),
+        ("faith", true, &["фейт", "фэйт"]),
+        ("kate", true, &["кейт", "кэйт"]),
+        ("jade", true, &["джейд", "джэйд"]),
+        ("chase", false, &["чейз", "чейс"]),
+        ("blake", false, &["блейк", "блэйк"]),
+        ("drake", false, &["дрейк", "дрэйк"]),
+        ("jake", false, &["джейк", "джэйк"]),
     ];
 
     let mut skip_en: HashSet<String> = game_terms.keys().map(|k| k.to_ascii_lowercase()).collect();
@@ -582,7 +555,9 @@ pub(crate) fn unify_game_names(
             .map(|r| r.to_lowercase());
 
         let mut seeds: Vec<String> = Vec::new();
-        if let Some(&(_, vars)) = NAME_VARIANTS.iter().find(|&&(k, _)| k == low_en.as_str()) {
+        let mut fem_indecl = false;
+        if let Some(&(_, indecl, vars)) = NAME_VARIANTS.iter().find(|&&(k, _, _)| k == low_en.as_str()) {
+            fem_indecl = indecl;
             for &v in vars {
                 let s = v.to_string();
                 if !seeds.contains(&s) {
@@ -599,13 +574,17 @@ pub(crate) fn unify_game_names(
             }
         }
         if is_speaker {
-            if let Some(ref np) = name_pref {
-                if !seeds.contains(np) {
-                    seeds.push(np.clone());
+            if let Some(&(nr, g)) = nd.get(cand.as_str()) {
+                let np = nr.to_lowercase();
+                if g == 'F' && !np.ends_with(['а', 'я']) {
+                    fem_indecl = true;
+                }
+                if !seeds.contains(&np) {
+                    seeds.push(np);
                 }
             }
             if let Some(ref bp) = base_pref {
-                if !seeds.contains(bp) {
+                if !fem_indecl && !seeds.contains(bp) {
                     seeds.push(bp.clone());
                 }
             }
@@ -615,7 +594,7 @@ pub(crate) fn unify_game_names(
             continue;
         }
 
-        let seed_forms: Vec<(String, [String; 6])> = seeds.iter().map(|s| (s.clone(), ru_noun_forms(s))).collect();
+        let seed_forms: Vec<(String, [String; 6])> = seeds.iter().map(|s| (s.clone(), ru_noun_forms(s, fem_indecl))).collect();
         let mut variant_counts: HashMap<String, usize> = HashMap::new();
 
         for (orig, ru) in ru_map.iter() {
@@ -668,10 +647,10 @@ pub(crate) fn unify_game_names(
             continue;
         }
 
-        let winner_forms = ru_noun_forms(&ranked[0].0);
+        let winner_forms = ru_noun_forms(&ranked[0].0, fem_indecl);
         let mut repls: HashMap<String, String> = HashMap::new();
         for (loser, _, _) in ranked.iter().skip(1) {
-            let loser_forms = ru_noun_forms(loser);
+            let loser_forms = ru_noun_forms(loser, fem_indecl);
             for idx in 0..6 {
                 let lf = &loser_forms[idx];
                 let wf = &winner_forms[idx];
