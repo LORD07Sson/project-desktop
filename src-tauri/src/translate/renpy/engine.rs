@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -894,6 +894,16 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile, is_v
 
     if profile.profanity <= 1 {
         s = s.replace("Б-блядь", "Ч-чёрт").replace("б-блядь", "ч-чёрт");
+        for &(from, to) in &[
+            ("Какой пиздец", "Какая жесть"),
+            ("какой пиздец", "какая жесть"),
+            ("Полный пиздец", "Полная жесть"),
+            ("полный пиздец", "полная жесть"),
+            ("Пиздец!", "Жесть!"),
+            ("Пиздец.", "Жесть."),
+        ] {
+            s = replace_ru_phrase(&s, from, to);
+        }
         for &(hard, soft) in &[
             ("блядь", "чёрт"),
             ("ёбаный", "чёртов"),
@@ -902,9 +912,7 @@ fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile, is_v
             ("ёбаные", "чёртовы"),
             ("нахуй", "к чёрту"),
             ("охуеть", "ого"),
-            ("пиздец", "жесть"),
             ("хуйня", "ерунда"),
-            ("ебать", "чёрт"),
         ] {
             s = replace_ru_word(&s, hard, soft);
         }
@@ -1834,9 +1842,12 @@ fn phrasebook_lookup(s: &str, colloquial: bool, gender: char, scene_nsfw: bool) 
         "like what you see" => "Нравится то, что видишь",
         "bad boy" => "Плохой мальчик",
         "don't look at me" | "dont look at me" => "Не смотри на меня",
-        "gross" if !punct_end.is_empty() => "Фу",
+        "gross" => "Фу",
         "figures" if !punct_end.is_empty() => "Ожидаемо",
-        "noted" if !punct_end.is_empty() => "Принято",
+        "noted" => "Принято",
+        "jealous" if punct_end.contains('?') => "Ревнуешь",
+        "smooth" if !punct_end.is_empty() => "Ловко",
+        "kidding" if !punct_end.is_empty() => "Шучу",
         _ => return None,
     };
     let cased = match_case(core, ru);
@@ -4101,17 +4112,26 @@ fn format_placeholders_match(orig: &str, tr: &str) -> bool {
                 }
                 if i + 1 < b.len() && b[i + 1] == b'(' {
                     if let Some(end) = s[i + 2..].find(')') {
-                        let after = i + 2 + end + 1;
+                        let mut after = i + 2 + end + 1;
+                        while after < b.len() && matches!(b[after], b'-' | b'+' | b' ' | b'#' | b'.' | b'0'..=b'9') {
+                            after += 1;
+                        }
                         if after < b.len() && matches!(b[after], b's' | b'd' | b'f' | b'i' | b'r') {
                             out.push(s[i..=after].to_string());
                             i = after + 1;
                             continue;
                         }
                     }
-                } else if i + 1 < b.len() && matches!(b[i + 1], b's' | b'd' | b'f' | b'i' | b'r') {
-                    out.push(s[i..=i + 1].to_string());
-                    i += 2;
-                    continue;
+                } else {
+                    let mut after = i + 1;
+                    while after < b.len() && matches!(b[after], b'-' | b'+' | b' ' | b'#' | b'.' | b'0'..=b'9') {
+                        after += 1;
+                    }
+                    if after < b.len() && matches!(b[after], b's' | b'd' | b'f' | b'i' | b'r') {
+                        out.push(s[i..=after].to_string());
+                        i = after + 1;
+                        continue;
+                    }
                 }
             }
             i += 1;
@@ -5731,11 +5751,27 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             }
         }
         let orig_low_calq = en_lower(orig);
-        if orig_low_calq.contains("my bad") {
+        let phrase_at_punct = |hay: &str, needle: &str| -> bool {
+            let mut rest = hay;
+            let mut offset = 0usize;
+            while let Some(pos) = rest.find(needle) {
+                let abs = offset + pos;
+                let left_ok = abs == 0 || !hay[..abs].chars().last().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false);
+                let after = &hay[abs + needle.len()..];
+                let right_ok = after.is_empty() || after.starts_with(['.', '!', '?', ',', ';', ':', '…', '"', '\'', ')', '}']);
+                if left_ok && right_ok {
+                    return true;
+                }
+                offset = abs + needle.len();
+                rest = after;
+            }
+            false
+        };
+        if phrase_at_punct(&orig_low_calq, "my bad") {
             s = replace_ru_phrase(&s, "Мой плохой", "Мой косяк");
             s = replace_ru_phrase(&s, "мой плохой", "мой косяк");
         }
-        if orig_low_calq.contains("no problem") && !s.to_lowercase().contains("у меня нет проблем") {
+        if phrase_at_punct(&orig_low_calq, "no problem") && orig_low_calq.trim().len() <= 24 {
             s = replace_ru_phrase(&s, "Нет проблем", "Без проблем");
             s = replace_ru_phrase(&s, "нет проблем", "без проблем");
         }
@@ -11812,8 +11848,9 @@ pub async fn lt_renpy_tl_start(
                         if let Some(ui) = builtin_ui_lookup(src) {
                             return (ui.to_string(), ui.to_string());
                         }
-                        let tm_neutral = postprocess_ru(src, dst, cfg.colloquial);
-                        let game_final = apply_mood_ru(src, &tm_neutral, detect_line_mood(src), cfg.colloquial, false, 'U');
+                        let tm_neutral = postprocess_ru(src, dst, false);
+                        let game_post = postprocess_ru(src, dst, cfg.colloquial);
+                        let game_final = apply_mood_ru(src, &game_post, detect_line_mood(src), cfg.colloquial, false, 'U');
                         (tm_neutral, game_final)
                     },
                 )
@@ -12012,9 +12049,22 @@ pub async fn lt_renpy_tl_start(
                                                 }
                                             }
                                         }
-                                        let save_to_tm = candidate != it.orig && !translation_is_suspect(&it.orig, &candidate);
-                                        let tm_val = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
-                                        let polished = apply_mood_ru(&it.orig, &tm_val, it.mood, cfg_c.colloquial, false, 'U');
+                                        let still_suspect = translation_is_suspect(&it.orig, &candidate);
+                                        if still_suspect {
+                                            candidate = it.orig.clone();
+                                        }
+                                        let save_to_tm = !still_suspect && candidate != it.orig;
+                                        let tm_val = if still_suspect {
+                                            it.orig.clone()
+                                        } else {
+                                            postprocess_ru(&it.orig, &candidate, false)
+                                        };
+                                        let polished = if still_suspect {
+                                            it.orig.clone()
+                                        } else {
+                                            let game_post = postprocess_ru(&it.orig, &candidate, cfg_c.colloquial);
+                                            apply_mood_ru(&it.orig, &game_post, it.mood, cfg_c.colloquial, false, 'U')
+                                        };
                                         finals.push((it.orig, tm_val, polished, save_to_tm));
                                     }
                                     {
@@ -12438,23 +12488,35 @@ pub async fn lt_renpy_tl_start(
                                         }
                                     }
                                 }
-                                let save_to_tm = candidate != it.orig && !translation_is_suspect(&it.orig, &candidate);
-                                let tm_val = postprocess_ru(&it.orig, &candidate, false);
+                                let still_suspect = translation_is_suspect(&it.orig, &candidate);
+                                if still_suspect {
+                                    candidate = it.orig.clone();
+                                }
+                                let save_to_tm = !still_suspect && candidate != it.orig;
+                                let tm_val = if still_suspect {
+                                    it.orig.clone()
+                                } else {
+                                    postprocess_ru(&it.orig, &candidate, false)
+                                };
                                 let spk_prof = sp_c.get(&it.speaker.trim().to_ascii_lowercase());
-                                let polished = polish_line_full(
-                                    &it.orig,
-                                    &tm_val,
-                                    &it.kind,
-                                    it.mood,
-                                    it.gender,
-                                    it.listener,
-                                    &it.speaker,
-                                    it.address_reg,
-                                    spk_prof,
-                                    &gg_c,
-                                    &gt_c,
-                                    cfg_c.colloquial,
-                                );
+                                let polished = if still_suspect {
+                                    it.orig.clone()
+                                } else {
+                                    polish_line_full(
+                                        &it.orig,
+                                        &tm_val,
+                                        &it.kind,
+                                        it.mood,
+                                        it.gender,
+                                        it.listener,
+                                        &it.speaker,
+                                        it.address_reg,
+                                        spk_prof,
+                                        &gg_c,
+                                        &gt_c,
+                                        cfg_c.colloquial,
+                                    )
+                                };
                                 finals.push((it.orig, it.source, tm_val, polished, save_to_tm));
                             }
                             {

@@ -334,7 +334,7 @@ pub fn extract_unreal_locres(paks_dir: &Path, game_dir: &Path) -> Result<Vec<Loc
             .map(|e| e.path())
             .filter(|p| {
                 let n = p.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-                n.ends_with(".pak") && n != UNREAL_PAK_NAME.to_lowercase()
+                n.ends_with(".pak") && !n.starts_with("zzz_pd_translate_")
             })
             .collect();
         paks.sort();
