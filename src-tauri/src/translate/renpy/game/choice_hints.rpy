@@ -1488,8 +1488,6 @@ init 999 python hide:
         subm = [h for h in out if h[1] == SUBMENU_COLOR and not nums and not rest and not later][:1]
         flow = [h for h in out if h[1] in (BRANCH_COLOR, EXIT_COLOR, LOOP_COLOR) and not nums and not rest and not later and not subm][:1]
         res = (nums + rest + later + subm + flow)[:5]
-        if not res and not opt("pd_hints_neutral_off"):
-            res = [(DIALOG_WORD, DIALOG_COLOR)]
         return res
 
     def opt(name, default=False):
@@ -4101,7 +4099,6 @@ screen pd_tab_settings():
                             textbutton _pd_ui("Обновить словарь", "Reload dict") style "pd_button" action Function(store._pd_tl_reload)
             use pd_toggle_row("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True, "+1 персонаж, −1 мораль, деньги, достижения, сцены", "+1 character, −1 morality, money, achievements, scenes")
             use pd_toggle_row("pd_hints_compact", "Коротко: только цифры", "Compact: numbers only", False, "Без названий параметров", "Without stat names")
-            use pd_toggle_row("pd_hints_neutral_off", "Отмечать нейтральные варианты", "Mark neutral choices", True, "Показывать «только диалог», если выбор не меняет статы и сюжет", "Show «dialogue only» when a choice has no stat or story effect")
             use pd_toggle_row("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True, "Серым, с тем, чего не хватает", "Greyed out, with what is missing")
             use pd_toggle_row("pd_hints_unlock_all", "Разблокировать закрытые варианты", "Unlock locked choices", False, "Делает серые варианты кликабельными (чит)", "Makes greyed-out choices clickable (cheat)")
             use pd_toggle_row("pd_hints_no_timer", "Останавливать таймер в выборах", "Pause timers during choices", False, "Чтобы успевать читать подсказки на выборах с таймером", "Gives you time to read hints on timed choices")
