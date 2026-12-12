@@ -471,6 +471,7 @@ struct PolishCacheKey {
     mood: u8,
     addr: u8,
     is_menu: bool,
+    person: char,
 }
 
 fn addr_to_u8(a: AddressRegister) -> u8 {
@@ -536,6 +537,7 @@ pub(crate) fn build_ru_and_at_maps(
         mood: LineMood,
         gender: char,
         listener: char,
+        person: char,
         speaker: &'a str,
         addr_reg: AddressRegister,
     }
@@ -566,6 +568,7 @@ pub(crate) fn build_ru_and_at_maps(
             let mood = s_moods.get(i).copied().unwrap_or(LineMood::Neutral);
             let addr_reg = infer_address_register_one(t, &entry.w, lst_name, &entry.s, address_overrides);
             let is_menu = entry.k == "menu";
+            let person = crate::translate::renpy::people::mentioned_gender(script, i, gender, listener);
             let key = PolishCacheKey {
                 t: t.to_string(),
                 w: entry.w.clone(),
@@ -573,6 +576,7 @@ pub(crate) fn build_ru_and_at_maps(
                 mood: mood as u8,
                 addr: addr_to_u8(addr_reg),
                 is_menu,
+                person,
             };
             let job_idx = if let Some(&existing) = key_to_job.get(&key) {
                 existing
@@ -586,6 +590,7 @@ pub(crate) fn build_ru_and_at_maps(
                     mood,
                     gender,
                     listener,
+                    person,
                     speaker: entry.w.as_str(),
                     addr_reg,
                 });
@@ -616,7 +621,7 @@ pub(crate) fn build_ru_and_at_maps(
                     for (job, slot) in slice_jobs.iter().zip(slice_res.iter_mut()) {
                         let spk_prof =
                             speaker_profiles.get(&job.speaker.trim().to_ascii_lowercase());
-                        *slot = polish_line_full(
+                        let polished = polish_line_full(
                             job.t,
                             job.raw_hit,
                             job.kind,
@@ -630,6 +635,7 @@ pub(crate) fn build_ru_and_at_maps(
                             game_terms,
                             colloquial,
                         );
+                        *slot = crate::translate::renpy::people::fix_role_gender(job.t, &polished, job.person, game_terms);
                     }
                 });
             }

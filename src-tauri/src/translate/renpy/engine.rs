@@ -462,7 +462,11 @@ pub(crate) fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, c
     if low == "your thoughts" || low == "thoughts" || low == "mc" {
         return 'M';
     }
-    speaker_gender(trimmed)
+    match speaker_gender(trimmed) {
+        // Рассказчик «n» — обычно сам герой.
+        'U' if matches!(low.as_str(), "n" | "narrator") => game_genders.get("").copied().unwrap_or('U'),
+        g => g,
+    }
 }
 
 fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char>) -> String {

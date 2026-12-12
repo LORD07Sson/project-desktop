@@ -19,6 +19,7 @@ pub mod glossary;
 pub mod learned;
 pub mod mood;
 pub mod passport;
+pub mod people;
 pub mod script;
 pub mod terms;
 pub mod voice;
