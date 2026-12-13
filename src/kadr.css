@@ -4798,8 +4798,15 @@ button.rd-kpi.soon:hover { border-color: color-mix(in srgb, var(--amber) 70%, tr
 .board-quick .qf-chip[data-board-quick="overdue"] .n { color: #ff9b91; }
 .board-group { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 10px 2px 0; font-size: var(--fs-2xs); font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-dim); }
 .board-group:first-child { margin-top: 0; }
-.board-group::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.board-group::after { content: ""; flex: 1; height: 1px; background: var(--line); order: 1; }
 .board-group b { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--glass-hi); font-size: var(--fs-2xs); letter-spacing: 0; color: var(--ink-soft); }
+.bg-pager { order: 2; display: inline-flex; align-items: center; gap: 3px; padding: 2px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--surface-2) 85%, transparent); border: 1px solid var(--line); letter-spacing: 0; text-transform: none; }
+.bg-pg { all: unset; box-sizing: border-box; cursor: pointer; min-width: 24px; height: 22px; padding: 0 7px; border-radius: var(--radius-pill); display: inline-flex; align-items: center; justify-content: center; font: 700 11px/1 var(--font); font-variant-numeric: tabular-nums; color: var(--ink-soft); transition: background .15s ease, color .15s ease, box-shadow .18s ease; }
+.bg-pg:hover:not(:disabled):not(.on) { color: var(--ink); background: rgba(255, 255, 255, .08); }
+.bg-pg.on { color: var(--ink); background: var(--surface-4); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fire) 45%, transparent); }
+.bg-pg-arr { font-size: 14px; padding: 0 5px; }
+.bg-pg:disabled { opacity: .35; cursor: default; }
+.bg-dots { font-size: 11px; color: var(--ink-dim); padding: 0 2px; user-select: none; }
 .board-group.late { color: #ff9b91; }
 .board-group.late b { background: color-mix(in srgb, var(--s-stop) 18%, transparent); color: #ffb4ad; }
 .board-group.soon { color: var(--amber); }

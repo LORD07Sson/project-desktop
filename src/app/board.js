@@ -431,15 +431,53 @@ function boardToolbarHtml() {
     </div>`;
 }
 
+const BOARD_GROUP_PAGE = 10;
+const groupPages = new Map();
+let renderedCols = new Map();
+
+function boardGroupPagerHtml(pgKey, page, totalPages) {
+  if (totalPages <= 1) return "";
+  const nums = new Set([1, totalPages, page - 1, page, page + 1].filter(n => n >= 1 && n <= totalPages));
+  const ordered = [...nums].sort((a, b) => a - b);
+  let cells = "";
+  let prev = 0;
+  for (const n of ordered) {
+    if (prev && n - prev > 1) cells += `<span class="bg-dots">…</span>`;
+    cells += `<button type="button" class="bg-pg${n === page ? " on" : ""}" data-bg-key="${esc(pgKey)}" data-bg-page="${n}"${n === page ? ' aria-current="page"' : ""}>${n}</button>`;
+    prev = n;
+  }
+  return `<div class="bg-pager" role="navigation" aria-label="Страницы группы">
+    <button type="button" class="bg-pg bg-pg-arr" data-bg-key="${esc(pgKey)}" data-bg-page="${page - 1}"${page <= 1 ? " disabled" : ""} aria-label="Предыдущая страница">‹</button>
+    ${cells}
+    <button type="button" class="bg-pg bg-pg-arr" data-bg-key="${esc(pgKey)}" data-bg-page="${page + 1}"${page >= totalPages ? " disabled" : ""} aria-label="Следующая страница">›</button>
+  </div>`;
+}
+
+function sliceGroupCards(status, key, cards) {
+  const pgKey = `${status}:${key}`;
+  const totalPages = Math.max(1, Math.ceil(cards.length / BOARD_GROUP_PAGE));
+  const page = Math.max(1, Math.min(groupPages.get(pgKey) || 1, totalPages));
+  if (totalPages > 1) groupPages.set(pgKey, page);
+  const start = (page - 1) * BOARD_GROUP_PAGE;
+  return { pgKey, page, totalPages, slice: cards.slice(start, start + BOARD_GROUP_PAGE) };
+}
+
 function cardsHtml(col, wide) {
   const plain = cards => cards.map(c => boardCardHtml(c, col.status)).join("");
-  if (!wide || (boardView.sort !== "smart" && boardView.sort !== "deadline")) return plain(col.cards);
+  const flatPaged = cards => {
+    const { pgKey, page, totalPages, slice } = sliceGroupCards(col.status, "all", cards);
+    if (totalPages <= 1) return plain(slice);
+    return `<div class="board-group flat" role="presentation"><span>Стр. ${page} из ${totalPages}</span><b>${cards.length}</b>${boardGroupPagerHtml(pgKey, page, totalPages)}</div>${plain(slice)}`;
+  };
+  if (!wide || (boardView.sort !== "smart" && boardView.sort !== "deadline")) return flatPaged(col.cards);
   const groups = URGENCY_GROUPS.map(g => ({ g, cards: [] }));
   for (const c of col.cards) groups.find(x => x.g[2](c)).cards.push(c);
   const filled = groups.filter(x => x.cards.length);
-  if (filled.length < 2) return plain(col.cards);
-  return filled.map(({ g: [key, label], cards }) =>
-    `<div class="board-group ${key}" role="presentation"><span>${label}</span><b>${cards.length}</b></div>${plain(cards)}`).join("");
+  if (filled.length < 2) return flatPaged(col.cards);
+  return filled.map(({ g: [key, label], cards }) => {
+    const { pgKey, page, totalPages, slice } = sliceGroupCards(col.status, key, cards);
+    return `<div class="board-group ${key}" role="presentation"><span>${label}</span><b>${cards.length}</b>${boardGroupPagerHtml(pgKey, page, totalPages)}</div>${plain(slice)}`;
+  }).join("");
 }
 
 function quickFiltersHtml(counts) {
@@ -517,6 +555,7 @@ async function renderBoard(root) {
   const columns = quick
     ? layout.columns.map(col => ({ ...col, loaded: col.cards.length, cards: col.cards.filter(quick[2]) }))
     : layout.columns;
+  renderedCols = new Map(columns.map(col => [col.status, col]));
   const canCreateReport = can("reports.create");
   root.innerHTML = `
     <div class="page-header">
@@ -533,6 +572,7 @@ async function renderBoard(root) {
     <div class="board">${columns.map(col => columnHtml(col, collapsed, expanded, folded)).join("")}</div>
   `;
   wireBoardCards(root);
+  wireGroupPagers(root);
   loadAvatars(root);
   wireBoardScroll(root.querySelector(".board"));
   wireBoardToolbar(root);
@@ -551,6 +591,30 @@ function playBoardCardsIntro(root) {
   });
 }
 
+function wireGroupPagers(scope) {
+  scope.querySelectorAll("[data-bg-key][data-bg-page]").forEach(btn => {
+    btn.addEventListener("click", ev => {
+      ev.stopPropagation();
+      if (btn.disabled) return;
+      const pgKey = btn.dataset.bgKey;
+      const nextPage = Number(btn.dataset.bgPage);
+      if (!pgKey || !nextPage) return;
+      const status = pgKey.split(":")[0];
+      const col = renderedCols.get(status);
+      const colEl = btn.closest(".board-col");
+      const cardsEl = colEl && colEl.querySelector(".board-cards");
+      if (!col || !cardsEl) return;
+      groupPages.set(pgKey, nextPage);
+      const wide = col.cards.length >= 4 && !isClosedStatus(col.status);
+      cardsEl.innerHTML = cardsHtml(col, wide);
+      wireBoardCards(cardsEl);
+      wireGroupPagers(cardsEl);
+      loadAvatars(cardsEl);
+      playBoardCardsIntro(cardsEl);
+    });
+  });
+}
+
 function wireBoardToolbar(root) {
   enhanceSelects(root);
   const search = root.querySelector("#board-search");
@@ -560,15 +624,18 @@ function wireBoardToolbar(root) {
   const month = root.querySelector("#board-month");
   root.querySelectorAll("[data-board-quick]").forEach(chip => chip.addEventListener("click", () => {
     boardView.quick = boardView.quick === chip.dataset.boardQuick ? "" : chip.dataset.boardQuick;
+    groupPages.clear();
     renderBoard(root);
   }));
   if (month) month.addEventListener("change", async () => {
     boardView.month = /^\d{4}-\d{2}$/.test(month.value) ? month.value : "";
+    groupPages.clear();
     await loadBoard();
   });
   if (sort) sort.addEventListener("change", () => {
     boardView.sort = sort.value;
     writeSort(boardView.sort);
+    groupPages.clear();
     renderBoard(root);
   });
   if (season) season.addEventListener("change", async () => {
