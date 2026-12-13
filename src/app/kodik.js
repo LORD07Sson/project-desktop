@@ -385,10 +385,38 @@ async function renderCatalog(box) {
     else box.scrollIntoView({ block: "start", behavior: "smooth" });
   };
   let pageTurnDir = "";
+  let pagingBusy = false;
+  const filteredGroups = () => groupResults(cat.items.filter(r => (!cat.quality || r.quality === cat.quality) && (cat.adult || !isAdult(r))));
+  const ensurePageLoaded = async (targetPage, btn) => {
+    if (cat.q || !cat.next) return true;
+    const need = targetPage * CAT_PAGE_SIZE;
+    if (filteredGroups().length >= need) return true;
+    const prevText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Загружаю…";
+    }
+    try {
+      let tries = 0;
+      while (cat.next && tries < 6 && filteredGroups().length < need) {
+        const before = cat.items.length;
+        tries += 1;
+        await fetchCatalog(true);
+        if (cat.items.length <= before) break;
+      }
+      return true;
+    } catch (err) {
+      toast(err.message, "error");
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+      return false;
+    }
+  };
   const paint = () => {
     saveCat();
-    const shown = cat.items.filter(r => (!cat.quality || r.quality === cat.quality) && (cat.adult || !isAdult(r)));
-    const groups = groupResults(shown);
+    const groups = filteredGroups();
     groupsByKey = new Map(groups.map(g => [String(g.key), g]));
     const hiddenAdult = cat.adult ? 0 : groupResults(cat.items.filter(isAdult)).length;
     const totalPages = Math.max(1, Math.ceil(groups.length / CAT_PAGE_SIZE));
@@ -425,35 +453,28 @@ async function renderCatalog(box) {
       grid.classList.add(`kc-out-${dir}`);
       setTimeout(commit, 130);
     };
+    const openPage = async (targetPage, btn) => {
+      if (pagingBusy) return;
+      pagingBusy = true;
+      try {
+        const ok = await ensurePageLoaded(targetPage, btn);
+        if (!ok) return;
+        goPage(targetPage);
+      } finally {
+        pagingBusy = false;
+      }
+    };
     list.querySelectorAll("[data-kk-page]").forEach(b => b.addEventListener("click", () => {
       const n = Number(b.dataset.kkPage);
-      if (n && n !== cat.page) goPage(n);
+      if (n && n !== cat.page) openPage(n, b);
     }));
     list.querySelector("[data-kk-prev]")?.addEventListener("click", () => {
-      if (cat.page > 1) goPage(cat.page - 1);
+      if (cat.page > 1 && !pagingBusy) goPage(cat.page - 1);
     });
     const nextBtn = list.querySelector("[data-kk-next]");
-    nextBtn?.addEventListener("click", async () => {
-      if (cat.page < totalPages) { goPage(cat.page + 1); return; }
-      if (!canLoadMore || nextBtn.disabled) return;
-      nextBtn.disabled = true;
-      nextBtn.textContent = "Загружаю…";
-      const targetPage = cat.page + 1;
-      try {
-        let tries = 0;
-        while (cat.next && tries < 3) {
-          tries += 1;
-          await fetchCatalog(true);
-          const curGroups = groupResults(cat.items.filter(r => (!cat.quality || r.quality === cat.quality) && (cat.adult || !isAdult(r))));
-          if (Math.ceil(curGroups.length / CAT_PAGE_SIZE) >= targetPage) break;
-        }
-      } catch (err) {
-        toast(err.message, "error");
-        nextBtn.disabled = false;
-        nextBtn.textContent = "Ещё →";
-        return;
-      }
-      goPage(targetPage);
+    nextBtn?.addEventListener("click", () => {
+      if (cat.page >= totalPages && !canLoadMore) return;
+      openPage(cat.page + 1, nextBtn);
     });
     if (!cat.q) loadFullDubs(pageGroups, () => { if (list.isConnected && !cat.q) { list.classList.add("kc-quiet"); paint(); } });
   };
@@ -461,7 +482,13 @@ async function renderCatalog(box) {
     cat.page = 1;
     list.classList.remove("kc-quiet");
     skeleton();
-    try { await fetchCatalog(false); paint(); } catch (err) { list.innerHTML = `<div class="kc-empty"><b>Kodik не ответил</b><span>${esc(err.message || "")}</span></div>`; }
+    try {
+      await fetchCatalog(false);
+      await ensurePageLoaded(1, null);
+      paint();
+    } catch (err) {
+      list.innerHTML = `<div class="kc-empty"><b>Kodik не ответил</b><span>${esc(err.message || "")}</span></div>`;
+    }
   };
   const setSeg = (el, value) => el.querySelectorAll("button").forEach(b => { const on = b.dataset.v === value; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   let t = 0;
