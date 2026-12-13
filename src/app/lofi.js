@@ -1,5 +1,7 @@
 
 import { $, esc, fitInViewport } from "./utils.js";
+import { attachPulse, detachPulse } from "./lofi-pulse.js";
+import { openRelay, relaySupported } from "./lofi-relay.js";
 
 const STATIONS = [
   { id: "lofihiphop", name: "Lofi Hip Hop Radio", note: "zeno.fm", url: "https://stream.zeno.fm/0r0xa792kwzuv" },
@@ -8,7 +10,7 @@ const STATIONS = [
   { id: "ilovechill", name: "I Love Chillhop", note: "ilovemusic.de", url: "https://streams.ilovemusic.de/iloveradio17.mp3" },
   { id: "lofimusic", name: "Lofi Music", note: "zeno.fm", url: "https://stream.zeno.fm/f3wvbbqmdg8uv" },
   { id: "neverland", name: "Radio Neverland", note: "аниме-лоуфай и джаз", url: "https://stream.zeno.fm/oaqigxpfjzqvv", jp: true },
-  { id: "jpcitypop", name: "Japan City Pop", note: "シティポップ · BOX", url: "https://play.streamafrica.net/japancitypop", jp: true },
+  { id: "jpcitypop", name: "Japan City Pop", note: "シティポップ · BOX", url: "https://play.streamafrica.net/japancitypop", jp: true, relay: true },
   { id: "nightwave", name: "Nightwave Plaza", note: "вейпорвейв, фьюча-фанк", url: "https://radio.plaza.one/mp3", jp: true },
 ];
 const STORE = "lofi-radio";
@@ -56,18 +58,63 @@ function syncPillTimer() {
 }
 
 let audio = null;
+let source = "plain";
+let relay = null;
+let run = 0;
+let heard = false;
 function player() {
   if (audio) return audio;
   audio = new Audio();
   audio.preload = "none";
   audio.volume = volume;
-  audio.addEventListener("playing", () => setStatus("playing"));
+  audio.addEventListener("playing", () => {
+    setStatus("playing");
+    if (heard) return;
+    heard = true;
+    const c = source === "plain" ? null : audioCtx();
+    if (c) attachPulse(c, audio);
+  });
   audio.addEventListener("waiting", () => { if (status === "playing") setStatus("loading"); });
-  audio.addEventListener("error", () => { if (audio.getAttribute("src")) setStatus("error"); });
+  audio.addEventListener("error", () => { if (audio.error && audio.getAttribute("src")) fail(run); });
   return audio;
+}
+function release() {
+  run++;
+  heard = false;
+  detachPulse();
+  relay?.close();
+  relay = null;
+}
+function start(kind) {
+  const a = player();
+  release();
+  const id = run;
+  source = kind;
+  a.crossOrigin = kind === "cors" ? "anonymous" : null;
+  if (kind === "relay") {
+    relay = openRelay(cur.id, a, () => fail(id));
+    a.src = relay.url;
+  } else {
+    a.src = cur.url;
+  }
+  setStatus("loading");
+  a.play().catch(e => { if (e?.name !== "AbortError") fail(id); });
+}
+function fail(id) {
+  if (id !== run) return;
+  if (source !== "plain" && !heard) return start("plain");
+  release();
+  audio.pause();
+  setStatus("error");
 }
 
 let ctx = null, rainGain = null, crackleGain = null;
+function audioCtx() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!ctx && AC) ctx = new AC();
+  if (ctx?.state === "suspended") ctx.resume().catch(() => {});
+  return ctx;
+}
 function noiseBuffer(c, seconds, brown) {
   const buf = c.createBuffer(1, c.sampleRate * seconds, c.sampleRate);
   const d = buf.getChannelData(0);
@@ -79,10 +126,7 @@ function noiseBuffer(c, seconds, brown) {
   return buf;
 }
 function ensureAmbience() {
-  if (ctx) return;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  ctx = new AC();
+  if (rainGain || !audioCtx()) return;
   rainGain = ctx.createGain();
   rainGain.connect(ctx.destination);
   const hush = ctx.createBufferSource();
@@ -122,7 +166,7 @@ function ensureAmbience() {
   applyAmbience();
 }
 function applyAmbience() {
-  if (!ctx) return;
+  if (!rainGain) return;
   const on = status === "playing" || status === "loading";
   const t = ctx.currentTime;
   rainGain.gain.setTargetAtTime(on ? rain * volume * 0.9 : 0, t, 0.4);
@@ -139,21 +183,14 @@ function setStatus(s) {
   render();
   applyAmbience();
 }
-async function play() {
+function play() {
   if (rain || crackle) ensureAmbience();
-  if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-  const a = player();
-  if (a.src !== cur.url) a.src = cur.url;
-  setStatus("loading");
-  try {
-    await a.play();
-  } catch (e) {
-    if (e && e.name === "AbortError") return;
-    setStatus("error");
-  }
+  audioCtx();
+  start(!cur.relay ? "cors" : relaySupported() ? "relay" : "plain");
 }
 function stop() {
   if (!audio) return setStatus("idle");
+  release();
   audio.pause();
   audio.removeAttribute("src");
   audio.load();

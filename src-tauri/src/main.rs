@@ -10,6 +10,7 @@ mod file_scope;
 mod installs;
 mod library;
 mod local_render;
+mod lofi;
 mod nyaa;
 mod net_diag;
 mod net_fallback;
@@ -1091,6 +1092,16 @@ fn mt_extract_subtitles(
 }
 
 #[tauri::command]
+async fn lofi_relay(station: String, token: u64, on_chunk: tauri::ipc::Channel<tauri::ipc::Response>) -> Result<(), String> {
+    lofi::relay(http(), &station, token, on_chunk).await
+}
+
+#[tauri::command]
+fn lofi_relay_stop(token: u64) {
+    lofi::stop(token);
+}
+
+#[tauri::command]
 async fn upscale_image(
     app: tauri::AppHandle,
     bytes: Vec<u8>,
@@ -1917,6 +1928,8 @@ fn main() {
             api_fallback,
             api_get_fast,
             local_render_prepare,
+            lofi_relay,
+            lofi_relay_stop,
             upscale_image,
             upscale_read,
             upscale_models,
