@@ -597,7 +597,6 @@ async function renderTranslations(box) {
     </div><div class="kk-tlist"><div class="kk-skel"></div></div>`;
   const out = box.querySelector(".kk-tlist");
   let rows = [], types = "anime-serial,anime";
-  let pageTurnDir = "";
   const paint = () => {
     const q = box.querySelector("[data-kk-tq]").value.trim().toLowerCase();
     const isService = r => r.id === 703 || /^не требуется$/i.test(r.title.trim());
@@ -853,7 +852,6 @@ function renderScripts(box) {
       <label class="kk-checks"><input type="checkbox" data-cd="ready" checked> ждать загрузки страницы</label>
     </div>
     <div class="kk-cd-out"></div>`;
-  let pageTurnDir = "";
   const paint = () => {
     const from = box.querySelector('[data-cd="from"]').value.split(",").map(s => s.trim()).filter(Boolean);
     const to = box.querySelector('[data-cd="to"]').value.trim() || "kodikplayer.com";
@@ -1475,7 +1473,6 @@ async function renderConverter(box) {
       </div>
     </article>`;
   };
-  let pageTurnDir = "";
   const paint = () => {
     const counts = Object.fromEntries(CONV_LOCAL.map(([k]) => [k, k ? files.filter(f => convKind(f) === k).length : files.length]));
     if (conv.local && !counts[conv.local]) conv.local = "";
