@@ -173,7 +173,6 @@ body {
   transition: border-color .2s, background .2s;
 }
 .tb-search:hover { color: var(--ink-soft); background: rgba(255, 255, 255, .065); border-color: rgba(255, 255, 255, .14); }
-.tb-search kbd { font: 700 10px/1 var(--font); padding: 4px 6px; border-radius: var(--radius-xs); background: var(--glass-hi); color: var(--ink-dim); }
 .tb-actions .icon-btn, #tools-btn {
   width: 36px; min-width: 36px; height: 36px; padding: 0; border-radius: var(--radius-md); justify-content: center;
   border: 0; background: transparent; color: var(--ink-dim); transition: background .2s, color .2s;
@@ -219,7 +218,7 @@ body {
 @media (max-width: 1000px) { .titlebar-team { display: none !important; } }
 @media (max-width: 1519px) {
   .tb-search { width: 36px; padding: 0; justify-content: center; }
-  .tb-search-lbl, .tb-search kbd { display: none; }
+  .tb-search-lbl { display: none; }
 }
 @media (max-width: 1240px) {
   .btn.watch-cta { width: 36px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
