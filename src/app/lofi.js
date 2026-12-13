@@ -1,5 +1,6 @@
 
 import { $, esc, fitInViewport } from "./utils.js";
+import { updateIslandLofi } from "./live-island.js";
 
 const STATIONS = [
   { id: "lofihiphop", name: "Lofi Hip Hop Radio", note: "zeno.fm", url: "https://stream.zeno.fm/0r0xa792kwzuv" },
@@ -159,6 +160,7 @@ function render() {
   btn.classList.toggle("on", on);
   btn.classList.toggle("loading", status === "loading");
   btn.title = on ? `Lofi-радио: ${cur.name}` : "Lofi-радио";
+  updateIslandLofi({ status, name: cur.name });
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = status === "idle" ? null : new window.MediaMetadata({ title: cur.name, artist: "Lofi-радио · Project Desktop" });
     navigator.mediaSession.playbackState = on ? "playing" : status === "idle" ? "paused" : "none";

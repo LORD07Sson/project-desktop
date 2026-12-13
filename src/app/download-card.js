@@ -3,6 +3,7 @@ import { state } from "./state.js";
 import { esc } from "./utils.js";
 import { dlButton } from "./dl-button.js";
 import { reportDownload } from "./telemetry.js";
+import { updateIslandTransfer } from "./live-island.js";
 
 let seq = 0;
 const stack = [];
@@ -42,6 +43,22 @@ function syncStack() {
   el.dataset.count = String(stack.length);
   if (!stack.length && !el.querySelector(".dl-card")) {
     el.remove();
+  }
+}
+
+function syncIsland(keepDone = false) {
+  const active = stack.filter(e => !e.done && !e.err);
+  if (active.length) {
+    const top = active[0];
+    updateIslandTransfer({
+      pct: top.pct,
+      paused: top.paused,
+      kind: top.kind,
+      count: active.length,
+      done: false,
+    });
+  } else if (!keepDone) {
+    updateIslandTransfer(null);
   }
 }
 
@@ -153,10 +170,11 @@ export function createTransferCard({
     </div>
     <div class="dl-sweep" aria-hidden="true"></div>`;
 
-  const entry = { el: card };
+  const entry = { el: card, pct: 0, paused: false, kind, done: false, err: false };
   stack.push(entry);
   root.appendChild(card);
   syncStack();
+  syncIsland();
   requestAnimationFrame(() => {
     requestAnimationFrame(() => card.classList.remove("is-entering"));
   });
@@ -212,6 +230,7 @@ export function createTransferCard({
     if (idx !== -1) stack.splice(idx, 1);
     card.classList.add("is-leaving");
     syncStack();
+    syncIsland(entry.done);
     setTimeout(() => {
       card.remove();
       syncStack();
@@ -246,6 +265,7 @@ export function createTransferCard({
   function setPaused(nextPaused) {
     if (finished || dismissed) return;
     paused = Boolean(nextPaused);
+    entry.paused = paused;
     card.classList.toggle("is-paused", paused);
     if (pauseBtn) {
       pauseBtn.innerHTML = paused ? PLAY_SVG : PAUSE_SVG;
@@ -259,6 +279,7 @@ export function createTransferCard({
     } else {
       subEl.textContent = `${verb}…`;
     }
+    syncIsland();
   }
 
   function setProgress({ done = 0, total = lastTotal, bps = 0, finishing = false, note = "" } = {}) {
@@ -272,12 +293,15 @@ export function createTransferCard({
         fillEl.style.width = `${pct}%`;
         pctEl.textContent = `${pct}%`;
         statEl.textContent = `${fmtBytes(lastDone)} из ${fmtBytes(lastTotal)}`;
+        entry.pct = pct;
+        syncIsland();
       }
       return;
     }
     if (lastTotal > 0) {
       const frac = Math.max(0, Math.min(1, lastDone / lastTotal));
       const pct = Math.round(frac * 100);
+      entry.pct = frac * 100;
       fillEl.classList.remove("indet");
       fillEl.style.width = `${(frac * 100).toFixed(2)}%`;
       pctEl.textContent = `${pct}%`;
@@ -291,18 +315,23 @@ export function createTransferCard({
         statEl.textContent = `${fmtBytes(lastDone)} из ${fmtBytes(lastTotal)}${eta ? `, ${eta}` : ""}`;
       }
     } else {
+      entry.pct = 15;
       fillEl.classList.add("indet");
       pctEl.textContent = "…";
       const spd = fmtSpeed(bps);
       subEl.textContent = note || (spd ? `${verb} · ${spd}` : `${verb}…`);
       statEl.textContent = lastDone > 0 ? fmtBytes(lastDone) : "";
     }
+    syncIsland();
   }
 
   function setDone({ dest: finalDest, total, onOpen: finalOpen, autoDismissMs = 1900 } = {}) {
     if (finished || dismissed) return;
     finished = true;
     paused = false;
+    entry.done = true;
+    entry.paused = false;
+    entry.pct = 100;
     const bytes = total || lastTotal || lastDone;
     const target = finalDest || dest || (kind === "download" ? "Загрузки" : "Сервер");
     const openFn = finalOpen !== undefined ? finalOpen : openHandler;
@@ -316,6 +345,12 @@ export function createTransferCard({
     card.classList.remove("is-paused");
     card.classList.add("is-done", "is-sweeping");
     setTimeout(() => card.classList.remove("is-sweeping"), 900);
+    const active = stack.filter(e => !e.done && !e.err);
+    if (active.length) {
+      syncIsland();
+    } else {
+      updateIslandTransfer({ pct: 100, paused: false, kind, count: 1, done: true });
+    }
     if (autoDismissMs > 0) scheduleDismiss(autoDismissMs);
   }
 
@@ -323,6 +358,8 @@ export function createTransferCard({
     if (dismissed) return;
     finished = true;
     paused = false;
+    entry.err = true;
+    entry.paused = false;
     fillEl.classList.remove("indet");
     card.classList.remove("is-paused");
     card.classList.add("is-err");
@@ -331,6 +368,7 @@ export function createTransferCard({
     closeBtn.setAttribute("aria-label", "Скрыть");
     subEl.textContent = String(message || "Ошибка передачи");
     subEl.title = subEl.textContent;
+    syncIsland();
   }
 
   return {
