@@ -469,7 +469,7 @@ function cardsHtml(col, wide) {
     if (totalPages <= 1) return plain(slice);
     return `<div class="board-group flat" role="presentation"><span>Стр. ${page} из ${totalPages}</span><b>${cards.length}</b>${boardGroupPagerHtml(pgKey, page, totalPages)}</div>${plain(slice)}`;
   };
-  if (!wide || (boardView.sort !== "smart" && boardView.sort !== "deadline")) return flatPaged(col.cards);
+  if (!wide || isClosedStatus(col.status) || (boardView.sort !== "smart" && boardView.sort !== "deadline")) return flatPaged(col.cards);
   const groups = URGENCY_GROUPS.map(g => ({ g, cards: [] }));
   for (const c of col.cards) groups.find(x => x.g[2](c)).cards.push(c);
   const filled = groups.filter(x => x.cards.length);
@@ -488,7 +488,7 @@ function quickFiltersHtml(counts) {
 
 function columnHtml(col, collapsed, expanded, folded) {
   const colorVar = STATUS_COLOR_VAR[col.status] || "--s-draft";
-  const wide = col.cards.length >= 4 && !isClosedStatus(col.status);
+  const wide = col.cards.length >= 4;
   const isFolded = folded.has(col.status);
   const quickOn = !!boardView.quick;
   const count = quickOn ? col.cards.length : col.total;
@@ -605,7 +605,7 @@ function wireGroupPagers(scope) {
       const cardsEl = colEl && colEl.querySelector(".board-cards");
       if (!col || !cardsEl) return;
       groupPages.set(pgKey, nextPage);
-      const wide = col.cards.length >= 4 && !isClosedStatus(col.status);
+      const wide = col.cards.length >= 4;
       cardsEl.innerHTML = cardsHtml(col, wide);
       wireBoardCards(cardsEl);
       wireGroupPagers(cardsEl);

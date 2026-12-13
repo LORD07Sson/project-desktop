@@ -4233,7 +4233,8 @@ button.note-time::before { content: "▶"; font-size: .8em; margin-right: 5px; o
   background: color-mix(in srgb, var(--col-accent) 14%, transparent); color: color-mix(in srgb, var(--col-accent) 70%, #fff); }
 .board-col.over-wip:not(.collapsed) .board-col-head .cnt { background: color-mix(in srgb, var(--s-stop) 18%, transparent); color: #ff8a80; }
 
-.board-col.collapsed { align-items: center; gap: 10px; width: 46px; padding: 14px 6px 10px; border-radius: var(--radius-lg); }
+.board-col.collapsed { align-items: center; justify-content: space-between; gap: 10px; width: 46px; min-height: 210px; padding: 14px 6px 10px; border-radius: var(--radius-lg); }
+.board-col.collapsed .board-col-head { flex: 1; justify-content: space-between; width: 100%; }
 .board-col.collapsed .board-col-head .lb { font-size: var(--fs-sm); font-weight: 700; color: var(--ink-soft); }
 .board-col.collapsed .board-col-head .cnt { min-width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--radius-pill);
   font-size: var(--fs-xs); background: var(--glass-hi); }
