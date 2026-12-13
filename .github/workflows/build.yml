@@ -77,8 +77,15 @@ jobs:
             echo "::error::SHA256 не совпал — ожидали $expected_sha256, получили $actual_sha256"
             exit 1
           fi
-          unzip -t -q ffmpeg.zip
-          unzip -q ffmpeg.zip -d ffmpeg_extracted
+          if command -v 7z >/dev/null 2>&1; then
+            7z t -bso0 ffmpeg.zip
+            7z x -y -bso0 -offmpeg_extracted ffmpeg.zip
+          elif command -v unzip >/dev/null 2>&1; then
+            unzip -t -q ffmpeg.zip
+            unzip -q ffmpeg.zip -d ffmpeg_extracted
+          else
+            powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath ffmpeg.zip -DestinationPath ffmpeg_extracted -Force"
+          fi
           rm -f src-tauri/binaries/*.dll
           find ffmpeg_extracted -iname "ffmpeg.exe" -exec cp {} src-tauri/binaries/ffmpeg.exe \;
           find ffmpeg_extracted -iname "ffprobe.exe" -exec cp {} src-tauri/binaries/ffprobe.exe \;
