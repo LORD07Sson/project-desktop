@@ -636,7 +636,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         return `
         <div class="pc-rel${x.trusted ? " trusted" : ""}${x.remake ? " remake" : ""}${dead ? " dead" : ""}">
           ${"cover" in x
-            ? `<span class="pc-cover" data-pc-open="${i}" title="Подробнее">${x.cover ? `<img src="${esc(pcImg(x.cover))}" alt="" referrerpolicy="no-referrer">` : ""}</span>`
+            ? `<span class="pc-cover" data-pc-open="${i}" title="Подробнее">${x.cover ? `<img src="${esc(pcImg(x.cover))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>`
             : `<span class="pc-cover" data-pc-cover="${esc(x.id)}" data-pc-open="${i}" title="Подробнее"></span>`}
           <span class="pc-rbody">
             <span class="pc-rflags"><span class="pc-badge">${esc(x.category_name)}</span>${x.trusted ? `<span class="pc-rflag ok" title="Раздачу выложил доверенный автор">доверенный</span>` : ""}${x.remake ? `<span class="pc-rflag bad" title="Перезалив чужой раздачи">перезалив</span>` : ""}${dead ? `<span class="pc-rflag bad" title="Сейчас никто не раздаёт, скачивание может не начаться">нет сидов</span>` : ""}</span>
@@ -710,7 +710,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
             ${d.description ? `<div class="pc-rdesc">${esc(d.description.replace(/\*\*/g, ""))}</div>` : ""}
           </div>
         </div>
-        ${(d.images || []).length > 1 ? `<div class="pc-gallery">${d.images.map((u, i) => `<img src="${esc(pcImg(u))}" alt="" loading="lazy" referrerpolicy="no-referrer" data-pc-gal="${i}" title="Открыть картинку">`).join("")}</div>` : ""}
+        ${(d.images || []).length > 1 ? `<div class="pc-gallery">${d.images.map((u, i) => `<img src="${esc(pcImg(u))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-pc-gal="${i}" title="Открыть картинку">`).join("")}</div>` : ""}
         <div class="pc-files">
           <div class="pc-fhead"><label><input type="checkbox" data-pc-fall checked> Файлы (${files.length})${root ? ` <small class="pc-froot">📁 ${esc(root)}</small>` : ""}</label><span data-pc-fsum></span></div>
           ${files.map((f, i) => `<label class="pc-file"><input type="checkbox" data-pc-file="${i}" checked><span class="pc-fname" title="${esc(f.path)}">${esc(shown(f.path))}</span><small>${esc(f.size)}</small></label>`).join("") || `<div class="pc-empty">Список файлов не указан, скачается вся раздача.</div>`}
@@ -859,7 +859,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       <article class="pp${imgs.length ? "" : " no-media"}">
         ${imgs.length ? `<div class="pp-media">
           <button type="button" class="pp-main" data-pp-zoom="0" style="--pp-bg:${esc(cssUrl(pcImg(imgs[0].thumb)))}"><img src="${big(0)}" alt="" referrerpolicy="no-referrer"><span class="pp-zoomhint">Нажмите, чтобы увеличить</span></button>
-          ${imgs.length > 1 ? `<div class="pp-strip">${imgs.map((im, i) => `<button type="button" class="pp-th${i ? "" : " on"}" data-pp-pick="${i}"><img src="${esc(pcImg(im.thumb))}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`).join("")}</div>` : ""}
+          ${imgs.length > 1 ? `<div class="pp-strip">${imgs.map((im, i) => `<button type="button" class="pp-th${i ? "" : " on"}" data-pp-pick="${i}"><img src="${esc(pcImg(im.thumb))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>`).join("")}</div>` : ""}
         </div>` : ""}
         <div class="pp-info">
           <button type="button" class="pp-author" data-pp-author="${esc(a.service)}/${esc(a.id)}" title="Все посты автора">
@@ -1126,7 +1126,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         ${pager(d.page, d.pages, "data-pc-fpage")}
         <div class="pc-posts">${(d.items || []).map(p => `
           <button type="button" class="pc-post${p.media ? " has-media" : ""}${seenPosts.has(p.url) ? " seen" : ""}" data-pc-post="${esc(p.url)}" title="${esc(p.title)}">
-            <span class="pc-thumb">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
+            <span class="pc-thumb">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
               ${p.media ? `<span class="pc-flag">${p.media} для загрузки</span>` : ""}${seenPosts.has(p.url) ? `<span class="pc-seen">просмотрено</span>` : ""}</span>
             <b class="pc-ptitle">${esc(p.title)}</b>
             <small><span class="pc-badge" data-svc="${esc(p.service)}">${esc(p.service_name)}</span> ${esc(fmtDate(p.published))}${p.favs ? ` · ♥ ${fmtNum(p.favs)}` : ""}</small>
@@ -1162,7 +1162,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
 
   const shelfRow = (label, list, cls = "") => list.length ? `<div class="pc-shelf${cls}"><span class="pc-shelf-h">${label}</span><div class="pc-shelf-list">${list.map(a => `
     <button type="button" class="pc-chipa" data-pc-author="${esc(a.service)}/${esc(a.id)}" title="${esc(a.name)} · ${esc(a.service_name)}">
-      ${a.icon ? `<img src="${esc(pcImg(a.icon))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<i></i>`}<span><b>${esc(a.name)}</b><small>${esc(a.service_name)}</small></span>
+      ${a.icon ? `<img src="${esc(pcImg(a.icon))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : `<i></i>`}<span><b>${esc(a.name)}</b><small>${esc(a.service_name)}</small></span>
     </button>`).join("")}</div></div>` : "";
   function shelfHtml() {
     const favs = readList(FAV_KEY).filter(f => f.site === site);
@@ -1371,7 +1371,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         const postTip = [p.title, p.published ? `Опубликовано: ${fmtDateTime(p.published)}` : "", p.added && p.added !== p.published ? `В базе: ${fmtDateTime(p.added)}` : ""].filter(Boolean).join("\n");
         return `
         <button type="button" class="pc-post${p.media ? " has-media" : ""}${seenPosts.has(p.url) ? " seen" : ""}" data-pc-post="${esc(p.url)}" title="${esc(postTip)}">
-          <span class="pc-thumb">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
+          <span class="pc-thumb">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
             ${p.media ? `<span class="pc-flag">${p.media} для загрузки</span>` : ""}${seenPosts.has(p.url) ? `<span class="pc-seen">просмотрено</span>` : ""}</span>
           <b class="pc-ptitle">${esc(p.title)}</b>
           <small>${esc(fmtDate(p.published))}${p.files ? ` · файлов: ${p.files}` : ""}</small>

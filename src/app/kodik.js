@@ -1270,7 +1270,7 @@ function paintUpload(box) {
     const on = g.eps.filter(it => it.presence === "base").length;
     return `
       <article class="kk-tcard">
-        ${g.title_id ? `<img src="${esc(mediaUrl(`/titles/${g.title_id}/art/poster`, { w: 320 }))}" alt="" loading="lazy">` : `<div class="kk-noposter"></div>`}
+        ${g.title_id ? `<img src="${esc(mediaUrl(`/titles/${g.title_id}/art/poster`, { w: 320 }))}" alt="" loading="lazy" decoding="async">` : `<div class="kk-noposter"></div>`}
         <div class="kk-tcard-main">
           <b class="kk-clamp2">${esc(g.title || "?")}</b>
           <div class="kk-up-sub"><span class="kk-dim">${on} из ${g.eps.length} на Kodik</span>${canPlay && g.shiki && on ? `<button type="button" class="btn ghost sm" data-up-play="${esc(String(g.shiki))}" data-up-title="${esc(g.title || "")}" title="Открыть наш плеер на Kodik и проверить залитые серии">▶ Наш плеер</button>` : ""}</div>
@@ -1386,7 +1386,7 @@ async function renderConverter(box) {
     const busy = convBusy(f);
     const wait = !busy && f.status_class !== "error" && !i.in_base ? convWait(i.date) : "";
     return `<article class="kk-card kk-ccard">
-      <div class="kk-cover">${poster ? `<img src="${esc(poster)}" alt="" loading="lazy">` : `<div class="kk-noposter"></div>`}
+      <div class="kk-cover">${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async">` : `<div class="kk-noposter"></div>`}
         <span class="kk-epbadge">${i.season ? `S${esc(String(Number(i.season)))} · ` : ""}${esc(String(Number(i.episode) || i.episode || "?"))} серия</span></div>
       <div class="kk-card-main">
         <b class="kk-clamp2">${esc(ru || "?")}</b>

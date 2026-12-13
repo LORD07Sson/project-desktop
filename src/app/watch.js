@@ -172,7 +172,7 @@ function tileHtml(t, opt = {}) {
   const meta = opt.meta ?? [KIND[t.kind], t.episodes ? `${t.episodes} эп.` : ""].filter(Boolean).join(" · ");
   return `
     <button type="button" class="wm-tile" data-wm-open="s:${t.id}" data-wm-pop="${t.id}" style="--tc:${esc(t.color || "#ffb444")}">
-      <span class="wm-pic"><img src="${imgProxy(t.cover)}" alt="" loading="lazy">
+      <span class="wm-pic"><img src="${imgProxy(t.cover)}" alt="" loading="lazy" decoding="async">
         ${t.score ? `<span class="wm-score">★ ${t.score.toFixed(1)}</span>` : ""}
         ${badge ? `<span class="wm-badge${dub || opt.hot ? " hot" : ""}">${esc(badge)}</span>` : ""}
       </span>
@@ -187,7 +187,7 @@ function studioTileHtml(s) {
     : "серии ещё не заведены";
   return `
     <button type="button" class="wm-tile" data-wm-open="t:${s.title_id}">
-      <span class="wm-pic">${s.poster_url ? `<img ${hdPosterAttrs(s.title_id, s.poster_url, 180)} alt="" loading="lazy">` : `<span class="wm-ph"></span>`}
+      <span class="wm-pic">${s.poster_url ? `<img ${hdPosterAttrs(s.title_id, s.poster_url, 180)} alt="" loading="lazy" decoding="async">` : `<span class="wm-ph"></span>`}
         <span class="wm-badge hot">Project</span>
         ${s.episodes_total ? `<span class="wm-ring" style="--p:${pct}"><span>${pct}%</span></span>` : ""}
       </span>
@@ -259,7 +259,7 @@ function schedHtml(eps) {
     return `
       <button type="button" class="wm-air${dub ? " dub" : ""}" data-wm-open="s:${t.id}" data-wm-pop="${t.id}">
         <time>${new Date(t.next_at * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</time>
-        <img src="${imgProxy(t.cover)}" alt="" loading="lazy">
+        <img src="${imgProxy(t.cover)}" alt="" loading="lazy" decoding="async">
         <span class="wm-sn"><b>${esc(t.name)}</b><span>${t.next_ep} серия${dub ? " · Project" : ""}</span></span>
         <span class="wm-cd${t.next_at - now < 6 * 3600 ? " soon" : ""}" data-wm-at="${t.next_at}">${untilText(t.next_at - now)}</span>
       </button>`;
@@ -285,7 +285,7 @@ function moodsHtml() {
     const t = pop.find(x => !used.has(x.id) && (x.genres || []).includes(g)) || pop.find(x => (x.genres || []).includes(g));
     if (t) used.add(t.id);
     if (!t) return "";
-    return `<button type="button" class="wm-mood${g === mood ? " on" : ""}" data-wm-mood="${esc(g)}" style="--g:${c}"><img src="${imgProxy(t.cover)}" alt="" loading="lazy"><span>${label}</span></button>`;
+    return `<button type="button" class="wm-mood${g === mood ? " on" : ""}" data-wm-mood="${esc(g)}" style="--g:${c}"><img src="${imgProxy(t.cover)}" alt="" loading="lazy" decoding="async"><span>${label}</span></button>`;
   }).join("");
   return tiles ? `<section class="wm-row wm-reveal"><div class="wm-row-h"><h2>По настроению</h2>${mood ? `<button type="button" class="wm-reset" data-wm-mood="">сбросить</button>` : ""}</div><div class="wm-moods">${tiles}</div></section>` : "";
 }
@@ -313,7 +313,7 @@ function top10Html(top10) {
         <button type="button" class="wm-tr" data-wm-open="s:${t.id}">
           <span class="wm-tr-bg" style="background-image:url('${imgProxy(bg)}')"></span>
           <b class="wm-tr-n">${i + 1}</b>
-          <img src="${imgProxy(t.cover)}" alt="" loading="lazy">
+          <img src="${imgProxy(t.cover)}" alt="" loading="lazy" decoding="async">
           <span class="wm-tr-t"><em>${esc(t.name)}</em><small>${esc(meta)}</small></span>
           ${dubs.get(t.id) ? `<span class="wm-tag">Project</span>` : ""}
           <span class="wm-tr-s">${t.score ? `★ ${t.score.toFixed(1)}` : ""}</span>

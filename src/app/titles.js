@@ -147,7 +147,7 @@ function titleRowHtml(t, rank) {
       <td class="tt-rank">${rank}</td>
       <td class="tt-main" data-open-title-detail="${t.id}">
         <div class="tt-title">
-          ${posterSrc ? `<img class="tt-poster" src="${posterSrc}" alt="" loading="lazy">` : `<span class="tt-poster tt-poster-ph"></span>`}
+          ${posterSrc ? `<img class="tt-poster" src="${posterSrc}" alt="" loading="lazy" decoding="async">` : `<span class="tt-poster tt-poster-ph"></span>`}
           <div class="tt-names">
             <span class="tt-name">${esc(t.name)}</span>
             <span class="tt-sub tt-original">${det && det.name_original ? esc(det.name_original) : ""}</span>
@@ -292,7 +292,7 @@ function voteCardHtml(t, rank, isLeader, showWork = true) {
   const barTitle = total ? `Одобрение ${pct}% · ${total} ${votesWord(total)}${thin ? ", пока мало голосов" : ""}` : "Голосов пока нет";
   return `
     <div class="af-card${isLeader ? " lead" : ""}${t.in_work ? " in-work" : ""}" data-open-title-detail="${t.id}" data-af="${t.id}">
-      ${posterSrc ? `<img class="af-poster" ${hdPosterAttrs(t.id, t.poster_url, 320)} alt="" loading="lazy">` : `<div class="af-poster af-poster-ph">🎬</div>`}
+      ${posterSrc ? `<img class="af-poster" ${hdPosterAttrs(t.id, t.poster_url, 320)} alt="" loading="lazy" decoding="async">` : `<div class="af-poster af-poster-ph">🎬</div>`}
       <div class="af-tags">${isLeader ? `<span class="af-tag lead">★ Лидер</span>` : ""}${t.in_work && showWork ? `<span class="af-tag work">● В работе</span>` : ""}${!t.in_work && !showWork ? `<span class="af-tag idle">Не в работе</span>` : ""}</div>
       ${isLeader ? "" : `<span class="af-rank">${rank}</span>`}
       <div class="af-body">

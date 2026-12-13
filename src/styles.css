@@ -5000,7 +5000,7 @@ button.pr-engine.on small { color: color-mix(in srgb, var(--on-accent) 76%, tran
 .pc-grid { display: grid; }
 .pc-card, .pc-head { position: relative; display: flex; align-items: center; gap: 14px; min-height: 116px; padding: 16px 18px; border-radius: var(--radius-md); border: 1px solid var(--line); overflow: hidden; color: #fff; text-align: left; isolation: isolate;
   background: linear-gradient(90deg, rgba(10, 8, 18, .88) 0%, rgba(10, 8, 18, .55) 60%, rgba(10, 8, 18, .35) 100%), var(--pc-banner) center / cover no-repeat, var(--surface); }
-.pc-card { cursor: pointer; font: inherit; }
+.pc-card { cursor: pointer; font: inherit; content-visibility: auto; contain-intrinsic-size: 280px 140px; contain: layout style; }
 
 
 .pc-ava { width: 72px; height: 72px; flex: none; border-radius: var(--radius-sm); object-fit: cover; background: var(--line); }
@@ -5013,7 +5013,7 @@ button.pr-engine.on small { color: color-mix(in srgb, var(--on-accent) 76%, tran
 .pc-badge[data-svc="fantia"] { background: #cc4277; }
 .pc-badge[data-svc="boosty"] { background: #c84f25; }
 .pc-posts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-.pc-post { display: grid; gap: 4px; padding: 8px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-align: left; font: inherit; cursor: pointer; min-width: 0; }
+.pc-post { display: grid; gap: 4px; padding: 8px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-align: left; font: inherit; cursor: pointer; min-width: 0; content-visibility: auto; contain-intrinsic-size: 200px 210px; contain: layout style; }
 
 .pc-post.has-media { border-color: color-mix(in srgb, var(--fire) 45%, var(--line)); }
 .pc-thumb { position: relative; aspect-ratio: 16 / 10; border-radius: var(--radius-xs); overflow: hidden; background: var(--line-soft); }
@@ -5025,7 +5025,7 @@ button.pr-engine.on small { color: color-mix(in srgb, var(--on-accent) 76%, tran
 .pc-tab { font: inherit; font-weight: 700; cursor: pointer; }
 .pc-tab.on { border-color: var(--fire); }
 .pc-rels { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 10px; }
-.pc-rel { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.pc-rel { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); min-width: 0; content-visibility: auto; contain-intrinsic-size: 420px 180px; contain: layout style; }
 .pc-rel.trusted { border-color: color-mix(in srgb, #3fb950 50%, var(--line)); }
 .pc-rel.remake { border-color: color-mix(in srgb, #e5484d 45%, var(--line)); }
 .pc-cover { aspect-ratio: 3 / 4; overflow: hidden; background: var(--line-soft); }

@@ -106,18 +106,31 @@ export function enhancePasswordInput(input) {
 
 function scan(root) {
   if (!root || root.nodeType !== 1) return;
-  if (root.matches && root.matches('input[type="password"]')) enhancePasswordInput(root);
-  if (root.querySelectorAll) {
-    root.querySelectorAll('input[type="password"]').forEach(enhancePasswordInput);
+  if (root.tagName === "INPUT") {
+    if (root.type === "password") enhancePasswordInput(root);
+    return;
   }
+  if (!root.getElementsByTagName || !root.getElementsByTagName("input").length) return;
+  root.querySelectorAll('input[type="password"]').forEach(enhancePasswordInput);
 }
 
 export function startPasswordReveal(root = document.body) {
   if (!root || typeof MutationObserver === "undefined") return;
   scan(root);
+  const queue = new Set();
+  let frame = 0;
+  const flush = () => {
+    frame = 0;
+    const nodes = [...queue];
+    queue.clear();
+    for (const n of nodes) if (n.isConnected) scan(n);
+  };
   new MutationObserver(list => {
     for (const m of list) {
-      m.addedNodes.forEach(scan);
+      for (const n of m.addedNodes) {
+        if (n.nodeType === 1) queue.add(n);
+      }
     }
+    if (queue.size && !frame) frame = requestAnimationFrame(flush);
   }).observe(root, { childList: true, subtree: true });
 }
