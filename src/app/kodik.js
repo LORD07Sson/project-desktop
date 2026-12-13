@@ -20,7 +20,8 @@ const store = {
 };
 
 let view = store.get(VIEW_KEY, "catalog");
-const cat = { q: "", types: "anime-serial,anime", status: "", genre: "", year: "", country: "", quality: "", adult: false, ours: false, sort: "updated_at", items: [], next: "", loading: false };
+const CAT_PAGE_SIZE = 36;
+const cat = { q: "", types: "anime-serial,anime", status: "", genre: "", year: "", country: "", quality: "", adult: false, ours: false, sort: "updated_at", items: [], next: "", loading: false, page: 1 };
 const CAT_KEY = "project-kodik-catalog";
 const CAT_SORTS = [["updated_at", "Обновления", "Последние обновления"], ["created_at", "Новые в базе", "Новые в базе"], ["shikimori_rating", "Рейтинг Shikimori", "Лучшие по Shikimori"], ["kinopoisk_rating", "Рейтинг КиноПоиска", "Лучшие по КиноПоиску"]];
 const CAT_SAVED = ["types", "status", "genre", "year", "country", "quality", "adult", "ours", "sort"];
@@ -358,42 +359,92 @@ async function renderCatalog(box) {
   };
   fillFacets();
   let groupsByKey = new Map();
-  let moreIO = null;
   const sortSel = box.querySelector("[data-kk-sort]");
+  const pagerHtml = (page, totalPages, canLoadMore) => {
+    if (totalPages <= 1 && !canLoadMore) return "";
+    const nums = new Set([1, totalPages, page - 1, page, page + 1].filter(n => n >= 1 && n <= totalPages));
+    const ordered = [...nums].sort((a, b) => a - b);
+    let cells = "";
+    let prev = 0;
+    for (const n of ordered) {
+      if (prev && n - prev > 1) cells += `<span class="kc-dots">…</span>`;
+      cells += `<button type="button" class="kc-pg${n === page ? " on" : ""}" data-kk-page="${n}"${n === page ? ' aria-current="page"' : ""}>${n}</button>`;
+      prev = n;
+    }
+    const nextDisabled = page >= totalPages && !canLoadMore;
+    return `<nav class="kc-pager" aria-label="Страницы каталога">
+      <button type="button" class="kc-pg kc-pg-nav" data-kk-prev${page <= 1 ? " disabled" : ""}>← Назад</button>
+      <div class="kc-pg-nums">${cells}</div>
+      <button type="button" class="kc-pg kc-pg-nav" data-kk-next${nextDisabled ? " disabled" : ""}>${page >= totalPages && canLoadMore ? "Ещё →" : "Вперёд →"}</button>
+    </nav>`;
+  };
+  const scrollCatalogTop = () => {
+    const panel = list.closest(".scroll-panel");
+    if (panel) panel.scrollTo({ top: 0, behavior: "smooth" });
+    else box.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
   const paint = () => {
-    moreIO?.disconnect();
     saveCat();
     const shown = cat.items.filter(r => (!cat.quality || r.quality === cat.quality) && (cat.adult || !isAdult(r)));
     const groups = groupResults(shown);
     groupsByKey = new Map(groups.map(g => [String(g.key), g]));
     const hiddenAdult = cat.adult ? 0 : groupResults(cat.items.filter(isAdult)).length;
+    const totalPages = Math.max(1, Math.ceil(groups.length / CAT_PAGE_SIZE));
+    cat.page = Math.max(1, Math.min(cat.page || 1, totalPages));
+    const start = (cat.page - 1) * CAT_PAGE_SIZE;
+    const pageGroups = groups.slice(start, start + CAT_PAGE_SIZE);
+    const canLoadMore = !cat.q && !!cat.next;
     paintContinue();
+    const pageInfo = groups.length ? ` · стр. ${cat.page} из ${totalPages}${canLoadMore ? "+" : ""}` : "";
     sub.textContent = cat.ours
-      ? `${oursName()} на Kodik · тайтлов: ${groups.length}${cat.next ? "+" : ""}`
+      ? `${oursName()} на Kodik · тайтлов: ${groups.length}${cat.next ? "+" : ""}${pageInfo}`
       : cat.q
-      ? `Найдено тайтлов: ${groups.length}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`
-      : `${(CAT_SORTS.find(([v]) => v === cat.sort) || CAT_SORTS[0])[2]} · в базе ${Number.isFinite(Number(cat.total)) ? fmtNum(cat.total) : "?"} материалов · показано тайтлов: ${groups.length}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`;
-    list.innerHTML = groups.length
-      ? `<div class="kc-grid">${groups.map(cardHtml).join("")}</div>${!cat.q && cat.next ? `<button type="button" class="kc-more" data-kk-more>Показать ещё</button>` : ""}`
+      ? `Найдено тайтлов: ${groups.length}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}${pageInfo}`
+      : `${(CAT_SORTS.find(([v]) => v === cat.sort) || CAT_SORTS[0])[2]} · в базе ${Number.isFinite(Number(cat.total)) ? fmtNum(cat.total) : "?"} материалов · загружено: ${groups.length}${pageInfo}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`;
+    list.innerHTML = pageGroups.length
+      ? `<div class="kc-grid">${pageGroups.map((g, i) => cardHtml(g, i)).join("")}</div>${pagerHtml(cat.page, totalPages, canLoadMore)}`
       : `<div class="kc-empty"><b>Ничего не нашлось</b><span>Попробуйте другое название или сбросьте фильтры.</span></div>`;
     wirePosterFallback(list);
-    const more = list.querySelector("[data-kk-more]");
-    let failed = false;
-    more?.addEventListener("click", async () => {
-      if (more.disabled) return;
-      more.disabled = true; more.textContent = "Загружаю…";
-      try { await fetchCatalog(true); } catch (err) { failed = true; toast(err.message, "error"); more.disabled = false; more.textContent = "Показать ещё"; return; }
-      const y = list.closest(".scroll-panel")?.scrollTop;
+    const goPage = nextPage => {
+      cat.page = nextPage;
+      list.classList.remove("kc-quiet");
       paint();
-      if (y != null) list.closest(".scroll-panel").scrollTop = y;
+      scrollCatalogTop();
+    };
+    list.querySelectorAll("[data-kk-page]").forEach(b => b.addEventListener("click", () => {
+      const n = Number(b.dataset.kkPage);
+      if (n && n !== cat.page) goPage(n);
+    }));
+    list.querySelector("[data-kk-prev]")?.addEventListener("click", () => {
+      if (cat.page > 1) goPage(cat.page - 1);
     });
-    if (more) {
-      moreIO = new window.IntersectionObserver(en => { if (en.some(x => x.isIntersecting) && !failed && !cat.loading && cat.items.length < 1500) more.click(); }, { rootMargin: "500px 0px" });
-      moreIO.observe(more);
-    }
-    if (!cat.q) loadFullDubs(groups, () => { if (list.isConnected && !cat.q) { list.classList.add("kc-quiet"); paint(); } });
+    const nextBtn = list.querySelector("[data-kk-next]");
+    nextBtn?.addEventListener("click", async () => {
+      if (cat.page < totalPages) { goPage(cat.page + 1); return; }
+      if (!canLoadMore || nextBtn.disabled) return;
+      nextBtn.disabled = true;
+      nextBtn.textContent = "Загружаю…";
+      const targetPage = cat.page + 1;
+      try {
+        let tries = 0;
+        while (cat.next && tries < 3) {
+          tries += 1;
+          await fetchCatalog(true);
+          const curGroups = groupResults(cat.items.filter(r => (!cat.quality || r.quality === cat.quality) && (cat.adult || !isAdult(r))));
+          if (Math.ceil(curGroups.length / CAT_PAGE_SIZE) >= targetPage) break;
+        }
+      } catch (err) {
+        toast(err.message, "error");
+        nextBtn.disabled = false;
+        nextBtn.textContent = "Ещё →";
+        return;
+      }
+      goPage(targetPage);
+    });
+    if (!cat.q) loadFullDubs(pageGroups, () => { if (list.isConnected && !cat.q) { list.classList.add("kc-quiet"); paint(); } });
   };
   const reload = async () => {
+    cat.page = 1;
     list.classList.remove("kc-quiet");
     skeleton();
     try { await fetchCatalog(false); paint(); } catch (err) { list.innerHTML = `<div class="kc-empty"><b>Kodik не ответил</b><span>${esc(err.message || "")}</span></div>`; }
@@ -428,16 +479,16 @@ async function renderCatalog(box) {
     else if (field === "quality") cat.quality = v;
     else return;
     el.closest(".kc-pick").classList.toggle("on", !!v);
-    if (field === "quality") paint(); else reload();
+    if (field === "quality") { cat.page = 1; paint(); } else reload();
   }));
-  box.querySelector("[data-kk-adult]").addEventListener("change", e => { cat.adult = e.target.checked; fillFacets(); paint(); });
+  box.querySelector("[data-kk-adult]").addEventListener("change", e => { cat.adult = e.target.checked; cat.page = 1; fillFacets(); paint(); });
   box.querySelector("[data-kk-ours]")?.addEventListener("click", e => {
     cat.ours = !cat.ours;
     e.currentTarget.classList.toggle("on", cat.ours);
     e.currentTarget.setAttribute("aria-pressed", String(cat.ours));
     reload();
   });
-  box.querySelector("[data-kk-reset]").addEventListener("click", () => { Object.assign(cat, { genre: "", year: "", country: "", quality: "", status: "", adult: false, ours: false, sort: "updated_at", items: [] }); renderCatalog(box); });
+  box.querySelector("[data-kk-reset]").addEventListener("click", () => { Object.assign(cat, { genre: "", year: "", country: "", quality: "", status: "", adult: false, ours: false, sort: "updated_at", items: [], page: 1 }); renderCatalog(box); });
   const openCard = card => { const g = groupsByKey.get(card.dataset.kcKey); if (g) openDetail(g); };
   list.addEventListener("click", e => {
     const p = e.target.closest("[data-kk-play]");

@@ -470,6 +470,15 @@
 .kc-more { all: unset; box-sizing: border-box; cursor: pointer; display: block; margin: 28px auto 0; padding: 11px 26px; border-radius: var(--radius-pill); border: 1px solid var(--line); font-size: var(--fs-md); color: var(--ink-soft); transition: color .15s, border-color .15s, background .15s; }
 .kc-more:hover:not(:disabled) { color: var(--ink); border-color: color-mix(in srgb, var(--fire) 55%, var(--line)); background: color-mix(in srgb, var(--fire) 8%, transparent); }
 .kc-more:disabled { opacity: .6; cursor: default; }
+.kc-pager { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 28px auto 6px; }
+.kc-pg-nums { display: inline-flex; align-items: center; gap: 6px; padding: 4px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--surface-2) 82%, transparent); border: 1px solid var(--line); }
+.kc-pg { all: unset; box-sizing: border-box; cursor: pointer; min-width: 34px; height: 34px; padding: 0 11px; border-radius: var(--radius-pill); display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-soft); transition: color .15s, background .2s, border-color .15s, box-shadow .2s; }
+.kc-pg:hover:not(:disabled):not(.on) { color: var(--ink); background: rgba(255, 255, 255, .07); }
+.kc-pg.on { color: var(--ink); background: var(--surface-4); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fire) 40%, transparent), 0 4px 14px -6px color-mix(in srgb, var(--fire) 60%, transparent); }
+.kc-pg-nav { border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 82%, transparent); padding: 0 16px; }
+.kc-pg-nav:hover:not(:disabled) { border-color: color-mix(in srgb, var(--fire) 50%, var(--line)); background: color-mix(in srgb, var(--fire) 10%, var(--surface-2)); }
+.kc-pg:disabled { opacity: .4; cursor: default; }
+.kc-dots { color: var(--ink-dim); padding: 0 4px; user-select: none; }
 .kc-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 64px 20px; border-radius: var(--radius-lg); border: 1px dashed var(--line); color: var(--ink-dim); text-align: center; font-size: var(--fs-md); }
 .kc-empty b { font-size: var(--fs-lg); color: var(--ink); }
 .kc-skel { display: flex; flex-direction: column; gap: 8px; animation: kc-in .4s var(--kc-ease) both; animation-delay: calc(var(--i, 0) * 30ms); }
