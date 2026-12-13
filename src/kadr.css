@@ -5179,11 +5179,70 @@ tr.ls-closed .ls-g b { font-size: var(--fs-xs); font-weight: 750; letter-spacing
 .ei.is-pop[data-icon="clock"] svg,
 .ei.is-pop[data-icon="timer"] svg { animation: ti-tick .36s cubic-bezier(.22, 1, .36, 1); }
 .ei.is-pop[data-icon="wrench"] svg { animation: ti-strike .38s cubic-bezier(.22, 1, .36, 1); }
+
+#tabstrip .fan-it .tab-ic.ti-nav {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .06);
+  border: 1px solid rgba(255, 255, 255, .07);
+  transition: background .24s cubic-bezier(.22, 1, .36, 1), border-color .24s ease, box-shadow .26s ease, transform .22s cubic-bezier(.22, 1, .36, 1);
+}
+#tabstrip .fan-it .tab-ic.ti-nav svg {
+  width: 18px;
+  height: 18px;
+  stroke: none;
+  fill: none;
+  filter: none;
+  overflow: visible;
+  transform-origin: center;
+}
+#tabstrip .fan-it .tab-ic.ti-nav .ti-p { fill: rgba(188, 194, 210, .72); transition: fill .22s ease; }
+#tabstrip .fan-it .tab-ic.ti-nav .ti-s { fill: rgba(188, 194, 210, .34); transition: fill .22s ease; }
+#tabstrip .fan-it:is(:hover, :focus, .active) .tab-ic.ti-nav,
+#tabstrip .fan-it .tab-ic.ti-nav.is-lit {
+  background: var(--ti-bg);
+  border-color: color-mix(in srgb, var(--ti-p) 38%, transparent);
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--ti-p) 65%, transparent), inset 0 1px 0 rgba(255, 255, 255, .14);
+  transform: scale(1.06);
+}
+#tabstrip .fan-it:is(:hover, :focus, .active) .tab-ic.ti-nav .ti-p,
+#tabstrip .fan-it .tab-ic.ti-nav.is-lit .ti-p { fill: var(--ti-p); }
+#tabstrip .fan-it:is(:hover, :focus, .active) .tab-ic.ti-nav .ti-s,
+#tabstrip .fan-it .tab-ic.ti-nav.is-lit .ti-s { fill: var(--ti-s); }
+
+#fan-btn-ic svg .ti-p { fill: var(--fire); }
+#fan-btn-ic svg .ti-s { fill: color-mix(in srgb, var(--fire) 45%, #fff); }
+
+.tab-ic.ti-nav.is-lit[data-anim="ring"] svg { animation: ti-ring .48s cubic-bezier(.22, 1, .36, 1); transform-origin: 50% 18%; }
+.tab-ic.ti-nav.is-lit[data-anim="shutter"] svg { animation: ti-shutter .34s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="unlock"] svg { animation: ti-unlock .42s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="glow"] svg { animation: ti-glow .46s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="launch"] svg { animation: ti-launch .48s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="pop"] svg { animation: ti-pop .42s cubic-bezier(.22, 1.35, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="turn"] svg { animation: ti-turn .44s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="glide"] svg { animation: ti-glide .46s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="strum"] svg { animation: ti-strum .42s ease; }
+.tab-ic.ti-nav.is-lit[data-anim="roll"] svg { animation: ti-roll .44s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="flip"] svg { animation: ti-flip .46s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="strike"] svg { animation: ti-strike .38s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="wiggle"] svg { animation: ti-wiggle .42s ease; }
+.tab-ic.ti-nav.is-lit[data-anim="tick"] svg { animation: ti-tick .36s cubic-bezier(.22, 1, .36, 1); }
+.tab-ic.ti-nav.is-lit[data-anim="trophy"] svg { animation: ti-trophy .5s cubic-bezier(.22, 1.35, .36, 1); }
+
+.is-tb-pop[data-tb-anim="ring"] svg { animation: ti-ring .46s cubic-bezier(.22, 1, .36, 1); transform-origin: 50% 18%; }
+.is-tb-pop[data-tb-anim="drum"] svg { animation: ti-drum .36s ease; }
+.is-tb-pop[data-tb-anim="strike"] svg { animation: ti-strike .38s cubic-bezier(.22, 1, .36, 1); }
+.is-tb-pop[data-tb-anim="pop"] svg { animation: ti-pop .4s cubic-bezier(.22, 1.35, .36, 1); }
+.is-tb-pop[data-tb-anim="type"] svg { animation: ti-type .32s ease; }
+
 @media (prefers-reduced-motion: reduce) {
-  .ti-tile, .ti-tile svg, .ei.is-pop svg { animation: none !important; transition: none !important; }
+  .ti-tile, .ti-tile svg, .ei.is-pop svg, .tab-ic.ti-nav, .tab-ic.ti-nav svg, .is-tb-pop svg { animation: none !important; transition: none !important; }
 }
 :root[data-motion="off"] .ti-tile svg,
-:root[data-motion="off"] .ei.is-pop svg { animation: none !important; }
+:root[data-motion="off"] .ei.is-pop svg,
+:root[data-motion="off"] .tab-ic.ti-nav svg,
+:root[data-motion="off"] .is-tb-pop svg { animation: none !important; }
 
 .pw-wrap {
   position: relative;
