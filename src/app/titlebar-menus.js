@@ -207,10 +207,6 @@ if (fan && fanBtn && fanMenu) {
   });
   window.addEventListener("resize", () => { if (fanOpen()) layoutFan(); });
 
-  $all(".tab-btn").forEach((b, i) => {
-    if (i < 9 && b.closest("#tabstrip")) b.insertAdjacentHTML("beforeend", `<kbd class="fan-kbd" aria-hidden="true">Ctrl ${i + 1}</kbd>`);
-  });
-
   let queued = false;
   const queue = () => { if (!queued) { queued = true; setTimeout(() => { queued = false; syncFanButton(); if (fanOpen()) layoutFan(); }); } };
   new MutationObserver(queue).observe(fanMenu, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "class", "data-perm-hidden", "data-perm-show"] });
