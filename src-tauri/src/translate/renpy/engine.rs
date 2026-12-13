@@ -1170,6 +1170,9 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
 fn apply_first_person_gender(text: &str, female: bool) -> String {
     let mut out = swap_gender_pairs(text, FIRST_PERSON_PAIRS.iter().copied(), female);
     out = adjust_pronoun_clauses(&out, &["я", "Я"], female);
+    if !female {
+        out = masculinize_byl_instrumental(&out);
+    }
     if female {
         out = feminize_byla_instrumental(&out);
         for &(m, f) in &[
@@ -1235,6 +1238,8 @@ fn apply_second_person_gender(text: &str, female: bool) -> String {
     if female {
         out = feminize_ty_takoy(&out);
         out = feminize_byla_instrumental(&out);
+    } else {
+        out = masculinize_byl_instrumental(&out);
     }
     out
 }
@@ -1356,6 +1361,89 @@ fn feminize_byla_instrumental(text: &str) -> String {
         res.push_str(rest);
         out = res;
     }
+    out
+}
+
+/// «Ты был такой красивой» → «Ты был таким красивым». На «-ой» кончаются и существительные («был звездой»),
+/// поэтому прилагательные — только из списка.
+fn masculinize_byl_instrumental(text: &str) -> String {
+    const BEFORE: &[&str] = &[
+        "не", "никогда", "уже", "всегда", "же", "ведь", "тоже", "даже", "просто", "так", "бы", "ещё",
+    ];
+    const ADVERBS: &[&str] = &[
+        "довольно", "очень", "слишком", "совсем", "так", "реально", "ужасно", "просто", "всегда", "немного", "вполне", "настолько",
+    ];
+    const ADJ: &[&str] = &[
+        "красивой", "милой", "доброй", "злой", "умной", "глупой", "смелой", "храброй", "сильной", "слабой", "грустной",
+        "одинокой", "голодной", "пьяной", "трезвой", "больной", "здоровой", "наивной", "молодой", "старой", "грубой",
+        "жестокой", "холодной", "нежной", "ласковой", "забавной", "смешной", "странной", "упрямой", "ленивой", "занятой",
+        "честной", "верной", "осторожной", "беспечной", "спокойной", "нервной", "расстроенной", "уверенной", "испуганной",
+        "маленькой", "большой", "тихой", "гордой", "щедрой", "жадной", "бедной", "богатой", "взрослой", "послушной",
+        "счастливой", "ревнивой", "терпеливой", "серьёзной", "хорошей", "плохой",
+    ];
+    let word_at = |s: &str| -> String { s.chars().take_while(|c| is_cyrillic_char(*c)).collect() };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(idx) = rest.find("был ") {
+        let (head, after) = rest.split_at(idx + "был ".len());
+        out.push_str(head);
+        rest = after;
+        let before = &out[..out.len() - "был ".len()];
+        let clause = before.rsplit(|c: char| !(is_cyrillic_char(c) || c == ' ')).next().unwrap_or("");
+        let subject = clause.split_whitespace().rev().find(|w| !BEFORE.contains(&w.to_lowercase().as_str()));
+        if !(before.ends_with(' ') && subject.is_some_and(|w| matches!(w, "Ты" | "ты" | "Я" | "я"))) {
+            continue;
+        }
+        let mut pre = String::new();
+        let mut tail = after;
+        loop {
+            let w = word_at(tail);
+            let next = &tail[w.len()..];
+            if w.is_empty() || !next.starts_with(' ') {
+                break;
+            }
+            if w == "такой" {
+                pre.push_str("таким ");
+            } else if ADVERBS.contains(&w.as_str()) {
+                pre.push_str(&w);
+                pre.push(' ');
+            } else {
+                break;
+            }
+            tail = &next[1..];
+        }
+        let masculine = |s: &str| -> Option<(String, usize)> {
+            let w = word_at(s);
+            let following = s[w.len()..].strip_prefix(' ').map(word_at).unwrap_or_default();
+            // «был такой красивой женщиной»: дальше существительное, к нему и относится слово.
+            let noun_follows = ["ой", "ей", "ью"].iter().any(|e| following.ends_with(e)) || next_cyr_word_is_noun(&s[w.len()..]);
+            if !(ADJ.contains(&w.as_str()) || w.ends_with("вшей")) || noun_follows {
+                return None;
+            }
+            let stem = &w[..w.len() - "ой".len()];
+            let hard = w.ends_with("ой") && !stem.ends_with(['г', 'к', 'х', 'ж', 'ш', 'щ', 'ч']);
+            Some((format!("{stem}{}", if hard { "ым" } else { "им" }), w.len()))
+        };
+        const SEPS: [&str; 3] = [" и ", ", но ", ", "];
+        let Some((first, len)) = masculine(tail) else { continue };
+        let mut fixed = pre + &first;
+        let mut left = &tail[len..];
+        while let Some((sep, (word, len))) = SEPS
+            .iter()
+            .find_map(|sep| left.strip_prefix(sep).and_then(masculine).map(|m| (*sep, m)))
+        {
+            fixed.push_str(sep);
+            fixed.push_str(&word);
+            left = &left[sep.len() + len..];
+        }
+        // «был красивой и умной женщиной»: весь ряд относится к существительному.
+        if SEPS.iter().any(|sep| left.strip_prefix(sep).is_some_and(|s| ADJ.contains(&word_at(s).as_str()))) {
+            continue;
+        }
+        out.push_str(&fixed);
+        rest = left;
+    }
+    out.push_str(rest);
     out
 }
 
@@ -6231,11 +6319,19 @@ fn merge_and_save_tm(path: &Path, updates: &HashMap<String, String>) {
         return;
     }
     let Ok(_guard) = tm_io_lock().lock() else { return };
-    let mut disk = read_json_map(path);
+    let mut disk = match read_json_map_for_update(path) {
+        Ok(m) => m,
+        Err(e) => {
+            log::warn!("translation memory not saved: {e}");
+            return;
+        }
+    };
     for (k, v) in updates {
         disk.insert(k.clone(), v.clone());
     }
-    let _ = write_json_atomic(path, &disk);
+    if let Err(e) = write_json_atomic(path, &disk) {
+        log::warn!("translation memory not saved: {e}");
+    }
 }
 
 fn purge_tm_keys(path: &Path, keys: &HashSet<String>) {
@@ -9355,6 +9451,46 @@ fn read_json_map(path: &Path) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
+/// Чтение перед записью. Нечитаемый файл нельзя считать пустым: запись стёрла бы его целиком.
+/// Повреждённый файл сначала сохраняется рядом как `*.broken-<время>.json`.
+fn read_json_map_for_update(path: &Path) -> Result<HashMap<String, String>, String> {
+    let raw = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(e) => return Err(format!("Не удалось прочитать {}: {e}", path.display())),
+    };
+    if raw.iter().all(|b| b.is_ascii_whitespace()) {
+        return Ok(HashMap::new());
+    }
+    match serde_json::from_slice(&raw) {
+        Ok(m) => Ok(m),
+        Err(e) => {
+            let backup = path.with_extension(format!("broken-{}.json", now_epoch_ms()));
+            std::fs::write(&backup, &raw).map_err(|w| format!("Файл {} повреждён, копию сохранить не удалось: {w}", path.display()))?;
+            log::warn!("{} is damaged ({e}), copy saved to {}", path.display(), backup.display());
+            Ok(HashMap::new())
+        }
+    }
+}
+
+/// Замена файла одним переименованием. Несколько попыток — если файл в этот момент читает игра или антивирус.
+pub(crate) fn replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    let mut attempt = 0;
+    loop {
+        match std::fs::rename(tmp, dst) {
+            Ok(()) => return Ok(()),
+            Err(_) if attempt < 5 => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(tmp);
+                return Err(e);
+            }
+        }
+    }
+}
+
 pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
     static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -9365,9 +9501,11 @@ pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, val: &T) -> Result<()
     let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
     let body = serde_json::to_string(val).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(path);
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    if let Err(e) = std::fs::write(&tmp, body) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    replace_file(&tmp, path).map_err(|e| format!("Не удалось сохранить {}: {e}", path.display()))
 }
 
 fn resolve_engine(
@@ -10444,7 +10582,7 @@ pub fn lt_renpy_tl_glossary_apply(
     let mut total_updated = 0usize;
     for game in dirs {
         let ru_path = game.join(RENPY_TL_RU);
-        let mut ru_map = read_json_map(&ru_path);
+        let mut ru_map = read_json_map_for_update(&ru_path)?;
         let strings = load_extracted_strings(&game);
         let mut updated = 0usize;
         for s in &strings {
@@ -10880,9 +11018,9 @@ pub fn lt_renpy_tl_edit(
         return Err("Пустая строка перевода".into());
     }
     if let Some(op) = overrides_path(&app) {
-        let mut ov = read_json_map(&op);
+        let mut ov = read_json_map_for_update(&op)?;
         ov.insert(orig.clone(), trimmed_new.clone());
-        let _ = write_json_atomic(&op, &ov);
+        write_json_atomic(&op, &ov)?;
     }
     if let Some(tp) = tm_path(&app) {
         let mut one = HashMap::with_capacity(1);
@@ -10893,7 +11031,7 @@ pub fn lt_renpy_tl_edit(
         crate::translate::GameEngine::RenPy { game_dirs } => {
             for g in game_dirs {
                 let rp = g.join(RENPY_TL_RU);
-                let mut map = read_json_map(&rp);
+                let mut map = read_json_map_for_update(&rp)?;
                 map.insert(orig.clone(), trimmed_new.clone());
                 write_json_atomic(&rp, &map)?;
                 let _ = crate::translate::renpy::edits::remove_at_entries_for_text(
@@ -10907,7 +11045,7 @@ pub fn lt_renpy_tl_edit(
         }
         crate::translate::GameEngine::Unreal { paks_dir, game_dir, .. } => {
             let ru_path = crate::translate::unreal::unreal_ru_path(&paks_dir);
-            let mut merged = read_json_map(&ru_path);
+            let mut merged = read_json_map_for_update(&ru_path)?;
             if merged.is_empty() {
                 merged = tm_path(&app).as_deref().map(read_json_map).unwrap_or_default();
                 for (k, v) in load_overrides(&app) {
@@ -10915,10 +11053,11 @@ pub fn lt_renpy_tl_edit(
                 }
             }
             merged.insert(orig, trimmed_new);
-            let _ = write_json_atomic(&ru_path, &merged);
-            if let Ok(locres_files) = crate::translate::unreal::extract_unreal_locres(&paks_dir, &game_dir) {
-                let _ = crate::translate::unreal::write_unreal_patch_pak(&paks_dir, &locres_files, &merged);
-            }
+            write_json_atomic(&ru_path, &merged)?;
+            let enable = !crate::translate::unreal::unreal_switched_off(&paks_dir);
+            crate::translate::unreal::extract_unreal_locres(&paks_dir, &game_dir)
+                .and_then(|files| crate::translate::unreal::write_unreal_patch_pak(&paks_dir, &files, &merged, enable))
+                .map_err(|e| format!("Правка запомнена, но в игру не записана. {e}"))?;
         }
     }
     Ok(())
@@ -11394,7 +11533,7 @@ pub async fn lt_renpy_tl_start(
                     }
                     if !final_ru.is_empty() {
                         let _ = write_json_atomic(&crate::translate::unreal::unreal_ru_path(&paks_dir), &final_ru);
-                        crate::translate::unreal::write_unreal_patch_pak(&paks_dir, &locres_files, &final_ru)?;
+                        crate::translate::unreal::write_unreal_patch_pak(&paks_dir, &locres_files, &final_ru, true)?;
                         crate::translate::unreal::unreal_save_meta(&paks_dir, total_all, final_ru.len(), locres_files.len());
                     }
                     Ok::<(), String>(())

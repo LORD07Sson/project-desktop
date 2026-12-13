@@ -31,11 +31,64 @@ fn pe_is_x64(path: &Path) -> Option<bool> {
     }
 }
 
+/// Первый неэкранированный `=` отделяет оригинал от перевода: внутри текста XUnity пишет его как `\=`.
+fn split_tl_line(line: &str) -> Option<(String, String)> {
+    let mut escaped = false;
+    for (i, c) in line.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '=' => return Some((unescape_eq(&line[..i]), unescape_eq(&line[i + 1..]))),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn unescape_eq(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('=') => out.push('='),
+            Some(n) => out.extend([c, n]),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// Обратно к `unescape_eq`; остальные `\n`, `\\` уже записаны как в файле.
+fn escape_eq(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 4);
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(n) => out.extend([c, n]),
+                None => out.push_str("\\\\"),
+            },
+            '=' => out.push_str("\\="),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn tl_line(orig: &str, tr: &str) -> String {
+    format!("{}={}", escape_eq(orig), escape_eq(tr))
+}
+
 pub(super) fn detect_unity_dir(dir: &Path) -> Option<(PathBuf, bool, bool)> {
     let has_player = dir.join("UnityPlayer.dll").is_file();
     let has_il2cpp_dll = dir.join("GameAssembly.dll").is_file();
     let mut has_data = false;
     let mut has_il2cpp_data = false;
+    let mut game_exes: Vec<PathBuf> = Vec::new();
     if let Ok(rd) = fs::read_dir(dir) {
         for e in rd.flatten() {
             let p = e.path();
@@ -44,6 +97,7 @@ pub(super) fn detect_unity_dir(dir: &Path) -> Option<(PathBuf, bool, bool)> {
                 if name.ends_with("_Data") {
                     if p.join("Managed").is_dir() || p.join("globalgamemanagers").is_file() || p.join("il2cpp_data").is_dir() {
                         has_data = true;
+                        game_exes.push(dir.join(format!("{}.exe", name.trim_end_matches("_Data"))));
                     }
                     if p.join("il2cpp_data").is_dir() {
                         has_il2cpp_data = true;
@@ -58,6 +112,7 @@ pub(super) fn detect_unity_dir(dir: &Path) -> Option<(PathBuf, bool, bool)> {
     let il2cpp = has_il2cpp_dll || has_il2cpp_data;
     let x64 = pe_is_x64(&dir.join("UnityPlayer.dll"))
         .or_else(|| pe_is_x64(&dir.join("GameAssembly.dll")))
+        .or_else(|| game_exes.iter().find_map(|exe| pe_is_x64(exe)))
         .unwrap_or(true);
     Some((dir.to_path_buf(), il2cpp, x64))
 }
@@ -97,7 +152,7 @@ pub fn unity_state(root: &Path) -> (bool, usize, usize) {
             if t.is_empty() || t.starts_with("//") || t.starts_with("r:\"") || t.starts_with("sr:\"") {
                 continue;
             }
-            if let Some((k, v)) = t.split_once('=') {
+            if let Some((k, v)) = split_tl_line(t) {
                 if !k.trim().is_empty() && !v.trim().is_empty() && k.trim() != v.trim() {
                     translated += 1;
                 }
@@ -147,6 +202,11 @@ pub fn unity_clear(root: &Path) -> Result<(), String> {
         .unwrap_or(false);
     if bep.join(UNITY_MARKER).is_file() && !has_other_plugins {
         let _ = fs::remove_dir_all(&bep);
+        // .NET для IL2CPP ставит тоже BepInEx. Чужую папку dotnet не трогаем.
+        let ours = fs::read_to_string(root.join("doorstop_config.ini")).is_ok_and(|t| t.contains("dotnet\\coreclr.dll"));
+        if ours && root.join("dotnet").join("coreclr.dll").is_file() {
+            let _ = fs::remove_dir_all(root.join("dotnet"));
+        }
         for f in ["winhttp.dll", "doorstop_config.ini", ".doorstop_version", "changelog.txt"] {
             let _ = fs::remove_file(root.join(f));
         }
@@ -345,9 +405,9 @@ pub fn unity_read_translations(root: &Path) -> Vec<(String, String)> {
         if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("r:\"") || trimmed.starts_with("sr:\"") {
             continue;
         }
-        if let Some((k, v)) = line.split_once('=') {
+        if let Some((k, v)) = split_tl_line(line) {
             if !k.trim().is_empty() {
-                out.push((k.to_string(), v.to_string()));
+                out.push((k, v));
             }
         }
     }
@@ -365,9 +425,9 @@ pub fn unity_edit_translation(root: &Path, orig: &str, new_tr: &str) -> Result<(
     let mut replaced = false;
     if let Ok(text) = fs::read_to_string(&tl_path) {
         for line in text.lines() {
-            if let Some((k, _)) = line.split_once('=') {
+            if let Some((k, _)) = split_tl_line(line) {
                 if k == clean_orig || k == orig {
-                    out.push(format!("{clean_orig}={clean_tr}"));
+                    out.push(tl_line(&clean_orig, &clean_tr));
                     replaced = true;
                     continue;
                 }
@@ -376,7 +436,7 @@ pub fn unity_edit_translation(root: &Path, orig: &str, new_tr: &str) -> Result<(
         }
     }
     if !replaced {
-        out.push(format!("{clean_orig}={clean_tr}"));
+        out.push(tl_line(&clean_orig, &clean_tr));
     }
     fs::write(&tl_path, out.join("\r\n") + "\r\n").map_err(|e| e.to_string())
 }
@@ -392,7 +452,10 @@ pub async fn unity_install_and_sync(
     polish: impl Fn(&str, &str) -> (String, String),
 ) -> Result<usize, String> {
     let cache = cache_dir(app)?;
-    let needs_bep = !root.join("winhttp.dll").is_file() || !root.join("BepInEx").join("core").is_dir();
+    // Раньше 32-битным играм без UnityPlayer.dll ставился BepInEx x64 — такой свой же BepInEx меняем.
+    let wrong_arch = root.join("BepInEx").join(UNITY_MARKER).is_file()
+        && pe_is_x64(&root.join("winhttp.dll")).is_some_and(|have| have != x64);
+    let needs_bep = wrong_arch || !root.join("winhttp.dll").is_file() || !root.join("BepInEx").join("core").is_dir();
     let needs_xunity = !root.join("BepInEx").join("plugins").join("XUnity.AutoTranslator").is_dir();
 
     if needs_bep {
@@ -445,9 +508,9 @@ pub async fn unity_install_and_sync(
                 out.push(line.to_string());
                 continue;
             }
-            if let Some((k, v)) = line.split_once('=') {
-                seen_keys.insert(k.to_string());
-                let (tm_raw, game_raw) = polish(k, v);
+            if let Some((k, v)) = split_tl_line(line) {
+                seen_keys.insert(k.clone());
+                let (tm_raw, game_raw) = polish(&k, &v);
                 let tm_clean = tm_raw.replace('\r', "").replace('\n', "\\n");
                 let polished = game_raw.replace('\r', "").replace('\n', "\\n");
                 if !polished.trim().is_empty() && polished.trim() != k.trim() {
@@ -456,7 +519,7 @@ pub async fn unity_install_and_sync(
                         new_tm.insert(k.to_string(), tm_clean);
                     }
                 }
-                out.push(format!("{k}={polished}"));
+                out.push(tl_line(&k, &polished));
             } else {
                 out.push(line.to_string());
             }
@@ -466,7 +529,7 @@ pub async fn unity_install_and_sync(
         if !k.is_empty() && !v.is_empty() && !k.contains('\n') && !k.contains('=') && !seen_keys.contains(k) {
             seen_keys.insert(k.clone());
             let clean_v = v.replace('\r', "").replace('\n', "\\n");
-            out.push(format!("{k}={clean_v}"));
+            out.push(tl_line(k, &clean_v));
             count += 1;
         }
     }
