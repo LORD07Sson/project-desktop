@@ -1,6 +1,5 @@
 
 import { $, esc, fitInViewport } from "./utils.js";
-import { updateIslandLofi } from "./live-island.js";
 
 const STATIONS = [
   { id: "lofihiphop", name: "Lofi Hip Hop Radio", note: "zeno.fm", url: "https://stream.zeno.fm/0r0xa792kwzuv" },
@@ -27,6 +26,34 @@ let volume = typeof saved.volume === "number" ? saved.volume : 0.6;
 let rain = saved.rain ?? 0;
 let crackle = saved.crackle ?? 0;
 let status = "idle";
+let startedAt = 0;
+let pillTimer = null;
+
+function fmtPillTime(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = String(s % 60).padStart(2, "0");
+  return `${m}:${r}`;
+}
+
+function updatePillTime() {
+  const timeEl = $("#lofi-pill-time");
+  if (!timeEl) return;
+  if (status === "loading") {
+    timeEl.textContent = "…";
+  } else if (status === "playing") {
+    timeEl.textContent = fmtPillTime((Date.now() - startedAt) / 1000);
+  }
+}
+
+function syncPillTimer() {
+  if (status === "playing" && !pillTimer) {
+    pillTimer = setInterval(updatePillTime, 1000);
+  } else if (status !== "playing" && pillTimer) {
+    clearInterval(pillTimer);
+    pillTimer = null;
+  }
+}
 
 let audio = null;
 function player() {
@@ -103,7 +130,12 @@ function applyAmbience() {
 }
 
 function setStatus(s) {
+  const wasActive = status === "playing" || status === "loading";
+  const isActive = s === "playing" || s === "loading";
+  if (isActive && !wasActive) startedAt = Date.now();
+  if (!isActive) startedAt = 0;
   status = s;
+  syncPillTimer();
   render();
   applyAmbience();
 }
@@ -160,7 +192,11 @@ function render() {
   btn.classList.toggle("on", on);
   btn.classList.toggle("loading", status === "loading");
   btn.title = on ? `Lofi-радио: ${cur.name}` : "Lofi-радио";
-  updateIslandLofi({ status, name: cur.name });
+  const nameEl = $("#lofi-pill-name");
+  if (nameEl && (on || status === "loading")) nameEl.textContent = cur.name;
+  const waveEl = btn.querySelector(".li-wave");
+  if (waveEl) waveEl.classList.toggle("on", on);
+  updatePillTime();
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = status === "idle" ? null : new window.MediaMetadata({ title: cur.name, artist: "Lofi-радио · Project Desktop" });
     navigator.mediaSession.playbackState = on ? "playing" : status === "idle" ? "paused" : "none";

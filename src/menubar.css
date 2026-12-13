@@ -111,7 +111,7 @@ body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk {
 }
 body:has(#tabstrip.fan) #open-cmdk .tb-search-lbl { display: block; flex: 1; text-align: left; }
 body:has(#tabstrip.fan) #open-cmdk kbd { display: inline-block; }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > .lr-wrap { margin-left: auto; }
+body:has(#tabstrip.fan) .titlebar-apps .tb-actions > .ib-wrap { margin-left: auto; }
 body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch { margin-left: 10px; position: relative; }
 body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch::before {
   content: ""; position: absolute; left: -9px; top: 8px; bottom: 8px; width: 1px; background: var(--glass-border); pointer-events: none;
@@ -213,6 +213,92 @@ body:has(#tabstrip.fan) #open-cmdk kbd {
   color: rgba(235, 240, 255, .82);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 6px 14px -10px rgba(0, 0, 0, .75);
   transition: background .2s ease, border-color .2s ease, color .2s ease, transform .2s cubic-bezier(.22, 1, .36, 1), box-shadow .2s ease;
+}
+.tb-actions #lofi-btn.lofi-btn {
+  width: auto;
+  min-width: 30px;
+  padding: 0 7px;
+  gap: 0;
+  overflow: hidden;
+  transition: padding .42s cubic-bezier(.22, 1.18, .36, 1), background .28s ease, border-color .28s ease, color .2s ease, box-shadow .28s ease, transform .2s cubic-bezier(.22, 1, .36, 1);
+}
+.tb-actions #lofi-btn.lofi-btn.on,
+.tb-actions #lofi-btn.lofi-btn.loading {
+  padding: 0 11px 0 8px;
+  background: linear-gradient(180deg, rgba(16, 17, 24, .96), rgba(9, 10, 15, .98));
+  border-color: color-mix(in srgb, var(--fire) 44%, rgba(255, 255, 255, .14));
+  box-shadow: 0 8px 22px -10px rgba(0, 0, 0, .84), 0 0 18px -8px color-mix(in srgb, var(--fire) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.tb-actions #lofi-btn.lofi-btn.loading {
+  border-color: rgba(255, 255, 255, .16);
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .78), inset 0 1px 0 rgba(255, 255, 255, .10);
+}
+.lr-ic {
+  position: relative;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.lr-ic .lr-svg {
+  width: 15px;
+  height: 15px;
+  transition: opacity .22s ease, transform .32s cubic-bezier(.22, 1, .36, 1);
+}
+.lr-ic .li-wave {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(.45);
+  transition: opacity .24s ease, transform .34s cubic-bezier(.22, 1.18, .36, 1);
+}
+#lofi-btn.on .lr-svg,
+#lofi-btn.loading .lr-svg {
+  visibility: visible;
+  opacity: 0;
+  transform: scale(.45);
+}
+#lofi-btn.on .lr-ic .li-wave,
+#lofi-btn.loading .lr-ic .li-wave {
+  opacity: 1;
+  transform: scale(1);
+}
+.lr-pill-clip {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  margin-left: 0;
+  transition: grid-template-columns .48s cubic-bezier(.22, 1.18, .36, 1), opacity .26s ease, margin-left .42s cubic-bezier(.22, 1.18, .36, 1);
+}
+.lr-pill-in {
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 12px/1 var(--font);
+  transform: translateX(-6px);
+  transition: transform .42s cubic-bezier(.22, 1, .36, 1);
+}
+#lofi-btn.on .lr-pill-clip,
+#lofi-btn.loading .lr-pill-clip {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  margin-left: 8px;
+}
+#lofi-btn.on .lr-pill-in,
+#lofi-btn.loading .lr-pill-in {
+  transform: translateX(0);
+}
+.lr-wrap .lr-panel {
+  left: 0;
+  right: auto;
 }
 .tb-actions .icon-btn:hover,
 #tools-btn:hover,
@@ -356,6 +442,6 @@ body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #me-wrap { margin: 0 4px 0 
   body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk { width: 32px; padding: 0; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .titlebar-left .logo, .titlebar-team, .tb-actions .icon-btn, #tools-btn, .btn.watch-cta, .tb-me, .win-btn { transition: none; }
+  .titlebar-left .logo, .titlebar-team, .tb-actions .icon-btn, #tools-btn, .btn.watch-cta, .tb-me, .win-btn, .tb-actions #lofi-btn.lofi-btn, .lr-pill-clip, .lr-pill-in, .lr-ic .lr-svg, .lr-ic .li-wave { transition: none; }
 }
-:root[data-motion="off"] :is(.titlebar-left .logo, .titlebar-team, .tb-actions .icon-btn, #tools-btn, .btn.watch-cta, .tb-me, .win-btn) { transition: none; }
+:root[data-motion="off"] :is(.titlebar-left .logo, .titlebar-team, .tb-actions .icon-btn, #tools-btn, .btn.watch-cta, .tb-me, .win-btn, .tb-actions #lofi-btn.lofi-btn, .lr-pill-clip, .lr-pill-in, .lr-ic .lr-svg, .lr-ic .li-wave) { transition: none; }
