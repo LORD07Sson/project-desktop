@@ -471,6 +471,37 @@ $("#otp-open-btn").addEventListener("click", () => {
   setTimeout(() => { input.focus(); updateOtpCursor(); }, 60);
 });
 
+(() => {
+  const card = document.querySelector("#auth-screen .auth-card");
+  if (card) {
+    card.addEventListener("pointermove", ev => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty("--mx", `${(ev.clientX - r.left).toFixed(0)}px`);
+      card.style.setProperty("--my", `${(ev.clientY - r.top).toFixed(0)}px`);
+    }, { passive: true });
+  }
+  const cmd = document.querySelector("#auth-screen .auth-steps code");
+  if (cmd) {
+    cmd.title = "Нажмите, чтобы скопировать";
+    let t = null;
+    cmd.addEventListener("click", () => {
+      const orig = cmd.dataset.orig || cmd.textContent;
+      cmd.dataset.orig = orig;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(orig).catch(() => {});
+      }
+      playSfx("gift", { volume: 0.38 });
+      cmd.textContent = "Скопировано ✓";
+      cmd.classList.add("copied");
+      clearTimeout(t);
+      t = setTimeout(() => {
+        cmd.textContent = orig;
+        cmd.classList.remove("copied");
+      }, 1500);
+    });
+  }
+})();
+
 $("#code-input").addEventListener("input", codeChanged);
 $("#code-input").addEventListener("keydown", e => {
   const input = e.currentTarget;
