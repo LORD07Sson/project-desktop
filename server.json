@@ -1,4 +1,4 @@
 {
   "_": "Адрес сервера (voice_report_bot/miniapp) — единственное место. Сменить: npm run set-server -- https://новый.домен:порт (заодно правит CSP в src-tauri/tauri.conf.json).",
-  "origin": "https://abuse.perheadsite.com:8443"
+  "origin": "https://abuse.clux.com:8443"
 }
