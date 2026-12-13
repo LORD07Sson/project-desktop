@@ -218,44 +218,62 @@ export async function apiBlob(path, onProgress) {
   }
 }
 
-const PROGRESS_FROM_BYTES = 2 * 1024 * 1024;
-
-function uploadProgress(name, size) {
-  if (size < PROGRESS_FROM_BYTES) return { set() {}, done() {} };
-  const el = document.createElement("div");
-  el.className = "upload-progress";
-  const label = document.createElement("span");
-  const bar = document.createElement("i");
-  el.append(label, bar);
-  let host = document.getElementById("dl-root");
-  if (!host) {
-    host = document.createElement("div");
-    host.id = "dl-root";
-    document.body.append(host);
-  }
-  host.append(el);
-  const set = frac => {
-    const pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
-    label.textContent = pct < 100 ? `⬆ ${pct}% · ${name}` : `⬆ Сохраняю… · ${name}`;
-    bar.style.width = `${pct}%`;
-  };
-  set(0);
-  return { set, done() { const h = el.parentElement; el.remove(); if (h && !h.children.length) h.remove(); } };
+function uploadDestLabel(path) {
+  const p = String(path || "");
+  if (/\/report\/[^/]+\/files\/upload/.test(p)) return "Отчёт / Файлы";
+  if (/\/report\/[^/]+\/raws\//.test(p)) return "Отчёт / Равки";
+  if (/\/report\/[^/]+\/sources\//.test(p)) return "Отчёт / Исходники";
+  if (/\/report\/[^/]+\/notes\/attach/.test(p)) return "Отчёт / Заметка";
+  if (/\/chats\/[^/]+\/attach/.test(p)) return "Чат / Вложение";
+  if (/\/tickets\/[^/]+\/reply-attach/.test(p)) return "Тикет / Вложение";
+  if (/\/titles\/[^/]+\/episodes\//.test(p)) return "Тайтл / Серия";
+  if (/\/titles\/[^/]+\/intro/.test(p)) return "Тайтл / Интро";
+  if (/\/titles\/[^/]+\/watermark/.test(p)) return "Тайтл / Вотермарка";
+  if (/\/nyaa\/share-file/.test(p)) return "Nyaa / Отправка";
+  if (/\/assemble\/cover/.test(p)) return "Сборка / Обложка";
+  return "Сервер";
 }
 
-function xhrRequest(url, body, { contentType, onProgress } = {}) {
+function makeUploadSpeedTracker() {
+  const win = [];
+  return (done) => {
+    const now = Date.now();
+    win.push([now, done]);
+    while (win.length > 2 && now - win[0][0] > 3000) win.shift();
+    const [t0, b0] = win[0];
+    return now - t0 >= 300 ? Math.max(0, (done - b0) / ((now - t0) / 1000)) : 0;
+  };
+}
+
+function xhrRequest(url, body, { contentType, onProgress, signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) {
+      const err = new Error("Загрузка отменена.");
+      err.aborted = true;
+      reject(err);
+      return;
+    }
     const xhr = new XMLHttpRequest();
+    const onAbort = () => {
+      xhr.abort();
+      const err = new Error("Загрузка отменена.");
+      err.aborted = true;
+      reject(err);
+    };
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    const cleanup = () => { if (signal) signal.removeEventListener("abort", onAbort); };
     xhr.open("POST", url);
     for (const [k, v] of Object.entries(clientHeaders())) xhr.setRequestHeader(k, v);
     if (contentType) xhr.setRequestHeader("Content-Type", contentType);
     if (onProgress) xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded); };
     xhr.onerror = () => {
+      cleanup();
       const err = new Error("Нет связи с сервером, отправка оборвалась.");
       err.status = 0;
       reject(err);
     };
     xhr.onload = () => {
+      cleanup();
       let data = null;
       try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch (_) { }
       if (xhr.status >= 200 && xhr.status < 300) { resolve(stripStatusEmoji(data || {})); return; }
@@ -274,21 +292,40 @@ const PARALLEL = 8;
 const CHUNK_RETRIES = 3;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function chunkedUpload(file, ui) {
+async function chunkedUpload(file, card, ctrl) {
   const start = await api("POST", "/upload/start", { name: file.name || "file", size: file.size });
   const { upload_id: id, chunk_size: chunk, parts } = start;
   const sent = new Array(parts).fill(0);
-  const report = () => ui.set(sent.reduce((a, b) => a + b, 0) / file.size);
+  const speedOf = makeUploadSpeedTracker();
+  const report = () => {
+    const done = sent.reduce((a, b) => a + b, 0);
+    card.setProgress({ done, total: file.size, bps: speedOf(done) });
+  };
   let next = 0;
   let failed = null;
   const worker = async () => {
     while (next < parts && !failed) {
+      if (ctrl.signal.aborted) {
+        const err = new Error("Загрузка отменена.");
+        err.aborted = true;
+        failed = err;
+        return;
+      }
+      await ctrl.waitIfPaused();
+      if (ctrl.signal.aborted) {
+        const err = new Error("Загрузка отменена.");
+        err.aborted = true;
+        failed = err;
+        return;
+      }
       const i = next++;
+      if (i >= parts) return;
       const blob = file.slice(i * chunk, Math.min(file.size, (i + 1) * chunk));
       for (let attempt = 1; ; attempt++) {
         try {
           await xhrRequest(`${API_BASE}/upload/${id}/chunk/${i}`, blob, {
             contentType: "application/octet-stream",
+            signal: ctrl.signal,
             onProgress: loaded => { sent[i] = loaded; report(); },
           });
           sent[i] = blob.size;
@@ -296,6 +333,7 @@ async function chunkedUpload(file, ui) {
           break;
         } catch (e) {
           sent[i] = 0;
+          if (e.aborted) { failed = e; return; }
           const retryable = !e.status || e.status >= 500 || e.status === 400;
           if (!retryable || attempt >= CHUNK_RETRIES) { failed = e; return; }
           await sleep(1500 * attempt);
@@ -311,20 +349,70 @@ async function chunkedUpload(file, ui) {
 }
 
 export async function apiUpload(path, file, fields) {
-  const ui = uploadProgress(file.name || "файл", file.size || 0);
+  const { createTransferCard } = await import("./download-card.js");
+  const size = file.size || 0;
+  const isChunked = size > CHUNKED_FROM;
+  const dest = uploadDestLabel(path);
+  const ac = new AbortController();
+  let paused = false;
+  let resumeResolve = null;
+  const ctrl = {
+    signal: ac.signal,
+    waitIfPaused: () => (!paused ? Promise.resolve() : new Promise(r => { resumeResolve = r; })),
+  };
+  const card = createTransferCard({
+    name: file.name || "файл",
+    size,
+    kind: "upload",
+    dest,
+    pausable: isChunked,
+    onPauseToggle: next => {
+      paused = next;
+      if (!paused && resumeResolve) {
+        const fn = resumeResolve;
+        resumeResolve = null;
+        fn();
+      }
+    },
+    onCancel: () => {
+      paused = false;
+      if (resumeResolve) {
+        const fn = resumeResolve;
+        resumeResolve = null;
+        fn();
+      }
+      ac.abort();
+    },
+  });
   netStart();
   try {
     const form = new FormData();
     for (const [k, v] of Object.entries(fields || {})) form.append(k, v);
-    if (file.size > CHUNKED_FROM) {
-      form.append("upload_id", await chunkedUpload(file, ui));
-      ui.set(1);
-      return await xhrRequest(`${API_BASE}${path}`, form);
+    let res;
+    if (isChunked) {
+      form.append("upload_id", await chunkedUpload(file, card, ctrl));
+      card.setProgress({ done: size, total: size, finishing: true });
+      res = await xhrRequest(`${API_BASE}${path}`, form, { signal: ac.signal });
+    } else {
+      const speedOf = makeUploadSpeedTracker();
+      form.append("file", file, file.name || "image.png");
+      res = await xhrRequest(`${API_BASE}${path}`, form, {
+        signal: ac.signal,
+        onProgress: loaded => card.setProgress({
+          done: loaded,
+          total: size || loaded,
+          bps: speedOf(loaded),
+          finishing: size > 0 && loaded >= size,
+        }),
+      });
     }
-    form.append("file", file, file.name || "image.png");
-    return await xhrRequest(`${API_BASE}${path}`, form, { onProgress: loaded => ui.set(loaded / (file.size || 1)) });
+    card.setDone({ dest, total: size, autoDismissMs: 1900 });
+    return res;
+  } catch (e) {
+    if (e && e.aborted) card.dismiss();
+    else card.setError(e?.message || "Не удалось загрузить файл");
+    throw e;
   } finally {
-    ui.done();
     netEnd();
   }
 }
