@@ -3,6 +3,7 @@ import { apiGet, apiPost, openSheet, dismissSheet, toast, mediaUrl } from "./api
 import { openExternal, pickOutputFile } from "./tauri.js";
 import { downloadWithCard } from "./download-card.js";
 import { loadA365 } from "./a365.js";
+import { playSfx } from "./ui-sfx.js";
 
 const CABINET = "https://bd.kodikres.com";
 const PART_KEY = "project-uploads-part";
@@ -383,6 +384,7 @@ async function renderCatalog(box) {
     if (panel) panel.scrollTo({ top: 0, behavior: "smooth" });
     else box.scrollIntoView({ block: "start", behavior: "smooth" });
   };
+  let pageTurnDir = "";
   const paint = () => {
     saveCat();
     const shown = cat.items.filter(r => (!cat.quality || r.quality === cat.quality) && (cat.adult || !isAdult(r)));
@@ -402,14 +404,26 @@ async function renderCatalog(box) {
       ? `Найдено тайтлов: ${groups.length}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}${pageInfo}`
       : `${(CAT_SORTS.find(([v]) => v === cat.sort) || CAT_SORTS[0])[2]} · в базе ${Number.isFinite(Number(cat.total)) ? fmtNum(cat.total) : "?"} материалов · загружено: ${groups.length}${pageInfo}${hiddenAdult ? ` · скрыто 18+: ${hiddenAdult}` : ""}`;
     list.innerHTML = pageGroups.length
-      ? `<div class="kc-grid">${pageGroups.map((g, i) => cardHtml(g, i)).join("")}</div>${pagerHtml(cat.page, totalPages, canLoadMore)}`
+      ? `<div class="kc-grid${pageTurnDir ? ` kc-turn-${pageTurnDir}` : ""}">${pageGroups.map((g, i) => cardHtml(g, i)).join("")}</div>${pagerHtml(cat.page, totalPages, canLoadMore)}`
       : `<div class="kc-empty"><b>Ничего не нашлось</b><span>Попробуйте другое название или сбросьте фильтры.</span></div>`;
+    pageTurnDir = "";
     wirePosterFallback(list);
     const goPage = nextPage => {
-      cat.page = nextPage;
-      list.classList.remove("kc-quiet");
-      paint();
-      scrollCatalogTop();
+      const dir = nextPage >= cat.page ? "next" : "prev";
+      playSfx("notebook", { volume: 0.3 });
+      const grid = list.querySelector(".kc-grid");
+      const reduced = document.documentElement.dataset.motion === "off" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const commit = () => {
+        cat.page = nextPage;
+        pageTurnDir = reduced ? "" : dir;
+        list.classList.add("kc-quiet");
+        paint();
+        scrollCatalogTop();
+      };
+      if (!grid || reduced) { commit(); return; }
+      grid.classList.remove("kc-turn-next", "kc-turn-prev");
+      grid.classList.add(`kc-out-${dir}`);
+      setTimeout(commit, 130);
     };
     list.querySelectorAll("[data-kk-page]").forEach(b => b.addEventListener("click", () => {
       const n = Number(b.dataset.kkPage);
@@ -583,6 +597,7 @@ async function renderTranslations(box) {
     </div><div class="kk-tlist"><div class="kk-skel"></div></div>`;
   const out = box.querySelector(".kk-tlist");
   let rows = [], types = "anime-serial,anime";
+  let pageTurnDir = "";
   const paint = () => {
     const q = box.querySelector("[data-kk-tq]").value.trim().toLowerCase();
     const isService = r => r.id === 703 || /^не требуется$/i.test(r.title.trim());
@@ -838,6 +853,7 @@ function renderScripts(box) {
       <label class="kk-checks"><input type="checkbox" data-cd="ready" checked> ждать загрузки страницы</label>
     </div>
     <div class="kk-cd-out"></div>`;
+  let pageTurnDir = "";
   const paint = () => {
     const from = box.querySelector('[data-cd="from"]').value.split(",").map(s => s.trim()).filter(Boolean);
     const to = box.querySelector('[data-cd="to"]').value.trim() || "kodikplayer.com";
@@ -1459,6 +1475,7 @@ async function renderConverter(box) {
       </div>
     </article>`;
   };
+  let pageTurnDir = "";
   const paint = () => {
     const counts = Object.fromEntries(CONV_LOCAL.map(([k]) => [k, k ? files.filter(f => convKind(f) === k).length : files.length]));
     if (conv.local && !counts[conv.local]) conv.local = "";

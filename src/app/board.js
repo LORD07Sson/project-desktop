@@ -9,6 +9,7 @@ import { ATTACH_EXTENSIONS } from "./file-drop.js";
 import { loadAvatars } from "./profile.js";
 import { doomState, doomPosterHtml, doomCardStyle, deadFxHtml, shatterHtml } from "./Crack.jsx";
 import { enhanceSelects } from "./fancy-select.js";
+import { playSfx } from "./ui-sfx.js";
 
 function collapsedKey() { return `project_board_collapsed_${state.telegramId || "anon"}`; }
 function readCollapsed() {
@@ -467,7 +468,7 @@ function cardsHtml(col, wide) {
   const flatPaged = cards => {
     const { pgKey, page, totalPages, slice } = sliceGroupCards(col.status, "all", cards);
     if (totalPages <= 1) return plain(slice);
-    return `<div class="board-group flat" role="presentation"><span>Стр. ${page} из ${totalPages}</span><b>${cards.length}</b>${boardGroupPagerHtml(pgKey, page, totalPages)}</div>${plain(slice)}`;
+    return `<div class="board-group flat" data-bg-head="${esc(pgKey)}" role="presentation"><span>Стр. ${page} из ${totalPages}</span><b>${cards.length}</b>${boardGroupPagerHtml(pgKey, page, totalPages)}</div><div class="board-group-page" data-bg-wrap="${esc(pgKey)}">${plain(slice)}</div>`;
   };
   if (!wide || isClosedStatus(col.status) || (boardView.sort !== "smart" && boardView.sort !== "deadline")) return flatPaged(col.cards);
   const groups = URGENCY_GROUPS.map(g => ({ g, cards: [] }));
@@ -476,7 +477,7 @@ function cardsHtml(col, wide) {
   if (filled.length < 2) return flatPaged(col.cards);
   return filled.map(({ g: [key, label], cards }) => {
     const { pgKey, page, totalPages, slice } = sliceGroupCards(col.status, key, cards);
-    return `<div class="board-group ${key}" role="presentation"><span>${label}</span><b>${cards.length}</b>${boardGroupPagerHtml(pgKey, page, totalPages)}</div>${plain(slice)}`;
+    return `<div class="board-group ${key}" data-bg-head="${esc(pgKey)}" role="presentation"><span>${label}</span><b>${cards.length}</b>${boardGroupPagerHtml(pgKey, page, totalPages)}</div><div class="board-group-page" data-bg-wrap="${esc(pgKey)}">${plain(slice)}</div>`;
   }).join("");
 }
 
@@ -591,6 +592,14 @@ function playBoardCardsIntro(root) {
   });
 }
 
+function getGroupCardsForKey(col, groupKey) {
+  if (groupKey === "all") return col.cards;
+  const groups = URGENCY_GROUPS.map(g => ({ g, cards: [] }));
+  for (const c of col.cards) groups.find(x => x.g[2](c)).cards.push(c);
+  const found = groups.find(x => x.g[0] === groupKey);
+  return found ? found.cards : col.cards;
+}
+
 function wireGroupPagers(scope) {
   scope.querySelectorAll("[data-bg-key][data-bg-page]").forEach(btn => {
     btn.addEventListener("click", ev => {
@@ -599,18 +608,58 @@ function wireGroupPagers(scope) {
       const pgKey = btn.dataset.bgKey;
       const nextPage = Number(btn.dataset.bgPage);
       if (!pgKey || !nextPage) return;
-      const status = pgKey.split(":")[0];
+      const [status, groupKey] = pgKey.split(":");
+      const prevPage = groupPages.get(pgKey) || 1;
+      if (nextPage === prevPage) return;
       const col = renderedCols.get(status);
       const colEl = btn.closest(".board-col");
-      const cardsEl = colEl && colEl.querySelector(".board-cards");
-      if (!col || !cardsEl) return;
+      const wrapEl = colEl && colEl.querySelector(`[data-bg-wrap="${pgKey}"]`);
+      const headEl = colEl && colEl.querySelector(`[data-bg-head="${pgKey}"]`);
+      if (!col || !wrapEl || !headEl) return;
+
+      const dir = nextPage > prevPage ? "next" : "prev";
+      const allCards = getGroupCardsForKey(col, groupKey);
       groupPages.set(pgKey, nextPage);
-      const wide = col.cards.length >= 4;
-      cardsEl.innerHTML = cardsHtml(col, wide);
-      wireBoardCards(cardsEl);
-      wireGroupPagers(cardsEl);
-      loadAvatars(cardsEl);
-      playBoardCardsIntro(cardsEl);
+      const { page, totalPages, slice } = sliceGroupCards(status, groupKey, allCards);
+      playSfx("notebook", { volume: 0.3 });
+
+      const pagerSlot = headEl.querySelector(".bg-pager");
+      if (pagerSlot) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = boardGroupPagerHtml(pgKey, page, totalPages);
+        if (tmp.firstElementChild) pagerSlot.replaceWith(tmp.firstElementChild);
+        wireGroupPagers(headEl);
+      }
+      if (groupKey === "all") {
+        const lbl = headEl.querySelector("span");
+        if (lbl) lbl.textContent = `Стр. ${page} из ${totalPages}`;
+      }
+
+      const reduced = document.documentElement.dataset.motion === "off" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const swap = () => {
+        wrapEl.innerHTML = slice.map(c => boardCardHtml(c, col.status)).join("");
+        wireBoardCards(wrapEl);
+        loadAvatars(wrapEl);
+        wrapEl.querySelectorAll(".board-card-progress-track i").forEach(el => {
+          el.style.background = "var(--accent-dot)";
+          el.style.width = `${el.dataset.targetWidth}%`;
+        });
+      };
+      if (reduced) { swap(); return; }
+
+      wrapEl.classList.remove("turn-in-next", "turn-in-prev", "turn-out-next", "turn-out-prev");
+      void wrapEl.offsetWidth;
+      wrapEl.classList.add(dir === "next" ? "turn-out-next" : "turn-out-prev");
+      clearTimeout(wrapEl._turnTimer);
+      wrapEl._turnTimer = setTimeout(() => {
+        swap();
+        wrapEl.classList.remove("turn-out-next", "turn-out-prev");
+        void wrapEl.offsetWidth;
+        wrapEl.classList.add(dir === "next" ? "turn-in-next" : "turn-in-prev");
+        wrapEl._turnTimer = setTimeout(() => {
+          wrapEl.classList.remove("turn-in-next", "turn-in-prev");
+        }, 300);
+      }, 130);
     });
   });
 }

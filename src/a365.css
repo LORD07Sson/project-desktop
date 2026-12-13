@@ -479,6 +479,10 @@
 .kc-pg-nav:hover:not(:disabled) { border-color: color-mix(in srgb, var(--fire) 50%, var(--line)); background: color-mix(in srgb, var(--fire) 10%, var(--surface-2)); }
 .kc-pg:disabled { opacity: .4; cursor: default; }
 .kc-dots { color: var(--ink-dim); padding: 0 4px; user-select: none; }
+.kc-grid.kc-out-next { animation: page-out-next .13s cubic-bezier(.4, 0, 1, 1) forwards; }
+.kc-grid.kc-turn-next { animation: page-in-next .28s cubic-bezier(.22, 1, .36, 1) both; }
+.kc-grid.kc-out-prev { animation: page-out-prev .13s cubic-bezier(.4, 0, 1, 1) forwards; }
+.kc-grid.kc-turn-prev { animation: page-in-prev .28s cubic-bezier(.22, 1, .36, 1) both; }
 .kc-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 64px 20px; border-radius: var(--radius-lg); border: 1px dashed var(--line); color: var(--ink-dim); text-align: center; font-size: var(--fs-md); }
 .kc-empty b { font-size: var(--fs-lg); color: var(--ink); }
 .kc-skel { display: flex; flex-direction: column; gap: 8px; animation: kc-in .4s var(--kc-ease) both; animation-delay: calc(var(--i, 0) * 30ms); }

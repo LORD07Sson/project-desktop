@@ -4808,6 +4808,41 @@ button.rd-kpi.soon:hover { border-color: color-mix(in srgb, var(--amber) 70%, tr
 .bg-pg-arr { font-size: 14px; padding: 0 5px; }
 .bg-pg:disabled { opacity: .35; cursor: default; }
 .bg-dots { font-size: 11px; color: var(--ink-dim); padding: 0 2px; user-select: none; }
+.board-group-page {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+.board-col.wide .board-group-page {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+@supports not (grid-template-columns: subgrid) {
+  .board-col.wide .board-group-page { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+}
+.board-group-page.turn-out-next { animation: page-out-next .13s cubic-bezier(.4, 0, 1, 1) forwards; }
+.board-group-page.turn-in-next { animation: page-in-next .28s cubic-bezier(.22, 1, .36, 1) both; }
+.board-group-page.turn-out-prev { animation: page-out-prev .13s cubic-bezier(.4, 0, 1, 1) forwards; }
+.board-group-page.turn-in-prev { animation: page-in-prev .28s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes page-out-next {
+  from { opacity: 1; transform: perspective(1200px) rotateY(0deg) translateX(0) scale(1); }
+  to { opacity: 0; transform: perspective(1200px) rotateY(-8deg) translateX(-26px) scale(.985); }
+}
+@keyframes page-in-next {
+  from { opacity: 0; transform: perspective(1200px) rotateY(8deg) translateX(28px) scale(.985); }
+  to { opacity: 1; transform: perspective(1200px) rotateY(0deg) translateX(0) scale(1); }
+}
+@keyframes page-out-prev {
+  from { opacity: 1; transform: perspective(1200px) rotateY(0deg) translateX(0) scale(1); }
+  to { opacity: 0; transform: perspective(1200px) rotateY(8deg) translateX(26px) scale(.985); }
+}
+@keyframes page-in-prev {
+  from { opacity: 0; transform: perspective(1200px) rotateY(-8deg) translateX(-28px) scale(.985); }
+  to { opacity: 1; transform: perspective(1200px) rotateY(0deg) translateX(0) scale(1); }
+}
 .board-group.late { color: #ff9b91; }
 .board-group.late b { background: color-mix(in srgb, var(--s-stop) 18%, transparent); color: #ffb4ad; }
 .board-group.soon { color: var(--amber); }
