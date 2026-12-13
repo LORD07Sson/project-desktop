@@ -640,8 +640,75 @@ export async function openReportDetail(publicId) {
       if (!box) return;
       const evs = (r && r.events) || [];
       if (!evs.length) { box.innerHTML = '<div class="pf-quiet">Пока пусто</div>'; return; }
-      box.innerHTML = evs.map(ev => `<div class="rd-ev"><i></i><span>${esc(actionLabel(ev.action))}${ev.detail ? ` · ${esc(ev.detail)}` : ""}<small>${[ev.actor ? nameByUsername(ev.actor) : "бот", formatWhen(ev.created_at)].map(esc).join(" · ")}</small></span></div>`).join("")
-        + '<button type="button" class="pf-link" data-rd-all-activity>вся активность →</button>';
+      const evVisual = ev => {
+        const a = String(ev.action || "").toLowerCase();
+        const label = String(actionLabel(ev.action) || "").toLowerCase();
+        if (/overdue|просроч|delete|удал|cancel|отмен|fail|error|ошиб/.test(a + " " + label)) {
+          return {
+            tone: "bad",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 4 3 20h18L12 4Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M12 10v4M12 17.2h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+          };
+        }
+        if (/remind|напомин|deadline|срок|warn/.test(a + " " + label)) {
+          return {
+            tone: "warn",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v4l2.8 1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+          };
+        }
+        if (/done|сдал|complet|заверш|approve|одобр|ready|готов/.test(a + " " + label)) {
+          return {
+            tone: "ok",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          };
+        }
+        if (/file|файл|upload|загруз|raw|source|audio/.test(a + " " + label)) {
+          return {
+            tone: "info",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          };
+        }
+        return {
+          tone: "info",
+          svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 12h4l2.5-5.5L14 17.5 16.5 12H20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+        };
+      };
+      const itemsHtml = evs.map((ev, idx) => {
+        const v = evVisual(ev);
+        return `<div class="rd-ev" data-ev-idx="${idx}" data-ev-tone="${v.tone}" style="--i:${idx}">
+          <span class="rd-ev-ic rd-ev-ic--${v.tone}" aria-hidden="true">${v.svg}</span>
+          <span class="rd-ev-body"><b>${esc(actionLabel(ev.action))}${ev.detail ? ` · ${esc(ev.detail)}` : ""}</b><small>${[ev.actor ? nameByUsername(ev.actor) : "бот", formatWhen(ev.created_at)].map(esc).join(" · ")}</small></span>
+        </div>`;
+      }).join("");
+      box.innerHTML = `<div class="rd-tl" data-tone="${evVisual(evs[0]).tone}">
+        <div class="rd-rail" aria-hidden="true"><div class="rd-rail-fill"></div><span class="rd-rail-dot"></span></div>
+        <div class="rd-ev-hl" aria-hidden="true"></div>
+        <div class="rd-tl-items">${itemsHtml}</div>
+      </div><button type="button" class="pf-link" data-rd-all-activity>вся активность →</button>`;
+
+      const tl = box.querySelector(".rd-tl");
+      const hl = box.querySelector(".rd-ev-hl");
+      const fill = box.querySelector(".rd-rail-fill");
+      const dot = box.querySelector(".rd-rail-dot");
+      const rows = [...box.querySelectorAll(".rd-ev")];
+      const focusRow = idx => {
+        const row = rows[idx];
+        if (!row || !tl || !hl || !fill || !dot) return;
+        rows.forEach((el, i) => el.classList.toggle("is-active", i === idx));
+        tl.dataset.tone = row.dataset.evTone || "info";
+        const top = row.offsetTop;
+        const h = row.offsetHeight;
+        const mid = top + h / 2;
+        hl.style.transform = `translateY(${top}px)`;
+        hl.style.height = `${h}px`;
+        hl.style.opacity = "1";
+        fill.style.height = `${Math.max(18, mid + 6)}px`;
+        dot.style.transform = `translate(-50%, ${mid - 5}px)`;
+      };
+      requestAnimationFrame(() => focusRow(0));
+      rows.forEach((row, idx) => {
+        row.addEventListener("pointerenter", () => focusRow(idx), { passive: true });
+        row.addEventListener("click", () => focusRow(idx));
+      });
       box.querySelector("[data-rd-all-activity]")?.addEventListener("click", () => sheet.querySelector('[data-rd-tab="activity"]')?.click());
     }).catch(() => sheet.querySelector("#rd-recent")?.remove());
     const pipeEditor = sheet.querySelector("#pipe-editor");
