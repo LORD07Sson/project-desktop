@@ -5539,6 +5539,6 @@ tr.ls-closed .ls-g b { font-size: var(--fs-xs); font-weight: 750; letter-spacing
   opacity: 0;
   transition: opacity 1.1s ease;
 }
-.auth-caustic.on { opacity: .86; }
+.auth-caustic.on { opacity: .52; }
 #auth-screen .auth-split { z-index: 3; }
 @media (max-width: 860px) { .auth-caustic { display: none; } }

@@ -17,46 +17,42 @@ uniform vec2 u_res;
 
 vec3 evalWave(vec2 p, float t, float offset) {
   float ax = abs(p.x);
-  float morph = 0.5 + 0.5 * sin(t * 0.9 + offset * 3.14159);
-  float curveU = pow(ax, 1.75) * 0.52;
-  float curveV = pow(ax, 1.08) * 0.68;
+  float morph = 0.5 + 0.5 * sin(t * 0.75 + offset * 3.14159);
+  float curveU = pow(ax, 1.8) * 0.44;
+  float curveV = pow(ax, 1.12) * 0.56;
   float arch = mix(curveU, curveV, morph);
 
-  float raw = fract(p.y * 0.55 - arch - t * 0.22 + offset);
+  float raw = fract(p.y * 0.42 - arch - t * 0.16 + offset);
   float d = raw - 0.5;
-  float disp = 0.022 + 0.018 * ax;
+  float edgeFade = smoothstep(0.42, 0.18, abs(d));
+  float disp = 0.011 + 0.009 * ax;
 
-  float cyanBand = exp(-abs(d - disp * 1.45) * 28.0);
-  float magBand = exp(-abs(d) * 32.0);
-  float goldBand = exp(-abs(d + disp * 1.15) * 24.0);
-  float warmBloom = smoothstep(0.32, 0.0, -d) * exp(-max(0.0, -d) * 5.2) * 0.62;
-  float coolBloom = smoothstep(0.22, 0.0, d) * exp(-max(0.0, d) * 8.5) * 0.34;
-  float coreWhite = exp(-abs(d + disp * 0.45) * 60.0) * 0.65;
+  float cyanBand = exp(-abs(d - disp * 1.35) * 68.0);
+  float magBand = exp(-abs(d) * 76.0);
+  float goldBand = exp(-abs(d + disp * 1.15) * 58.0);
+  float warmGlow = exp(-max(0.0, -d) * 20.0) * smoothstep(0.01, -0.02, d) * 0.28;
+  float coreWhite = exp(-abs(d + disp * 0.35) * 115.0) * 0.55;
 
   vec3 col = vec3(0.0);
-  col += vec3(0.14, 0.72, 1.0) * (cyanBand * 1.15 + coolBloom);
-  col += vec3(0.96, 0.24, 0.88) * (magBand * 1.1);
-  col += vec3(1.0, 0.82, 0.32) * (goldBand * 1.15 + warmBloom);
-  col += vec3(1.0, 0.98, 0.95) * coreWhite;
-  return col;
+  col += vec3(0.16, 0.76, 1.0) * cyanBand * 0.9;
+  col += vec3(0.95, 0.28, 0.88) * magBand * 0.85;
+  col += vec3(1.0, 0.84, 0.38) * (goldBand * 0.9 + warmGlow);
+  col += vec3(1.0, 0.98, 0.96) * coreWhite;
+  return col * edgeFade;
 }
 
 void main() {
   float aspect = u_res.x / max(u_res.y, 1.0);
   vec2 p = vec2((v_uv.x - 0.34) * aspect, (1.0 - v_uv.y) * 2.0 - 1.0);
 
-  vec3 w1 = evalWave(p, u_time, 0.0);
-  vec3 w2 = evalWave(p, u_time * 0.92, 0.5) * 0.75;
-  vec3 col = w1 + w2;
+  vec3 col = evalWave(p, u_time, 0.0);
+  col += evalWave(p, u_time * 0.94, 0.5) * 0.38;
 
-  float cusp = exp(-abs(p.x) * 3.8) * 0.3;
-  col *= 1.0 + cusp;
-
-  float maskX = smoothstep(0.84, 0.44, v_uv.x) * smoothstep(-0.02, 0.06, v_uv.x);
-  float maskY = smoothstep(0.0, 0.08, v_uv.y) * smoothstep(1.0, 0.92, v_uv.y);
+  float maskX = smoothstep(0.76, 0.42, v_uv.x) * smoothstep(-0.02, 0.06, v_uv.x);
+  float maskY = smoothstep(0.0, 0.1, v_uv.y) * smoothstep(1.0, 0.9, v_uv.y);
   col *= maskX * maskY;
 
-  col = 1.0 - exp(-col * 1.2);
+  col = 1.0 - exp(-col * 0.95);
   float alpha = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
   gl_FragColor = vec4(col, alpha);
 }
