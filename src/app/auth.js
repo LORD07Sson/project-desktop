@@ -22,6 +22,7 @@ import { clearPreviewSession } from "./role-preview.js";
 import { resetTelemetrySession } from "./telemetry.js";
 import { initAppAtmos } from "./nyaa-atmos.js";
 import { playSfx } from "./ui-sfx.js";
+import { startAuthCaustic, stopAuthCaustic } from "./auth-caustic.js";
 
 const SPLASH_MIN_MS = 700;
 const splashShownAt = Date.now();
@@ -184,6 +185,7 @@ export function showAuth(err) {
   $("#auth-screen").hidden = false;
   $("#app-screen").hidden = true;
   $("#titlebar-apps").hidden = true;
+  startAuthCaustic();
   resetInbox();
   $("#auth-error").textContent = err || "";
   $("#code-input").focus();
@@ -191,6 +193,7 @@ export function showAuth(err) {
 }
 
 export function showApp() {
+  stopAuthCaustic();
   $("#auth-screen").hidden = true;
   $("#app-screen").hidden = false;
   initAppAtmos().catch(() => { });
