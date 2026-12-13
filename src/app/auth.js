@@ -21,6 +21,7 @@ import { applyPermVisibility } from "./perm-visibility.js";
 import { clearPreviewSession } from "./role-preview.js";
 import { resetTelemetrySession } from "./telemetry.js";
 import { initAppAtmos } from "./nyaa-atmos.js";
+import { playSfx } from "./ui-sfx.js";
 
 const SPLASH_MIN_MS = 700;
 const splashShownAt = Date.now();
@@ -219,14 +220,56 @@ function armPairCooldown(seconds) {
       clearInterval(pairCooldownTimer);
       pairCooldownTimer = null;
       btn.textContent = baseLabel;
+      btn.hidden = true;
       if (!submittingCode) btn.disabled = false;
       return;
     }
     btn.disabled = true;
+    btn.hidden = false;
     btn.textContent = `Подождите (${left} с)`;
   };
   tick();
   pairCooldownTimer = setInterval(tick, 500);
+}
+
+let otpResetTimer = null;
+
+function setOtpState(next) {
+  const pill = $("#otp-pill");
+  if (!pill) return;
+  pill.dataset.state = next;
+  const txt = $("#otp-status-text");
+  if (txt) {
+    if (next === "verifying") txt.textContent = "Проверяю…";
+    else if (next === "verified") txt.textContent = "Вход выполнен";
+  }
+  if (next === "input") {
+    requestAnimationFrame(() => updateOtpCursor());
+  }
+}
+
+function spawnOtpConfetti() {
+  const host = $("#otp-confetti");
+  if (!host) return;
+  host.innerHTML = "";
+  const colors = ["#22c55e", "#4ade80", "#16a34a", "#facc15", "#ffffff", "#34d399"];
+  for (let i = 0; i < 28; i++) {
+    const p = document.createElement("i");
+    const angle = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.35;
+    const dist = 56 + Math.random() * 84;
+    const dx = Math.cos(angle) * dist;
+    const dy = Math.sin(angle) * dist * 0.72 - 10;
+    const sz = 4 + Math.random() * 4.5;
+    p.className = "otp-conf";
+    p.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+    p.style.setProperty("--dy", `${dy.toFixed(1)}px`);
+    p.style.setProperty("--rot", `${Math.round(Math.random() * 360 - 180)}deg`);
+    p.style.setProperty("--c", colors[i % colors.length]);
+    p.style.setProperty("--s", `${sz.toFixed(1)}px`);
+    p.style.setProperty("--del", `${Math.round(Math.random() * 90)}ms`);
+    host.appendChild(p);
+  }
+  setTimeout(() => { host.innerHTML = ""; }, 1100);
 }
 
 async function submitCode() {
@@ -241,8 +284,10 @@ async function submitCode() {
   }
   clearTimeout(restoreTimer);
   restoreTimer = null;
+  clearTimeout(otpResetTimer);
   submittingCode = true;
   btn.disabled = true;
+  setOtpState("verifying");
   try {
     const os = navigator.platform || "desktop";
     const label = (await invoke("device_name").catch(() => "")) || `Desktop (${os})`;
@@ -251,6 +296,10 @@ async function submitCode() {
     pairCooldownUntil = 0;
     clearInterval(pairCooldownTimer);
     pairCooldownTimer = null;
+    btn.hidden = true;
+    setOtpState("verified");
+    playSfx("trophy", { volume: 0.65 });
+    spawnOtpConfetti();
     armSessionExpiry();
     state.token = result.token;
     state.telegramId = result.telegram_id;
@@ -258,18 +307,26 @@ async function submitCode() {
     await invoke("token_save", { token: result.token });
     try { const who = await api("GET", "/whoami"); await applyRole(!!who.is_admin, !!who.nyaa_access); } catch (_) { await applyRole(false); }
     await ensureMediaToken();
+    await new Promise(r => setTimeout(r, 680));
     showApp();
     restoreLastTab();
     hydrateIdentity();
     await refreshAll();
   } catch (e) {
     pairFailStreak += 1;
-    $("#code-input").value = "";
-    renderCodeCells();
+    setOtpState("error");
+    playSfx("door", { volume: 0.45 });
     errEl.textContent = e.message;
     showOops(e.message);
     const delay = Math.min(15, 2 ** Math.min(pairFailStreak, 4));
     armPairCooldown(delay);
+    otpResetTimer = setTimeout(() => {
+      $("#code-input").value = "";
+      prevDigits = "";
+      renderCodeCells();
+      setOtpState("input");
+      $("#code-input").focus();
+    }, 620);
   } finally {
     submittingCode = false;
     if (Date.now() >= pairCooldownUntil) btn.disabled = false;
@@ -319,15 +376,15 @@ $("#submit-code").addEventListener("click", submitCode);
 $("#code-input").addEventListener("keydown", e => { if (e.key === "Enter") submitCode(); });
 
 let CODE_LEN = 6;
+let prevDigits = "";
 
 function layoutCodeCells(n) {
   CODE_LEN = n;
   const box = $(".code-boxes");
   const input = $("#code-input");
   box.querySelectorAll(".code-cell, .code-gap").forEach(el => el.remove());
-  const half = n / 2;
   const cells = Array.from({ length: n }, () => '<span class="code-cell"></span>');
-  box.insertAdjacentHTML("beforeend", [...cells.slice(0, half), '<span class="code-gap"></span>', ...cells.slice(half)].join(""));
+  box.insertAdjacentHTML("beforeend", cells.join(""));
   input.maxLength = n;
   $("#code-len-hint").textContent = `Введите ${n} цифр из ответа`;
   renderCodeCells();
@@ -341,6 +398,29 @@ async function loadCodeLength() {
   } catch (_) { }
 }
 
+function updateOtpCursor() {
+  const cursor = $("#otp-cursor");
+  const pill = $("#otp-pill");
+  const input = $("#code-input");
+  if (!cursor || !pill || !input) return;
+  const cells = document.querySelectorAll(".code-cell");
+  const focused = document.activeElement === input && pill.dataset.state === "input";
+  if (!focused || !cells.length) {
+    cursor.classList.remove("on", "caret");
+    return;
+  }
+  const len = input.value.length;
+  const idx = Math.min(len, cells.length - 1);
+  const cell = cells[idx];
+  cursor.style.width = `${cell.offsetWidth}px`;
+  cursor.style.height = `${cell.offsetHeight}px`;
+  cursor.style.transform = `translateX(${cell.offsetLeft}px)`;
+  cursor.classList.toggle("is-first", idx === 0);
+  cursor.classList.toggle("is-last", idx === cells.length - 1);
+  cursor.classList.toggle("caret", len < cells.length);
+  cursor.classList.add("on");
+}
+
 function renderCodeCells() {
   const input = $("#code-input");
   const digits = input.value.replace(/\D/g, "").slice(0, CODE_LEN);
@@ -348,10 +428,18 @@ function renderCodeCells() {
   const cells = document.querySelectorAll(".code-cell");
   const focused = document.activeElement === input;
   cells.forEach((c, i) => {
-    c.textContent = digits[i] || "";
-    c.classList.toggle("filled", !!digits[i]);
+    const d = digits[i] || "";
+    const was = prevDigits[i] || "";
+    if (d && d !== was) {
+      c.innerHTML = `<b class="otp-digit">${d}</b>`;
+    } else if (!d) {
+      c.textContent = "";
+    }
+    c.classList.toggle("filled", !!d);
     c.classList.toggle("active", focused && i === Math.min(digits.length, cells.length - 1));
   });
+  prevDigits = digits;
+  updateOtpCursor();
   return digits;
 }
 
@@ -362,12 +450,23 @@ function caretToEnd() {
 }
 
 function codeChanged() {
+  const pill = $("#otp-pill");
+  if (pill && pill.dataset.state === "idle") setOtpState("input");
   $("#auth-error").textContent = "";
   hideOops();
+  const prevLen = prevDigits.length;
   const digits = renderCodeCells();
+  if (digits.length > prevLen) playSfx("keyboard", { volume: 0.28 });
   caretToEnd();
   if (digits.length === CODE_LEN && !$("#submit-code").disabled) submitCode();
 }
+
+$("#otp-open-btn").addEventListener("click", () => {
+  setOtpState("input");
+  playSfx("lock", { volume: 0.35 });
+  const input = $("#code-input");
+  setTimeout(() => { input.focus(); updateOtpCursor(); }, 60);
+});
 
 $("#code-input").addEventListener("input", codeChanged);
 $("#code-input").addEventListener("keydown", e => {
@@ -379,13 +478,25 @@ $("#code-input").addEventListener("keydown", e => {
   } else if (e.key === "Escape") {
     e.preventDefault();
     input.value = "";
-    codeChanged();
+    prevDigits = "";
+    renderCodeCells();
+    setOtpState("idle");
+    input.blur();
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
     e.preventDefault();
   }
 });
-["focus", "click", "mouseup", "select"].forEach(ev => $("#code-input").addEventListener(ev, () => { renderCodeCells(); caretToEnd(); }));
-$("#code-input").addEventListener("blur", renderCodeCells);
+["focus", "click", "mouseup", "select"].forEach(ev => $("#code-input").addEventListener(ev, () => {
+  const pill = $("#otp-pill");
+  if (pill && pill.dataset.state === "idle") setOtpState("input");
+  renderCodeCells();
+  caretToEnd();
+}));
+$("#code-input").addEventListener("blur", () => {
+  const pill = $("#otp-pill");
+  if (pill && pill.dataset.state === "input" && !$("#code-input").value) setOtpState("idle");
+  renderCodeCells();
+});
 renderCodeCells();
 
 function logout() {
@@ -402,7 +513,9 @@ function logout() {
   clearTabDom();
   armSessionExpiry();
   $("#code-input").value = "";
+  prevDigits = "";
   renderCodeCells();
+  setOtpState("idle");
   showAuth();
 }
 

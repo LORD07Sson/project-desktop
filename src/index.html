@@ -138,13 +138,26 @@
         <li><b>2</b><span>Отправьте команду <code>/desktop</code></span></li>
         <li><b>3</b><span id="code-len-hint">Введите 6 цифр из ответа</span></li>
       </ol>
-      <label class="code-boxes" for="code-input">
-        <input id="code-input" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="8" aria-label="Код из Telegram" autofocus>
-        <span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span>
-        <span class="code-gap"></span>
-        <span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span>
-      </label>
-      <button type="button" id="submit-code" class="btn primary auth-go">Войти</button>
+      <div class="otp-stage">
+        <div class="otp-confetti" id="otp-confetti" aria-hidden="true"></div>
+        <div class="otp-pill" id="otp-pill" data-state="idle">
+          <button type="button" class="otp-idle-btn" id="otp-open-btn">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span>Ввести код</span>
+          </button>
+          <label class="code-boxes" for="code-input">
+            <input id="code-input" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="8" aria-label="Код из Telegram">
+            <span class="otp-cursor" id="otp-cursor" aria-hidden="true"></span>
+            <span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span>
+          </label>
+          <div class="otp-status" id="otp-status" aria-live="polite">
+            <span class="otp-spin" aria-hidden="true"></span>
+            <svg class="otp-check" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="otp-status-text" id="otp-status-text">Проверяю…</span>
+          </div>
+        </div>
+      </div>
+      <button type="button" id="submit-code" class="btn primary auth-go" hidden>Войти</button>
       <div id="auth-error" class="auth-error" role="alert"></div>
     </section>
     </section>
