@@ -81,7 +81,7 @@ export const ICONS = {
 export function iconHtml(name, extra = "") {
   const body = ICONS[name];
   if (!body) return "";
-  return `<span class="ei${extra ? " " + extra : ""}" aria-hidden="true"><svg viewBox="0 0 24 24">${body}</svg></span>`;
+  return `<span class="ei${extra ? " " + extra : ""}" data-icon="${name}" aria-hidden="true"><svg viewBox="0 0 24 24">${body}</svg></span>`;
 }
 
 export const EMOJI_ICON = {

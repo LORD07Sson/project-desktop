@@ -36,6 +36,7 @@ import "./clip-title.js";
 import "./watch.js";
 import { installLiquidNav } from "./nyaa-fx.js";
 import { startEmojiIcons } from "./icons.js";
+import { startGlobalTactileIcons } from "./ui-sfx.js";
 import { startAntivirusAuto } from "./antivirus-ui.js";
 import { startSplash } from "./splash.js";
 installLiquidNav();
@@ -47,6 +48,7 @@ document.addEventListener("contextmenu", e => {
   e.preventDefault();
 });
 startEmojiIcons();
+startGlobalTactileIcons();
 startAntivirusAuto();
 
 const pausedAnims = new Set();

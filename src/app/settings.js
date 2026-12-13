@@ -9,7 +9,8 @@ import { applyDensity, currentDensity } from "./density.js";
 import { IDLE_CHOICES, idleSceneMinutes, setIdleSceneMinutes, showIdleScene } from "./idle-scene.js";
 import { isDevModeOn, setDevModeOn } from "./devmode.js";
 import { desktopNotifyEnabled, setDesktopNotifyEnabled, NOTIFY_KINDS, notifyKinds, setNotifyKind, quietHours, setQuietHours } from "./desktop-notify.js";
-import { ACCENTS, SCALES, START_TABS, currentAccent, applyAccent, currentScale, applyScale, currentMotion, applyMotion, backdropOn, applyBackdrop, startTab, setStartTab } from "./ui-prefs.js";
+import { ACCENTS, SCALES, START_TABS, currentAccent, applyAccent, currentScale, applyScale, currentMotion, applyMotion, backdropOn, applyBackdrop, startTab, setStartTab, sfxOn, applySfx } from "./ui-prefs.js";
+import { mountTactileBoard } from "./ui-sfx.js";
 import { GROUPS as SHORTCUT_GROUPS } from "./shortcuts-help.js";
 import { SEASONS, seasonPref, applySeason, seasonFxOn, applySeasonFx } from "./season.js";
 import { ATMOS_MIX, atmosMix, setAtmosMix, refreshAppAtmos } from "./nyaa-atmos.js";
@@ -292,6 +293,8 @@ async function openSettings() {
             ${row(ICONS.scale, "Масштаб интерфейса", "Для больших мониторов и 4K", seg("data-st-scale", SCALES.map(v => [v, `${v}%`]), scale), "размер шрифт крупнее")}
             ${row(ICONS.density, "Плотность таблиц", "Сколько строк влезает в «Список»", seg("data-st-density", [["comfortable", "Обычная"], ["compact", "Компактная"]], density))}
             ${row(ICONS.motion, "Анимации", "Выключите на слабом компьютере", seg("data-st-motion", [["on", "Включены"], ["off", "Выключены"]], motion), "движение плавность")}
+            ${row(ICONS.bell, "Звуки и живые иконки", "Короткий отклик и микродвижение иконок при нажатии", `<button type="button" class="btn" id="s-sfx-toggle-board">Палитра</button>${sw("s-sfx", sfxOn())}`, "звуки иконки тактильный отклик палитра клик")}
+            <div class="ti-panel" id="s-sfx-board" hidden></div>
             ${row(ICONS.look, "Сезонное оформление", "Снег зимой, сакура весной, светлячки летом, листопад осенью", seg("data-st-season", Object.entries(SEASONS), seasonPref()), "сезон зима весна лето осень снег листья сакура светлячки")}
             ${row(ICONS.motion, "Эффекты сезона", "Листья, снег, свечение и гирлянда за окном. Значок на логотипе и цвета остаются", sw("s-season-fx", seasonFxOn()), "сезон эффекты частицы листья снег гирлянда")}
             ${row(ICONS.backdrop, "Фон из кадра тайтла", "Размытая обложка серии за интерфейсом", sw("s-backdrop", backdropOn()), "фон обложка размытие")}
@@ -968,6 +971,14 @@ async function openSettings() {
   }));
   overlay.querySelector("#s-backdrop").addEventListener("change", e => applyBackdrop(e.target.checked));
   overlay.querySelector("#s-season-fx").addEventListener("change", e => applySeasonFx(e.target.checked));
+  overlay.querySelector("#s-sfx").addEventListener("change", e => applySfx(e.target.checked));
+  let unmountBoard = null;
+  const sfxBoardEl = overlay.querySelector("#s-sfx-board");
+  overlay.querySelector("#s-sfx-toggle-board").addEventListener("click", () => {
+    const show = sfxBoardEl.hidden;
+    sfxBoardEl.hidden = !show;
+    if (show && !unmountBoard) unmountBoard = mountTactileBoard(sfxBoardEl);
+  });
 
   overlay.querySelectorAll("[data-st-kind]").forEach(inp => inp.addEventListener("change", () => setNotifyKind(inp.dataset.stKind, inp.checked)));
   const kindsBox = overlay.querySelector("#st-kinds");

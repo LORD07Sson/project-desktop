@@ -1,0 +1,336 @@
+import { sfxOn, currentMotion } from "./ui-prefs.js";
+
+let ctx = null;
+let noiseBuf = null;
+let lastPlayAt = 0;
+
+function audio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!ctx) ctx = new AC();
+  if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  return ctx;
+}
+
+function getNoise(ac) {
+  if (noiseBuf && noiseBuf.sampleRate === ac.sampleRate) return noiseBuf;
+  const len = Math.floor(ac.sampleRate * 0.45);
+  const buf = ac.createBuffer(1, len, ac.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  noiseBuf = buf;
+  return buf;
+}
+
+function tone(ac, { type = "sine", f0, f1 = f0, t = 0, dur = 0.14, gain = 0.12, attack = 0.004 } = {}) {
+  const now = ac.currentTime + t;
+  const osc = ac.createOscillator();
+  const g = ac.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(f0, now);
+  if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(gain, now + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  osc.connect(g);
+  g.connect(ac.destination);
+  osc.start(now);
+  osc.stop(now + dur + 0.02);
+}
+
+function burst(ac, { filter = "bandpass", freq = 1800, freqEnd = freq, q = 2, t = 0, dur = 0.07, gain = 0.1 } = {}) {
+  const now = ac.currentTime + t;
+  const src = ac.createBufferSource();
+  src.buffer = getNoise(ac);
+  const flt = ac.createBiquadFilter();
+  flt.type = filter;
+  flt.frequency.setValueAtTime(freq, now);
+  if (freqEnd !== freq) flt.frequency.exponentialRampToValueAtTime(Math.max(60, freqEnd), now + dur);
+  flt.Q.setValueAtTime(q, now);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(gain, now + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  src.connect(flt);
+  flt.connect(g);
+  g.connect(ac.destination);
+  src.start(now);
+  src.stop(now + dur + 0.02);
+}
+
+const SYNTH = {
+  bell(ac, v) {
+    tone(ac, { type: "sine", f0: 1046, dur: 0.34, gain: 0.11 * v });
+    tone(ac, { type: "sine", f0: 2093, dur: 0.24, gain: 0.055 * v });
+    tone(ac, { type: "triangle", f0: 3136, dur: 0.14, gain: 0.028 * v });
+  },
+  camera(ac, v) {
+    burst(ac, { filter: "highpass", freq: 2400, dur: 0.032, gain: 0.15 * v });
+    tone(ac, { type: "triangle", f0: 260, f1: 90, t: 0.012, dur: 0.045, gain: 0.1 * v });
+    burst(ac, { filter: "bandpass", freq: 3800, q: 3, t: 0.045, dur: 0.028, gain: 0.09 * v });
+  },
+  lock(ac, v) {
+    tone(ac, { type: "triangle", f0: 1480, f1: 1120, dur: 0.035, gain: 0.1 * v });
+    tone(ac, { type: "square", f0: 760, f1: 520, t: 0.05, dur: 0.045, gain: 0.055 * v });
+    burst(ac, { filter: "bandpass", freq: 3200, q: 4, t: 0.05, dur: 0.025, gain: 0.07 * v });
+  },
+  bulb(ac, v) {
+    burst(ac, { filter: "highpass", freq: 2800, dur: 0.018, gain: 0.09 * v });
+    tone(ac, { type: "sine", f0: 520, f1: 880, t: 0.015, dur: 0.18, gain: 0.1 * v });
+    tone(ac, { type: "sine", f0: 1040, f1: 1320, t: 0.02, dur: 0.15, gain: 0.045 * v });
+  },
+  rocket(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 420, freqEnd: 2600, q: 1.4, dur: 0.28, gain: 0.13 * v });
+    tone(ac, { type: "sawtooth", f0: 130, f1: 420, dur: 0.24, gain: 0.045 * v });
+  },
+  drum(ac, v) {
+    tone(ac, { type: "sine", f0: 190, f1: 72, dur: 0.09, gain: 0.15 * v });
+    burst(ac, { filter: "bandpass", freq: 1700, q: 1.5, dur: 0.055, gain: 0.11 * v });
+    tone(ac, { type: "sine", f0: 230, f1: 95, t: 0.095, dur: 0.09, gain: 0.14 * v });
+    burst(ac, { filter: "bandpass", freq: 2100, q: 1.5, t: 0.095, dur: 0.06, gain: 0.1 * v });
+  },
+  gift(ac, v) {
+    tone(ac, { type: "sine", f0: 360, f1: 680, dur: 0.065, gain: 0.1 * v });
+    tone(ac, { type: "triangle", f0: 784, t: 0.055, dur: 0.11, gain: 0.085 * v });
+    tone(ac, { type: "triangle", f0: 1046, t: 0.105, dur: 0.16, gain: 0.09 * v });
+  },
+  keyboard(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 2600, q: 2.2, dur: 0.022, gain: 0.12 * v });
+    tone(ac, { type: "triangle", f0: 420, f1: 180, dur: 0.03, gain: 0.09 * v });
+    burst(ac, { filter: "bandpass", freq: 3100, q: 2.4, t: 0.048, dur: 0.02, gain: 0.085 * v });
+  },
+  key(ac, v) {
+    tone(ac, { type: "sine", f0: 2637, dur: 0.09, gain: 0.065 * v });
+    tone(ac, { type: "sine", f0: 3520, t: 0.03, dur: 0.1, gain: 0.055 * v });
+    tone(ac, { type: "sine", f0: 4186, t: 0.065, dur: 0.12, gain: 0.045 * v });
+  },
+  envelope(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 900, freqEnd: 2400, q: 1.6, dur: 0.12, gain: 0.095 * v });
+    tone(ac, { type: "sine", f0: 540, f1: 720, t: 0.03, dur: 0.09, gain: 0.065 * v });
+  },
+  guitar(ac, v) {
+    [329.6, 415.3, 493.9, 659.3].forEach((f, idx) => {
+      tone(ac, { type: "triangle", f0: f, t: idx * 0.022, dur: 0.28, gain: 0.065 * v });
+    });
+  },
+  cart(ac, v) {
+    tone(ac, { type: "sine", f0: 880, dur: 0.075, gain: 0.09 * v });
+    tone(ac, { type: "sine", f0: 1318, t: 0.065, dur: 0.14, gain: 0.095 * v });
+  },
+  stapler(ac, v) {
+    burst(ac, { filter: "highpass", freq: 2100, dur: 0.024, gain: 0.14 * v });
+    tone(ac, { type: "square", f0: 320, f1: 120, dur: 0.035, gain: 0.07 * v });
+    burst(ac, { filter: "bandpass", freq: 4200, q: 3, t: 0.02, dur: 0.022, gain: 0.08 * v });
+  },
+  door(ac, v) {
+    tone(ac, { type: "sine", f0: 215, f1: 110, dur: 0.065, gain: 0.15 * v });
+    tone(ac, { type: "sine", f0: 255, f1: 125, t: 0.11, dur: 0.07, gain: 0.14 * v });
+  },
+  balloon(ac, v) {
+    tone(ac, { type: "sine", f0: 440, f1: 740, dur: 0.08, gain: 0.09 * v });
+    tone(ac, { type: "sine", f0: 680, f1: 220, t: 0.075, dur: 0.05, gain: 0.1 * v });
+    burst(ac, { filter: "bandpass", freq: 1400, q: 1.2, t: 0.08, dur: 0.03, gain: 0.09 * v });
+  },
+  coin(ac, v) {
+    tone(ac, { type: "sine", f0: 1975, dur: 0.085, gain: 0.085 * v });
+    tone(ac, { type: "sine", f0: 2637, t: 0.07, dur: 0.22, gain: 0.095 * v });
+  },
+  notebook(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 1600, freqEnd: 3200, q: 1.8, dur: 0.095, gain: 0.09 * v });
+    burst(ac, { filter: "bandpass", freq: 2200, freqEnd: 1100, q: 1.8, t: 0.06, dur: 0.08, gain: 0.065 * v });
+  },
+  hammer(ac, v) {
+    tone(ac, { type: "triangle", f0: 175, f1: 68, dur: 0.085, gain: 0.16 * v });
+    tone(ac, { type: "sine", f0: 920, f1: 640, dur: 0.055, gain: 0.07 * v });
+  },
+  mic(ac, v) {
+    tone(ac, { type: "sine", f0: 587, dur: 0.1, gain: 0.09 * v });
+    tone(ac, { type: "sine", f0: 880, t: 0.07, dur: 0.19, gain: 0.095 * v });
+  },
+  plane(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 650, freqEnd: 1950, q: 2.2, dur: 0.16, gain: 0.1 * v });
+    burst(ac, { filter: "bandpass", freq: 1950, freqEnd: 520, q: 2.2, t: 0.12, dur: 0.18, gain: 0.08 * v });
+  },
+  dice(ac, v) {
+    [0, 0.038, 0.078, 0.125].forEach((t, i) => {
+      tone(ac, { type: "triangle", f0: 520 + i * 110, f1: 240, t, dur: 0.028, gain: (0.09 - i * 0.012) * v });
+      burst(ac, { filter: "bandpass", freq: 2400 + i * 350, q: 3, t, dur: 0.018, gain: 0.06 * v });
+    });
+  },
+  umbrella(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 700, freqEnd: 1800, q: 1.3, dur: 0.11, gain: 0.11 * v });
+    tone(ac, { type: "sine", f0: 260, f1: 480, dur: 0.09, gain: 0.08 * v });
+  },
+  gamepad(ac, v) {
+    [523.2, 659.3, 784, 1046.5].forEach((f, idx) => {
+      tone(ac, { type: "square", f0: f, t: idx * 0.042, dur: 0.065, gain: 0.045 * v });
+    });
+  },
+  clock(ac, v) {
+    tone(ac, { type: "sine", f0: 1850, f1: 1200, dur: 0.022, gain: 0.085 * v });
+    tone(ac, { type: "sine", f0: 1420, f1: 980, t: 0.095, dur: 0.022, gain: 0.07 * v });
+  },
+  trophy(ac, v) {
+    [523.2, 659.3, 784, 1046.5].forEach((f, idx) => {
+      tone(ac, { type: "triangle", f0: f, t: idx * 0.055, dur: idx === 3 ? 0.34 : 0.15, gain: 0.085 * v });
+    });
+  },
+};
+
+const ICON_TO_SFX = {
+  bell: "bell",
+  image: "camera", film: "camera",
+  lock: "lock", unlock: "lock",
+  sparkle: "bulb", flame: "bulb", bolt: "bulb",
+  rocket: "rocket",
+  music: "drum", headphones: "drum", speaker: "drum",
+  gift: "gift",
+  keyboard: "keyboard",
+  link: "key", at: "key", pin: "key",
+  mail: "envelope", chat: "envelope", inbox: "envelope", megaphone: "envelope",
+  queue: "cart", board: "cart", clipboard: "cart",
+  clip: "stapler", scissors: "stapler",
+  folder: "door", database: "door", server: "door",
+  drop: "balloon", sprout: "balloon", heart: "balloon", smile: "balloon",
+  medal: "trophy", crown: "trophy",
+  doc: "notebook", titles: "notebook", edit: "notebook", cap: "notebook",
+  wrench: "hammer", sliders: "hammer", settings: "hammer",
+  mic: "mic",
+  compass: "plane", upload: "plane", download: "plane", refresh: "plane", expand: "plane",
+  dice: "dice",
+  alert: "umbrella", ban: "umbrella", trash: "umbrella",
+  gamepad: "gamepad",
+  clock: "clock", timer: "clock", calendar: "clock", hourglass: "clock",
+  analytics: "coin", trenddown: "coin", target: "coin", search: "key",
+  team: "guitar", profile: "bulb", help: "bell", play: "guitar", checkcircle: "gift",
+  thumbup: "gift", thumbdown: "door", coffee: "bulb", ghost: "balloon", flag: "trophy",
+};
+
+export const TACTILE_ICONS = [
+  { id: "bell", label: "Колокол", p: "#f97316", s: "#fdba74", bg: "rgba(249,115,22,.16)", anim: "ring", svg: `<path class="ti-s" d="M10 19a2 2 0 0 0 4 0Z"/><path class="ti-p" d="M12 3a1.2 1.2 0 0 1 1.2 1.2v.5A5.8 5.8 0 0 1 18 10.3v3.8l1.6 2.1a1 1 0 0 1-.8 1.6H5.2a1 1 0 0 1-.8-1.6L6 14.1v-3.8a5.8 5.8 0 0 1 4.8-5.6v-.5A1.2 1.2 0 0 1 12 3Z"/>` },
+  { id: "camera", label: "Камера", p: "#ec4899", s: "#f9a8d4", bg: "rgba(236,72,153,.16)", anim: "shutter", svg: `<path class="ti-s" d="M4.5 7.5h2.6l1.4-2h7l1.4 2h2.6a2.5 2.5 0 0 1 2.5 2.5v7.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5V10a2.5 2.5 0 0 1 2.5-2.5Z"/><circle class="ti-p" cx="12" cy="13.5" r="3.6"/>` },
+  { id: "lock", label: "Замок", p: "#eab308", s: "#fde047", bg: "rgba(234,179,8,.16)", anim: "unlock", svg: `<path class="ti-s" d="M8 10V7.5a4 4 0 0 1 8 0V10h-2V7.5a2 2 0 0 0-4 0V10Z"/><rect class="ti-p" x="5" y="10" width="14" height="10.5" rx="3"/><circle fill="var(--surface, #16110e)" cx="12" cy="14.6" r="1.3"/><rect fill="var(--surface, #16110e)" x="11.3" y="15.2" width="1.4" height="2.4" rx=".7"/>` },
+  { id: "bulb", label: "Идея", p: "#65a30d", s: "#bef264", bg: "rgba(101,163,13,.16)", anim: "glow", svg: `<rect class="ti-s" x="9" y="18.2" width="6" height="2.5" rx="1.2"/><path class="ti-p" d="M12 3a6.5 6.5 0 0 0-4 11.6c.7.6 1 1.3 1 2.2v.4h6v-.4c0-.9.3-1.6 1-2.2A6.5 6.5 0 0 0 12 3Z"/>` },
+  { id: "rocket", label: "Запуск", p: "#0d9488", s: "#5eead4", bg: "rgba(13,148,136,.16)", anim: "launch", svg: `<path class="ti-s" d="M5 19c.3-2.5 1.7-3.8 3.2-4.2l1 1c-.4 1.5-1.7 2.9-4.2 3.2ZM6.5 11.5 4 13.5l3 1 1-2.5ZM12.5 17.5l-2 2.5-1-3 2.5-1Z"/><path class="ti-p" d="M19.8 4.2c-5.4.2-9.6 3.5-11.6 8.3l3.3 3.3c4.8-2 8.1-6.2 8.3-11.6Z"/><circle fill="var(--surface, #16110e)" cx="14.6" cy="9.4" r="1.5"/>` },
+
+  { id: "drum", label: "Барабан", p: "#f59e0b", s: "#fcd34d", bg: "rgba(245,158,11,.16)", anim: "drum", svg: `<path class="ti-s" d="M6.2 4.4 18 9.2l-.7 1.5L5.5 5.9Zm11.6 0L6 9.2l.7 1.5 11.8-4.8Z"/><rect class="ti-p" x="4.5" y="10.5" width="15" height="8.5" rx="2.5"/><path class="ti-s" d="M4.5 13h15v2.2h-15Z"/>` },
+  { id: "gift", label: "Подарок", p: "#65a30d", s: "#a3e635", bg: "rgba(101,163,13,.16)", anim: "pop", svg: `<rect class="ti-s" x="5.2" y="11.5" width="13.6" height="8.5" rx="2"/><rect class="ti-p" x="4" y="8" width="16" height="4" rx="1.5"/><path class="ti-s" d="M12 8c-2.6 0-4.2-1-4.2-2.6S9.5 3.4 12 8Zm0 0c2.6 0 4.2-1 4.2-2.6S14.5 3.4 12 8Z"/><rect class="ti-p" x="11" y="8" width="2" height="12"/>` },
+  { id: "keyboard", label: "Клавиатура", p: "#14b8a6", s: "#99f6e4", bg: "rgba(20,184,166,.16)", anim: "type", svg: `<rect class="ti-s" x="3" y="6.5" width="18" height="11" rx="3"/><path class="ti-p" d="M6.5 10h1.6v1.6H6.5Zm3 0h1.6v1.6H9.5Zm3 0h1.6v1.6h-1.6Zm3 0h1.6v1.6h-1.6ZM8 13.6h8v1.5H8Z"/>` },
+  { id: "key", label: "Ключ", p: "#16a34a", s: "#86efac", bg: "rgba(22,163,74,.16)", anim: "turn", svg: `<path class="ti-s" d="M12.3 13.7 6 20l-1.7-1.7 1.3-1.3-1.3-1.3 1.4-1.4 1.3 1.3 3.7-3.7Z"/><circle class="ti-p" cx="15.5" cy="8.5" r="4.5"/><circle fill="var(--surface, #16110e)" cx="16.4" cy="7.6" r="1.3"/>` },
+  { id: "envelope", label: "Письмо", p: "#8b5cf6", s: "#c4b5fd", bg: "rgba(139,92,246,.16)", anim: "glide", svg: `<rect class="ti-s" x="3" y="6" width="18" height="12.5" rx="3"/><path class="ti-p" d="M4.2 6.8h15.6L12 13.2 4.2 6.8Z"/>` },
+
+  { id: "guitar", label: "Гитара", p: "#059669", s: "#6ee7b7", bg: "rgba(5,150,105,.16)", anim: "strum", svg: `<path class="ti-s" d="m14.8 9.2 4-4 1.6 1.6-4 4Z"/><path class="ti-p" d="M13.5 9.8c-1.4-.4-2.8.1-3.6 1.1-.8 1-1.9 1.3-3.1 1.6a3.9 3.9 0 0 0 4.6 6.2c.3-1.2.6-2.3 1.6-3.1 1-.8 1.5-2.2 1.1-3.6Z"/><circle fill="var(--surface, #16110e)" cx="9.6" cy="14.4" r="1.4"/>` },
+  { id: "cart", label: "Корзина", p: "#22c55e", s: "#86efac", bg: "rgba(34,197,94,.16)", anim: "roll", svg: `<path class="ti-s" d="M6.5 8h13.2l-1.5 6.8a1.8 1.8 0 0 1-1.8 1.4H8.6a1.8 1.8 0 0 1-1.7-1.4L6.5 8Z"/><path class="ti-p" d="M3.5 5.5h2.4l2 9.5h9.2v1.8H6.5L4.5 7.3H3.5Z"/><circle class="ti-p" cx="9" cy="19.2" r="1.5"/><circle class="ti-p" cx="16.5" cy="19.2" r="1.5"/>` },
+  { id: "stapler", label: "Степлер", p: "#7c3aed", s: "#c4b5fd", bg: "rgba(124,58,237,.16)", anim: "snap", svg: `<rect class="ti-s" x="4" y="13.5" width="16" height="4.2" rx="2"/><path class="ti-p" d="M5.5 7.8h12a2.5 2.5 0 0 1 2.5 2.5v1.5a2 2 0 0 1-2 2H6.5a2.5 2.5 0 0 1-2.5-2.5V9.3a1.5 1.5 0 0 1 1.5-1.5Z"/><circle fill="var(--surface, #16110e)" cx="7.2" cy="10.8" r="1"/>` },
+  { id: "door", label: "Дверь", p: "#6366f1", s: "#a5b4fc", bg: "rgba(99,102,241,.16)", anim: "knock", svg: `<rect class="ti-s" x="3.5" y="18.6" width="17" height="1.8" rx=".9"/><rect class="ti-p" x="6.5" y="4" width="11" height="15" rx="2"/><circle fill="var(--surface, #16110e)" cx="14.5" cy="12" r="1.2"/>` },
+  { id: "balloon", label: "Шарик", p: "#38bdf8", s: "#bae6fd", bg: "rgba(56,189,248,.16)", anim: "float", svg: `<path class="ti-p" d="M12 16.5c-.8 1.4.8 2.2 0 3.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/><ellipse class="ti-s" cx="12" cy="9.8" rx="5.6" ry="6.6"/><circle fill="rgba(255,255,255,.45)" cx="9.8" cy="7.4" r="1.2"/>` },
+
+  { id: "coin", label: "Монета", p: "#a855f7", s: "#d8b4fe", bg: "rgba(168,85,247,.16)", anim: "flip", svg: `<circle class="ti-s" cx="12" cy="12" r="8.5"/><circle class="ti-p" cx="12" cy="12" r="5.8"/><path fill="var(--surface, #16110e)" d="M11.3 8.4h1.4v1c.9.2 1.5.7 1.6 1.5h-1.3c-.1-.4-.4-.6-1-.6s-.9.2-.9.6c0 .4.3.6 1.1.8 1.3.3 2.1.8 2.1 1.9 0 1-.7 1.7-1.6 1.9v1h-1.4v-1c-1-.2-1.7-.8-1.8-1.7h1.3c.1.5.5.8 1.2.8.6 0 1-.2 1-.7 0-.4-.3-.6-1.2-.8-1.3-.3-2-.8-2-1.8 0-.9.6-1.6 1.5-1.8Z"/>` },
+  { id: "notebook", label: "Блокнот", p: "#6366f1", s: "#a5b4fc", bg: "rgba(99,102,241,.16)", anim: "turn", svg: `<rect class="ti-s" x="5.5" y="4" width="13" height="16" rx="2.8"/><path class="ti-p" d="M5.5 6.8A2.8 2.8 0 0 1 8.3 4h7.4a2.8 2.8 0 0 1 2.8 2.8v9.4h-13V6.8Z"/><rect fill="var(--surface, #16110e)" x="9" y="8.5" width="6" height="1.6" rx=".8"/>` },
+  { id: "hammer", label: "Молоток", p: "#0ea5e9", s: "#7dd3fc", bg: "rgba(14,165,233,.16)", anim: "strike", svg: `<path class="ti-p" d="m11.5 10.5 2 2-6.2 6.2a1.4 1.4 0 0 1-2-2l6.2-6.2Z"/><path class="ti-s" d="M9.6 6.2c2.2-1.7 5.2-1.4 7.2.6l1.7 1.7-2.6 2.6-2-2-1.7 1.7-2.8-2.8Z"/>` },
+  { id: "mic", label: "Микрофон", p: "#ef4444", s: "#fca5a5", bg: "rgba(239,68,68,.16)", anim: "pulse", svg: `<path class="ti-s" d="M6.8 11.2a5.2 5.2 0 0 0 10.4 0h1.6a6.8 6.8 0 0 1-6 6.7V20h2.5v1.6h-6.6V20h2.5v-2.1a6.8 6.8 0 0 1-6-6.7Z"/><rect class="ti-p" x="8.8" y="3.8" width="6.4" height="10.4" rx="3.2"/>` },
+  { id: "plane", label: "Самолёт", p: "#f97316", s: "#fdba74", bg: "rgba(249,115,22,.16)", anim: "glide", svg: `<path class="ti-s" d="m10 10.5 2.4-6h2.2l-1.2 6Zm0 3 2.4 6h2.2l-1.2-6Z"/><path class="ti-p" d="M4 10.5h13.5a2.5 2.5 0 0 1 0 3H4l1.4-1.5Z"/>` },
+
+  { id: "dice", label: "Кубики", p: "#0ea5e9", s: "#7dd3fc", bg: "rgba(14,165,233,.16)", anim: "tumble", svg: `<rect class="ti-s" x="10.5" y="4.5" width="9" height="9" rx="2.2"/><rect class="ti-p" x="4.5" y="10.5" width="9.5" height="9.5" rx="2.2"/><circle fill="var(--surface, #16110e)" cx="7.4" cy="13.4" r=".95"/><circle fill="var(--surface, #16110e)" cx="11.1" cy="13.4" r=".95"/><circle fill="var(--surface, #16110e)" cx="9.25" cy="15.25" r=".95"/><circle fill="var(--surface, #16110e)" cx="7.4" cy="17.1" r=".95"/><circle fill="var(--surface, #16110e)" cx="11.1" cy="17.1" r=".95"/>` },
+  { id: "umbrella", label: "Зонт", p: "#ef4444", s: "#fca5a5", bg: "rgba(239,68,68,.16)", anim: "pop", svg: `<path class="ti-s" d="M11.2 12.5h1.6v5.2a2.1 2.1 0 0 1-4.2 0h1.6a.5.5 0 0 0 1 0Z"/><path class="ti-p" d="M12 4.5a8 8 0 0 0-8 8c1.3-.9 2.7-.9 4 0 1.3-.9 2.7-.9 4 0 1.3-.9 2.7-.9 4 0 1.3-.9 2.7-.9 4 0a8 8 0 0 0-8-8Z"/>` },
+  { id: "gamepad", label: "Геймпад", p: "#fb923c", s: "#fed7aa", bg: "rgba(251,146,60,.16)", anim: "wiggle", svg: `<path class="ti-s" d="M7.2 7.5h9.6a4.2 4.2 0 0 1 4.1 4.9l-.6 3.5a2.4 2.4 0 0 1-4 1.3l-1.6-1.7H9.3l-1.6 1.7a2.4 2.4 0 0 1-4-1.3l-.6-3.5a4.2 4.2 0 0 1 4.1-4.9Z"/><path class="ti-p" d="M7.5 10h1.4v1.4h1.4v1.4H8.9v1.4H7.5v-1.4H6.1v-1.4h1.4Z"/><circle class="ti-p" cx="15.4" cy="11.2" r=".9"/><circle class="ti-p" cx="17.1" cy="12.8" r=".9"/>` },
+  { id: "clock", label: "Часы", p: "#ec4899", s: "#f9a8d4", bg: "rgba(236,72,153,.16)", anim: "tick", svg: `<circle class="ti-s" cx="12" cy="12" r="8.5"/><path class="ti-p" d="M11.2 7.2h1.6v4.4l3 2-.9 1.3-3.7-2.4Z"/>` },
+  { id: "trophy", label: "Кубок", p: "#eab308", s: "#fde047", bg: "rgba(234,179,8,.16)", anim: "trophy", svg: `<path class="ti-s" d="M8.5 18.2h7v2.2h-7Zm2.6-3.2h1.8v3.4h-1.8ZM5 6.5h2.5v4.5A3.2 3.2 0 0 1 5 7.8Zm14 0h-2.5v4.5a3.2 3.2 0 0 0 2.5-3.2Z"/><path class="ti-p" d="M7 5h10v5a5 5 0 0 1-10 0V5Z"/>` },
+];
+
+export function playSfx(name, { force = false, volume = 0.65 } = {}) {
+  if (!force && !sfxOn()) return;
+  const now = Date.now();
+  if (!force && now - lastPlayAt < 55) return;
+  lastPlayAt = now;
+  const key = SYNTH[name] ? name : (ICON_TO_SFX[name] || "bulb");
+  const ac = audio();
+  if (!ac) return;
+  try { SYNTH[key](ac, Math.max(0.1, Math.min(1, volume))); } catch (_) {}
+}
+
+export function mountTactileBoard(container) {
+  if (!container) return () => {};
+  container.innerHTML = `
+    <div class="ti-head">
+      <span class="ti-title">Тактильная палитра иконок</span>
+      <button type="button" class="btn ti-wave-btn">Волна</button>
+    </div>
+    <div class="ti-grid" role="group" aria-label="Тактильные иконки">${TACTILE_ICONS.map(ic => `
+      <button type="button" class="ti-tile" data-ti="${ic.id}" data-anim="${ic.anim}" title="${ic.label}" aria-label="${ic.label}" style="--ti-p:${ic.p};--ti-s:${ic.s};--ti-bg:${ic.bg}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">${ic.svg}</svg>
+      </button>`).join("")}
+    </div>`;
+
+  const tiles = [...container.querySelectorAll(".ti-tile")];
+  const timers = new WeakMap();
+  let waveTimers = [];
+
+  const clearWave = () => {
+    waveTimers.forEach(clearTimeout);
+    waveTimers = [];
+  };
+
+  const triggerTile = (tile, { hold = 520, sound = true, volume = 0.72 } = {}) => {
+    clearTimeout(timers.get(tile));
+    tile.classList.remove("is-lit");
+    void tile.offsetWidth;
+    tile.classList.add("is-lit");
+    if (sound) playSfx(tile.dataset.ti, { force: true, volume });
+    if (hold > 0) {
+      timers.set(tile, setTimeout(() => tile.classList.remove("is-lit"), hold));
+    }
+  };
+
+  tiles.forEach(tile => {
+    tile.addEventListener("pointerenter", () => triggerTile(tile, { hold: 620, sound: true, volume: 0.55 }));
+    tile.addEventListener("click", () => triggerTile(tile, { hold: 780, sound: true, volume: 0.85 }));
+  });
+
+  const waveBtn = container.querySelector(".ti-wave-btn");
+  waveBtn.addEventListener("click", () => {
+    clearWave();
+    tiles.forEach(t => t.classList.remove("is-lit"));
+    tiles.forEach((tile, idx) => {
+      waveTimers.push(setTimeout(() => triggerTile(tile, { hold: 680, sound: true, volume: 0.45 }), idx * 95));
+    });
+    const finaleAt = tiles.length * 95 + 320;
+    waveTimers.push(setTimeout(() => {
+      tiles.forEach((tile, idx) => {
+        waveTimers.push(setTimeout(() => tile.classList.add("is-lit"), idx * 14));
+      });
+      playSfx("trophy", { force: true, volume: 0.8 });
+    }, finaleAt));
+    waveTimers.push(setTimeout(() => {
+      tiles.forEach(t => t.classList.remove("is-lit"));
+    }, finaleAt + 1900));
+  });
+
+  return () => {
+    clearWave();
+    tiles.forEach(t => clearTimeout(timers.get(t)));
+  };
+}
+
+let globalStarted = false;
+
+export function startGlobalTactileIcons() {
+  if (globalStarted || typeof document === "undefined") return;
+  globalStarted = true;
+  document.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0) return;
+    const target = ev.target && ev.target.closest ? ev.target.closest("button, a, [role='button'], .tab-btn") : null;
+    if (!target || target.classList.contains("ti-tile") || target.disabled) return;
+    const icon = target.querySelector(".ei[data-icon]");
+    if (!icon) return;
+    const name = icon.dataset.icon;
+    if (!name) return;
+    if (sfxOn()) playSfx(name, { volume: 0.42 });
+    if (currentMotion() !== "off") {
+      icon.classList.remove("is-pop");
+      void icon.offsetWidth;
+      icon.classList.add("is-pop");
+      setTimeout(() => icon.classList.remove("is-pop"), 460);
+    }
+  }, { passive: true });
+}

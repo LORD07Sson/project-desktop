@@ -5,6 +5,7 @@ const KEYS = {
   motion: "project-motion",
   backdrop: "project-backdrop",
   start: "project-start-tab",
+  sfx: "project-sfx",
 };
 
 export const ACCENTS = {
@@ -63,9 +64,17 @@ export function applyBackdrop(on) {
 export function startTab() { const v = get(KEYS.start, "last"); return START_TABS[v] ? v : "last"; }
 export function setStartTab(v) { set(KEYS.start, START_TABS[v] ? v : "last"); }
 
+export function sfxOn() { return get(KEYS.sfx, "on") !== "off"; }
+export function applySfx(on) {
+  set(KEYS.sfx, on ? "on" : "off");
+  if (on) delete root.dataset.sfx;
+  else root.dataset.sfx = "off";
+}
+
 (function init() {
   applyAccent(currentAccent());
   applyScale(currentScale());
   applyMotion(currentMotion());
   applyBackdrop(backdropOn());
+  applySfx(sfxOn());
 })();
