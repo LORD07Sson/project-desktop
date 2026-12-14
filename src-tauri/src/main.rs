@@ -262,7 +262,7 @@ fn describe_update_error(text: &str, from: UpdateSource) -> String {
 }
 
 fn retries_for(index: usize, total: usize) -> u32 {
-    if index + 1 < total { 1 } else { UPDATE_RETRIES }
+    if index + 1 < total { 0 } else { UPDATE_RETRIES }
 }
 
 const UPDATE_RETRIES: u32 = 6;
@@ -452,7 +452,8 @@ fn download_and_apply_update(app: tauri::AppHandle) -> Result<(), String> {
         let mut picked = None;
         'sources: for (index, from) in sources.iter().copied().enumerate() {
             let retries = retries_for(index, sources.len());
-            let _ = app.emit("update-source", from.label());
+            let label = if index > 0 { format!("{} (резерв)", from.label()) } else { from.label().to_string() };
+            let _ = app.emit("update-source", label);
             let um = match velopack_update_manager_for(&app, from) {
                 Ok(um) => um,
                 Err(e) => {

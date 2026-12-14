@@ -1,6 +1,6 @@
 
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -48,11 +48,6 @@ fn host_port(base: &str) -> (String, u16) {
         Some((h, p)) => (h.to_string(), p.parse().unwrap_or(443)),
         None => (hp.to_string(), 443),
     }
-}
-
-pub fn system_dns_ok(base: &str) -> bool {
-    let (host, port) = host_port(base);
-    (host.as_str(), port).to_socket_addrs().map(|mut a| a.next().is_some()).unwrap_or(false)
 }
 
 async fn doh_resolve(host: &str) -> Result<IpAddr, String> {
@@ -113,9 +108,6 @@ pub async fn request(
 ) -> Result<FallbackResponse, String> {
     if !path.starts_with('/') || path.contains("://") || path.contains('\\') {
         return Err("недопустимый путь".into());
-    }
-    if write && system_dns_ok(base) {
-        return Err("системный DNS работает — запасной путь не нужен".into());
     }
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
     if !matches!(method.as_str(), "GET" | "POST" | "DELETE" | "PUT" | "PATCH") {

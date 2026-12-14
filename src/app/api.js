@@ -116,7 +116,8 @@ export async function api(method, path, body) {
         resp = await fetch(url, init);
         if (!(retryable && resp.status >= 502 && resp.status <= 504 && attempt < NET_RETRY_MS.length)) break;
       } catch (e) {
-        if (e.name !== "AbortError" && attempt === 0) {
+        const canFallback = attempt === 0 && (e.name !== "AbortError" || retryable || path === "/desktop/pair");
+        if (canFallback) {
           resp = await viaFallback(method, path, init, !retryable);
           if (resp) break;
         }
