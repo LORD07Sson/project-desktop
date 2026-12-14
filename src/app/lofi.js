@@ -273,6 +273,25 @@ function panelHtml() {
     <label class="lr-row"><span class="lr-lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>Винил</span><input type="range" min="0" max="1" step="0.01" data-lr-crackle value="${crackle}"><output class="lr-val" data-lr-crackle-val>${Math.round(crackle * 100)}%</output></label>`;
 }
 
+const LEVEL_INPUTS = { volume: "vol", rain: "rain", crackle: "crackle" };
+function setLevel(kind, value) {
+  const v = Math.round(Math.max(0, Math.min(1, value)) * 100) / 100;
+  if (kind === "volume") {
+    volume = v;
+    if (audio) audio.volume = v;
+  } else {
+    if (kind === "rain") rain = v;
+    else crackle = v;
+    if (v) ensureAmbience();
+  }
+  applyAmbience();
+  save();
+  const input = document.querySelector(`#lofi-panel [data-lr-${LEVEL_INPUTS[kind]}]`);
+  if (!input) return;
+  input.value = v;
+  document.querySelector(`#lofi-panel [data-lr-${LEVEL_INPUTS[kind]}-val]`).textContent = `${Math.round(v * 100)}%`;
+}
+
 function openPanel() {
   const panel = $("#lofi-panel");
   if (!panel.dataset.built) {
@@ -280,27 +299,7 @@ function openPanel() {
     panel.dataset.built = "1";
     panel.querySelector("[data-lr-play]").addEventListener("click", toggle);
     panel.querySelectorAll("[data-lr-st]").forEach(b => b.addEventListener("click", () => pick(b.dataset.lrSt)));
-    panel.querySelector("[data-lr-vol]").addEventListener("input", e => {
-      volume = +e.target.value;
-      panel.querySelector("[data-lr-vol-val]").textContent = `${Math.round(volume * 100)}%`;
-      if (audio) audio.volume = volume;
-      applyAmbience();
-      save();
-    });
-    panel.querySelector("[data-lr-rain]").addEventListener("input", e => {
-      rain = +e.target.value;
-      panel.querySelector("[data-lr-rain-val]").textContent = `${Math.round(rain * 100)}%`;
-      if (rain) ensureAmbience();
-      applyAmbience();
-      save();
-    });
-    panel.querySelector("[data-lr-crackle]").addEventListener("input", e => {
-      crackle = +e.target.value;
-      panel.querySelector("[data-lr-crackle-val]").textContent = `${Math.round(crackle * 100)}%`;
-      if (crackle) ensureAmbience();
-      applyAmbience();
-      save();
-    });
+    Object.keys(LEVEL_INPUTS).forEach(k => panel.querySelector(`[data-lr-${LEVEL_INPUTS[k]}]`).addEventListener("input", e => setLevel(k, +e.target.value)));
   }
   panel.hidden = false;
   $("#lofi-btn").setAttribute("aria-expanded", "true");
@@ -323,3 +322,10 @@ window.addEventListener("resize", () => fitInViewport($("#lofi-panel")));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
 
 export function toggleLofi() { toggle(); }
+
+export const lofiRadio = {
+  stations: STATIONS.map(s => ({ name: s.name, note: s.note })),
+  state: () => ({ index: STATIONS.indexOf(cur), status, text: STATUS_TEXT[status], on: status === "playing" || status === "loading", volume, rain, crackle }),
+  pick: i => pick(STATIONS[(i + STATIONS.length) % STATIONS.length].id),
+  toggle, setLevel,
+};

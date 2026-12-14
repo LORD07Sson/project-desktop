@@ -1,0 +1,192 @@
+import * as THREE from "three";
+import { Actor, Ears, Gaze, Spring, hearts } from "./night-cast.js";
+import { heart } from "./night-cat.js";
+import { LINES, speaker } from "./night-voice.js";
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ramp = (t, a, b) => { const k = clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+const met = new Set();
+
+export function person(parent, file, p) {
+  const a = new Actor(file, p.look), { root, u } = a, hits = [], ghost = new THREE.MeshBasicMaterial({ visible: false }), puff = heart();
+  const spot = { x: p.at[0], y: p.at[1], z: p.at[2], yaw: p.yaw };
+  root.scale.setScalar(p.size);
+  parent.add(root);
+  const zone = (bone, id, geo, x = 0, y = 0, z = 0) => {
+    const h = new THREE.Mesh(geo, ghost), to = bone ? a.bone(bone) : root;
+    h.position.set(x, y, z);
+    h.userData.part = { id };
+    h.layers.set(1);
+    to.add(h);
+    hits.push(h);
+    return h;
+  };
+  const box = new THREE.Mesh(new THREE.BoxGeometry(...p.box.size), ghost);
+  box.position.set(...p.box.at);
+  box.userData.pick = { kind: p.kind };
+  box.layers.set(1);
+  root.add(box);
+  const front = new THREE.Object3D(), headAt = a.by["DEF-Head"], toHead = file.inverse[headAt];
+  front.position.set(...p.eyes).applyMatrix4(toHead);
+  front.quaternion.setFromRotationMatrix(toHead);
+  a.bones[headAt].add(front);
+  const balls = p.balls.map(([bone, at, r, color]) => ({ bone: a.bone(bone), at: new THREE.Vector3(...at).applyMatrix4(file.inverse[a.by[bone]]), prim: { x: 0, y: 0, z: 0, kind: 1, hx: r * p.size, color } }));
+  const ears = new Ears(a, ...p.ears), gaze = new Gaze(a, "DEF-Eye.L", "DEF-Eye.R", p.gaze), love = hearts(root, puff), lean = new Spring(70, 11), swingX = new Spring(60, 5.5), swingZ = new Spring(52, 5), voice = speaker(p.kind, () => p.volume?.() ?? 1);
+  const eye = new THREE.Vector3(), aim = new THREE.Vector3(), target = new THREE.Vector3(), point = new THREE.Vector3(), seen = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3(), tone = new THREE.Color(), mid = new THREE.Vector3(), headPos = new THREE.Vector3();
+  const S = { joy: 0, upset: 0, held: null, asleep: false, next: 4, hugAt: 0, heard: -1, yaw: 0, pitch: 0, free: 1, was: false, blink: 2, last: [0, 0], blush: 0, near: 0, turn: 0, hi: 0, base: "idle", face: 1, faceAt: 0, lift: 0, head: null, frame: 3, seen: null };
+  const go = (name, fade = .3, o) => { a.play(name, fade, o); S.heard = -1; };
+  const is = name => a.name === name;
+  const atBase = () => a.name === S.base;
+
+  const me = {
+    actor: a, root, hits, zone, go, state: S, u, front, label: p.label, prims: balls.map(b => b.prim), coarse: p.coarse.map(i => balls[i].prim), spot, voice,
+    get at() { return target.set(...p.view).applyAxisAngle(THREE.Object3D.DEFAULT_UP, spot.yaw).add(root.position).clone(); },
+    get lift() { return S.lift; },
+    get mood() { return S.asleep ? p.sleep : S.upset > .4 && p.angry ? p.angry : S.joy > .15 && p.happy ? "joy" : a.name; },
+    get joy() { return S.joy; },
+    get busy() { return !a.file.clips[a.name].loop; },
+    get line() { return voice.line; },
+    get said() { return voice.talking || voice.line ? S.line : ""; },
+    get near() { return S.near; },
+    can: name => !!a.file.clips[name],
+    say(id) {
+      const line = LINES[id];
+      S.asleep = false;
+      S.line = id;
+      voice.say(id);
+      go(line.clip);
+      p.onSay?.(id);
+    },
+    act(name) {
+      S.asleep = false;
+      S.next = 3 + Math.random() * 4;
+      if (LINES[name]) { me.say(name); return; }
+      voice.stop();
+      if (name === "hug") S.hugAt = Infinity;
+      go(p.swap?.(name, me) || name);
+    },
+    touch(h) { S.held = h; S.face = 1; S.faceAt = 0; },
+    release() { S.held = null; },
+    pet(h, way) {
+      S.held = h;
+      const part = h.object.userData.part.id;
+      if (p.pet?.(me, part, way)) return;
+      S.upset = Math.max(0, S.upset - way * 3);
+      S.joy = Math.min(1, S.joy + way * (part === "head" ? 1.1 : .35));
+    },
+    close() {
+      eye.set(...p.hug.eye);
+      aim.set(...p.hug.look);
+      if (S.base !== "idle") { eye.y += .1; aim.y += .1; }
+      root.updateWorldMatrix(true, false);
+      return { k: S.near, eye: root.localToWorld(eye), look: root.localToWorld(aim) };
+    },
+    tick(T, dt, o) {
+      const k = r => 1 - Math.exp(-dt * r), once = me.busy, t = a.time, hugging = a.name === "hug" || a.name === "ridehug", mouth = voice.tick(dt);
+      if (o.close !== S.was) {
+        S.was = o.close;
+        S.hugAt = T + 9 + Math.random() * 4;
+        S.next = Math.min(S.next, 4);
+        S.hi = o.close && o.greet && !o.still ? T + .7 : 0;
+        if (!o.close) { voice.stop(); S.held = null; }
+      }
+      S.joy = Math.max(0, S.joy - dt * (S.held ? .05 : .2));
+      S.upset = Math.max(0, S.upset - dt * .35);
+      if (S.hi && T > S.hi && !once) { S.hi = 0; const first = !met.has(p.kind); met.add(p.kind); if (first || Math.random() > .4) me.say(first ? "welcome" : o.part === "utro" ? "morning" : o.part === "noch" && Math.random() > .5 ? "night" : "hello"); }
+      else if (o.sleepy && !S.asleep && !o.close && is("idle")) { S.asleep = true; go(p.sleep, 1.6); }
+      else if (S.asleep && !o.sleepy) { S.asleep = false; S.next = 5; go(p.wake, .5); }
+      else if (p.happy && S.joy > .2 && S.base === "idle" && !is(p.happy) && !is(p.angry) && !hugging && !voice.talking) go(p.happy, .4);
+      else if (p.happy && is(p.happy) && S.joy < .05 && !once) { S.next = 2 + Math.random() * 3; go(S.base, .5); }
+      else if (once && a.left < .3) { S.next = (o.close ? 2 : 5) + Math.random() * (o.close ? 3 : 8); if (hugging) S.hugAt = T + 38 + Math.random() * 30; go(me.after?.(a.name) || S.base, .35); }
+      else if (is("idle") && S.base === "idle" && !o.still && o.close && T > S.hugAt) { S.hugAt = Infinity; go("hug", .4); }
+      else if (is("idle") && S.base === "idle" && !o.still && (S.next -= dt) < 0) {
+        const plans = p.plans.filter(x => o.close || !x[2]);
+        let r = Math.random() * plans.reduce((s, x) => s + x[1], 0);
+        const pick = (plans.find(x => (r -= x[1]) < 0) || plans[0])[0];
+        if (LINES[pick]) me.say(pick);
+        else go(pick);
+      }
+      const [i0, i1, o0, o1] = p.hug.time;
+      S.near = hugging && o.close ? Math.min(ramp(t, i0, i1), 1 - ramp(t, o0, o1)) : Math.max(0, S.near - dt * 1.6);
+      const want = hugging && p.hug.turn && o.close ? p.hug.turn * Math.min(ramp(t, p.hug.spin[0], p.hug.spin[1]), 1 - ramp(t, p.hug.spin[2], p.hug.spin[3])) : 0;
+      S.turn = hugging ? want : S.turn * (1 - k(4));
+      root.position.set(spot.x, spot.y, spot.z);
+      root.rotation.y = spot.yaw + S.turn;
+      const list = p.sounds[a.name];
+      if (o.close && list) list.forEach(([at, name], i) => { if (i > S.heard && t >= at && t < at + .3) { S.heard = i; o.sfx(name); } });
+
+      o.cam.matrixWorld.extractBasis(right, up, back);
+      const viewer = seen.copy(o.cam.position).addScaledVector(right, o.mx * 1.1).addScaledVector(up, -o.my * .7), tv = p.watch?.(me, T, dt, o);
+      if (tv && !S.held && !voice.talking) {
+        if ((S.faceAt -= dt) < 0) { S.face = o.close ? (S.face ? 0 : Math.random() > .25 ? 1 : 0) : o.over ? 1 : 0; S.faceAt = (S.face ? 3 : 4.5) + Math.random() * 4; }
+        if (o.over) { S.face = 1; S.faceAt = .6; }
+      } else { S.face = 1; S.faceAt = voice.talking ? 1.5 : S.faceAt; }
+      if (tv && !S.face) target.copy(tv);
+      else if (o.close || o.over) target.copy(viewer);
+      else target.set(o.cam.position.x + o.mx * 16, o.cam.position.y - o.my * 8, 8);
+      point.copy(target);
+      root.updateWorldMatrix(true, false);
+      root.worldToLocal(point).sub(eye.set(...p.eyes).setY(p.eyes[1] + (p.low || 0)));
+      S.free += ((p.free[a.name] ?? .5) - S.free) * k(5);
+      const gy = clamp(Math.atan2(point.x, point.z) * .78, -p.neck[0], p.neck[0]) * S.free, gp = clamp(-Math.atan2(point.y, Math.hypot(point.x, point.z)) * .6, -p.neck[1], p.neck[1]) * S.free;
+      S.yaw += (gy - S.yaw) * k(4.2);
+      S.pitch += (gp - S.pitch) * k(4.2);
+      if (S.held) point.copy(S.held.point).project(o.cam);
+      const head = front.getWorldPosition(headPos).project(o.cam);
+      lean.to = S.held?.object.userData.part.id === "head" ? clamp((point.x - head.x) * -1.6, -.2, .2) : 0;
+      const beat = Math.max(0, o.beat - .3) * (atBase() ? .1 : 0), tilt = lean.tick(dt);
+      a.tick(dt, () => {
+        a.turn("DEF-Neck", S.pitch * .35 + beat, S.yaw * .38, tilt * .4);
+        a.turn("DEF-Head", S.pitch * .65 + beat, S.yaw * .62, tilt * .6);
+        front.updateWorldMatrix(true, false);
+        const e = front.matrixWorld.elements, hx = Math.atan2(e[8], e[10]) - root.rotation.y, hz = Math.asin(clamp(e[1] / p.size, -1, 1)), dx = Math.atan2(Math.sin(hx - S.last[0]), Math.cos(hx - S.last[0])), vx = clamp(dx / Math.max(dt, .004), -5, 5), vz = clamp((hz - S.last[1]) / Math.max(dt, .004), -5, 5);
+        S.last = [hx, hz];
+        swingX.to = -vx * .1;
+        swingZ.to = -hz * .5 - vz * .05 - vx * .04;
+        p.hair(a, swingX.tick(dt), swingZ.tick(dt), T);
+        const shut = p.shut.reduce((s, n) => s + (a.face[n] || 0), 0);
+        front.worldToLocal(target);
+        gaze.tick(dt, Math.atan2(target.x, Math.max(target.z, .05)) / .5, -Math.atan2(target.y, Math.max(Math.hypot(target.x, target.z), .05)) / .4, shut > .5 || S.asleep ? 0 : p.eyesFree?.[a.name] ?? 1);
+        S.blink -= dt;
+        if (S.blink < -.15) S.blink = 1.8 + Math.random() * 3.6;
+        a.extra[p.shut[0]] = !is("idle") && S.blink < 0 && shut < .15 ? Math.sin(-S.blink / .15 * Math.PI) : 0;
+        for (const v in mouth) a.extra[p.mouth[v]] = mouth[v] * p.loud;
+        const [out, tip] = p.earsBy[me.mood] || [0, 0];
+        ears.tick(dt, T, { out: out + beat * 1.2, tip, side: clamp(S.yaw * 1.5, -1, 1), nervous: p.nervous[me.mood] || 1 });
+        p.live?.(me, T, dt, o);
+      });
+      balls.forEach(b => { b.bone.updateWorldMatrix(true, false); point.copy(b.at).applyMatrix4(b.bone.matrixWorld); b.prim.x = point.x; b.prim.y = point.y; b.prim.z = point.z; });
+      u.uHead.value.set(balls[0].prim.x, balls[0].prim.y, balls[0].prim.z);
+      if (is("idle")) S.head ??= balls[0].prim.y;
+      S.lift += ((S.head === null ? 0 : clamp(balls[0].prim.y - S.head, 0, 1.4)) - S.lift) * k(6);
+      S.blush += (Math.max(p.blush[me.mood] || 0, S.joy * .9) - S.blush) * k(2.5);
+      u.uBlush.value = S.blush;
+      love.tick(T, dt, o.close && (hugging ? S.near > .9 : is("love") ? t > 1.6 && a.left > 1 : S.joy > .45), () => { const s = Math.random() > .5 ? 1 : -1; return hugging ? { x: p.hug.eye[0] + s * (.1 + Math.random() * .1), y: p.hug.eye[1] - .08 + (S.base === "idle" ? 0 : .1), z: p.hug.eye[2] - .3 } : { x: s * (.14 + Math.random() * .06), y: p.eyes[1] + p.heartsUp, z: .1 }; });
+
+      const far = 1 - o.dark * .95;
+      u.uKey.value.copy(right).multiplyScalar(-.5 * p.side).addScaledVector(up, .62).addScaledVector(back, .7).normalize();
+      tone.setRGB(...o.sun);
+      const peak = Math.max(tone.r, tone.g, tone.b, .01);
+      u.uLit.value.setRGB(1, 1, 1).lerp(tone.multiplyScalar(1 / peak), .16).multiplyScalar((o.close ? p.lit[1] : p.lit[0]) * far);
+      const [cool, warm] = o.neon;
+      tone.setRGB(...cool).lerp(u.uFill.value.setRGB(...warm), p.neonMix).multiplyScalar(.42 * o.power * far);
+      const glow = p.glow?.(me, T, o);
+      u.uGlowR.value.setRGB(.42, .3, .62).multiplyScalar(.4 * far);
+      u.uGlowL.value.copy(tone);
+      u.uFill.value.copy(tone).multiplyScalar(.14);
+      if (glow) { u.uGlowR.value.lerp(glow, .8 * far); u.uFill.value.r += glow.r * .16 * far; u.uFill.value.g += glow.g * .16 * far; u.uFill.value.b += glow.b * .16 * far; }
+      u.uDim.value = far;
+      u.uTorchP.value.copy(o.torch.position);
+      u.uTorchD.value.copy(o.torch.target.position).sub(o.torch.position).normalize();
+      u.uTorchC.value.setRGB(1, .92, .78).multiplyScalar(o.dark * .95);
+      u.uSize.value = p.size;
+      const wide = p.shade[o.close ? 1 : 0];
+      a.bone("DEF-Head").getWorldPosition(mid);
+      mid.y -= wide[0] * p.size;
+      S.frame = (S.frame + 1) % 4;
+      if (o.close || !S.frame || S.was !== S.seen) { S.seen = S.was; a.shadow(o.renderer, wide[1] * p.size, mid); }
+    },
+    dispose() { voice.stop(); a.dispose(); puff.dispose(); ghost.dispose(); p.dispose?.(); },
+  };
+  return me;
+}

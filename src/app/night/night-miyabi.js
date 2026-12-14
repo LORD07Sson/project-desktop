@@ -1,0 +1,120 @@
+import * as THREE from "three";
+import { castFile } from "./night-cast.js";
+import { person } from "./night-person.js";
+import { SOFA, onSofa } from "./night-sofa.js";
+import bin from "./miya.bin?url";
+import suit from "./miya-a.webp?url";
+import suitN from "./miya-a-n.webp?url";
+import suitM from "./miya-a-m.webp?url";
+import coat from "./miya-b.webp?url";
+import coatN from "./miya-b-n.webp?url";
+import coatM from "./miya-b-m.webp?url";
+import pin from "./miya-pin.webp?url";
+import arm from "./miya-arm.webp?url";
+import armM from "./miya-arm-m.webp?url";
+import face from "./miya-face.webp?url";
+
+export const miyabiFile = () => castFile("miya", bin, { a: [suit, suitN, suitM], b: [coat, coatN, coatM], pin: [pin], arm: [arm, null, armM], face: [face] });
+
+const N = 26;
+const TRAIL_VS = "attribute float aAge; attribute float aSide; varying float vAge,vSide; void main(){ vAge=aAge; vSide=aSide; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }";
+const TRAIL_FS = "varying float vAge,vSide; uniform float uPow; void main(){ float k=clamp(1.-vAge,0.,1.)*uPow, e=smoothstep(.1,1.,vSide), core=smoothstep(.9,1.,vSide); gl_FragColor=vec4(mix(vec3(.05,.42,1.1),vec3(1.1,1.9,2.2),core+e*e*.4)*k*k*(.12+e*.95),1.); }";
+
+export function miyabi(ctx, parent) {
+  const line = new THREE.BufferGeometry(), pos = new Float32Array(N * 6), age = new Float32Array(N * 2).fill(1), side = Float32Array.from({ length: N * 2 }, (_, i) => i % 2), idx = [];
+  for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  line.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  line.setAttribute("aAge", new THREE.BufferAttribute(age, 1));
+  line.setAttribute("aSide", new THREE.BufferAttribute(side, 1));
+  line.setIndex(idx);
+  const pow = { value: 0 }, trail = new THREE.Mesh(line, new THREE.ShaderMaterial({ uniforms: { uPow: pow }, vertexShader: TRAIL_VS, fragmentShader: TRAIL_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
+  trail.frustumCulled = false;
+  trail.layers.set(1);
+  trail.visible = false;
+  parent.add(trail);
+  const past = [], base = new THREE.Vector3(), tip = new THREE.Vector3();
+  let hit = false;
+  const spin = new THREE.Matrix4(), flip = new THREE.Matrix4();
+  const at = onSofa(.36, .04), show = { i: -1, next: 0, seen: new THREE.Vector3(), tint: new THREE.Color(), glow: new THREE.Color() };
+  const COAT = [.05, .12, .14], INK = [.02, .02, .03];
+  const me = person(parent, ctx.cast.miyabi, {
+    kind: "miyabi", at: [at.x, 0, at.z], size: 1.6, yaw: SOFA.yaw, side: 1, neonMix: .25, low: -.375, lit: [.78, .92], neck: [.98, .5],
+    look: { start: "idle", tone: [.5, .5, .7], ink: .0021, line: [.02, .022, .035], cheek: [.36, .505, .64, .505], parts: { face: { face: true }, a: { relief: .8 }, b: { relief: 1, weave: 300 }, pin: {}, arm: {} } },
+    box: { size: [.34, 1.16, .44], at: [0, .62, .1] }, eyes: [0, 1.42, .05], gaze: [.085, .05], ears: ["DEF-Ear_01.L", "DEF-Ear_01.R"], heartsUp: -.36,
+    loud: .7, label: [at.x, 1.9, at.z + .7], view: [0, 1.5, .14], shade: [[.42, 1.02], [.16, .66]], mouth: { a: "Mouth_Aa1_Unagi", o: "Mouth_Oo_Unagi", u: "Mouth_Uu_Unagi", i: "Mouth_Ii_Unagi", e: "Mouth_Ee_Unagi" },
+    balls: [["DEF-Head", [0, 1.46, 0], .15, INK], ["DEF-Spine04", [0, 1.17, .03], .15, COAT], ["COG", [0, .94, .02], .16, INK], ["DEF-Thigh02.L", [.02, .58, 0], .12, INK], ["DEF-Calf02.L", [.05, .26, 0], .07, INK], ["DEF-Calf02.R", [-.05, .26, 0], .07, INK]],
+    coarse: [0, 1, 3], sleep: "calm", wake: "listen", happy: "", angry: "", shut: ["Eye_Close_Unagi", "EYE_Wink_L_Unagi", "EYE_Wink_R_Unagi"],
+    plans: [["keen", 3], ["listen", 1.4], ["pat", 2.4], ["stretch", 1.2], ["slash", .7], ["shy", .8, true], ["bow", .6, true], ["love", .6, true]],
+    hug: { eye: [0, 1.46, 1.28], look: [0, 1.445, .78], time: [2.2, 4.3, 10.7, 12.2], turn: -.66, spin: [1.7, 4.1, 11, 13.2] },
+    free: { idle: 1, keen: .9, calm: 0, slash: .05, bow: .1, listen: .15, stretch: 0, shy: .15, pat: 0, hug: .04, hello: .8, love: .4, welcome: .3 },
+    eyesFree: { listen: .2, shy: .25, pat: 0, stretch: 0, love: .5 },
+    earsBy: {}, nervous: { hug: 1.8, calm: .4, shy: 2 },
+    blush: { hug: 1, shy: 1, love: 1, pat: .25, hello: .15, welcome: .25 },
+    sounds: {
+      slash: [[.5, "cloth"], [2.1, "click"], [2.57, "shing"], [6, "sheath"], [8.8, "cloth"]], hug: [[.5, "cloth"], [2.5, "step"], [3.05, "step"], [3.6, "step"], [4.15, "step"], [6.4, "pulse"], [7.4, "pulse"], [8.4, "pulse"], [9.4, "pulse"], [11.75, "step"], [12.3, "step"], [12.85, "step"], [13.4, "step"], [15, "cloth"]],
+      bow: [[.5, "cloth"]], pat: [[1.2, "cloth"]], listen: [[.3, "click"]], hello: [[.4, "cloth"]], love: [[.6, "cloth"], [2, "pulse"], [3, "pulse"]], welcome: [[.5, "cloth"]], stretch: [[.5, "cloth"], [1.5, "yawn"]],
+    },
+    watch(one, T, dt, o) {
+      const list = o.screens;
+      if (!list.length) return null;
+      if (o.pick >= 0) { show.i = o.pick; show.next = 3; }
+      else if ((show.next -= dt) < 0 || show.i >= list.length) { show.next = 6 + Math.random() * 8; const order = list.map((s, i) => ({ i, k: (s.live ? 1 : .2) * (s.x > 0 ? 1 : .25) * Math.random() })).sort((x, y) => y.k - x.k); show.i = order[0].i; }
+      const s = list[show.i];
+      show.tint.lerp(s.tint, 1 - Math.exp(-dt * 4));
+      return show.seen.set(s.x, s.y, s.z);
+    },
+    glow: (one, T, o) => show.glow.copy(show.tint).multiplyScalar((o.close ? .75 : .6) * (.72 + .2 * Math.sin(T * 7.3) * Math.sin(T * 3.1) + .16 * Math.sin(T * 17))),
+    pet(one, part, way) {
+      if (part !== "head") return false;
+      one.state.joy = Math.min(1, one.state.joy + way);
+      if (one.state.joy > .35 && one.actor.name === "idle") one.act("shy");
+      return true;
+    },
+    hair(a, x, z, T) {
+      a.turn("DEF-HairP_01", 0, x * .3, z * .4);
+      for (const s of ["L", "R"]) { a.turn(`DEF-HairB_01.${s}`, Math.sin(T * 1.1) * .01, x * .3, z * .45); a.turn(`DEF-HairB_03.${s}`, Math.sin(T * 1.1 - .8) * .02, x * .3, z * .6); }
+      a.turn("DEF-Tie01", 0, 0, z * .3);
+    },
+    live(one, T, dt, o) {
+      if (Math.abs(one.state.turn) > .001) {
+        const p = one.root.position;
+        spin.makeTranslation(p.x, p.y, p.z).multiply(flip.makeRotationY(-one.state.turn)).multiply(flip.makeTranslation(-p.x, -p.y, -p.z));
+        for (const n of ["DEF-Katana", "DEF-Scabbard"]) {
+          const b = one.actor.bone(n);
+          b.updateWorldMatrix(true, false);
+          flip.copy(b.parent.matrixWorld).invert().multiply(spin).multiply(b.matrixWorld).decompose(b.position, b.quaternion, b.scale);
+        }
+      }
+      const a = one.actor, cut = a.name === "slash" && a.time > 2.51 && a.time < 3.05, b = a.bone("DEF-Katana"), inv = a.file.inverse[a.by["DEF-Katana"]];
+      if (a.name === "slash" && a.time > 2.63 && !hit) { hit = true; o.strike(); }
+      if (a.name !== "slash" || a.time < 2.4) hit = false;
+      past.forEach(p => { p.t += dt * 3.4; });
+      while (past.length && past[past.length - 1].t > 1) past.pop();
+      if (cut) {
+        b.updateWorldMatrix(true, false);
+        base.set(-.2, 1.94, 0).applyMatrix4(inv).applyMatrix4(b.matrixWorld);
+        tip.set(.56, 1.865, 0).applyMatrix4(inv).applyMatrix4(b.matrixWorld);
+        past.unshift({ a: base.clone(), b: tip.clone(), t: 0 });
+        if (past.length > N) past.pop();
+      }
+      trail.visible = past.length > 1;
+      if (!trail.visible) return;
+      pow.value = 1;
+      for (let i = 0; i < N; i++) {
+        const p = past[Math.min(i, past.length - 1)];
+        p.a.toArray(pos, i * 6);
+        p.b.toArray(pos, i * 6 + 3);
+        age[i * 2] = age[i * 2 + 1] = i < past.length ? p.t : 1;
+      }
+      line.attributes.position.needsUpdate = line.attributes.aAge.needsUpdate = true;
+    },
+    dispose() { line.dispose(); trail.material.dispose(); },
+  });
+  me.zone("DEF-Head", "head", new THREE.SphereGeometry(.15, 14, 10), 0, .09, 0);
+  me.zone("DEF-Katana", "blade", new THREE.CylinderGeometry(.045, .045, .5, 8), 0, .02, 0);
+  const spirit = file => file.bones.findIndex(([n]) => /Tailless/.test(n));
+  const s = spirit(me.actor.file);
+  if (s >= 0) me.zone(me.actor.file.bones[s][0], "spirit", new THREE.SphereGeometry(.12, 12, 8), 0, .09, 0);
+  me.zone(null, "body", new THREE.BoxGeometry(.3, .9, .26), 0, .8, 0);
+  return me;
+}

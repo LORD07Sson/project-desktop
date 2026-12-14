@@ -1,0 +1,210 @@
+import * as THREE from "three";
+import { canvas, tex, mesh, glow, bake, loadImage, rays, dice, picture, tagRough, PIXEL, DISPLAY } from "./night-kit.js";
+import { VS, SCREEN_FS } from "./night-glsl.js";
+
+export const SHELF = [.34, 3.42, 6.2];
+export const SLOTS = [
+  [-1.75, 1, 3.25], [1.95, 1, 3.05], [.05, 0, 3.3], [-2.5, 2, 2.75], [-5.5, 1, 2.8], [-3.45, 0, 2.7],
+  [3.55, 0, 2.7], [5.6, 1, 2.85], [.75, 2, 2.7], [-5.75, 2, 2.5], [-6.75, 0, 2.8], [6.85, 0, 2.8],
+];
+const LOOKS = [
+  ["smoke", 1, "КАДР"], ["wood1", 1, "ДУБЛЬ"], ["cream", 0, "СИНХРОН"], ["teal", 1, "ЭХО"], ["mustard", 1, "ТОН"], ["red", 0, "РЕПЛИКА"],
+  ["black", 1, "МОНО-7"], ["wood0", 1, "ЛИРА"], ["violet", 0, "ТЕМБР"], ["cream", 1, "ПАУЗА"], ["wood2", 1, "ГОЛОС"], ["mustard", 0, "ФОНЕМА"],
+];
+const ALBEDO = { smoke: [.05, .045, .06], wood1: [.16, .07, .035], wood0: [.36, .2, .1], wood2: [.3, .15, .06], cream: [.62, .56, .46], teal: [.07, .16, .19], mustard: [.5, .24, .05], red: [.34, .03, .05], black: [.02, .018, .025], violet: [.11, .08, .27] };
+const BODY = ["tv_side", "tv_wood", "tv_base", "tv_side", "tv_side", "tv_base", "tv_side", "tv_wood", "tv_wide", "tv_side", "tv_wood", "tv_wide"];
+const SKIN = {
+  smoke: { shell: ["#4a4458", .36] }, black: { shell: ["#1d1a24", .3], panel: ["#2c2735", .44] }, cream: { shell: ["#b5ad9c", .46] }, red: { shell: ["#97202f", .3] },
+  teal: { shell: ["#2b5560", .36] }, mustard: { shell: ["#bd7d2c", .4] }, violet: { shell: ["#4a3a78", .36] },
+  wood0: { wood: ["#e8c8a4", .34, 0, 2.2] }, wood1: { wood: ["#ffffff", .34, 0, 1.1] }, wood2: { wood: ["#e0a468", .34, 0, 2.6] },
+};
+const LED = { none: "#9c94b4", zero: "#ffb444", mid: "#ff3b3b", ok: "#39ff88" };
+
+export function tintOf(img) {
+  if (!img) return new THREE.Color().setHSL(262 / 360, .92, .64);
+  const [, x] = canvas(24, 24);
+  x.drawImage(img, 0, 0, 24, 24);
+  const p = x.getImageData(0, 0, 24, 24).data, h = Array.from({ length: 18 }, () => [0, 0]);
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i] / 255, g = p[i + 1] / 255, b = p[i + 2] / 255, mx = Math.max(r, g, b), s = mx - Math.min(r, g, b);
+    if (s < .12) continue;
+    const a = ((mx === r ? ((g - b) / s) % 6 : mx === g ? (b - r) / s + 2 : (r - g) / s + 4) * 60 + 360) % 360, k = h[Math.min(17, Math.floor(a / 20))];
+    k[0] += s * mx;
+    k[1] += a * s * mx;
+  }
+  const t = h.sort((a, b) => b[0] - a[0])[0];
+  return new THREE.Color().setHSL((t[0] ? t[1] / t[0] : 262) / 360, .92, .64);
+}
+
+function cover(img, pos) {
+  const ia = img.width / img.height, sa = 4 / 3;
+  if (ia > sa) return new THREE.Vector4(sa / ia, 1, .5, .5);
+  const k = ia / sa;
+  return new THREE.Vector4(1, k, .5, 1 - k / 2 - pos * (1 - k));
+}
+
+function testCard(name) {
+  const [c, x] = canvas(640, 480);
+  ["#c8c8c8", "#c8c800", "#00c8c8", "#00c800", "#c800c8", "#c80000", "#0000c8"].forEach((f, i) => { x.fillStyle = f; x.fillRect(i * 92, 0, 93, 330); });
+  ["#0000c8", "#111", "#c800c8", "#111", "#00c8c8", "#111", "#c8c8c8"].forEach((f, i) => { x.fillStyle = f; x.fillRect(i * 92, 330, 93, 44); });
+  for (let i = 0; i < 64; i++) { x.fillStyle = `rgb(${i * 4},${i * 4},${i * 4})`; x.fillRect(i * 10, 374, 11, 106); }
+  x.strokeStyle = "#fff";
+  x.lineWidth = 5;
+  x.beginPath();
+  x.arc(320, 220, 186, 0, 7);
+  x.stroke();
+  x.fillStyle = "#08080c";
+  x.fillRect(126, 170, 388, 104);
+  x.fillStyle = "#fff";
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  let s = 60;
+  do x.font = `700 ${s}px ${PIXEL}`; while (x.measureText(name).width > 366 && (s -= 2) > 20);
+  x.fillText(name, 320, 224);
+  return c;
+}
+
+export function drawOsd(x, v, note) {
+  const t = v.t;
+  x.clearRect(0, 0, 640, 480);
+  const tag = (s, right, bg, fg) => {
+    x.font = `700 62px ${PIXEL}`;
+    x.textBaseline = "middle";
+    x.textAlign = "left";
+    const w = x.measureText(s).width + 30, px = right ? 590 - w : 50;
+    x.fillStyle = bg;
+    x.fillRect(px, 40, w, 62);
+    x.fillStyle = fg;
+    x.fillText(s, px + 15, 74);
+  };
+  const ink = "rgba(4,6,14,.82)", pale = "#f4fff6";
+  tag(`КАНАЛ ${v.i + 1}`, false, ink, pale);
+  if (v.status === "ok") tag("В ЭФИРЕ", true, "#e0122c", "#fff");
+  else if (t.total) tag(`${t.done} из ${t.total}`, true, ink, pale);
+  if (t.total) {
+    const n = Math.min(t.total, 26), w = 540 / n;
+    x.fillStyle = ink;
+    x.fillRect(42, 396, 556, 40);
+    for (let k = 0; k < n; k++) { x.fillStyle = k < Math.round(t.done / t.total * n) ? "#d7ff3e" : "rgba(244,255,246,.28)"; x.fillRect(50 + k * w, 404, w - 5, 24); }
+  }
+  const banner = (s, bg) => {
+    x.textAlign = "center";
+    x.font = `700 92px ${PIXEL}`;
+    const w = x.measureText(s).width + 60;
+    x.fillStyle = bg;
+    x.fillRect(320 - w / 2, 182, w, 104);
+    x.fillStyle = "#fff";
+    x.fillText(s, 320, 238);
+  };
+  if (note) banner(note[0], note[1]);
+  else if (v.status === "zero") banner("НЕТ СИГНАЛА", "#1020d8");
+  else if (v.status === "none") banner("ЖДЁТ КОМАНДУ", "#08080c");
+}
+
+export const statusOf = t => !t.total ? "none" : !t.done ? "zero" : t.done >= t.total ? "ok" : "mid";
+
+export async function buildTV(ctx, t, i, tile) {
+  const { mats, kit } = ctx, [x, row, W] = SLOTS[tile], H = W * .76, Z = W * .66, [look, side, brand] = LOOKS[tile];
+  const g = new THREE.Group(), hull = new THREE.Group(), zf = Z / 2, { rr, one } = dice(tile * 97 + 13);
+  const form = kit.meta(BODY[tile]), put = (geo, mat, px, py, pz) => { const m = mesh(geo, mat, px, py, pz); hull.add(m); return m; };
+  const [img, ban] = await Promise.all([loadImage(...t.poster), loadImage(...t.banner)]);
+  const tint = tintOf(img), name = t.name.split(/[:,]/)[0];
+  const body = kit.make(BODY[tile], SKIN[look], 0, 0, 0, W);
+  const sW = form.sW * W, sH = form.sH * W, sx = form.sx * W, sy = form.sy * W, sz = form.sz * W;
+
+  const status = statusOf(t), card = status === "none" ? testCard(name) : null, a = card || ban || img || testCard(name), b = card || img || a;
+  const wrap = im => { const k = im instanceof window.HTMLCanvasElement ? tex(im) : new THREE.Texture(im); k.colorSpace = THREE.SRGBColorSpace; k.needsUpdate = true; k.anisotropy = 4; return k; };
+  const [oc, ox] = canvas(640, 480);
+  const u = {
+    tA: { value: wrap(a) }, tB: { value: wrap(b) }, tO: { value: tex(oc) }, rA: { value: cover(a, .3) }, rB: { value: cover(b, .22) }, uT: { value: 0 },
+    uMix: { value: 1.2 }, uSig: { value: 1 }, uDim: { value: 1 }, uKick: { value: 0 }, uSeed: { value: tile * 1.7 + .3 }, uHover: { value: 0 }, uOn: { value: 0 }, uTint: { value: tint }, uPic: picture,
+  };
+  const bent = new THREE.PlaneGeometry(sW, sH, 28, 22), pa = bent.attributes.position;
+  for (let k = 0; k < pa.count; k++) { const px = pa.getX(k) / sW * 2, py = pa.getY(k) / sH * 2; pa.setZ(k, W * .035 * (1 - (px * px + py * py) * .5)); }
+  bent.computeVertexNormals();
+  const scr = mesh(bent, new THREE.ShaderMaterial({ uniforms: { ...u, ...rays }, vertexShader: VS, fragmentShader: SCREEN_FS, toneMapped: false }), sx, sy, sz);
+  scr.userData.rough = .06;
+
+  const knobs = form.knobs.map(([kx, ky, r, big, kz], n) => {
+    const h = new THREE.Group();
+    h.add(kit.make(big ? "knob_a" : "knob_b", null, 0, 0, 0, W * r / (big ? .0275 : .027)));
+    h.children[0].userData.part = { id: "tknob", i: n };
+    h.position.set(kx * W, ky * W, kz * W);
+    if (big) put(new THREE.PlaneGeometry(W * .1, W * .1), mats.dial, kx * W, ky * W, kz * W + .003);
+    h.userData.r = -((i % 12) / 12) * Math.PI * 2;
+    h.rotation.z = h.userData.r;
+    g.add(h);
+    return h;
+  });
+  const keys = new THREE.InstancedMesh(kit.geometry("tbtn", { shell: ["#ffffff", .42] }), kit.props, form.buttons.length), down = form.buttons.map(() => 0), spot = new THREE.Object3D();
+  const skin = form.buttons.map((b, k) => new THREE.Color(k === 4 ? "#b01c2c" : "#cfc6b4")), chosen = new THREE.Color("#b9d63a");
+  let shown = -2;
+  const sink = (dt, mode) => {
+    if (mode !== shown) { shown = mode; skin.forEach((c, k) => keys.setColorAt(k, k === mode ? chosen : c)); keys.instanceColor.needsUpdate = true; }
+    form.buttons.forEach(([kx, ky, kz, w, h, d], k) => {
+      down[k] += ((k === mode ? .55 : 0) - down[k]) * (1 - Math.exp(-dt * 14));
+      spot.position.set(kx * W, ky * W, (kz - d * down[k]) * W);
+      spot.scale.set(w * W, h * W, d * W / .4);
+      spot.updateMatrix();
+      keys.setMatrixAt(k, spot.matrix);
+    });
+    keys.instanceMatrix.needsUpdate = true;
+  };
+  keys.userData.part = { id: "tkey" };
+  keys.onBeforeRender = tagRough;
+  sink(1, -1);
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(...(side ? [W * .115, W * .67] : [W * .92, W * .105])), new THREE.MeshBasicMaterial({ visible: false }));
+  board.position.set(side ? W * .4185 : 0, side ? 0 : -W * .293, W * .34);
+  board.layers.set(1);
+  g.add(keys, board);
+  const led = mesh(new THREE.SphereGeometry(.0068 * W, 16, 12), glow(LED[status], 1.5), ...form.led.map(a => a * W));
+  const [bx, by, , bh, bz] = form.plate;
+  put(new THREE.PlaneGeometry(bh * W * 3.7, bh * W * .92), mats.plate(brand, "#d8cdb8"), bx * W, by * W, bz * W + .002);
+  if (row === 2) hull.add(kit.make("antenna", null, 0, H / 2 - .004, -.1));
+  if (look === "violet" || look === "teal" || tile === 6) hull.add(kit.make("handle", null, 0, H / 2 - .002, .12, W));
+  const deco = mats.stickers;
+  for (let k = 0; k < 1 + tile % 3; k++) {
+    const s = put(new THREE.PlaneGeometry(.34, .34), one(deco), x < 0 ? W / 2 + .004 : -W / 2 - .004, rr(-H * .34, -H * .12), rr(-Z * .02, Z * .24));
+    s.rotation.set(0, x < 0 ? Math.PI / 2 : -Math.PI / 2, 0);
+    s.rotateZ(rr(-.4, .4));
+  }
+  if (side) { const s = put(new THREE.PlaneGeometry(W * .045, W * .045), one(deco), sx + sW * .42, -H * .452, zf - W * .0105); s.rotation.z = rr(-.3, .3); }
+
+  let sign = null;
+  if (row < 2) {
+    const [c, y] = canvas(512, 150);
+    y.fillStyle = "#1a0206";
+    y.fillRect(0, 0, 512, 150);
+    y.strokeStyle = "#ff4a5e";
+    y.lineWidth = 8;
+    y.strokeRect(10, 10, 492, 130);
+    y.font = `76px ${DISPLAY}`;
+    y.textAlign = "center";
+    y.fillStyle = "#ff5c6e";
+    y.fillText("В ЭФИРЕ", 256, 102);
+    sign = new THREE.Group();
+    sign.add(kit.make("sign", { shell: ["#8c8678", .42] }), mesh(new THREE.PlaneGeometry(1.395, .306), new THREE.MeshBasicMaterial({ map: tex(c), color: new THREE.Color(2.1, 1.7, 1.7), toneMapped: false }), 0, 0, .095));
+    sign.position.set(.1, H / 2 + .16, zf - .45);
+    g.add(sign);
+  }
+  bake(hull);
+  g.add(body, hull, scr, led);
+  const light = new THREE.PointLight(tint, 5, 6.5, 1.8);
+  light.position.set(sx, sy, zf + 1);
+  g.add(light);
+  g.position.set(x, SHELF[row] + H / 2 + .03, .12 + rr(-.08, .1));
+  g.rotation.y = -x * .012 + rr(-.07, .07);
+  g.traverse(o => { if (o.isMesh) o.userData.pick = { kind: "tv", i }; });
+  board.userData.pick = { kind: "panel" };
+  const v = { t, i, tile, g, scr, u, light, tint, W, H, Z, zs: sz + W * .012, sW, sH, sx, sy, row, knobs, keys, board, sink, side, off: false, press: k => { if (k < down.length) down[k] = 1; }, sign, led, status, base: g.rotation.y, hover: 0, dim: 1, on: 0, art: img, two: a !== b, albedo: ALBEDO[look] };
+  v.paint = note => { drawOsd(ox, v, note); u.tO.value.needsUpdate = true; };
+  v.sync = () => {
+    const now = v.t;
+    v.status = statusOf(now);
+    u.uSig.value = v.status === "none" ? .93 : now.total ? now.done / now.total : 0;
+    led.material.color.set(LED[v.status]).multiplyScalar(1.5);
+    v.paint();
+  };
+  v.sync();
+  return v;
+}

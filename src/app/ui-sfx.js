@@ -170,6 +170,107 @@ const SYNTH = {
     tone(ac, { type: "sine", f0: 1850, f1: 1200, dur: 0.022, gain: 0.085 * v });
     tone(ac, { type: "sine", f0: 1420, f1: 980, t: 0.095, dur: 0.022, gain: 0.07 * v });
   },
+  tune(ac, v) {
+    burst(ac, { filter: "highpass", freq: 2600, dur: 0.02, gain: 0.1 * v });
+    tone(ac, { type: "triangle", f0: 190, f1: 80, dur: 0.05, gain: 0.12 * v });
+    burst(ac, { filter: "bandpass", freq: 5200, freqEnd: 1100, q: 0.7, t: 0.03, dur: 0.3, gain: 0.05 * v });
+    tone(ac, { type: "sine", f0: 2400, f1: 620, t: 0.05, dur: 0.16, gain: 0.014 * v });
+  },
+  lamp(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 3400, q: 2, dur: 0.016, gain: 0.13 * v });
+    tone(ac, { type: "triangle", f0: 240, f1: 110, t: 0.006, dur: 0.04, gain: 0.1 * v });
+  },
+  meow(ac, v) {
+    tone(ac, { type: "triangle", f0: 560, f1: 940, dur: 0.16, gain: 0.06 * v, attack: 0.03 });
+    tone(ac, { type: "triangle", f0: 940, f1: 480, t: 0.15, dur: 0.3, gain: 0.06 * v, attack: 0.02 });
+    tone(ac, { type: "sine", f0: 1880, f1: 960, t: 0.15, dur: 0.22, gain: 0.018 * v, attack: 0.02 });
+  },
+  purr(ac, v) {
+    for (let i = 0; i < 26; i++) {
+      const k = Math.sin((i + 1) / 27 * Math.PI);
+      burst(ac, { filter: "lowpass", freq: i < 14 ? 210 : 260, q: 3, t: i * 0.04, dur: 0.034, gain: 0.34 * v * k });
+      tone(ac, { type: "sine", f0: i < 14 ? 56 : 64, f1: 44, t: i * 0.04, dur: 0.034, gain: 0.12 * v * k });
+    }
+  },
+  nya(ac, v) {
+    tone(ac, { type: "triangle", f0: 780, f1: 1240, dur: 0.11, gain: 0.05 * v, attack: 0.02 });
+    tone(ac, { type: "triangle", f0: 1240, f1: 860, t: 0.1, dur: 0.22, gain: 0.05 * v, attack: 0.02 });
+    tone(ac, { type: "sine", f0: 2480, f1: 1720, t: 0.1, dur: 0.16, gain: 0.014 * v, attack: 0.02 });
+  },
+  lick(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 900, freqEnd: 2100, q: 2.8, dur: 0.1, gain: 0.05 * v });
+    burst(ac, { filter: "bandpass", freq: 2600, q: 3, t: 0.09, dur: 0.02, gain: 0.04 * v });
+  },
+  yawn(ac, v) {
+    tone(ac, { type: "triangle", f0: 520, f1: 760, dur: 0.5, gain: 0.03 * v, attack: 0.2 });
+    tone(ac, { type: "triangle", f0: 760, f1: 330, t: 0.46, dur: 0.7, gain: 0.03 * v, attack: 0.06 });
+  },
+  jingle(ac, v) {
+    [2093, 3322, 4186].forEach((f, i) => tone(ac, { type: "sine", f0: f, t: i * 0.018, dur: 0.34 - i * 0.07, gain: 0.02 * v }));
+    tone(ac, { type: "sine", f0: 2093, t: 0.13, dur: 0.3, gain: 0.014 * v });
+  },
+  snarl(ac, v) {
+    burst(ac, { filter: "highpass", freq: 2600, freqEnd: 5200, q: 0.6, dur: 0.6, gain: 0.07 * v });
+    tone(ac, { type: "sawtooth", f0: 190, f1: 120, dur: 0.4, gain: 0.016 * v, attack: 0.05 });
+  },
+  whoosh(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 420, freqEnd: 1900, q: 0.8, dur: 0.34, gain: 0.09 * v });
+    burst(ac, { filter: "lowpass", freq: 300, t: 0.3, dur: 0.08, gain: 0.12 * v });
+  },
+  shing(ac, v) {
+    burst(ac, { filter: "highpass", freq: 3200, freqEnd: 7800, q: 0.9, dur: 0.22, gain: 0.09 * v });
+    [2780, 4190, 6240].forEach((f, i) => tone(ac, { type: "sine", f0: f, f1: f * 1.01, t: 0.03, dur: 0.7 - i * 0.14, gain: 0.022 * v }));
+  },
+  sheath(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 5200, freqEnd: 1800, q: 1.1, dur: 0.3, gain: 0.045 * v });
+    burst(ac, { filter: "bandpass", freq: 1200, q: 2, t: 0.3, dur: 0.025, gain: 0.17 * v });
+    tone(ac, { type: "triangle", f0: 210, f1: 120, t: 0.3, dur: 0.06, gain: 0.1 * v });
+  },
+  step(ac, v) {
+    burst(ac, { filter: "lowpass", freq: 340, dur: 0.05, gain: 0.16 * v });
+    burst(ac, { filter: "bandpass", freq: 1900, q: 1.6, t: 0.012, dur: 0.018, gain: 0.07 * v });
+  },
+  cloth(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 1300, freqEnd: 2400, q: 0.5, dur: 0.2, gain: 0.035 * v });
+    burst(ac, { filter: "bandpass", freq: 2100, freqEnd: 1100, q: 0.5, t: 0.14, dur: 0.18, gain: 0.025 * v });
+  },
+  pulse(ac, v) {
+    tone(ac, { type: "sine", f0: 62, f1: 44, dur: 0.14, gain: 0.3 * v });
+    tone(ac, { type: "sine", f0: 56, f1: 40, t: 0.21, dur: 0.16, gain: 0.2 * v });
+  },
+  click(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 2600, q: 2, dur: 0.014, gain: 0.12 * v });
+    tone(ac, { type: "triangle", f0: 320, f1: 180, t: 0.008, dur: 0.03, gain: 0.06 * v });
+  },
+  beep(ac, v) {
+    tone(ac, { type: "sine", f0: 1318, dur: 0.12, gain: 0.05 * v });
+    tone(ac, { type: "sine", f0: 1760, t: 0.14, dur: 0.16, gain: 0.05 * v });
+  },
+  clack(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 1500, q: 1.4, dur: 0.02, gain: 0.16 * v });
+    tone(ac, { type: "triangle", f0: 150, f1: 70, t: 0.01, dur: 0.07, gain: 0.16 * v });
+    burst(ac, { filter: "highpass", freq: 3600, t: 0.055, dur: 0.018, gain: 0.07 * v });
+  },
+  hiss(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 900 + Math.random() * 2600, freqEnd: 700 + Math.random() * 3000, q: 0.8, dur: 0.15, gain: 0.07 * v });
+    tone(ac, { type: "sine", f0: 500 + Math.random() * 1800, f1: 400 + Math.random() * 1600, dur: 0.12, gain: 0.008 * v });
+  },
+  water(ac, v) {
+    for (let i = 0; i < 9; i++) tone(ac, { type: "sine", f0: 620 + Math.random() * 500, f1: 1200 + Math.random() * 900, t: i * 0.085 + Math.random() * 0.04, dur: 0.06, gain: 0.035 * v });
+    burst(ac, { filter: "bandpass", freq: 1900, freqEnd: 1200, q: 0.6, dur: 0.42, gain: 0.03 * v });
+  },
+  prick(ac, v) {
+    tone(ac, { type: "square", f0: 1300, f1: 520, dur: 0.07, gain: 0.03 * v });
+    burst(ac, { filter: "highpass", freq: 4200, dur: 0.02, gain: 0.08 * v });
+  },
+  page(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 2400, freqEnd: 5200, q: 0.7, dur: 0.11, gain: 0.07 * v });
+    burst(ac, { filter: "lowpass", freq: 420, t: 0.08, dur: 0.05, gain: 0.09 * v });
+  },
+  sip(ac, v) {
+    burst(ac, { filter: "bandpass", freq: 1100, freqEnd: 2700, q: 2.4, dur: 0.3, gain: 0.06 * v });
+    tone(ac, { type: "sine", f0: 210, f1: 120, t: 0.34, dur: 0.09, gain: 0.07 * v });
+  },
   trophy(ac, v) {
     [523.2, 659.3, 784, 1046.5].forEach((f, idx) => {
       tone(ac, { type: "triangle", f0: f, t: idx * 0.055, dur: idx === 3 ? 0.34 : 0.15, gain: 0.085 * v });

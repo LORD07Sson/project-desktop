@@ -9,12 +9,18 @@ import { imgProxy, hdPosterAttrs, titleArt, titlePageHtml, wireTitlePage, sheetR
 import { loadAvatars, openUserProfile } from "./profile.js";
 import { openTakeWork } from "./take-work.js";
 import { loadRospisTitles, openNewEpisodeSheet } from "./rospis.js";
+import { adaptDetails } from "./night/night-data.js";
+import { playSfx } from "./ui-sfx.js";
+import { lofiRadio } from "./lofi.js";
 
 function voteActivity(t) { return t.likes + t.dislikes; }
 
 function viewKey() { return `project_titles_view_${state.telegramId || "anon"}`; }
 function getView() {
-  try { return localStorage.getItem(viewKey()) === "table" ? "table" : "cards"; } catch (_) { return "cards"; }
+  try {
+    const saved = localStorage.getItem(viewKey());
+    return saved === "table" || saved === "grid" ? saved : "stage";
+  } catch (_) { return "stage"; }
 }
 function setView(v) {
   try { localStorage.setItem(viewKey(), v); } catch (_) { }
@@ -356,7 +362,8 @@ async function castVote(titleId, choice, btn) {
     const hero = document.querySelector("#titles-grid [data-hero]");
     if (hero && hero._refresh) hero._refresh(titleId);
     const grid = document.querySelector("#titles-grid");
-    if (grid && getView() !== "table") renderTitlesBody(grid);
+    if (grid && getView() === "stage") stage?.update(null);
+    else if (grid && getView() !== "table") renderTitlesBody(grid);
     const sheet = btn.closest(".sheet");
     if (sheet) {
       setCount(sheet.querySelector(".td-stat-pill.like"), `👍 ${r.likes}`);
@@ -451,6 +458,7 @@ export async function loadTitlesTab() {
 let currentTitles = [];
 let rospisTitles = [];
 let currentSeasonName = "";
+let currentSeasons = [];
 
 const FILTERS = {
   all: { label: "Все", test: () => true },
@@ -494,10 +502,97 @@ function visibleTitles() {
   return currentTitles.filter(t => f.test(t) && matchesQuery(t)).sort(TABLE_SORTS[tableSort] || TABLE_SORTS.rank);
 }
 
+let stage = null;
+let stageSeq = 0;
+
+function emptyFilterText() {
+  return titlesQuery.trim() ? `По запросу «${titlesQuery.trim()}» тайтлов нет.` : "Под этот фильтр тайтлов нет.";
+}
+
+function addNewEpisodeButton() {
+  const host = $("#titles-body .page-header-actions");
+  if (!host || !rospisTitles.length || host.querySelector("[data-new-episode]")) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn primary";
+  btn.dataset.newEpisode = "";
+  btn.textContent = "＋ Новая серия";
+  btn.addEventListener("click", () => openNewEpisodeSheet(rospisTitles));
+  host.prepend(btn);
+}
+
+function channelOf(t) {
+  const det = detailsCache.get(t.id) || {}, total = Number(t.reports_total) || 0;
+  const eps = episodesText(det);
+  return {
+    id: t.id, name: t.name, likes: t.likes, dislikes: t.dislikes, my_vote: t.my_vote,
+    total, done: Math.min(Number(t.reports_done) || 0, total),
+    epsText: eps && `${eps} эп.`, studio: det.studio || "", next: det.next_episode_at, nextN: det.next_episode,
+    poster: [titleArt(t.id, "poster", 480), imgProxy(t.poster_url)], banner: [titleArt(t.id, "banner", 960)],
+  };
+}
+
+const byRank = () => currentTitles.slice().sort(TABLE_SORTS.rank);
+
+function stageVoteHtml(t) {
+  return `<button type="button" class="lk${t.my_vote === 1 ? " on-like" : ""}" data-vote-title="${t.id}" data-vote-choice="1">${LIKE_ICON}Нравится <span>${t.likes}</span></button>
+    <button type="button" class="dk${t.my_vote === -1 ? " on-dislike" : ""}" data-vote-title="${t.id}" data-vote-choice="-1" title="Не нравится" aria-label="Не нравится">${DISLIKE_ICON}<span>${t.dislikes}</span></button>`;
+}
+
+async function renderStage(wrap) {
+  const seq = titlesRequestSeq, run = ++stageSeq, ids = byRank().map(t => t.id), find = id => currentTitles.find(t => t.id === id);
+  const order = () => ids.map(find).filter(Boolean).map(channelOf), stale = () => seq !== titlesRequestSeq || run !== stageSeq || !wrap.isConnected;
+  addNewEpisodeButton();
+  await fetchTitleDetails(ids);
+  if (stale()) return;
+  if (stage && stage.key === ids.join() && !stage.stale) {
+    stage.show(wrap);
+    stage.update(order());
+    return;
+  }
+  stage?.destroy();
+  stage = null;
+  try {
+    const { mountNight } = await import("./night/night.js");
+    if (stale()) return;
+    const made = await mountNight(wrap, {
+      titles: order,
+      seasons: () => currentSeasons.map(s => ({ id: s.id, name: s.name, on: s.id === state.titleSeasonId })),
+      pickSeason: id => { state.titleSeasonId = id; renderTitlesForSeason(currentSeasons); },
+      rankOf: t => byRank().findIndex(x => x.id === t.id) + 1,
+      isLeader: t => t.id === leaderOf(currentTitles),
+      details: async t => adaptDetails(t, await apiGet(`/public/titles/${t.id}`), { art: imgProxy(find(t.id)?.poster_url), image: imgProxy }),
+      voteHtml: t => stageVoteHtml(find(t.id) || t),
+      takeHtml: t => takeButtonHtml(find(t.id) || t, true),
+      wire: wireVoteButtons,
+      openPage: t => openTitleDetail(t.id),
+      sfx: playSfx,
+      radio: lofiRadio,
+      onFocus: on => $("#titles-body").classList.toggle("night-zoom", on),
+      onStale: () => { const grid = $("#titles-grid"); if (grid && getView() === "stage") renderStage(grid); },
+      onDestroy: () => { if (stage === made) stage = null; },
+    });
+    if (!made) return;
+    if (stale()) { made.destroy(); return; }
+    stage = Object.assign(made, { key: ids.join() });
+  } catch (e) {
+    if (stale()) return;
+    toast(`Эфир не запустился: ${e.message}`, "error");
+    setView("grid");
+    renderTitlesForSeason(currentSeasons);
+  }
+}
+
 function renderTitlesBody(wrap) {
   const view = getView();
+  $("#titles-body").classList.toggle("night-on", view === "stage");
+  if (view === "stage") return renderStage(wrap);
+  stageSeq++;
+  stage?.destroy();
+  stage = null;
+  $("#titles-body [data-new-episode]")?.remove();
   const shown = visibleTitles();
-  const empty = `<div class="tl-empty">${titlesQuery.trim() ? `По запросу «${esc(titlesQuery.trim())}» тайтлов нет.` : "Под этот фильтр тайтлов нет."}</div>`;
+  const empty = `<div class="tl-empty">${esc(emptyFilterText())}</div>`;
   const ranked = currentTitles.slice().sort(TABLE_SORTS.rank);
   const rankOf = new Map(ranked.map((t, i) => [t.id, i + 1]));
   const leader = leaderOf(currentTitles);
@@ -565,6 +660,7 @@ function renderTitlesBody(wrap) {
 let titlesRequestSeq = 0;
 
 function renderTitlesForSeason(seasons) {
+  currentSeasons = seasons;
   const root = $("#titles-body");
   root.innerHTML = `
     <div class="page-header">
@@ -574,7 +670,8 @@ function renderTitlesForSeason(seasons) {
       </div>
       <div class="page-header-actions">
         <div class="seg-toggle" role="group" aria-label="Вид">
-          <button type="button" class="seg-btn${getView() === "cards" ? " active" : ""}" data-titles-view="cards" aria-pressed="${getView() === "cards"}">Карточки</button>
+          <button type="button" class="seg-btn${getView() === "stage" ? " active" : ""}" data-titles-view="stage" aria-pressed="${getView() === "stage"}">Эфир</button>
+          <button type="button" class="seg-btn${getView() === "grid" ? " active" : ""}" data-titles-view="grid" aria-pressed="${getView() === "grid"}">Карточки</button>
           <button type="button" class="seg-btn${getView() === "table" ? " active" : ""}" data-titles-view="table" aria-pressed="${getView() === "table"}">Таблица</button>
         </div>
         <button class="btn" id="titles-admin-btn"${can("titles.create") || can("titles.edit") || can("titles.delete") ? "" : " hidden"}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.6a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/></svg>Управление</button>
@@ -617,6 +714,7 @@ function renderTitlesForSeason(seasons) {
     if (!d.titles.length) {
       currentTitles = [];
       currentSeasonName = "";
+      root.classList.remove("night-on");
       wrap.innerHTML = `<div class="empty-state"><div class="u-emoji-xl">🎬</div>Тайтлов в этом сезоне пока нет.</div>`;
       return;
     }
