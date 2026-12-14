@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export const SOFA = { x: -2.95, z: 3.35, yaw: 1.4 };
+export const SOFA = { x: -1.65, z: 4.95, yaw: 1.24 };
 
 export const onSofa = (x, z) => ({ x: SOFA.x + Math.cos(SOFA.yaw) * x + Math.sin(SOFA.yaw) * z, z: SOFA.z - Math.sin(SOFA.yaw) * x + Math.cos(SOFA.yaw) * z });
 

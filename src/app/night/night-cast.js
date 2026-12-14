@@ -85,28 +85,39 @@ float tCast(vec3 w, vec3 n, float bias, float push){
   if(uSoft<=0.) return 1.; vec4 c=uShadowM*vec4(w+n*bias*uSize,1.); vec3 q=c.xyz*.5+.5; if(any(lessThan(q.xy,vec2(.002)))||any(greaterThan(q.xy,vec2(.998)))) return 1.;
   vec2 sz=vec2(textureSize(tShadow,0)), u=q.xy*sz-.5, f=fract(u); ivec2 b=ivec2(floor(u)); float s=0., z=q.z-.0012-push*uSize/11.9;
   for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ float wx=x==-2?1.-f.x:x==2?f.x:1., wy=y==-2?1.-f.y:y==2?f.y:1.; s+=wx*wy*step(z,texelFetch(tShadow,b+ivec2(x,y),0).r); }
-  return smoothstep(.3,.62,s/16.);
+  return smoothstep(.25,.68,s/16.);
 }
 void main(){
   vec3 tb=texture2D(map,vUv).rgb, tMat=uHas>0.?texture2D(tMatter,vUv).rgb:vec3(0.), tv=normalize(vP), gn=normalize(vN)*(gl_FrontFacing?1.:-1.), tn=gn; float crease=0.;
-  if(uRelief>0.){ vec3 tr=texture2D(tRelief,vUv).rgb; tn=tBend(gn,-vP,vUv,(tr.rg*2.-1.)*uRelief); crease=(min(tr.b*2.,1.)-1.)*.5; }
+  if(uRelief>0.){ vec3 tr=texture2D(tRelief,vUv).rgb; tn=tBend(gn,-vP,vUv,(tr.rg*2.-1.)*uRelief*1.18); crease=(min(tr.b*2.,1.)-1.)*.5; }
   mat3 rv=mat3(viewMatrix); vec3 key=normalize(rv*uKey), wn=gn*rv;
   float wet=uFace*smoothstep(.7,.9,vTint.a), fold=uFace>.5?1.:vTint.r, deep=smoothstep(.95,.35,fold), hair=step(.25,vTint.a)*(1.-uFace);
-  if(uFace>.5) tb*=vTint.rgb;
-  float nk=dot(tn,key), shd=tCast(vW,wn,mix(.005,.016,uFace),uFace*.022);
+  if(uFace>.5) tb*=vTint.rgb*mix(vec3(1.),vec3(1.06,.84,.86),wet);
+  tb*=1.+crease*.26*(1.-uFace);
+  float nk=dot(tn,key), shd=tCast(vW,wn,mix(.011,.022,uFace),mix(.012,.028,uFace));
   float half_=nk*.5+.5+crease, cel=uFace>.5?smoothstep(-.62,-.5,dot(normalize(mix(wn,normalize(vW-uHead),.94)),uKey)):smoothstep(.43,.49,half_); cel=min(cel,mix(shd,shd*.8+.2,uFace));
   vec2 th=vUv*uWeave; float fine=1.-smoothstep(.22,.6,max(length(fwidth(th)),1e-4)), cloth=tMat.b*(1.-hair)*(1.-uFace)*step(1.,uWeave);
-  float knit=(.5+.5*sin((th.x+th.y)*6.2831))*(.6+.4*sin((th.x-th.y)*6.2831)); tb*=1.+(knit-.36)*.24*cloth*fine;
-  vec3 low=uTone*mix(1.,.8,deep), c=tb*uLit*mix(low,vec3(1.05),cel*(1.-deep*.62));
+  float knit=(.5+.5*sin((th.x+th.y)*6.2831))*(.6+.4*sin((th.x-th.y)*6.2831)); tb*=1.+(knit-.36)*.28*cloth*fine;
+  float tm=tMat.r*(1.-uFace);
+  vec3 low=uTone*mix(1.,.8,deep), c=tb*uLit*mix(low,vec3(1.06),cel*(1.-deep*.62));
+  float sss=4.*cel*(1.-cel)*(1.-tm)*(1.-hair);
+  c+=tb*vec3(1.,.42,.28)*uLit*sss*mix(.09,.19,uFace);
   c+=tb*uFill*(.35+.65*smoothstep(-.2,.9,tn.y*.4+tn.z*.6));
-  float ny=dot(reflect(-tv,tn),vec3(0.,1.,0.)), nx=dot(reflect(-tv,tn),vec3(1.,0.,0.)), tm=tMat.r*(1.-uFace);
-  vec3 steel=tb*uLit*(.5+.95*smoothstep(-.1,.75,ny)+.8*smoothstep(.62,.7,ny)*smoothstep(.95,.8,ny))*mix(.62,1.,cel)+(uGlowL*smoothstep(.2,.8,-nx)+uGlowR*smoothstep(.2,.8,nx))*(.12+tb*.5);
-  c=mix(c,steel*mix(1.,.6,deep),tm*.8);
-  c+=tb*uLit*smoothstep(.55,.98,half_)*(1.-deep)*cloth*cel*.12;
-  float edge=1.-clamp(dot(tn,tv),0.,1.), left=smoothstep(.1,.75,-tn.x), right=smoothstep(.1,.75,tn.x), band=smoothstep(.56,.72,edge)*(1.-uFace*.7);
-  c+=(tb*.75+.04)*(uGlowL*left+uGlowR*right)*band;
-  float hl=dot(tn,normalize(key+tv)); c+=tMat.g*(hair>.5?smoothstep(.5,.58,hl):smoothstep(.86,.93,hl)*.5)*uLit*mix(.45,1.,cel)*.7;
-  c+=wet*(smoothstep(.9,.96,hl)*.7+smoothstep(.75,.9,hl)*.12)*uLit;
+  float ny=dot(reflect(-tv,tn),vec3(0.,1.,0.)), nx=dot(reflect(-tv,tn),vec3(1.,0.,0.));
+  vec3 steel=tb*uLit*(.52+1.02*smoothstep(-.1,.75,ny)+.9*smoothstep(.62,.7,ny)*smoothstep(.95,.8,ny))*mix(.62,1.,cel)+(uGlowL*smoothstep(.2,.8,-nx)+uGlowR*smoothstep(.2,.8,nx))*(.16+tb*.55);
+  c=mix(c,steel*mix(1.,.6,deep),tm*.84);
+  c+=tb*uLit*smoothstep(.55,.98,half_)*(1.-deep)*cloth*cel*.14;
+  float edge=1.-clamp(dot(tn,tv),0.,1.), left=smoothstep(.04,.72,-tn.x), right=smoothstep(.04,.72,tn.x), band=smoothstep(.44,.74,edge)*(1.-uFace*.55);
+  c+=cloth*pow(edge,2.2)*(uLit*.13+uFill*.32)*(1.-deep*.5);
+  c+=(tb*.8+.07)*(uGlowL*left+uGlowR*right)*band;
+  float hl=dot(tn,normalize(key+tv));
+  float strand=.82+.18*sin(vUv.x*240.+vUv.y*36.);
+  c+=tMat.g*(hair>.5?smoothstep(.48,.58,hl)*strand:smoothstep(.86,.93,hl)*.5)*uLit*mix(.45,1.,cel)*.76;
+  c+=hair*tMat.g*smoothstep(.34,.72,hl)*strand*(uGlowL*left+uGlowR*right)*.34;
+  c+=tm*pow(max(hl,0.),28.)*.55*uLit*mix(.4,1.,cel);
+  float iris=uFace*(1.-wet)*smoothstep(.12,.28,tb.r-max(tb.g,tb.b))*smoothstep(.16,.38,tb.r);
+  c+=tb*vec3(1.05,.24,.28)*iris*(.22+.18*pow(edge,1.5));
+  c+=wet*(smoothstep(.94,.985,hl)*.26+smoothstep(.78,.92,hl)*.06)*uLit;
   if(uFace>.5&&uBlush>0.){ vec2 b1=(vUv-uCheek.xy)/vec2(.066,.04), b2=(vUv-uCheek.zw)/vec2(.066,.04); float b=exp(-dot(b1,b1))+exp(-dot(b2,b2)), ln=smoothstep(.62,.8,sin((vUv.x+vUv.y*.42)*420.))*smoothstep(.35,.7,b); c=mix(c,vec3(.95,.3,.3)*uLit,clamp(b*.4*uBlush+ln*.28*uBlush,0.,.75)*step(wet,.1)); }
   vec3 tl=uTorchP-vW; float td=length(tl); tl/=td; c+=tb*uTorchC*smoothstep(.965,.99,dot(-tl,uTorchD))*(.18+.82*smoothstep(-.05,.1,dot(wn,tl)));
   c+=(tb+.06)*uFlash*(.35+band);
@@ -144,7 +155,7 @@ export class Actor {
         #include <skinnormal_vertex>
         #include <skinning_vertex>
         vec4 p=modelViewMatrix*vec4(transformed,1.); vec3 n=normalize(normalMatrix*objectNormal); float s=length(modelMatrix[1].xyz);
-        p.xyz+=n*min(uInk*s,-p.z*.0011)*(1.-smoothstep(.01,.07,aTint.r-aTint.g)*(1.-.45*step(.45,aTint.a)));
+        p.xyz+=n*min(uInk*s,-p.z*.00088)*(1.-smoothstep(.01,.07,aTint.r-aTint.g)*(1.-.45*step(.45,aTint.a)));
         if((aTint.r-aTint.g>.025&&aTint.r<.45&&aTint.a<.05)||(aTint.a>.07&&aTint.a<.18)) p.xyz*=1.+.02*s/length(p.xyz); gl_Position=projectionMatrix*p;
       }` });
     this.cast = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
@@ -171,11 +182,12 @@ export class Actor {
     this.face = {};
     this.layers = [];
     this.extra = {};
+    this.mouthSuppress = 0;
     this.play(look.start, 0);
   }
 
   toon(img, relief, matter, o) {
-    const tex = (i, color) => { const t = new THREE.Texture(i); if (color) t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; this.texs.push(t); return t; };
+    const tex = (i, color) => { const t = new THREE.Texture(i); if (color) t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.needsUpdate = true; this.texs.push(t); return t; };
     return new THREE.ShaderMaterial({
       side: THREE.DoubleSide, vertexShader: SKIN_VS, fragmentShader: SKIN_FS,
       uniforms: { ...this.u, map: { value: tex(img, true) }, tRelief: { value: relief ? tex(relief) : null }, tMatter: { value: matter ? tex(matter) : null }, uFace: { value: o.face ? 1 : 0 }, uRelief: { value: relief ? o.relief ?? 1 : 0 }, uHas: { value: matter ? 1 : 0 }, uWeave: { value: o.weave || 0 } },
@@ -184,7 +196,7 @@ export class Actor {
 
   shadow(renderer, span, at) {
     const S = this.shade ||= (() => {
-      const rt = new THREE.WebGLRenderTarget(1536, 1536, { depthTexture: new THREE.DepthTexture(1536, 1536, THREE.UnsignedIntType) }), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 12);
+      const rt = new THREE.WebGLRenderTarget(2048, 2048, { depthTexture: new THREE.DepthTexture(2048, 2048, THREE.UnsignedIntType) }), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 12);
       cam.layers.set(2);
       return { rt, cam };
     })(), { rt, cam } = S, u = this.u, was = renderer.getRenderTarget();
@@ -216,11 +228,35 @@ export class Actor {
   get time() { return this.layers[this.layers.length - 1].t; }
 
   sample(l, w) {
-    const { c } = l, { q, p, s, n } = this, x = Math.min(c.n - 1, l.t * c.fps), i = Math.min(c.n - 2, Math.floor(x)), f = x - i, N = c.n, mq = this.tq ||= new Float32Array(n * 4), mp = this.tp ||= new Float32Array(n * 3);
+    const { c } = l, { q, p, s, n } = this, x = Math.max(0, Math.min(c.n - 1, l.t * c.fps)), i = Math.min(c.n - 2, Math.floor(x)), f = x - i, N = c.n;
+    const i0 = i > 0 ? i - 1 : c.loop ? N - 2 : 0, i2 = i + 1, i3 = i + 2 < N ? i + 2 : c.loop ? 1 : N - 1;
+    const cr = (a, b, d, e) => b + .5 * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a)));
+    const mq = this.tq ||= new Float32Array(n * 4), mp = this.tp ||= new Float32Array(n * 3);
     mq.set(c.q0);
     mp.set(c.p0);
-    for (let a = 0; a < c.r.length; a++) { const at = a * 4 * N + i, b = c.r[a] * 4; for (let k = 0; k < 4; k++) { const j = at + k * N; mq[b + k] = (c.q[j] + (c.q[j + 1] - c.q[j]) * f) / 32767; } }
-    for (let a = 0; a < c.m.length; a++) { const at = a * 3 * N + i, b = c.m[a] * 3; for (let k = 0; k < 3; k++) { const j = at + k * N; mp[b + k] += (c.p[j] + (c.p[j + 1] - c.p[j]) * f) / 32767 * c.ms; } }
+    for (let a = 0; a < c.r.length; a++) {
+      const base = a * 4 * N, b = c.r[a] * 4;
+      let d0 = 0, d2 = 0, d3 = 0;
+      for (let k = 0; k < 4; k++) {
+        const o = base + k * N, v1 = c.q[o + i];
+        d0 += v1 * c.q[o + i0];
+        d2 += v1 * c.q[o + i2];
+        d3 += v1 * c.q[o + i3];
+      }
+      const s0 = d0 < 0 ? -1 : 1, s2 = d2 < 0 ? -1 : 1, s3 = d3 < 0 ? -1 : 1, smooth = Math.abs(d2) > 9.4e8;
+      let len = 0;
+      for (let k = 0; k < 4; k++) {
+        const o = base + k * N, v0 = c.q[o + i0] * s0, v1 = c.q[o + i], v2 = c.q[o + i2] * s2, v3 = c.q[o + i3] * s3;
+        const v = (smooth ? cr(v0, v1, v2, v3) : v1 + (v2 - v1) * f) / 32767;
+        mq[b + k] = v;
+        len += v * v;
+      }
+      if (len > 1e-8) { const inv = 1 / Math.sqrt(len); for (let k = 0; k < 4; k++) mq[b + k] *= inv; }
+    }
+    for (let a = 0; a < c.m.length; a++) {
+      const base = a * 3 * N, b = c.m[a] * 3;
+      for (let k = 0; k < 3; k++) { const o = base + k * N; mp[b + k] += cr(c.p[o + i0], c.p[o + i], c.p[o + i2], c.p[o + i3]) / 32767 * c.ms; }
+    }
     const size = this.ts ||= new Float32Array(n * 3);
     size.fill(1);
     for (let a = 0; a < c.b.length; a++) { const at = a * 3 * N + i, b = c.b[a] * 3; for (let k = 0; k < 3; k++) { const j = at + k * N; size[b + k] = (c.sc[j] + (c.sc[j + 1] - c.sc[j]) * f) / 8192; } }
@@ -231,7 +267,10 @@ export class Actor {
     }
     for (let k = 0; k < n * 3; k++) { p[k] = one ? mp[k] : p[k] + (mp[k] - p[k]) * w; s[k] = one ? size[k] : s[k] + (size[k] - s[k]) * w; }
     for (const k in this.face) this.face[k] *= 1 - w;
-    c.ku.forEach((k, a) => { const j = a * N + i; this.face[k] = (this.face[k] || 0) + (c.k[j] + (c.k[j + 1] - c.k[j]) * f) / 255 * w; });
+    c.ku.forEach((k, a) => {
+      const o = a * N, mv = Math.max(0, Math.min(1, cr(c.k[o + i0], c.k[o + i], c.k[o + i2], c.k[o + i3]) / 255));
+      this.face[k] = (this.face[k] || 0) + mv * w;
+    });
   }
 
   tick(dt, after) {
@@ -249,10 +288,35 @@ export class Actor {
       b.scale.set(this.s[i * 3], this.s[i * 3 + 1], this.s[i * 3 + 2]);
     });
     after?.(this);
-    this.meshes.forEach(({ m, keys }) => { for (const k in keys) m.morphTargetInfluences[keys[k]] = Math.max(0, Math.min(1, Math.max(this.face[k] || 0, this.extra[k] || 0))); });
+    const ms = Math.max(0, Math.min(1, this.mouthSuppress || 0)), vals = {};
+    this.meshes.forEach(({ keys }) => {
+      for (const k in keys) {
+        const base = (this.face[k] || 0) * (ms > .01 && k.startsWith("Mouth_") ? 1 - ms : 1);
+        vals[k] = Math.max(0, Math.min(1, Math.max(base, this.extra[k] || 0)));
+      }
+    });
+    const wL = Math.max(vals.EYE_Wink_L || 0, vals.EYE_Wink_L_Unagi || 0);
+    const wR = Math.max(vals.EYE_Wink_R || 0, vals.EYE_Wink_R_Unagi || 0);
+    if (vals.Eye_Close) vals.Eye_Close *= 1 - Math.max(wL, wR);
+    if (vals.Eye_Close_Unagi) vals.Eye_Close_Unagi *= 1 - Math.max(wL, wR);
+    const cL = Math.max(vals.Eye_Close || 0, vals.Eye_Close_Unagi || 0, wL);
+    const cR = Math.max(vals.Eye_Close || 0, vals.Eye_Close_Unagi || 0, wR);
+    const cAny = Math.max(cL, cR);
+    if (vals.Eye_Open_L) vals.Eye_Open_L *= 1 - cL;
+    if (vals.Eye_Open_R) vals.Eye_Open_R *= 1 - cR;
+    if (vals.Eye_Open_L_Unagi) vals.Eye_Open_L_Unagi *= 1 - cL;
+    if (vals.Eye_Open_R_Unagi) vals.Eye_Open_R_Unagi *= 1 - cR;
+    if (vals["Eye_半闭"]) vals["Eye_半闭"] *= 1 - cAny;
+    this.meshes.forEach(({ m, keys }) => { for (const k in keys) m.morphTargetInfluences[keys[k]] = vals[k] || 0; });
   }
 
   bone(name) { return this.bones[this.by[name]]; }
+
+  local(name, x, y, z) {
+    const b = this.bone(name);
+    if (!b) return;
+    b.quaternion.multiply(Q2.setFromEuler(E1.set(x, y, z, "XYZ")));
+  }
 
   turn(name, x, y, z) {
     const b = this.bone(name);
@@ -303,13 +367,139 @@ export class Ears {
 }
 
 export class Gaze {
-  constructor(a, left, right, max = [.3, .2]) { this.a = a; this.names = [left, right]; this.max = max; this.x = 0; this.y = 0; this.dx = 0; this.dy = 0; this.next = 1; }
-  tick(dt, x, y, free) {
-    if ((this.next -= dt) < 0) { this.next = .5 + Math.random() * 2.2; this.dx = (Math.random() - .5) * .22; this.dy = (Math.random() - .5) * .12; }
-    const k = 1 - Math.exp(-dt * 26), tx = Math.max(-1, Math.min(1, x + this.dx * free)) * free, ty = Math.max(-1, Math.min(1, y + this.dy * free)) * free;
+  constructor(a, left, right, max = [.3, .2]) { this.a = a; this.names = [left, right]; this.max = max; this.x = 0; this.y = 0; this.dx = 0; this.dy = 0; this.next = .6; this.spot = 0; }
+  tick(dt, x, y, free, close = false) {
+    if ((this.next -= dt) < 0) {
+      this.next = (close ? .55 : .8) + Math.random() * (close ? 1.5 : 2.1);
+      if (close && Math.random() < .72) {
+        this.spot = (this.spot + 1 + (Math.random() > .5 ? 1 : 0)) % 3;
+        const pts = [[-.14, -.04], [.14, -.04], [0, .09]][this.spot];
+        this.dx = pts[0] + (Math.random() - .5) * .05;
+        this.dy = pts[1] + (Math.random() - .5) * .04;
+      } else {
+        this.dx = (Math.random() - .5) * .22;
+        this.dy = (Math.random() - .5) * .12;
+      }
+    }
+    const k = 1 - Math.exp(-dt * 32), tx = Math.max(-1, Math.min(1, x + this.dx * free)) * free, ty = Math.max(-1, Math.min(1, y + this.dy * free)) * free;
     this.x += (tx - this.x) * k;
     this.y += (ty - this.y) * k;
     this.names.forEach(n => this.a.turn(n, this.y * this.max[1], this.x * this.max[0], 0));
+  }
+}
+
+const FINGERS = ["B", "C", "D", "E"];
+const REST_CURL = [0, .025, .055, .095];
+const SPLAY_DIR = [1, .25, -.35, -.95];
+export class Hands {
+  constructor(a, cfg) {
+    this.a = a;
+    this.ax1 = cfg[0];
+    this.ax2 = cfg[1];
+    this.sgn = cfg[2];
+    this.calm = cfg[3] || 1;
+    this.sides = ["L", "R"].map((side, i) => ({
+      side, sign: i ? -1 : 1, next: 1.2 + Math.random() * 2.8 * this.calm, hold: 0, mode: 0, idx: 0,
+      wristX: new Spring(55, 11), wristZ: new Spring(55, 11), roll: new Spring(48, 10), thumb: new Spring(75, 13),
+      base: [0, 0, 0, 0], f: Array.from({ length: 4 }, () => new Spring(95, 14)), splay: new Spring(65, 12),
+    }));
+  }
+  tick(dt, T, { active, br, joy, upset, over, beat, talk }) {
+    for (const h of this.sides) {
+      if (!active) {
+        h.wristX.to = h.wristZ.to = h.roll.to = h.thumb.to = h.splay.to = 0;
+        for (let i = 0; i < 4; i++) h.f[i].to = 0;
+        h.wristX.tick(dt); h.wristZ.tick(dt); h.roll.tick(dt); h.thumb.tick(dt); h.splay.tick(dt);
+        for (let i = 0; i < 4; i++) h.f[i].tick(dt);
+        continue;
+      }
+      if ((h.hold -= dt) <= 0 && (h.next -= dt) <= 0) {
+        const r = Math.random();
+        if (r < .42) {
+          h.mode = 1;
+          h.idx = Math.floor(Math.random() * 4);
+          h.hold = .32 + Math.random() * .35;
+          h.next = (1.4 + Math.random() * 3.2) * this.calm;
+        } else if (r < .72) {
+          h.mode = 2;
+          const drift = (Math.random() - .5) * .11 / this.calm;
+          h.base = h.base.map((_, i) => drift + (Math.random() - .5) * .04 + REST_CURL[i] * .4);
+          h.wristX.to = (Math.random() - .5) * .07 / this.calm;
+          h.wristZ.to = (Math.random() - .5) * .05 / this.calm;
+          h.roll.to = (Math.random() - .5) * .06 / this.calm;
+          h.thumb.to = (Math.random() - .5) * .08;
+          h.splay.to = (Math.random() - .5) * .035;
+          h.hold = .7;
+          h.next = (2.6 + Math.random() * 4.4) * this.calm;
+        } else {
+          h.mode = 3;
+          h.idx = Math.random() > .5 ? 0 : 3;
+          h.hold = .55 + Math.random() * .4;
+          h.next = (2.2 + Math.random() * 4.2) * this.calm;
+        }
+      }
+      const knead = joy > .2 ? Math.sin(T * (this.calm < 1 ? 3.2 : 1.6) + (h.sign > 0 ? 0 : 2.1)) * .11 * joy : 0;
+      const tension = upset * .22 + (this.calm < 1 ? joy * .06 : -joy * .05);
+      const beatPulse = beat > .3 ? Math.max(0, Math.sin(T * 5.8 + (h.sign > 0 ? 0 : 1.2))) * (beat - .3) * .12 : 0;
+      const wx = h.wristX.tick(dt) + br * .008;
+      const wz = h.wristZ.tick(dt) + (over ? .015 * h.sign : 0);
+      this.a.local(`DEF-Hand.${h.side}`, wx, 0, wz);
+      const th = (h.thumb.tick(dt) + tension * .45 + knead * .4 + br * .008) * this.sgn;
+      this.a.local(`DEF-FingerA01.${h.side}`, 0, 0, th * .65);
+      this.a.local(`DEF-FingerA02.${h.side}`, 0, 0, th * .9);
+      const sp = h.splay.tick(dt) + (talk > .15 ? .018 : 0) - upset * .02;
+      for (let i = 0; i < 4; i++) {
+        let extra = 0;
+        if (h.hold > 0) {
+          if (h.mode === 1) {
+            const dist = Math.abs(i - h.idx);
+            extra = dist === 0 ? .17 / this.calm : dist === 1 ? .045 / this.calm : 0;
+          } else if (h.mode === 3) {
+            const wave = Math.max(0, Math.sin((h.hold * 6 + i * .7)));
+            extra = wave * .12 / this.calm;
+          }
+        }
+        h.f[i].to = h.base[i] + extra + knead * (1 + i * .15) + tension + (i === 0 || i === 1 ? beatPulse : 0) + br * .012 - (over ? .025 : 0);
+        const w = h.f[i].tick(dt) * this.sgn;
+        const name = FINGERS[i];
+        this.a.local(`DEF-Finger${name}01.${h.side}`, this.ax1 === "x" ? w : 0, sp * SPLAY_DIR[i] * h.sign, this.ax1 === "z" ? w : 0);
+        this.a.local(`DEF-Finger${name}02.${h.side}`, this.ax2 === "x" ? w * 1.2 : 0, 0, this.ax2 === "z" ? w * 1.2 : 0);
+        this.a.local(`DEF-Finger${name}03.${h.side}`, this.ax2 === "x" ? w * .85 : 0, 0, this.ax2 === "z" ? w * .85 : 0);
+      }
+    }
+  }
+}
+
+export class Bust {
+  constructor(a, [left, right, power = 1]) {
+    this.a = a;
+    this.bones = [left, right];
+    this.power = power;
+    this.sx = new Spring(135, 11);
+    this.sy = new Spring(150, 10.5);
+    this.sy2 = new Spring(142, 10.8);
+    this.ready = false;
+    this.p = new THREE.Vector3();
+  }
+  tick(dt, br) {
+    const sp = this.a.bone("DEF-Spine04");
+    if (!sp || (!this.a.bone(this.bones[0]) && !this.a.bone(this.bones[1]))) return;
+    sp.updateWorldMatrix(true, false);
+    sp.getWorldPosition(this.p);
+    if (!this.ready) {
+      this.sx.x = this.sx.to = this.p.x;
+      this.sy.x = this.sy.to = this.sy2.x = this.sy2.to = this.p.y;
+      this.ready = true;
+      return;
+    }
+    this.sx.to = this.p.x;
+    this.sy.to = this.p.y;
+    this.sy2.to = this.p.y;
+    const lx = Math.max(-.09, Math.min(.09, (this.sx.tick(dt) - this.p.x) * 2.2 * this.power));
+    const ly1 = Math.max(-.12, Math.min(.12, ((this.sy.tick(dt) - this.p.y) * 2.6 + br * .016) * this.power));
+    const ly2 = Math.max(-.12, Math.min(.12, ((this.sy2.tick(dt) - this.p.y) * 2.5 + br * .015) * this.power));
+    this.a.turn(this.bones[0], ly1, lx, lx * .25);
+    this.a.turn(this.bones[1], ly2, lx, -lx * .25);
   }
 }
 

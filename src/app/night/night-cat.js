@@ -4,7 +4,7 @@ import { lit, mesh, bake, dice, canvas, tex } from "./night-kit.js";
 
 const SIZE = 56;
 const CELLS = 11;
-const FULL = 28;
+const FULL = 36;
 const PETS = "project_night_pets";
 const CX = 7.98;
 
@@ -55,7 +55,7 @@ const FUR_COLOR = `
   vec2 s=vec2(mix(a.r*(.74+.6*b.r),b.r,far),mix(a.g,b.g,.6)); float w=.06+vH*.05; diffuseColor.a=vH<.04?1.:smoothstep(vH-w,vH+w,s.r*1.1);
   float pale=smoothstep(.3,.62,vPale+(b.g-.5)*.34*vLong), deep=clamp(mix(.82,vH,vLong),.01,1.), tip=pow(deep,1.15);
   vec3 dark=mix(vec3(.012,.012,.022),vec3(.128,.132,.215),tip), light=mix(vec3(.17,.14,.15),vec3(.8,.76,.75),pow(deep,.7));
-  diffuseColor.rgb=mix(dark,light,pale)*(.82+.36*s.g);
+  diffuseColor.rgb=mix(dark,light,pale)*(.76+.46*s.g);
 }`;
 const FUR_GLOW = `
 #include <aomap_fragment>
@@ -68,7 +68,7 @@ float h(float n){return fract(sin(n*91.7)*4375.5);}
 void main(){
   vec3 n=normalize(vN); vec2 p=n.xy-uLook*.3; float r=length(p)/.86, a=atan(p.y,p.x);
   float fib=mix(h(floor(a*26.)),h(floor(a*26.)+1.),fract(a*26.));
-  vec3 iris=mix(vec3(1.,1.,.36),vec3(.36,.86,.08),smoothstep(.15,.75,r)); iris=mix(iris,vec3(.012,.03,.008),smoothstep(.7,.94,r))*(.82+.3*fib);
+  vec3 iris=mix(vec3(1.,1.,.4),vec3(.34,.9,.08),smoothstep(.14,.74,r)); iris=mix(iris,vec3(.01,.028,.006),smoothstep(.68,.94,r))*(.76+.38*fib);
   float slit=length(vec2(p.x/max(uPupil,.04),p.y/.62)); vec3 c=mix(vec3(.004,.003,.006),iris,smoothstep(.88,1.06,slit));
   c+=vec3(1.)*smoothstep(.21,.14,length(n.xy-vec2(-.28,.36)))+vec3(.5)*smoothstep(.09,.04,length(n.xy-vec2(.27,-.27)));
   float seam=mix(-.14+n.x*n.x*.4,.2-n.x*n.x*.8,uJoy), lid=mix(seam,1.1-n.x*n.x*.22,uOpen), low=mix(seam,-1.1,uOpen), shut=max(smoothstep(lid-.03,lid+.02,n.y),smoothstep(low+.03,low-.02,n.y));
@@ -170,6 +170,7 @@ export function cat(ctx, parent) {
   let blink = 3, wide = 0, lid = 1, joy = 0, purrAt = 0, loveAt = 0, upset = 0, lean = 0, held = null, strokes = +(window.localStorage.getItem(PETS) || 0), path = 0;
   return {
     root, rim, hits, label: [CX - .23, 6.12, 1.2], at: new THREE.Vector3(CX, 6.92, .95),
+    rimColor(rgb, power) { shared.uRim.value.setRGB(rgb[0] * .2 + .22, rgb[1] * .2 + .14, rgb[2] * .2 + .28).multiplyScalar(Math.max(.35, power)); },
     prims: [{ x: CX, y: 6.52, z: .86, kind: 1, hx: .37, color: [.05, .04, .06] }, { x: CX - .02, y: 7.26, z: .93, kind: 1, hx: .28, color: [.05, .04, .06] }],
     get joy() { return joy; },
     get upset() { return upset; },
@@ -191,13 +192,14 @@ export function cat(ctx, parent) {
     release() { held = null; },
     tick(T, dt, mx, my, over, sleepy, close, sfx) {
       blink -= dt;
-      if (blink < -.16) blink = 2 + Math.random() * 4;
+      if (blink < -.18) blink = Math.random() < .2 ? .22 + Math.random() * .12 : 2 + Math.random() * 4;
       wide = Math.max(0, wide - dt * .8);
       joy = Math.max(0, joy - dt * (held ? .05 : .16));
       upset = Math.max(0, upset - dt * .4);
       const k = 1 - Math.exp(-dt * 7), happy = joy > .12 && upset < .3, part = held?.object.userData.part.id;
       const tx = sleepy ? -.2 : Math.max(-1, Math.min(1, close ? (mx - .22) * 2.6 : (mx - .38) * 1.8)), ty = sleepy ? 1 : Math.max(-1, Math.min(1, close ? my * 1.5 : (my + .28) * 2));
-      const open = upset > .35 ? .62 : happy ? Math.max(.0, .5 - joy * 1.3) : sleepy ? .05 : blink < 0 ? .04 : 1;
+      const blinkShut = blink < 0 ? (blink > -.06 ? -blink / .06 : blink > -.09 ? 1 : 1 - (-blink - .09) / .09) : 0;
+      const open = upset > .35 ? .62 : happy ? Math.max(.0, .5 - joy * 1.3) : sleepy ? .05 : Math.max(.04, 1 - blinkShut);
       lid += (open - lid) * (sleepy ? k * .3 : 1 - Math.exp(-dt * (happy ? 7 : 40)));
       lean += (((happy && part === "head") ? Math.sign(tx || 1) * .2 : 0) - lean) * k;
       head.rotation.y += (tx * (happy ? .22 : .5) - head.rotation.y) * k;
@@ -215,7 +217,7 @@ export function cat(ctx, parent) {
       tail.rotation.x = upset * -.18;
       torso.scale.set(1, 1 + Math.sin(T * (happy ? 2.6 : 1.8)) * .009, 1);
       shared.uBreeze.value = T * .9;
-      shared.uLayers.value = close ? FULL : 14;
+      shared.uLayers.value = close ? FULL : 18;
       furs.forEach(a => {
         const on = held && part === a.part;
         if (on) a.own.uHand.value.copy(a.f.worldToLocal(v.copy(held.point)));

@@ -6,7 +6,6 @@ import { SHELF } from "./night-tv.js";
 import { recorder, board, microphone, spines, clutter, garland } from "./night-props.js";
 import { cat } from "./night-cat.js";
 import { neonSign } from "./night-sign.js";
-import { neko } from "./night-neko.js";
 import { miyabi } from "./night-miyabi.js";
 import { sofa } from "./night-sofa.js";
 import { vacuum } from "./night-vac.js";
@@ -87,11 +86,11 @@ function rack(ctx, scene) {
   const { mats, kit } = ctx, g = new THREE.Group(), prims = [], steel = { shell: ["#3c364a", .4, .4] };
   const add = (geo, m, x, y, z) => { const k = mesh(geo, m, x, y, z); g.add(k); return k; };
   SHELF.forEach(y => {
-    add(new RoundedBoxGeometry(17.4, .12, 2.6, 2, .03), mats.dark, 0, y - .06, 0);
-    add(new RoundedBoxGeometry(17.42, .05, .05, 2, .015), mats.chrome, 0, y - .005, 1.29);
-    for (let i = -8; i <= 8; i++) add(new THREE.CylinderGeometry(.018, .018, .02, 10), mats.chrome, i * 1.05, y - .07, 1.31).rotation.x = Math.PI / 2;
-    if (y > 1) add(new THREE.BoxGeometry(16.6, .016, .03), mats.strip, 0, y - .128, 1.12);
-    prims.push({ x: 0, y: y - .06, z: 0, hx: 8.7, hy: .06, hz: 1.3, color: [.06, .055, .075] });
+    add(new RoundedBoxGeometry(17.4, .16, 2.6, 2, .03), mats.dark, 0, y - .08, 0);
+    add(new RoundedBoxGeometry(17.42, .065, .055, 2, .015), mats.chrome, 0, y - .012, 1.29);
+    for (let i = -8; i <= 8; i++) add(new THREE.CylinderGeometry(.018, .018, .02, 10), mats.chrome, i * 1.05, y - .09, 1.31).rotation.x = Math.PI / 2;
+    if (y > 1) add(new THREE.BoxGeometry(16.6, .016, .03), mats.strip, 0, y - .168, 1.12);
+    prims.push({ x: 0, y: y - .08, z: 0, hx: 8.7, hy: .08, hz: 1.3, color: [.06, .055, .075] });
   });
   for (const [x, z] of [[-8.6, -1.2], [-8.6, 1.2], [8.6, -1.2], [8.6, 1.2], [-2.95, -1.2], [2.95, -1.2]]) {
     g.add(kit.make("post", steel, x, 0, z));
@@ -146,7 +145,7 @@ function posters(ctx, scene, tvs) {
     const p = new THREE.Group();
     p.add(mesh(new THREE.PlaneGeometry(1.5, 2.21), lit({ map: tex(c), roughness: .8 })));
     for (const [a, b] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { const t = mesh(new THREE.PlaneGeometry(.34, .12), lit({ color: "#cfc68f", transparent: true, opacity: .75, roughness: .5 }), a * .7, b * 1.06, .006); t.rotation.z = -a * b * .75; p.add(t); }
-    p.position.set(n ? -10.98 : 10.98, n ? 4.35 : 5.6, -2.06);
+    p.position.set(n ? -11.55 : 11.55, n ? 4.65 : 5.45, -2.06);
     p.rotation.z = n ? .04 : -.035;
     scene.add(p);
   });
@@ -207,5 +206,5 @@ export function buildRoom(ctx, scene, tvs) {
   };
   room.dress(tvs);
   const kitty = cat(ctx, scene), couch = sofa(ctx, scene, mirror.carpet), vac = vacuum(ctx, scene);
-  return Object.assign(room, { neon: neonSign(ctx, scene, part.word, part.sign), cat: kitty, neko: neko(ctx, scene, kitty, vac), miyabi: miyabi(ctx, scene), vac, couch, deck: recorder(ctx, scene), led: board(ctx, scene), mic: microphone(ctx, scene), garland: garland(ctx, scene), weather: weather(ctx, scene), posters: () => posters(ctx, scene, tvs) });
+  return Object.assign(room, { neon: neonSign(ctx, scene, part.word, part.sign), cat: kitty, miyabi: miyabi(ctx, scene), vac, couch, deck: recorder(ctx, scene), led: board(ctx, scene), mic: microphone(ctx, scene), garland: garland(ctx, scene), weather: weather(ctx, scene), posters: () => posters(ctx, scene, tvs) });
 }

@@ -15,7 +15,7 @@ uniform vec3 uC; uniform float uK; varying vec3 vN,vV;
 void main(){
   vec3 n=normalize(vN); float f=clamp(abs(dot(n,normalize(vV))),0.,1.), e=pow(1.-f,3.);
   vec3 glass=vec3(.05,.045,.06)+vec3(.35)*e+vec3(.55)*smoothstep(.93,.99,dot(n,normalize(vec3(-.35,.75,.55))));
-  vec3 hot=mix(uC,vec3(1.),.62)*1.12, lit=mix(uC*.95+.02,hot,pow(f,3.2));
+  vec3 hot=mix(uC,vec3(1.),.46)*1.03, lit=mix(uC*.92+.02,hot,pow(f,3.4));
   gl_FragColor=vec4(mix(glass,lit,uK),1.);
 }`;
 
@@ -115,7 +115,7 @@ export function neonSign(ctx, scene, word, name) {
         q.k += (Math.min(1, level * beat) - q.k) * .3;
         q.t.material.uniforms.uK.value = q.k;
       });
-      glow.material.opacity = level * .62 * (tubes[0].k + tubes[1].k) / 2;
+      glow.material.opacity = level * .38 * (tubes[0].k + tubes[1].k) / 2;
     },
     lit: i => tubes[i].k,
     dispose() { map.dispose(); halo.dispose(); },

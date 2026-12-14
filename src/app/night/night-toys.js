@@ -3,7 +3,6 @@ import { canvas, tex, picture, shortName } from "./night-kit.js";
 import { createGame, GW, GH } from "./night-game.js";
 import { NEON_COLORS } from "./night-sign.js";
 import { SOFA } from "./night-sofa.js";
-import { LINES } from "./night-voice.js";
 
 const SEEN = "project_night_seen";
 const PICTURE = "project_night_picture";
@@ -221,41 +220,27 @@ export function createToys(a) {
     say: () => "",
     soft: true,
   });
-  const moves = (who, list) => ({ t: "acts", list: list.map(([s, k]) => [s, () => room[who].act(k), () => room[who].mood === k]) });
-  const speak = who => ({ t: "acts", label: "Реплики", list: Object.entries(LINES).map(([k, l]) => [l.label, () => room[who].say(k), () => room[who].said === k]) });
-
-  const MOODS = { idle: "Греется под вывеской", wash: "Умывается", blep: "Дразнится", mlem: "Облизывается", yawn: "Зевает", nya: "Ня!", hiss: "Хвост не трогать!", joy: "Жмурится от счастья", nap: "Дремлет", stroke: "Гладит кота", peek: "Разглядывает тебя", hug: "Обнимает", ridehug: "Обнимает", hello: "Машет тебе", love: "Засмущалась", welcome: "Встречает", leap: "Прыгает!", leapup: "Прыгает!", ride: "Едет на пылесосе" };
-  const girl = {
-    ...petting("neko"),
-    id: "neko", name: "Неко", tip: "Гладь по голове мышью. Пустое место тянет камеру, колёсико приближает",
-    view: () => ({ c: room.neko.at, w: 3.3, h: room.neko.state.base === "ride" ? 2.35 : 1.72, yaw: -.1, pitch: room.neko.state.base === "ride" ? .16 : .05 }), limit: [-.6, .55, -.02, .4],
-    hits: () => room.neko.hits,
-    title: () => MOODS[room.neko.mood] || MOODS.idle,
-    sub: () => "Нэкомия Мана, «Хитрые зайцы»",
-    controls: () => [{ t: "bar", label: "Довольна", get: () => room.neko.joy }, moves("neko", [["Обнять", "hug"], ["Умыться", "wash"], ["Язык", "blep"], ["Облизнуться", "mlem"], ["Зевнуть", "yawn"], ["Ня", "nya"], ["Фыркнуть", "hiss"], ["Погладить кота", "stroke"]]), speak("neko"), { t: "acts", list: [["Прокатиться на пылесосе", () => room.neko.ride(), () => room.neko.riding]] }],
-  };
-
-  const FOX = { idle: "Смотрит эфир", keen: "Увлеклась серией", calm: "Задремала", listen: "Прислушивается", stretch: "Потягивается", slash: "Иай!", bow: "Кланяется", shy: "Засмущалась", pat: "Гладит духа", hug: "Обнимает", hello: "Машет тебе", love: "Признаётся", welcome: "Встречает" };
+  const FOX = { idle: "Смотрит эфир", yawn: "Зевает" };
   const fox = {
     ...petting("miyabi"),
     id: "miyabi", name: "Мияби", tip: "Гладь по голове мышью. Наведи на телевизор на стене, и она посмотрит туда же",
-    view: () => { const up = room.miyabi.lift, c = room.miyabi.at; c.y += up * .72; return { c, w: 3.4 + up * .5, h: 1.85 + up * .75, yaw: .98, pitch: .07 }; }, limit: [-.65, .4, -.04, .4],
+    view: () => { const up = room.miyabi.lift, c = room.miyabi.at; c.y += up * .72; return { c, w: 3.4 + up * .5, h: 1.85 + up * .75, yaw: 1.22, pitch: .07 }; }, limit: [-.65, .4, -.04, .4],
     hits: () => room.miyabi.hits,
     title: () => FOX[room.miyabi.mood] || FOX.idle,
     sub: () => "Хосими Мияби, «Отдел 6»",
-    controls: () => [moves("miyabi", [["Обнять", "hug"], ["Удар катаной", "slash"], ["Погладить духа", "pat"], ["Потянуться", "stretch"], ["Прислушаться", "listen"], ["Смутить", "shy"], ["Поклон", "bow"]]), speak("miyabi")],
+    controls: () => [],
   };
 
-  const VAC = { dock: "На зарядке", clean: "Убирает студию", leave: "Выезжает", home: "Едет на базу", pause: "Пауза", ride: "Везёт Неко" };
+  const VAC = { dock: "На зарядке", clean: "Убирает студию", leave: "Выезжает", home: "Едет на базу", pause: "Пауза" };
   const robot = {
     id: "vac", name: "Робот-пылесос", tip: "Пустое место тянет камеру, колёсико приближает",
-    view: () => ({ c: room.neko.riding && room.neko.state.base === "ride" ? room.neko.at : V(room.vac.at.x, .42, room.vac.at.z), w: 3.2, h: room.neko.state.base === "ride" ? 2.35 : 1.6, yaw: .05, pitch: room.neko.state.base === "ride" ? .16 : .26 }), limit: [-.7, .7, -.12, .5],
+    view: () => ({ c: V(room.vac.at.x, .42, room.vac.at.z), w: 3.2, h: 1.6, yaw: .05, pitch: .26 }), limit: [-.7, .7, -.12, .5],
     hits: () => room.vac.hits,
     title: () => VAC[room.vac.mode], sub: () => `Убрано ${room.vac.state.area.toFixed(1).replace(".", ",")} м² за сеанс`,
-    controls: () => [{ t: "bar", label: "Заряд", get: () => room.vac.state.power }, { t: "acts", list: [[() => ["dock", "pause"].includes(room.vac.mode) ? "Пуск" : "Пауза", () => { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); }], ["На базу", () => { room.vac.home(); sfx("beep"); }], ["Сигнал", () => { room.vac.beep(); sfx("beep"); }], ["Позвать Неко", () => { if (room.neko.ride()) sfx("nya"); }, () => room.neko.riding]] }],
+    controls: () => [{ t: "bar", label: "Заряд", get: () => room.vac.state.power }, { t: "acts", list: [[() => ["dock", "pause"].includes(room.vac.mode) ? "Пуск" : "Пауза", () => { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); }], ["На базу", () => { room.vac.home(); sfx("beep"); }], ["Сигнал", () => { room.vac.beep(); sfx("beep"); }]] }],
     say: () => "Нажми: пуск или пауза",
     press() { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); return false; },
-    close: () => room.neko.riding ? room.neko.close() : null,
+    close: () => null,
   };
 
   const cactus = {
@@ -308,7 +293,7 @@ export function createToys(a) {
     press(h, p) { const k = p.i ? "b" : "a", i = NEON_COLORS.indexOf(room.neon.look[k]); neon.paint(k, NEON_COLORS[(i + 1) % NEON_COLORS.length]); return false; },
   };
 
-  const all = { deck, boom, panel, console: play, cat: pet, neko: girl, miyabi: fox, vac: robot, cactus, folder: folders, neon };
+  const all = { deck, boom, panel, console: play, cat: pet, miyabi: fox, vac: robot, cactus, folder: folders, neon };
 
   const html = (c, i) => c.t === "range" ? `<label class="tg"><span>${c.label}</span><b></b><input type="range" min="0" max="1" step="0.01" data-c="${i}"></label>`
     : c.t === "bar" ? `<div class="tg"><span>${c.label}</span><b></b><i class="tb" data-c="${i}"></i></div>`
@@ -369,7 +354,7 @@ export function createToys(a) {
     x.fill();
     return tex(c);
   })();
-  const dots = [["deck", () => V(8.4, 4.75, 1.3)], ["boom", () => room.stuff.boom && world(room.stuff.boom.g, .5, .58, .25)], ["console", () => room.stuff.console && world(room.stuff.console, .42, .3, .3)], ["cat", () => V(7.4, 7.55, 1.4)], ["neko", () => !room.neko.riding && V(6.45, 7.75, 1.4)], ["miyabi", () => V(SOFA.x + .75, 2.55, SOFA.z + .3)], ["vac", () => room.vac.mode === "dock" && V(room.vac.at.x + .42, .75, room.vac.at.z + .1)], ["cactus", () => room.stuff.cactus && world(room.stuff.cactus.g, -.25, .5, .25)], ["folder", () => V(-7.7, 4.15, 1.3)], ["neon", () => V(3.75, 7.9, .5)]].map(([id, at]) => {
+  const dots = [["deck", () => V(8.4, 4.75, 1.3)], ["boom", () => room.stuff.boom && world(room.stuff.boom.g, .5, .58, .25)], ["console", () => room.stuff.console && world(room.stuff.console, .42, .3, .3)], ["cat", () => V(7.4, 7.55, 1.4)], ["miyabi", () => V(SOFA.x + .75, 2.55, SOFA.z + .3)], ["vac", () => room.vac.mode === "dock" && V(room.vac.at.x + .42, .75, room.vac.at.z + .1)], ["cactus", () => room.stuff.cactus && world(room.stuff.cactus.g, -.25, .5, .25)], ["folder", () => V(-7.7, 4.15, 1.3)], ["neon", () => V(3.75, 7.9, .5)]].map(([id, at]) => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ring, color: "#d7ff3e", transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));
     s.layers.set(3);
     a.scene.add(s);

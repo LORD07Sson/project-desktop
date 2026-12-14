@@ -63,10 +63,11 @@ export function speaker(who, level = () => 1) {
         now.t += dt;
         const t = now.t * now.scale, s = t >= 0 && now.lips.list.find(a => t < a.t + a.d);
         if (s) {
-          let power = 1;
+          const u = Math.max(0, Math.min(1, (t - s.t) / Math.max(s.d, .01)));
+          let power = .3 + .7 * Math.sin(Math.pow(u, .75) * Math.PI);
           if (now.meter) { now.meter.getFloatTimeDomainData(now.wave); power = Math.min(1, Math.sqrt(now.wave.reduce((n, x) => n + x * x, 0) / now.wave.length) * 6); }
           const v = s.v || (!s.gap && !s.shut && now.lips.list.slice(now.lips.list.indexOf(s)).find(a => a.v)?.v);
-          if (v) goal[v] = (s.v ? .95 : .34) * power;
+          if (v) goal[v] = (s.v ? .96 : .38) * power;
         }
         if (now.t > now.length + 1) now = null;
       }

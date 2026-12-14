@@ -21,18 +21,18 @@ vec3 art(vec2 u,float ch){
 void main(){
   vec2 p=vUv*2.-1.; float mask=1.;
   #ifndef FLAT
-  p*=1.+dot(p.yx*p.yx,vec2(.035,.05)); vec2 q=abs(p)-vec2(.86,.82); mask=smoothstep(.02,-.015,length(max(q,0.))+min(max(q.x,q.y),0.)-.14);
+  p*=1.+dot(p.yx*p.yx,vec2(.045,.062)); vec2 q=abs(p)-vec2(.86,.82); mask=smoothstep(.02,-.015,length(max(q,0.))+min(max(q.x,q.y),0.)-.14);
   #endif
   float sy=smoothstep(.28,1.,uOn),sx=smoothstep(.02,.36,uOn); vec2 pp=p/vec2(max(sx,.004),max(sy,.007)), u=pp*.5+.5; float inb=step(abs(pp.x),1.12)*step(abs(pp.y),1.12)*step(.015,uOn);
-  float bad=(1.-uSig)*uPic.w, t=floor(uT*24.), ln=floor(u.y*110.);
-  float tear=step(1.-.015-bad*.07-uKick*.7,h(vec2(floor(u.y*17.),t+uSeed)));
+  float bad=pow(clamp(1.-uSig,0.,1.),1.55)*uPic.w, t=floor(uT*24.), ln=floor(u.y*110.);
+  float tear=step(1.-.012-bad*.06-uKick*.7,h(vec2(floor(u.y*17.),t+uSeed)));
   float roll=fract(u.y*.9+uT*(.1+bad*.22)+uSeed), bar=smoothstep(.0,.06,roll)*smoothstep(.2,.1,roll);
-  u.x+=(h(vec2(ln,t))-.5)*(.002+bad*.016+uKick*.25)+tear*(h(vec2(t,ln))-.5)*(.02+bad*.05+uKick*.5)+bar*bad*.03;
-  u.y+=step(.94,h(vec2(floor(uT*2.),uSeed)))*bad*.12*sin(uT*40.);
-  vec3 c=art(u,.0015+bad*.006+uKick*.03);
-  float n=h(floor(vUv*vec2(420.,315.))+vec2(t*13.,t*7.)), burst=step(.86,h(vec2(floor(uT*3.),uSeed*3.)))*bad*.35;
-  float st=uSig<.01?.74*min(1.,uPic.w+.12):bad*.1+burst*.5; st=clamp(st+bar*bad*.3+uKick*.9,0.,1.);
-  float g=dot(c,vec3(.3,.59,.11)); c=mix(c,vec3(g),uSig<.01?.8:bad*.22); c=pow(c,vec3(1.18));
+  u.x+=(h(vec2(ln,t))-.5)*(.0016+bad*.014+uKick*.25)+tear*(h(vec2(t,ln))-.5)*(.018+bad*.045+uKick*.5)+bar*bad*.025;
+  u.y+=step(.94,h(vec2(floor(uT*2.),uSeed)))*bad*.1*sin(uT*40.);
+  vec3 c=art(u,.0015+bad*.005+uKick*.03);
+  float n=h(floor(vUv*vec2(420.,315.))+vec2(t*13.,t*7.)), burst=step(.88,h(vec2(floor(uT*3.),uSeed*3.)))*bad*.28;
+  float st=uSig<.01?.74*min(1.,uPic.w+.12):bad*.08+burst*.4; st=clamp(st+bar*bad*.22+uKick*.9,0.,1.);
+  float g=dot(c,vec3(.3,.59,.11)); c=mix(c,vec3(g),uSig<.01?.8:bad*.18); c=pow(max(c,0.),vec3(1.04))*1.07+.016;
   c=mix(c,vec3(n*n*1.1),st); c=mix(c,c*(uTint*1.5+.25),.12);
   vec2 ou=pp*.5+.5; ou.x+=(h(vec2(ln,t))-.5)*.004; vec4 o=texture2D(tO,ou); c=mix(c,o.rgb*.86,o.a);
   float gy=dot(c,vec3(.3,.59,.11)); c=uPic.z<.5?max(mix(vec3(gy),c,uPic.y),0.):uPic.z<1.5?vec3(gy*1.04):uPic.z<2.5?gy*vec3(1.5,.82,.2)+vec3(.018,.007,0.):gy*vec3(.3,1.35,.45)+vec3(0.,.014,.004); c*=uPic.x;
@@ -41,7 +41,7 @@ void main(){
   #else
   float ay=1.-smoothstep(.2,.45,fwidth(vUv.y)*150.); c*=1.-ay*.2*(1.-sin(vUv.y*3.14159*300.)); float ax=1.-smoothstep(.2,.45,fwidth(vUv.x)*260.); c*=1.+ax*.28*cos(vUv.x*3.14159*520.+vec3(0.,2.1,4.2));
   c=mix(c,vec3(1.25),(1.-sy)*.9)*inb; c*=1.-dot(p,p)*.2; c*=1.02+.08*sin(uT*50.)*bad+uHover*.1;
-  vec3 glass=vec3(smoothstep(.55,.0,length(p-vec2(-.55,.62)))*.05)+vec3(.006,.008,.012)*(1.-uOn);
+  vec3 glass=vec3(smoothstep(.6,.0,length(p-vec2(-.52,.6)))*.075)+vec3(.006,.008,.012)*(1.-uOn);
   if(uRT>.5){ vec3 wn=normalize(vWn); RtHit r=rtFetch(vWp,wn); float f=.05+.75*pow(1.-clamp(dot(wn,normalize(cameraPosition-vWp)),0.,1.),5.); glass=r.s*f*1.25+r.d*.004; }
   gl_FragColor=vec4(mix(vec3(.003)+glass*.2,c*uDim+glass,mask),1.);
   #endif

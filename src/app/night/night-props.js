@@ -89,9 +89,9 @@ export function board(ctx, parent) {
   const box = ctx.kit.make("board", { panel: ["#26222e", .42] }), face = mesh(new THREE.PlaneGeometry(2.892, 1.0845), new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.35, 1.35, 1.35), toneMapped: false }), 0, 0, .104);
   g.add(box, face);
   for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(.014, .014, 3, 6), ctx.mats.chrome, s * 1.2, 2.05, 0));
-  g.position.set(-7.78, 7.62, 1.75);
-  g.rotation.y = .2;
-  g.scale.setScalar(.88);
+  g.position.set(-8.35, 7.82, 1.55);
+  g.rotation.y = .22;
+  g.scale.setScalar(.84);
   g.traverse(o => { o.userData.pick = { kind: "next" }; });
   const light = new THREE.PointLight("#ff5a1f", 5, 4.5, 1.7);
   light.position.set(0, -.2, 1);
@@ -106,7 +106,7 @@ export function board(ctx, parent) {
   const grid = x.createPattern(m, "repeat"), p2 = n => String(n).padStart(2, "0");
   let at = -1, tw = 0, text = "СЛЕДИМ ЗА ЭФИРОМ   ///   ";
   return {
-    g, map: t, light, label: [-7.78, 6.95, 1.9], prims: [{ x: -7.78, y: 7.62, z: 1.75, kind: 2, hx: 1.28, hy: .48, hz: .1, yaw: .2, color: [.02, .02, .02] }],
+    g, map: t, light, label: [-8.35, 7.15, 1.7], prims: [{ x: -8.35, y: 7.82, z: 1.55, kind: 2, hx: 1.22, hy: .46, hz: .1, yaw: .22, color: [.02, .02, .02] }],
     say(s) { text = `${s}   ///   `; tw = 0; },
     tick(T) {
       const f = Math.floor(T * 24);
@@ -154,13 +154,14 @@ export function microphone(ctx, parent) {
   add(new THREE.CylinderGeometry(.3385, .325, .24, 48, 1, true, -.62, 1.24), lit({ map: tex(p), roughness: .5 }), -.76);
   mic.add(tube([[0, -1.62, 0], [-.2, -2.2, 0], [-1.2, -2.6, .2], [-2.8, -3.4, .6]], .06, mats.chrome));
   bake(mic);
-  mic.position.set(-5.35, 3.1, 7.2);
-  mic.rotation.set(.1, .42, -.2);
+  mic.position.set(-7.2, 2.25, 6.0);
+  mic.rotation.set(.08, .48, -.16);
+  mic.scale.setScalar(.74);
   parent.add(mic);
-  const light = new THREE.PointLight("#a98cff", 13, 5, 1.6);
-  light.position.set(-4.2, 4.3, 8.2);
+  const light = new THREE.PointLight("#a98cff", 11, 5, 1.6);
+  light.position.set(-6.1, 3.3, 7.0);
   parent.add(light);
-  return { mic, light, prims: [{ x: -5.35, y: 3.1, z: 7.2, kind: 1, hx: .46, color: [.3, .29, .34] }] };
+  return { mic, light, prims: [{ x: -7.2, y: 2.25, z: 6.0, kind: 1, hx: .34, color: [.3, .29, .34] }] };
 }
 
 export function spines(ctx, parent, gaps) {
@@ -527,7 +528,7 @@ export function garland(ctx, parent) {
     const f = Math.floor(T * 2.2);
     if (f === at) return;
     at = f;
-    base.forEach((b, i) => m.setColorAt(i, k.copy(b).multiplyScalar(mode === 3 ? .07 : mode === 1 ? 1.7 : mode === 2 ? .3 + 2.4 * Math.abs(Math.sin(i * 12.9 + f * .7)) ** 3 : (i + f) % 3 ? .5 : 2.6)));
+    base.forEach((b, i) => m.setColorAt(i, k.copy(b).multiplyScalar(mode === 3 ? .07 : mode === 1 ? 1.3 : mode === 2 ? .28 + 1.75 * Math.abs(Math.sin(i * 12.9 + f * .7)) ** 3 : (i + f) % 3 ? .42 : 1.85)));
     m.instanceColor.needsUpdate = true;
   } };
 }

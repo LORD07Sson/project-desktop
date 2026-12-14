@@ -38,21 +38,22 @@ export function miyabi(ctx, parent) {
   const at = onSofa(.36, .04), show = { i: -1, next: 0, seen: new THREE.Vector3(), tint: new THREE.Color(), glow: new THREE.Color() };
   const COAT = [.05, .12, .14], INK = [.02, .02, .03];
   const me = person(parent, ctx.cast.miyabi, {
-    kind: "miyabi", at: [at.x, 0, at.z], size: 1.6, yaw: SOFA.yaw, side: 1, neonMix: .25, low: -.375, lit: [.78, .92], neck: [.98, .5],
+    kind: "miyabi", at: [at.x, 0, at.z], size: 1.48, yaw: SOFA.yaw, side: 1, neonMix: .3, low: -.375, lit: [.84, .98], neck: [.98, .5],
     look: { start: "idle", tone: [.5, .5, .7], ink: .0021, line: [.02, .022, .035], cheek: [.36, .505, .64, .505], parts: { face: { face: true }, a: { relief: .8 }, b: { relief: 1, weave: 300 }, pin: {}, arm: {} } },
     box: { size: [.34, 1.16, .44], at: [0, .62, .1] }, eyes: [0, 1.42, .05], gaze: [.085, .05], ears: ["DEF-Ear_01.L", "DEF-Ear_01.R"], heartsUp: -.36,
-    loud: .7, label: [at.x, 1.9, at.z + .7], view: [0, 1.5, .14], shade: [[.42, 1.02], [.16, .66]], mouth: { a: "Mouth_Aa1_Unagi", o: "Mouth_Oo_Unagi", u: "Mouth_Uu_Unagi", i: "Mouth_Ii_Unagi", e: "Mouth_Ee_Unagi" },
+    loud: .92, hand: ["z", "x", -1, 1.45], bust: ["DEF-Chest.L", "DEF-Chest.R", 1.1], label: [at.x, 1.9, at.z + .7], view: [0, 1.5, .14], shade: [[.42, 1.02], [.16, .66]], mouth: { a: "Mouth_Aa1_Unagi", o: "Mouth_Oo_Unagi", u: "Mouth_Uu_Unagi", i: "Mouth_Ii_Unagi", e: "Mouth_Ee_Unagi" },
+    emo: { smile: [["Mouth_Laugh1_Unagi", .8]], happyEyes: [["EB_Relax_Unagi", .85]], browUp: [["EB_Relax_Unagi", .7]], browRelax: [["EB_Relax_Unagi", 1]], browWorry: [["EB_困扰_Unagi", 1]], browAngry: [["EB_Angry_Unagi", 1], ["Eye_Angry_Unagi", .85]], squint: [["Eye_Close_Unagi", .32]], surprise: [["Eye_Open_L_Unagi", .7], ["Eye_Open_R_Unagi", .7]] },
     balls: [["DEF-Head", [0, 1.46, 0], .15, INK], ["DEF-Spine04", [0, 1.17, .03], .15, COAT], ["COG", [0, .94, .02], .16, INK], ["DEF-Thigh02.L", [.02, .58, 0], .12, INK], ["DEF-Calf02.L", [.05, .26, 0], .07, INK], ["DEF-Calf02.R", [-.05, .26, 0], .07, INK]],
-    coarse: [0, 1, 3], sleep: "calm", wake: "listen", happy: "", angry: "", shut: ["Eye_Close_Unagi", "EYE_Wink_L_Unagi", "EYE_Wink_R_Unagi"],
-    plans: [["keen", 3], ["listen", 1.4], ["pat", 2.4], ["stretch", 1.2], ["slash", .7], ["shy", .8, true], ["bow", .6, true], ["love", .6, true]],
+    coarse: [0, 1, 3], sleep: "", wake: "", happy: "", angry: "", shut: ["Eye_Close_Unagi", "EYE_Wink_L_Unagi", "EYE_Wink_R_Unagi"],
+    plans: [], nightly: { clip: "yawn", first: [12, 25], every: [60, 130] },
     hug: { eye: [0, 1.46, 1.28], look: [0, 1.445, .78], time: [2.2, 4.3, 10.7, 12.2], turn: -.66, spin: [1.7, 4.1, 11, 13.2] },
-    free: { idle: 1, keen: .9, calm: 0, slash: .05, bow: .1, listen: .15, stretch: 0, shy: .15, pat: 0, hug: .04, hello: .8, love: .4, welcome: .3 },
-    eyesFree: { listen: .2, shy: .25, pat: 0, stretch: 0, love: .5 },
+    free: { idle: 1, keen: .9, calm: 0, slash: .05, bow: .1, listen: .15, stretch: 0, shy: .15, pat: 0, hug: .04, hello: .8, love: .4, welcome: .3, yawn: 0 },
+    eyesFree: { listen: .2, shy: .25, pat: 0, stretch: 0, love: .5, yawn: .3 },
     earsBy: {}, nervous: { hug: 1.8, calm: .4, shy: 2 },
     blush: { hug: 1, shy: 1, love: 1, pat: .25, hello: .15, welcome: .25 },
     sounds: {
       slash: [[.5, "cloth"], [2.1, "click"], [2.57, "shing"], [6, "sheath"], [8.8, "cloth"]], hug: [[.5, "cloth"], [2.5, "step"], [3.05, "step"], [3.6, "step"], [4.15, "step"], [6.4, "pulse"], [7.4, "pulse"], [8.4, "pulse"], [9.4, "pulse"], [11.75, "step"], [12.3, "step"], [12.85, "step"], [13.4, "step"], [15, "cloth"]],
-      bow: [[.5, "cloth"]], pat: [[1.2, "cloth"]], listen: [[.3, "click"]], hello: [[.4, "cloth"]], love: [[.6, "cloth"], [2, "pulse"], [3, "pulse"]], welcome: [[.5, "cloth"]], stretch: [[.5, "cloth"], [1.5, "yawn"]],
+      bow: [[.5, "cloth"]], pat: [[1.2, "cloth"]], listen: [[.3, "click"]], hello: [[.4, "cloth"]], love: [[.6, "cloth"], [2, "pulse"], [3, "pulse"]], welcome: [[.5, "cloth"]], stretch: [[.5, "cloth"], [1.5, "yawn"]], yawn: [[.9, "cloth"], [3.6, "cloth"]],
     },
     watch(one, T, dt, o) {
       const list = o.screens;
@@ -63,11 +64,10 @@ export function miyabi(ctx, parent) {
       show.tint.lerp(s.tint, 1 - Math.exp(-dt * 4));
       return show.seen.set(s.x, s.y, s.z);
     },
-    glow: (one, T, o) => show.glow.copy(show.tint).multiplyScalar((o.close ? .75 : .6) * (.72 + .2 * Math.sin(T * 7.3) * Math.sin(T * 3.1) + .16 * Math.sin(T * 17))),
+    glow: (one, T, o) => show.glow.copy(show.tint).multiplyScalar((o.close ? 1.05 : .92) * (.76 + .18 * Math.sin(T * 7.3) * Math.sin(T * 3.1) + .14 * Math.sin(T * 17))),
     pet(one, part, way) {
       if (part !== "head") return false;
       one.state.joy = Math.min(1, one.state.joy + way);
-      if (one.state.joy > .35 && one.actor.name === "idle") one.act("shy");
       return true;
     },
     hair(a, x, z, T) {
@@ -86,6 +86,18 @@ export function miyabi(ctx, parent) {
         }
       }
       const a = one.actor, cut = a.name === "slash" && a.time > 2.51 && a.time < 3.05, b = a.bone("DEF-Katana"), inv = a.file.inverse[a.by["DEF-Katana"]];
+      if (a.name === "idle" && !o.still) {
+        a.turn("Root_Tailless", Math.sin(T * 1.4) * .035, Math.sin(T * .85) * .06, Math.cos(T * 1.1) * .03);
+      }
+      if (a.name === "love" && one.state.talkMix < .2) {
+        a.extra.Mouth_Laugh1_Unagi = Math.max(a.extra.Mouth_Laugh1_Unagi || 0, .42);
+        a.extra.EB_Relax_Unagi = Math.max(a.extra.EB_Relax_Unagi || 0, .85);
+      } else if (a.name === "shy") {
+        a.extra.EB_困扰_Unagi = Math.max(a.extra.EB_困扰_Unagi || 0, .35);
+        a.extra.Mouth_Laugh1_Unagi = Math.max(a.extra.Mouth_Laugh1_Unagi || 0, .24);
+      } else if ((a.name === "hello" || a.name === "welcome") && one.state.talkMix < .2) {
+        a.extra.Mouth_Laugh1_Unagi = Math.max(a.extra.Mouth_Laugh1_Unagi || 0, .32);
+      }
       if (a.name === "slash" && a.time > 2.63 && !hit) { hit = true; o.strike(); }
       if (a.name !== "slash" || a.time < 2.4) hit = false;
       past.forEach(p => { p.t += dt * 3.4; });

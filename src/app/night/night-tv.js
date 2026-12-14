@@ -64,6 +64,19 @@ function testCard(name) {
   return c;
 }
 
+let aoTex = null;
+function aoMap() {
+  if (aoTex) return aoTex;
+  const [c, x] = canvas(128, 128), g = x.createRadialGradient(64, 64, 18, 64, 64, 62);
+  g.addColorStop(0, "rgba(0,0,0,.78)");
+  g.addColorStop(.7, "rgba(0,0,0,.46)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 128, 128);
+  aoTex = tex(c);
+  return aoTex;
+}
+
 export function drawOsd(x, v, note) {
   const t = v.t;
   x.clearRect(0, 0, 640, 480);
@@ -74,10 +87,13 @@ export function drawOsd(x, v, note) {
     const w = x.measureText(s).width + 30, px = right ? 590 - w : 50;
     x.fillStyle = bg;
     x.fillRect(px, 40, w, 62);
+    x.strokeStyle = "rgba(255,255,255,.18)";
+    x.lineWidth = 2;
+    x.strokeRect(px + 1, 41, w - 2, 60);
     x.fillStyle = fg;
     x.fillText(s, px + 15, 74);
   };
-  const ink = "rgba(4,6,14,.82)", pale = "#f4fff6";
+  const ink = "rgba(6,5,12,.92)", pale = "#f4fff6";
   tag(`КАНАЛ ${v.i + 1}`, false, ink, pale);
   if (v.status === "ok") tag("В ЭФИРЕ", true, "#e0122c", "#fff");
   else if (t.total) tag(`${t.done} из ${t.total}`, true, ink, pale);
@@ -85,7 +101,10 @@ export function drawOsd(x, v, note) {
     const n = Math.min(t.total, 26), w = 540 / n;
     x.fillStyle = ink;
     x.fillRect(42, 396, 556, 40);
-    for (let k = 0; k < n; k++) { x.fillStyle = k < Math.round(t.done / t.total * n) ? "#d7ff3e" : "rgba(244,255,246,.28)"; x.fillRect(50 + k * w, 404, w - 5, 24); }
+    x.strokeStyle = "rgba(255,255,255,.14)";
+    x.lineWidth = 2;
+    x.strokeRect(43, 397, 554, 38);
+    for (let k = 0; k < n; k++) { x.fillStyle = k < Math.round(t.done / t.total * n) ? "#d7ff3e" : "rgba(244,255,246,.3)"; x.fillRect(50 + k * w, 404, w - 5, 24); }
   }
   const banner = (s, bg) => {
     x.textAlign = "center";
@@ -188,7 +207,10 @@ export async function buildTV(ctx, t, i, tile) {
     g.add(sign);
   }
   bake(hull);
-  g.add(body, hull, scr, led);
+  const ao = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.14, Z * 1.24), new THREE.MeshBasicMaterial({ map: aoMap(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  ao.rotation.x = -Math.PI / 2;
+  ao.position.set(0, -H / 2 - .024, .02);
+  g.add(body, hull, scr, led, ao);
   const light = new THREE.PointLight(tint, 5, 6.5, 1.8);
   light.position.set(sx, sy, zf + 1);
   g.add(light);
