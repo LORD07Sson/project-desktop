@@ -39,7 +39,7 @@ const LEVELS = [
 ];
 const PER_WALL = SLOTS.length;
 const STRIP = 2.2;
-const KEYS_AT = { deck: 3.2, boom: 3.2, panel: 4, cat: 2.6, miyabi: 2.2, vac: 5, cactus: 6, folders: 1 };
+const KEYS_AT = { deck: 3.2, boom: 3.2, panel: 4, cat: 2.6, miyabi: 2.2, coin: 2.2, vac: 5, cactus: 6, folders: 1 };
 const POWER = { spot: 34, near: .8, neon: 2.2, tv: 9, sun: 1.5 };
 const FLOOR = [[-4.4, 8.6, 11.4, -6.1, .8, [44, 39, 34], 2.7], [5.4, 9, 12.4, 6.5, 1.5, [52, 45, 38], 1.8]];
 const SPOTS = [[-6.5, 10.6, 6.2, -4.6, 4.2, [52, 40, 92]], [.4, 10.8, 6.6, .2, 4.4, [92, 76, 58]], [7, 10.4, 6, 5, 4, [88, 48, 34]]];
@@ -87,7 +87,7 @@ export async function mountNight(host, o) {
   cam.layers.enable(1);
   cam.layers.enable(3);
 
-  const season = document.documentElement.dataset.season || "", [kit, fox] = await Promise.all([modelKit(season), miyabiFile(season)]), ctx = { mats: materials(), season, kit, cast: { miyabi: fox } };
+  const season = document.documentElement.dataset.season || "", [kit, fox] = await Promise.all([modelKit(season), miyabiFile(season)]), ctx = { mats: materials(), season, kit, cast: { miyabi: fox }, pm };
   let titles = o.titles(), wall = 0;
   const walls = () => Math.max(1, Math.ceil(titles.length / PER_WALL));
   let tvs = await Promise.all(titles.slice(0, PER_WALL).map((t, k) => buildTV(ctx, t, k, k)));
@@ -98,7 +98,7 @@ export async function mountNight(host, o) {
   }
   tvs.forEach(v => scene.add(v.g));
   loadPicture();
-  const room = buildRoom(ctx, scene, tvs), { neon, cat, miyabi, vac, deck, led, mic, books } = room;
+  const room = buildRoom(ctx, scene, tvs), { neon, cat, miyabi, coin, vac, deck, led, mic, books } = room;
   room.posters();
   books.name(titles);
 
@@ -455,6 +455,7 @@ export async function mountNight(host, o) {
     touch();
     toys.down(shoot(e), e);
   });
+  cv.addEventListener("contextmenu", e => { e.preventDefault(); toys.menu(shoot(e)); });
   const drop = e => { if (toys.on) toys.up(shoot(e)); };
   cv.addEventListener("pointerup", drop);
   cv.addEventListener("pointercancel", drop);
@@ -574,7 +575,7 @@ export async function mountNight(host, o) {
     if (f > 0) { x.fillStyle = "#fff"; x.fillRect(f / N * W - 2, 4, 5, H - 8); }
   }
 
-  const prims = [], packs = [], lamps = [], screens = [], lounge = [room.couch.g, miyabi.root, vac.g];
+  const prims = [], packs = [], lamps = [], screens = [], lounge = [room.couch.g, miyabi.root, vac.g, coin.body];
   let said = "", cosy = 0;
   const strike = () => { tvs.forEach(v => { v.u.uKick.value = Math.max(v.u.uKick.value, .9); }); if (!still) glitch = Math.max(glitch, .55); touch(); };
   function feed() {
@@ -589,7 +590,7 @@ export async function mountNight(host, o) {
     const open = cur < 0 || tvs[cur].g.position.y > 2.6 || Math.abs(tvs[cur].g.position.x - SOFA.x) > 4.6;
     if (room.season) room.season.front.visible = cur < 0 || tvs[cur].g.position.y > 2.6;
     if (lounge[0].visible !== open) { lounge.forEach(g => { g.visible = open; }); if (!still) glitch = Math.max(glitch, .9); }
-    const fine = ["miyabi", "vac"].includes(toys.id), pack = (...list) => { const from = prims.length; list.forEach(p => prims.push(...p)); packs.push([from, prims.length]); }, girl = p => fine ? p.prims : p.coarse;
+    const fine = ["miyabi", "coin", "vac"].includes(toys.id), pack = (...list) => { const from = prims.length; list.forEach(p => prims.push(...p)); packs.push([from, prims.length]); }, girl = p => fine ? p.prims : p.coarse;
     prims.push(...deck.prims, ...led.prims, ...room.fixed);
     if (mic.mic.visible) prims.push(...mic.prims);
     if (open) prims.push(...vac.prims);
@@ -656,7 +657,7 @@ export async function mountNight(host, o) {
     if (still && now - act > 700) { last = now; return; }
     const step = calm ? (focused ? 1000 / 60 : 1000 / 30) : 0;
     if (now - last < step - 1.5) return;
-    const dt = Math.min(.05, (now - last) / 1000), T = still ? 12 : now / 1000, mu = beatOf(), ease = k => still ? 1 : 1 - Math.exp(-dt * k);
+    const dt = Math.min(.05, (now - last) / 1000), T = still ? 12 : now / 1000, mu = toys.beat(dt) ?? beatOf(), ease = k => still ? 1 : 1 - Math.exp(-dt * k);
     last = now;
     beat += ((mu === null ? .3 : mu) - beat) * ease(16);
     if (!still) { px += (mx - px) * ease(4); py += (my - py) * ease(4); }
@@ -677,7 +678,7 @@ export async function mountNight(host, o) {
     cam.lookAt(look);
     lens.roll += ((grip?.roll || 0) * held - lens.roll) * e;
     lens.soft += ((grip?.soft || 0) - lens.soft) * e;
-    lens.fov += ((grip?.wide ? 40 + (Math.atan(Math.max(.2893, .5143 / cam.aspect)) * 360 / Math.PI - 40) * held : 40) - lens.fov) * e;
+    lens.fov += ((grip?.wide ? 40 + (Math.atan(Math.max(.2893, .5143 / cam.aspect) * grip.wide) * 360 / Math.PI - 40) * held : 40) - lens.fov) * e;
     if (Math.abs(cam.fov - lens.fov) > .005) { cam.fov = lens.fov; cam.updateProjectionMatrix(); }
     cam.rotateZ((tp.x - pos.x) * .012 + lens.roll);
     const rs = o.radio?.state() || null, id = toys.id, wide = cur < 0 && !id, slowdown = still ? 0 : dt;
@@ -739,10 +740,11 @@ export async function mountNight(host, o) {
     if (cur < 0) {
       tvs.forEach((v, i) => { const s = screens[i] ||= { tint: v.tint }; s.x = v.g.position.x + v.sx; s.y = v.g.position.y + v.sy; s.z = v.g.position.z + v.zs; s.tint = v.tint; s.live = v.on > .5 && v.status !== "zero"; });
       screens.length = tvs.length;
-      cosy += ((id === "miyabi" ? 1 : id === "vac" ? .4 : 0) - cosy) * (1 - Math.exp(-dt * 3));
-      const own = id === "miyabi" || id === "vac", step2 = own ? dt : slowdown, air = { mx, my, cam, still, beat: mu === null ? 0 : beat, dark, torch, power: neon.power, neon: neon.rgb, sun: room.part.sun, part: room.part.sign, late: room.part.sign === "vecher" || room.part.sign === "noch", quiet: !!id && !own, sfx: o.sfx, renderer, screens, pick: hov?.kind === "tv" ? hov.i : -1, strike };
+      cosy += ((id === "miyabi" || id === "coin" ? 1 : id === "vac" ? .4 : 0) - cosy) * (1 - Math.exp(-dt * 3));
+      const own = ["miyabi", "coin", "vac"].includes(id), step2 = own ? dt : slowdown, air = { mx, my, cam, still, beat: mu === null ? 0 : beat, dark, torch, power: neon.power, neon: neon.rgb, sun: room.part.sun, part: room.part.sign, late: room.part.sign === "vecher" || room.part.sign === "noch", quiet: !!id && !own, sfx: o.sfx, renderer, screens, pick: hov?.kind === "tv" ? hov.i : -1, strike };
+      coin.tick(T, step2, { over: hov?.kind === "coin" || toys.over === "coin", near: toys.id === "coin", still, cam });
       vac.tick(T, step2, { ...air, close: id === "vac" });
-      miyabi.tick(T, step2, { ...air, close: id === "miyabi", greet: false, over: hov?.kind === "miyabi", sleepy: !id && now - act > 45000 });
+      miyabi.tick(T, step2, { ...air, close: id === "miyabi" || id === "coin", calm: id === "coin", look: coin.flying ? coin.body.position : null, greet: false, over: hov?.kind === "miyabi", sleepy: !id && now - act > 45000 });
       const line = miyabi.line || "";
       if (line !== said) { said = line; speech.hidden = !line; if (line) speech.innerHTML = `<i>Мияби</i><b>${esc(line)}</b>`; }
     }
@@ -805,6 +807,7 @@ export async function mountNight(host, o) {
     neon.dispose();
     cat.dispose();
     miyabi.dispose();
+    coin.dispose();
     vac.dispose();
     room.mirror.dispose();
     tele?.close();

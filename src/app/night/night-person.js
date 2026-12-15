@@ -7,7 +7,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ramp = (t, a, b) => { const k = clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 const met = new Set();
 const wait = ([a, b]) => a + Math.random() * (b - a);
-const FILMED = ["hug", "notice"];
+const FILMED = ["hug", "notice", "dance"];
 
 export function person(parent, file, p) {
   const a = new Actor(file, p.look), { root, u } = a, hits = [], ghost = new THREE.MeshBasicMaterial({ visible: false }), puff = heart();
@@ -36,7 +36,7 @@ export function person(parent, file, p) {
   const ears = new Ears(a, ...p.ears), gaze = new Gaze(a, "DEF-Eye.L", "DEF-Eye.R", p.gaze), hands = p.hand ? new Hands(a, p.hand) : null, bust = p.bust ? new Bust(a, p.bust) : null, love = hearts(root, puff), lean = new Spring(70, 11), swingX = new Spring(60, 5.5), swingZ = new Spring(52, 5), voice = speaker(p.kind, () => p.volume?.() ?? 1);
   const eye = new THREE.Vector3(), aim = new THREE.Vector3(), target = new THREE.Vector3(), point = new THREE.Vector3(), seen = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3(), tone = new THREE.Color(), mid = new THREE.Vector3(), headPos = new THREE.Vector3();
   const S = { joy: 0, upset: 0, held: null, asleep: false, next: 4, hugAt: 0, heard: -1, yaw: 0, pitch: 0, free: 1, was: false, blink: 2, blinkT: -1, last: null, blush: 0, near: 0, turn: 0, hi: 0, base: "idle", face: 1, faceAt: 0, lift: 0, head: null, frame: 3, seen: null, nightAt: null, pick: -1, spark: 0, talkMix: 0, fond: 0, meet: 0, film: 0, emo: { smile: 0, happyEyes: 0, browUp: 0, browRelax: 0, browWorry: 0, browAngry: 0, squint: 0, surprise: 0 } };
-  const go = (name, fade = .3, o) => { a.play(name, fade, o); S.heard = -1; };
+  const go = (name, fade = .3) => { a.play(name, fade, { rate: p.rate?.[name] }); S.heard = -1; };
   const is = name => a.name === name;
   const atBase = () => a.name === S.base, filmed = () => !!p.film && FILMED.includes(a.name), shot = [], share = (v, t) => Array.isArray(v) ? ramp(t, v[0], v[1]) : v;
 
@@ -85,7 +85,7 @@ export function person(parent, file, p) {
         if (S.base !== "idle") { eye.y += .1; aim.y += .1; }
       } else return null;
       root.updateWorldMatrix(true, false);
-      return { k: S.near, eye: root.localToWorld(eye), look: root.localToWorld(aim), roll: own ? own[6] : 0, soft: own ? own[8] * S.near : 0, wide: !!own };
+      return { k: S.near, eye: root.localToWorld(eye), look: root.localToWorld(aim), roll: own ? own[6] : 0, soft: own ? own[8] * S.near : 0, wide: own ? own[9] || 1 : 0 };
     },
     tick(T, dt, o) {
       const k = r => 1 - Math.exp(-dt * r), once = me.busy, t = a.time, hugging = a.name === "hug" || a.name === "ridehug", mouth = voice.tick(dt);
@@ -94,7 +94,7 @@ export function person(parent, file, p) {
         S.hugAt = T + 9 + Math.random() * 4;
         S.next = Math.min(S.next, 4);
         S.hi = o.close && o.greet && !o.still ? T + .7 : 0;
-        S.meet = o.close && p.meet && !o.still ? T + p.meet : 0;
+        S.meet = o.close && p.meet && !o.still && !o.calm ? T + p.meet : 0;
         S.fond = 0;
         if (!o.close) { voice.stop(); S.held = null; if (filmed()) go(S.base, .6); }
       }
@@ -120,8 +120,8 @@ export function person(parent, file, p) {
           else go(pick);
         }
       }
-      const [i0, i1, o0, o1] = p.hug.time;
-      S.near = hugging && o.close ? Math.min(ramp(t, i0, i1), 1 - ramp(t, o0, o1)) : Math.max(0, S.near - dt * 1.6);
+      const cut = hugging ? p.hug.time : p.shots?.[a.name], [i0, i1, o0, o1] = cut || [];
+      S.near = cut && o.close ? Math.min(ramp(t, i0, i1), 1 - ramp(t, o0, o1)) : Math.max(0, S.near - dt * 1.6);
       const want = hugging && p.hug.turn && o.close ? p.hug.turn * Math.min(ramp(t, p.hug.spin[0], p.hug.spin[1]), 1 - ramp(t, p.hug.spin[2], p.hug.spin[3])) : 0;
       S.turn = hugging ? want : S.turn * (1 - k(4));
       root.position.set(spot.x, spot.y, spot.z);
@@ -135,7 +135,8 @@ export function person(parent, file, p) {
         if ((S.faceAt -= dt) < 0) { S.face = o.close ? (S.face ? 0 : Math.random() > .25 ? 1 : 0) : o.over ? 1 : 0; S.faceAt = (S.face ? 3 : 4.5) + Math.random() * 4; }
         if (o.over) { S.face = 1; S.faceAt = .6; }
       } else { S.face = 1; S.faceAt = voice.talking ? 1.5 : S.faceAt; }
-      if (tv && !S.face) target.copy(tv);
+      if (o.look) target.copy(o.look);
+      else if (tv && !S.face) target.copy(tv);
       else if (o.close || o.over) target.copy(viewer);
       else target.set(o.cam.position.x + o.mx * 16, o.cam.position.y - o.my * 8, 8);
       point.copy(target);
@@ -226,11 +227,12 @@ export function person(parent, file, p) {
         ears.tick(dt, T, { out: (out + beat * 1.2 + S.joy * .14 - S.upset * .22) * alive, tip: (tip + S.upset * .15) * alive, side: clamp(S.yaw * 1.5, -1, 1) * alive, nervous: filmed() ? 0 : (p.nervous[me.mood] || 1) + (o.over ? .6 : 0) + S.spark + (voice.talking ? .5 : 0) });
         p.live?.(me, T, dt, o);
       });
+      a.swing(dt, is("idle") && a.layers.length < 2);
       balls.forEach(b => { b.bone.updateWorldMatrix(true, false); point.copy(b.at).applyMatrix4(b.bone.matrixWorld); b.prim.x = point.x; b.prim.y = point.y; b.prim.z = point.z; });
       u.uHead.value.set(balls[0].prim.x, balls[0].prim.y, balls[0].prim.z);
       if (is("idle")) S.head ??= balls[0].prim.y;
       S.lift += ((S.head === null ? 0 : clamp(balls[0].prim.y - S.head, 0, 1.4)) - S.lift) * k(6);
-      const pose = hugging && a.shot(shot);
+      const pose = (hugging || cut) && a.shot(shot);
       S.blush += ((pose ? pose[7] : Math.max(p.blush[me.mood] || 0, S.joy * .9, o.over ? .16 : 0)) - S.blush) * k(2.5);
       u.uBlush.value = S.blush;
       love.tick(T, dt, o.close && (filmed() ? false : hugging ? S.near > .9 : is("love") ? t > 1.6 && a.left > 1 : S.joy > .45), () => { const s = Math.random() > .5 ? 1 : -1; return hugging ? { x: p.hug.eye[0] + s * (.1 + Math.random() * .1), y: p.hug.eye[1] - .08 + (S.base === "idle" ? 0 : .1), z: p.hug.eye[2] - .3 } : { x: s * (.14 + Math.random() * .06), y: p.eyes[1] + p.heartsUp, z: .1 }; });
@@ -252,7 +254,7 @@ export function person(parent, file, p) {
       u.uTorchD.value.copy(o.torch.target.position).sub(o.torch.position).normalize();
       u.uTorchC.value.setRGB(1, .92, .78).multiplyScalar(o.dark * .95);
       u.uSize.value = p.size;
-      const wide = p.shade[o.close ? 1 : 0];
+      const wide = p.shade[o.close && !p.shots?.[a.name] ? 1 : 0];
       a.bone("DEF-Head").getWorldPosition(mid);
       mid.y -= wide[0] * p.size;
       S.frame = (S.frame + 1) % 4;

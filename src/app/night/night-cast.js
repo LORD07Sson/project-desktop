@@ -19,7 +19,8 @@ export function castFile(name, url, pics) {
 
 export async function wearFile(url, pics) {
   const [raw, list] = await Promise.all([fetch(url).then(r => { if (!r.ok) throw new Error(url); return r.arrayBuffer(); }), Promise.all(pics.map(picture))]);
-  return { meshes: shapes(open(raw)), pics: list };
+  const file = open(raw);
+  return { meshes: shapes(file), pics: list, hang: file.head.hang || [] };
 }
 
 function open(raw) {
@@ -152,7 +153,12 @@ export class Actor {
     bones.forEach(b => { (b.userData.up < 0 ? this.root : bones[b.userData.up]).add(b); });
     this.bones = bones;
     this.by = Object.fromEntries(bones.map((b, i) => [b.name, i]));
-    this.skeleton = new THREE.Skeleton(bones, file.inverse);
+    this.hung = (file.hang || []).map(h => {
+      const bone = new THREE.Bone(), at = new THREE.Vector3(...h.at), dir = new THREE.Vector3(...h.to).sub(at), len = dir.length();
+      this.root.add(bone);
+      return { bone, at, dir: dir.normalize(), len, hand: bones[this.by[h.bone]], inverse: file.inverse[this.by[h.bone]], pivot: new THREE.Vector3(), bob: new THREE.Vector3(), v: new THREE.Vector3(), home: null, on: false };
+    });
+    this.skeleton = new THREE.Skeleton([...bones, ...this.hung.map(h => h.bone)], [...file.inverse, ...this.hung.map(h => new THREE.Matrix4().makeTranslation(-h.at.x, -h.at.y, -h.at.z))]);
     this.mats = Object.fromEntries(Object.entries(file.pics).map(([k, [a, b, c]]) => [k, this.toon(a, b, c, look.parts?.[k] || {})]));
     this.ink = new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: this.u, fragmentShader: INK_FS, vertexShader: `
       #include <common>
@@ -236,6 +242,8 @@ export class Actor {
     if (!fade) this.layers = this.layers.slice(-1);
     if (this.layers.length > 4) this.layers.shift();
   }
+
+  follow(t, k) { const l = this.layers[this.layers.length - 1]; l.t += (t - l.t) * k; }
 
   get left() { const l = this.layers[this.layers.length - 1]; return l.c.loop ? Infinity : l.c.length - l.t; }
   get time() { return this.layers[this.layers.length - 1].t; }
@@ -360,6 +368,30 @@ export class Actor {
       h.next.quaternion.copy(world).invert().multiply(turn).multiply(h.q);
       h.top.updateWorldMatrix(false, false);
       h.next.position.copy(to).applyMatrix4(M3.copy(h.top.matrixWorld).invert());
+    }
+  }
+
+  swing(dt, still) {
+    if (!this.hung.length) return;
+    const inv = M1.copy(this.root.matrixWorld).invert();
+    for (const h of this.hung) {
+      h.hand.updateWorldMatrix(true, false);
+      const m = M2.multiplyMatrices(inv, h.hand.matrixWorld).multiply(h.inverse), at = V1.copy(h.at).applyMatrix4(m), own = Q1.setFromRotationMatrix(M3.extractRotation(m));
+      if (still || !h.home) (h.home ||= new THREE.Vector3()).copy(at);
+      if (!h.on || at.distanceTo(h.pivot) > .4) { h.bob.copy(h.dir).applyQuaternion(own).multiplyScalar(h.len).add(at); h.v.set(0, 0, 0); h.on = true; }
+      const from = V2.copy(h.pivot), n = Math.max(1, Math.ceil(Math.min(dt, .1) / .004)), s = Math.min(dt, .1) / n;
+      if (!h.pivot.lengthSq()) from.copy(at);
+      for (let i = 1; i <= n; i++) {
+        const top = V3.lerpVectors(from, at, i / n), was = V4.copy(h.bob);
+        h.v.y -= 16 * s;
+        h.v.multiplyScalar(Math.exp(-7 * s));
+        h.bob.addScaledVector(h.v, s).sub(top).setLength(h.len).add(top);
+        if (s > 0) h.v.copy(h.bob).sub(was).divideScalar(s);
+      }
+      h.pivot.copy(at);
+      const far = Math.max(0, Math.min(1, (at.distanceTo(h.home) - .04) / .1)), down = Q2.setFromUnitVectors(h.dir, V3.copy(h.bob).sub(at).normalize());
+      h.bone.position.copy(at);
+      h.bone.quaternion.copy(own).slerp(down, far * far * (3 - 2 * far));
     }
   }
 

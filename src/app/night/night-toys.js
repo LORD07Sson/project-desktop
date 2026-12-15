@@ -3,6 +3,8 @@ import { canvas, tex, picture, shortName } from "./night-kit.js";
 import { createGame, GW, GH } from "./night-game.js";
 import { NEON_COLORS } from "./night-sign.js";
 import { SOFA } from "./night-sofa.js";
+import { tune } from "./night-tune.js";
+import { toast } from "../api.js";
 import { DETENT, SWEEP } from "./night-tv.js";
 
 const SEEN = "project_night_seen";
@@ -233,7 +235,7 @@ export function createToys(a) {
     close: () => room[who].close(),
     soft: true,
   });
-  const FOX = { idle: "Смотрит эфир", yawn: "Зевает", notice: "Заметила тебя", hug: "Тянется обнять" };
+  const FOX = { idle: "Смотрит эфир", yawn: "Зевает", notice: "Заметила тебя", hug: "Тянется обнять", dance: "Танцует" };
   const fox = {
     ...petting("miyabi"),
     id: "miyabi", name: "Мияби", get tip() { return `Гладь по голове мышью${a.still() ? "" : " подольше, и она обнимет"}. Наведи на телевизор на стене, и она посмотрит туда же`; },
@@ -242,6 +244,66 @@ export function createToys(a) {
     title: () => FOX[room.miyabi.mood] || FOX.idle,
     sub: () => "Хосими Мияби, «Отдел 6»",
     controls: () => [],
+  };
+
+  const song = tune(), START = 5.15, RATE = 1.2;
+  const coin = {
+    id: "coin", name: "Монета", tip: "С включёнными анимациями клик подбросит монету, а Мияби станцует", get quiet() { return !a.still(); },
+    ready: () => !!room.coin, clock: -1, danced: false, radio: false, landed: false,
+    view: () => { const c = room.coin.home.clone(); return { c: c.set(c.x + .1, 1.06, c.z - 1.3), w: 4.9, h: 2.5, yaw: 1.14, pitch: .12 }; }, limit: [-.5, .5, -.06, .4],
+    hits: () => room.coin.hits,
+    title: () => "Анимации выключены",
+    sub: () => "Включи их в настройках",
+    controls: () => [],
+    menu() {
+      const pick = document.createElement("input");
+      pick.type = "file";
+      pick.accept = "audio/*,video/*";
+      pick.addEventListener("change", async () => {
+        if (!pick.files[0]) return;
+        coin.rest();
+        const ok = await song.take(pick.files[0]);
+        toast(ok ? `Трек для танца: ${song.name}` : "Файл не читается, выбери другой", ok ? undefined : "error");
+        if (ok && toy === coin) coin.toss();
+      });
+      coin.picker = pick;
+      pick.click();
+    },
+    enter() { coin.clock = -1; coin.toss(); },
+    toss() {
+      if (coin.clock >= 0 || a.still()) return;
+      if (rs()?.on) { radio.toggle(); coin.radio = true; }
+      coin.clock = 0;
+      coin.danced = coin.landed = false;
+      room.coin.toss();
+      sfx("coin");
+      song.play(rs()?.volume ?? .6);
+    },
+    press() { coin.toss(); return false; },
+    tick(T, dt) {
+      if (coin.clock < 0) return;
+      coin.clock += dt;
+      const heard = song.time;
+      if (heard !== null && heard > 0) coin.clock += (heard - coin.clock) * (Math.abs(heard - coin.clock) > .25 ? 1 : .05);
+      if (room.coin.flying) room.coin.state.t += (coin.clock - room.coin.state.t) * .2;
+      if (!coin.landed && coin.clock > 5.28) { coin.landed = true; sfx("shing"); }
+      if (!coin.danced && coin.clock >= START) { coin.danced = true; room.miyabi.act("dance"); }
+      if (coin.danced && room.miyabi.mood === "dance") room.miyabi.actor.follow((coin.clock - START) * RATE, .12);
+      else if (coin.danced) coin.rest();
+    },
+    rest() {
+      coin.clock = -1;
+      song.stop(.5);
+      if (coin.radio) { coin.radio = false; if (!rs().on) radio.toggle(); }
+    },
+    leave() { coin.rest(); room.coin.reset(); },
+    close() {
+      const c = room.coin.shot(), m = room.miyabi.close(), k = m?.k || 0;
+      if (!c) return m;
+      if (!k) return c;
+      const all = 1 - (1 - c.k) * (1 - k), w = c.k * (1 - k) / all;
+      return { k: all, eye: m.eye.lerp(c.eye, w), look: m.look.lerp(c.look, w), roll: m.roll * (1 - w), soft: m.soft * (1 - w) + c.soft * w, wide: m.wide };
+    },
   };
 
   const VAC = { dock: "На зарядке", clean: "Убирает студию", leave: "Выезжает", home: "Едет на базу", pause: "Пауза" };
@@ -302,7 +364,7 @@ export function createToys(a) {
     press(h, p) { const k = p.i ? "b" : "a", i = NEON_COLORS.indexOf(room.neon.look[k]); neon.paint(k, NEON_COLORS[(i + 1) % NEON_COLORS.length]); return false; },
   };
 
-  const all = { deck, boom, panel, console: play, cat: pet, miyabi: fox, vac: robot, cactus, folder: folders, neon };
+  const all = { deck, boom, panel, console: play, cat: pet, miyabi: fox, coin, vac: robot, cactus, folder: folders, neon };
 
   const html = (c, i) => c.t === "range" ? `<label class="tg"><span>${c.label}</span><b></b><input type="range" min="0" max="1" step="0.01" data-c="${i}"></label>`
     : c.t === "bar" ? `<div class="tg"><span>${c.label}</span><b></b><i class="tb" data-c="${i}"></i></div>`
@@ -316,7 +378,7 @@ export function createToys(a) {
     panelOf = toy.controls();
     hud.className = `hud near t-${toy.id}`;
     hud.style.setProperty("--t", toy === panel ? `#${panel.tv().tint.getHexString()}` : "#d7ff3e");
-    hud.innerHTML = `<button type="button" class="back">← ${a.cur() >= 0 ? "К каналу" : "К стене"}</button><div class="toy"><div class="rk"><span>${toy.name}</span></div><h1></h1><p class="sub"></p>${panelOf.length ? `<div class="ctl">${panelOf.map(html).join("")}</div>` : ""}<em>${toy.tip}</em></div>`;
+    hud.innerHTML = `<button type="button" class="back">← ${a.cur() >= 0 ? "К каналу" : "К стене"}</button>${toy.quiet ? "" : `<div class="toy"><div class="rk"><span>${toy.name}</span></div><h1></h1><p class="sub"></p>${panelOf.length ? `<div class="ctl">${panelOf.map(html).join("")}</div>` : ""}<em>${toy.tip}</em></div>`}`;
     hud.querySelector(".back").addEventListener("click", () => a.close());
     hud.querySelectorAll("[data-c]").forEach(el => {
       const c = panelOf[+el.dataset.c], k = el.dataset.k;
@@ -363,7 +425,7 @@ export function createToys(a) {
     x.fill();
     return tex(c);
   })();
-  const dots = [["deck", () => V(8.4, 4.75, 1.3)], ["boom", () => room.stuff.boom && world(room.stuff.boom.g, .5, .58, .25)], ["console", () => room.stuff.console && world(room.stuff.console, .42, .3, .3)], ["cat", () => V(7.4, 7.55, 1.4)], ["miyabi", () => V(SOFA.x + .75, 2.55, SOFA.z + .3)], ["vac", () => room.vac.mode === "dock" && V(room.vac.at.x + .42, .75, room.vac.at.z + .1)], ["cactus", () => room.stuff.cactus && world(room.stuff.cactus.g, -.25, .5, .25)], ["folder", () => V(-7.7, 4.15, 1.3)], ["neon", () => V(3.75, 7.9, .5)]].map(([id, at]) => {
+  const dots = [["deck", () => V(8.4, 4.75, 1.3)], ["boom", () => room.stuff.boom && world(room.stuff.boom.g, .5, .58, .25)], ["console", () => room.stuff.console && world(room.stuff.console, .42, .3, .3)], ["cat", () => V(7.4, 7.55, 1.4)], ["miyabi", () => V(SOFA.x + .75, 2.55, SOFA.z + .3)], ["coin", () => room.coin.home.clone().setY(1.12)], ["vac", () => room.vac.mode === "dock" && V(room.vac.at.x + .42, .75, room.vac.at.z + .1)], ["cactus", () => room.stuff.cactus && world(room.stuff.cactus.g, -.25, .5, .25)], ["folder", () => V(-7.7, 4.15, 1.3)], ["neon", () => V(3.75, 7.9, .5)]].map(([id, at]) => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ring, color: "#d7ff3e", transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));
     s.layers.set(3);
     a.scene.add(s);
@@ -385,6 +447,8 @@ export function createToys(a) {
   return {
     get on() { return !!toy; },
     get id() { return toy?.id || null; },
+    get over() { return over?.id || null; },
+    beat: dt => song.beat(dt),
     can: kind => !!all[kind] && (all[kind].ready?.() ?? true),
     open(kind, at) {
       const next = all[kind];
@@ -414,7 +478,7 @@ export function createToys(a) {
       sy += (yaw - sy) * ease(9);
       sp += (pitch - sp) * ease(9);
       sz += (zoom - sz) * ease(8);
-      const w = Math.max(s.w, (s.h || 0) * cam.aspect) / sz, y = s.yaw + sy + (s.flat ? 0 : px * .1), p = s.pitch + sp - (s.flat ? 0 : py * .06), d = w / (2 * TAN * cam.aspect), side = s.flat ? 0 : w * .2;
+      const w = Math.max(s.w, (s.h || 0) * cam.aspect) / sz, y = s.yaw + sy + (s.flat ? 0 : px * .1), p = s.pitch + sp - (s.flat ? 0 : py * .06), d = w / (2 * TAN * cam.aspect), side = s.flat || toy.quiet ? 0 : w * .2;
       tl.set(s.c.x - Math.cos(y) * side, s.c.y, s.c.z + Math.sin(y) * side);
       tp.set(tl.x + Math.sin(y) * Math.cos(p) * d, tl.y + Math.sin(p) * d, tl.z + Math.cos(y) * Math.cos(p) * d);
       const hug = toy.close?.();
@@ -456,6 +520,9 @@ export function createToys(a) {
       return grab ? "grabbing" : dialOf(p) ? "grab" : !h ? (toy.bare ? "none" : "grab") : toy === pet || toy.soft ? "grab" : toy.bare ? "none" : "pointer";
     },
     out() { over = null; },
+    menu(ray) {
+      if (room.coin && (!toy || toy === coin) && ray.intersectObjects(coin.hits(), true).length) coin.menu();
+    },
     up(ray) {
       if (!grab) return;
       const p = grab.p;
@@ -488,6 +555,6 @@ export function createToys(a) {
       toy.tick?.(T, dt);
       if (toy && now - syncAt > 110) { syncAt = now; sync(); }
     },
-    dispose() { toy?.leave?.(); toy = null; ring.dispose(); film.dispose(); },
+    dispose() { toy?.leave?.(); toy = null; song.dispose(); ring.dispose(); film.dispose(); },
   };
 }

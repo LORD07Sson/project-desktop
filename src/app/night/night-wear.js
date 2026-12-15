@@ -24,5 +24,5 @@ export async function dress(file, season) {
   const pack = await packs.get(season);
   if (!pack) return file;
   const { a: [suit, ...suitMore], b: [, ...coatMore] } = file.pics, [coat, legs, ...own] = pack.pics;
-  return { ...file, meshes: [...file.meshes, ...pack.meshes], pics: { ...file.pics, a: [patch(suit, legs), ...suitMore], b: [coat, ...coatMore], w: own } };
+  return { ...file, hang: pack.hang, meshes: [...file.meshes, ...pack.meshes], pics: { ...file.pics, a: [patch(suit, legs), ...suitMore], b: [coat, ...coatMore], w: own } };
 }

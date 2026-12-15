@@ -8,6 +8,7 @@ import { cat } from "./night-cat.js";
 import { neonSign } from "./night-sign.js";
 import { miyabi } from "./night-miyabi.js";
 import { sofa } from "./night-sofa.js";
+import { coin } from "./night-coin.js";
 import { vacuum } from "./night-vac.js";
 import { dressSeason } from "./night-season.js";
 import { looks } from "./night-looks.js";
@@ -202,5 +203,5 @@ export function buildRoom(ctx, scene, tvs) {
   room.dress(tvs);
   room.season = dressSeason(ctx, scene, tvs);
   const kitty = cat(ctx, scene), couch = sofa(ctx, scene, mirror.carpet), vac = vacuum(ctx, scene);
-  return Object.assign(room, { neon: neonSign(ctx, scene, part.word, part.sign), cat: kitty, miyabi: miyabi(ctx, scene), vac, couch, deck: recorder(ctx, scene), led: board(ctx, scene), mic: microphone(ctx, scene), garland: garland(ctx, scene), weather: weather(ctx, scene), posters: () => posters(ctx, scene, tvs) });
+  return Object.assign(room, { neon: neonSign(ctx, scene, part.word, part.sign), cat: kitty, miyabi: miyabi(ctx, scene), coin: coin(ctx, scene), vac, couch, deck: recorder(ctx, scene), led: board(ctx, scene), mic: microphone(ctx, scene), garland: garland(ctx, scene), weather: weather(ctx, scene), posters: () => posters(ctx, scene, tvs) });
 }
