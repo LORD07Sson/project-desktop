@@ -18,8 +18,8 @@ function signs(sheet, list, step, key) {
   list.forEach((n, i) => { q.save(); q.translate((i + .5) * step, 18); ICONS[n](q); q.restore(); });
   return sheet.add(list.length * step, 36, x => x.drawImage(c, 0, 0), key);
 }
-const stored = (k, d) => { try { return JSON.parse(window.localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
-const keep = (k, v) => { try { window.localStorage.setItem(k, JSON.stringify(v)); } catch (_) { } };
+export const stored = (k, d) => { try { return JSON.parse(window.localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
+export const keep = (k, v) => { try { window.localStorage.setItem(k, JSON.stringify(v)); } catch (_) { } };
 
 const curve = pts => new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)));
 const tube = (pts, r, mat, n = 40) => mesh(new THREE.TubeGeometry(curve(pts), n, r, 8), mat);

@@ -64,6 +64,7 @@ export function stage({ kit }, scene) {
       m.layers.set(1);
       parent.add(m);
       things.set(id, click);
+      return m;
     },
     sway(name, at, o = {}, power = 2.2) {
       const g = S.live(at, o, name), rest = g.rotation.z;

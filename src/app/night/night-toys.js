@@ -364,7 +364,26 @@ export function createToys(a) {
     press(h, p) { const k = p.i ? "b" : "a", i = NEON_COLORS.indexOf(room.neon.look[k]); neon.paint(k, NEON_COLORS[(i + 1) % NEON_COLORS.length]); return false; },
   };
 
-  const all = { deck, boom, panel, console: play, cat: pet, miyabi: fox, coin, vac: robot, cactus, folder: folders, neon };
+  const tree = {
+    id: "tree", name: "Ёлка", tip: "Клик переключает гирлянду", quiet: true, held: null,
+    ready: () => !!room.season?.tree,
+    view: () => ({ c: room.season.tree.at.clone(), w: 3.2, h: 4.4, yaw: .1, pitch: .05 }), limit: [-.14, .55, -.07, .35],
+    hits: () => room.season.tree.hits,
+    title: () => "", sub: () => "", controls: () => [],
+    enter() { tree.held = null; if (!a.still()) room.season.tree.touch(); },
+    press(h) { moved = 0; tree.held = h.object.userData.pick; return true; },
+    drop() {
+      const p = moved < 6 && tree.held;
+      tree.held = null;
+      if (!p) return;
+      if (p.kind === "season") { room.season.click(p.i, sfx); return; }
+      room.season.tree.next();
+      if (!a.still()) room.season.tree.touch();
+      sfx("jingle");
+    },
+  };
+
+  const all = { deck, boom, panel, console: play, cat: pet, miyabi: fox, coin, vac: robot, cactus, folder: folders, neon, tree };
 
   const html = (c, i) => c.t === "range" ? `<label class="tg"><span>${c.label}</span><b></b><input type="range" min="0" max="1" step="0.01" data-c="${i}"></label>`
     : c.t === "bar" ? `<div class="tg"><span>${c.label}</span><b></b><i class="tb" data-c="${i}"></i></div>`
@@ -425,7 +444,7 @@ export function createToys(a) {
     x.fill();
     return tex(c);
   })();
-  const dots = [["deck", () => V(8.4, 4.75, 1.3)], ["boom", () => room.stuff.boom && world(room.stuff.boom.g, .5, .58, .25)], ["console", () => room.stuff.console && world(room.stuff.console, .42, .3, .3)], ["cat", () => V(7.4, 7.55, 1.4)], ["miyabi", () => V(SOFA.x + .75, 2.55, SOFA.z + .3)], ["coin", () => room.coin.home.clone().setY(1.12)], ["vac", () => room.vac.mode === "dock" && V(room.vac.at.x + .42, .75, room.vac.at.z + .1)], ["cactus", () => room.stuff.cactus && world(room.stuff.cactus.g, -.25, .5, .25)], ["folder", () => V(-7.7, 4.15, 1.3)], ["neon", () => V(3.75, 7.9, .5)]].map(([id, at]) => {
+  const dots = [["deck", () => V(8.4, 4.75, 1.3)], ["boom", () => room.stuff.boom && world(room.stuff.boom.g, .5, .58, .25)], ["console", () => room.stuff.console && world(room.stuff.console, .42, .3, .3)], ["cat", () => V(7.4, 7.55, 1.4)], ["miyabi", () => V(SOFA.x + .75, 2.55, SOFA.z + .3)], ["coin", () => room.coin.home.clone().setY(1.12)], ["tree", () => room.season?.tree && room.season.tree.at.clone().add(V(-.1, -.1, 1.1))], ["vac", () => room.vac.mode === "dock" && V(room.vac.at.x + .42, .75, room.vac.at.z + .1)], ["cactus", () => room.stuff.cactus && world(room.stuff.cactus.g, -.25, .5, .25)], ["folder", () => V(-7.7, 4.15, 1.3)], ["neon", () => V(3.75, 7.9, .5)]].map(([id, at]) => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ring, color: "#d7ff3e", transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));
     s.layers.set(3);
     a.scene.add(s);

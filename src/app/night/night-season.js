@@ -5,6 +5,7 @@ import { strand, ROWS } from "./night-props.js";
 import { SHELF } from "./night-tv.js";
 import { SOFA } from "./night-sofa.js";
 import { keepClear } from "./night-vac.js";
+import { tree } from "./night-tree.js";
 
 const TOP = SHELF[2];
 const open = p => p[1] > 4 || Math.abs(p[0] - .9) > .42;
@@ -16,7 +17,7 @@ const HATS = {
 };
 
 export function catHat({ kit, season }) {
-  if (!kit.season) return null;
+  if (!kit.season || !HATS[season]) return null;
   const [name, at, turn, s] = HATS[season], m = kit.make(name, null, ...at, s);
   m.rotation.set(...turn);
   return m;
@@ -538,7 +539,9 @@ function halloween(S) {
   return { jack: "jack_c", s: 1.15, ry: -.1, h: .3, w: .28 };
 }
 
-const SETS = { spring, summer, autumn, halloween };
+const winter = S => { S.tree = tree(S); };
+
+const SETS = { spring, summer, autumn, halloween, winter };
 
 export function dressSeason(ctx, scene, tvs) {
   keepClear([]);
@@ -551,7 +554,7 @@ export function dressSeason(ctx, scene, tvs) {
     S.hot(q.name, seat, [0, q.h / 2, 0, q.w * 2, q.h, q.w * 1.5], sfx => { hop(); sfx(q.snd); });
   }
   const season = {
-    front, lights: S.lights,
+    front, lights: S.lights, tree: S.tree,
     settle(list) {
       const v = list.find(t => t.tile === 2);
       seat.visible = !!(v && q);

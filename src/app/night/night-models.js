@@ -10,12 +10,14 @@ import springBin from "./season-spring.bin?url";
 import summerBin from "./season-summer.bin?url";
 import autumnBin from "./season-autumn.bin?url";
 import halloweenBin from "./season-halloween.bin?url";
+import winterBin from "./season-winter.bin?url";
 import springShade from "./season-spring.webp?url";
 import summerShade from "./season-summer.webp?url";
 import autumnShade from "./season-autumn.webp?url";
 import halloweenShade from "./season-halloween.webp?url";
+import winterShade from "./season-winter.webp?url";
 
-const SEASONS = { spring: [springBin, springShade], summer: [summerBin, summerShade], autumn: [autumnBin, autumnShade], halloween: [halloweenBin, halloweenShade] };
+const SEASONS = { spring: [springBin, springShade], summer: [summerBin, summerShade], autumn: [autumnBin, autumnShade], halloween: [halloweenBin, halloweenShade], winter: [winterBin, winterShade] };
 
 const SLOTS = ["shell", "panel", "black", "rubber", "chrome", "steel", "button", "accent", "grille", "gold", "wood", "paper"];
 const BASE = {
