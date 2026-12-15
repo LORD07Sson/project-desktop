@@ -513,11 +513,60 @@ export function clutter(ctx, tvs) {
     prims.push({ x: t11.x + .65, y: t11.y + .3, z: t11.z + .3, kind: 1, hx: .2, color: [.06, .2, .08] });
     tapes(t11.x - .5, t11.y, t11.z + .3, 4);
   }
+  const SEAS = {
+    winter: {
+      slate: ["ЗИМНИЙ ЭФИР · СНЕГ", "12", "26", "ТЕПЛО И ЛАМПОВО"],
+      lamp: ["#1e5e46", "#ffd98c", "#ffbe66"],
+      lava: ["#123b5e", "#1e6e99", "#38e8ff", "#a6f0ff", "#48d8ff"],
+      fig: ["#dce8f5", "#2b3852", "#d92638", "#38f0ff", "winter"],
+      cans: ["#c92232", "#2b8ad6"],
+      mug: ["#d92638", "#2d140a", "#f0e8dc"],
+    },
+    spring: {
+      slate: ["ВЕСЕННИЙ ЭФИР · САКУРА", "03", "08", "ЦВЕТЁТ И ПАХНЕТ"],
+      lamp: ["#b84b76", "#ffe4cf", "#ffb8cc"],
+      lava: ["#5c1d45", "#99286e", "#ff7eb9", "#ffd0e8", "#ff78bc"],
+      fig: ["#f5dce8", "#42324d", "#ff6ea6", "#ff8ac0", "spring"],
+      cans: ["#eb5b8c", "#4aa862"],
+      mug: ["#eb5b8c", "#355e2c", "#d9f0d0"],
+    },
+    summer: {
+      slate: ["ЛЕТНИЙ ЭФИР · ЖАРА", "07", "15", "ПЛЯЖ И ВИНИЛ"],
+      lamp: ["#1d7c8a", "#fff0b5", "#ffd470"],
+      lava: ["#5e2412", "#a84418", "#ff9c2a", "#39ffd8", "#ff8c3a"],
+      fig: ["#d8f0ec", "#244858", "#ff6a2b", "#39ffd8", "summer"],
+      cans: ["#ff841f", "#1fc2b8"],
+      mug: ["#22a8b5", "#3d1e0c", "#f5e8d0"],
+    },
+    autumn: {
+      slate: ["ОСЕННИЙ ЭФИР · ДОЖДЬ", "10", "04", "ЛИСТОПАД И КАКАО"],
+      lamp: ["#8f4420", "#ffb866", "#ff8c38"],
+      lava: ["#541e0c", "#993c14", "#ff6a1c", "#ffcf48", "#ff7a28"],
+      fig: ["#ede0c8", "#453028", "#d9521e", "#ffb84d", "autumn"],
+      cans: ["#d9521e", "#b5852a"],
+      mug: ["#d96a1e", "#2b1208", "#e8cba8"],
+    },
+    halloween: {
+      slate: ["ЖУТКИЙ ЭФИР · НОЧЬ", "13", "66", "БУУ! СВЕТ ВЫКЛЮЧЕН"],
+      lamp: ["#43225e", "#d69eff", "#a85cff"],
+      lava: ["#2a0e4a", "#521a8f", "#63ff3a", "#c24dff", "#9a4dff"],
+      fig: ["#2d2240", "#1a1426", "#ff6e1a", "#ff7a1c", "halloween"],
+      cans: ["#52c928", "#7232c9"],
+      mug: ["#7a38c9", "#1d3d14", "#8cff66"],
+    },
+  }[ctx.season] || {
+    slate: ["НОЧНОЙ ЭФИР · Hi-Fi", "12", "04", "РЕЖ: ЛОРД  ///  ЗВУК: ОК"],
+    lamp: ["#2d5e58", "#ffe096", "#ffbe66"],
+    lava: ["#3d1258", "#5e157a", "#ff4fd8", "#ff7a36", "#ff52c2"],
+    fig: ["#e4dcc8", "#342e44", "#ff5a1f", "#39ffb0", "default"],
+    cans: ["#d93226", "#25b3a6"],
+    mug: ["#ff5a1f", "#1d0d06", "#d9b991"],
+  };
   if (t4) {
     const sc = kit.make("script_stack", { wood: ["#a67346", .5, 0, 1.3], paper: ["#f3ecda", .82], accent: ["#d7ff3e", .38] }, t4.x - .22, t4.y, t4.z + .38, 1.15);
     sc.rotation.y = -.14;
     g.add(sc);
-    const c1 = kit.make("can", { shell: ["#d93226", .24, .55], accent: ["#f2ead8", .36], gold: ["#e0aa3e", .24, .82] }, t4.x + .44, t4.y, t4.z + .4, .95);
+    const c1 = kit.make("can", { shell: [SEAS.cans[0], .24, .55], accent: ["#f2ead8", .36], gold: ["#e0aa3e", .24, .82] }, t4.x + .44, t4.y, t4.z + .4, .95);
     c1.rotation.y = .45;
     g.add(c1);
     block(t4.x - .22, t4.y + .07, t4.z + .38, .4, .07, .3, [.6, .55, .48], -.14);
@@ -551,14 +600,14 @@ export function clutter(ctx, tvs) {
     cx.fillText("СЦЕНА", 102, 102);
     cx.fillText("ДУБЛЬ", 282, 102);
     cx.font = `700 38px ${PIXEL}`;
-    cx.fillText("12", 102, 140);
-    cx.fillText("04", 282, 140);
+    cx.fillText(SEAS.slate[1], 102, 140);
+    cx.fillText(SEAS.slate[2], 282, 140);
     cx.fillStyle = "#ffb444";
-    cx.font = `700 24px ${PIXEL}`;
-    cx.fillText("НОЧНОЙ ЭФИР · Hi-Fi", 192, 204);
-    cx.fillStyle = "rgba(242,236,224,.7)";
+    cx.font = `700 22px ${PIXEL}`;
+    cx.fillText(SEAS.slate[0], 192, 204);
+    cx.fillStyle = "rgba(242,236,224,.75)";
     cx.font = `700 18px ${PIXEL}`;
-    cx.fillText("РЕЖ: ЛОРД  ///  ЗВУК: ОК", 192, 242);
+    cx.fillText(SEAS.slate[3], 192, 242);
     const slate = mesh(new THREE.PlaneGeometry(.56, .38), lit({ map: tex(cc), roughness: .62 }), 0, .248, .0185);
     slate.rotation.x = -.14;
     cl.add(slate);
@@ -570,11 +619,11 @@ export function clutter(ctx, tvs) {
     dl.position.set(t8.x + .58, t8.y, t8.z + .16);
     dl.rotation.y = -2.55;
     dl.scale.setScalar(.96);
-    dl.add(kit.make("lamp", { shell: ["#2d5e58", .32], gold: ["#d4a046", .24, .82], steel: ["#bcb6c4", .28, .7] }));
-    const bulb = mesh(new THREE.SphereGeometry(.052, 16, 12), glow("#ffe096", 2.4), .29, .65, 0);
+    dl.add(kit.make("lamp", { shell: [SEAS.lamp[0], .32], gold: ["#d4a046", .24, .82], steel: ["#bcb6c4", .28, .7] }));
+    const bulb = mesh(new THREE.SphereGeometry(.052, 16, 12), glow(SEAS.lamp[1], 2.4), .29, .65, 0);
     bulb.userData.keep = true;
     dl.add(bulb);
-    const dlLight = new THREE.PointLight("#ffbe66", 3.6, 3.4, 1.7);
+    const dlLight = new THREE.PointLight(SEAS.lamp[2], 3.6, 3.4, 1.7);
     dlLight.position.set(.36, .58, .12);
     dl.add(dlLight);
     g.add(dl);
@@ -587,7 +636,7 @@ export function clutter(ctx, tvs) {
   mix.position.set(-3.74, 3.44, 1.12);
   mix.rotation.set(.22, .08, 0);
   mix.scale.setScalar(.9);
-  mix.add(kit.make("mixer", { panel: ["#2e293a", .38], wood: ["#b57c4e", .4, 0, 1.3], accent: ["#ff5a1f", .36] }));
+  mix.add(kit.make("mixer", { panel: ["#2e293a", .38], wood: ["#b57c4e", .4, 0, 1.3], accent: [SEAS.fig[2], .36] }));
   const vuBars = [];
   for (let ch = 0; ch < 2; ch++) for (let k = 0; k < 6; k++) {
     const col = k > 4 ? "#ff3b3b" : k > 3 ? "#ffb444" : "#39ff88";
@@ -605,16 +654,16 @@ export function clutter(ctx, tvs) {
   lavaG.position.set(-4.18, 6.2, .96);
   lavaG.scale.setScalar(1.08);
   lavaG.add(kit.make("lava", { chrome: ["#e0dce8", .14, .88], gold: ["#d8a54a", .24, .84] }));
-  const lavaGlass = mesh(new THREE.CylinderGeometry(.074, .112, .41, 24), new THREE.MeshPhysicalMaterial({ color: "#3d1258", emissive: "#5e157a", emissiveIntensity: .65, roughness: .1, metalness: .05, transparent: true, opacity: .62, depthWrite: false }), 0, .445, 0);
+  const lavaGlass = mesh(new THREE.CylinderGeometry(.074, .112, .41, 24), new THREE.MeshPhysicalMaterial({ color: SEAS.lava[0], emissive: SEAS.lava[1], emissiveIntensity: .65, roughness: .1, metalness: .05, transparent: true, opacity: .62, depthWrite: false }), 0, .445, 0);
   lavaGlass.userData.keep = true;
   lavaG.add(lavaGlass);
   const blobs = Array.from({ length: 5 }, (_, i) => {
-    const b = mesh(new THREE.SphereGeometry(.028 + (i % 3) * .009, 14, 12), glow(i % 2 ? "#ff4fd8" : "#ff7a36", 1.9), (i % 2 ? 1 : -1) * .022, .32 + i * .06, (i - 2) * .01);
+    const b = mesh(new THREE.SphereGeometry(.028 + (i % 3) * .009, 14, 12), glow(i % 2 ? SEAS.lava[2] : SEAS.lava[3], 1.9), (i % 2 ? 1 : -1) * .022, .32 + i * .06, (i - 2) * .01);
     b.userData.keep = true;
     lavaG.add(b);
     return { b, ph: i * 1.45, sp: .38 + i * .08, rx: (i % 2 ? 1 : -1) * (.016 + (i % 3) * .008) };
   });
-  const lavaLight = new THREE.PointLight("#ff52c2", 2.4, 2.6, 1.8);
+  const lavaLight = new THREE.PointLight(SEAS.lava[4], 2.5, 2.6, 1.8);
   lavaLight.position.set(0, .46, .24);
   lavaG.add(lavaLight);
   g.add(lavaG);
@@ -625,22 +674,45 @@ export function clutter(ctx, tvs) {
   fig.position.set(-.86, 6.2, .98);
   fig.rotation.y = .16;
   fig.scale.setScalar(1.06);
-  fig.add(kit.make("figurine", { shell: ["#e4dcc8", .36], panel: ["#342e44", .4], accent: ["#ff5a1f", .36], gold: ["#e0aa3e", .24, .82] }));
+  fig.add(kit.make("figurine", { shell: [SEAS.fig[0], .36], panel: [SEAS.fig[1], .4], accent: [SEAS.fig[2], .36], gold: ["#e0aa3e", .24, .82] }));
+  if (SEAS.fig[4] === "winter") {
+    const scf = mesh(new THREE.TorusGeometry(.055, .016, 10, 22), lit({ color: "#c92232", roughness: .75 }), 0, .245, 0);
+    scf.rotation.x = Math.PI / 2;
+    fig.add(scf);
+  }
   const [fc, fx] = canvas(128, 96), figTex = tex(fc);
   const drawFace = shut => {
-    fx.fillStyle = "#0b1a16";
+    fx.fillStyle = SEAS.fig[4] === "halloween" ? "#160902" : "#0b1a16";
     fx.fillRect(0, 0, 128, 96);
-    fx.strokeStyle = "#39ffb0";
-    fx.fillStyle = "#39ffb0";
+    fx.strokeStyle = SEAS.fig[3];
+    fx.fillStyle = SEAS.fig[3];
     fx.lineWidth = 7;
     fx.lineCap = "round";
-    for (const ex of [38, 90]) {
-      fx.beginPath();
-      if (shut) { fx.moveTo(ex - 12, 46); fx.lineTo(ex + 12, 46); } else { fx.arc(ex, 48, 12, Math.PI * 1.12, Math.PI * 1.88); }
-      fx.stroke();
+    if (SEAS.fig[4] === "summer" && !shut) {
+      fx.fillRect(20, 32, 36, 22);
+      fx.fillRect(72, 32, 36, 22);
+      fx.fillRect(54, 38, 20, 8);
+    } else if (SEAS.fig[4] === "halloween") {
+      for (const ex of [38, 90]) {
+        fx.beginPath();
+        fx.moveTo(ex, 28);
+        fx.lineTo(ex - 14, 52);
+        fx.lineTo(ex + 14, 52);
+        fx.closePath();
+        fx.fill();
+      }
+    } else {
+      for (const ex of [38, 90]) {
+        fx.beginPath();
+        if (shut) { fx.moveTo(ex - 12, 46); fx.lineTo(ex + 12, 46); } else if (SEAS.fig[4] === "autumn") { fx.arc(ex, 42, 11, .12 * Math.PI, .88 * Math.PI); } else { fx.arc(ex, 48, 12, Math.PI * 1.12, Math.PI * 1.88); }
+        fx.stroke();
+      }
     }
     fx.beginPath();
-    fx.arc(64, 58, 10, .15 * Math.PI, .85 * Math.PI);
+    if (SEAS.fig[4] === "halloween") {
+      fx.moveTo(32, 68);
+      for (let i = 1; i <= 6; i++) fx.lineTo(32 + i * 10.6, i % 2 ? 78 : 66);
+    } else fx.arc(64, 58, 10, .15 * Math.PI, .85 * Math.PI);
     fx.stroke();
     figTex.needsUpdate = true;
   };
@@ -665,7 +737,7 @@ export function clutter(ctx, tvs) {
     return sp;
   });
 
-  const c2 = kit.make("can", { shell: ["#25b3a6", .24, .55], accent: ["#f5efe2", .38], gold: ["#e0aa3e", .24, .82] }, .14, 3.42, 1.02, .95);
+  const c2 = kit.make("can", { shell: [SEAS.cans[1], .24, .55], accent: ["#f5efe2", .38], gold: ["#e0aa3e", .24, .82] }, .14, 3.42, 1.02, .95);
   c2.rotation.y = -.55;
   g.add(c2);
 
@@ -692,7 +764,7 @@ export function clutter(ctx, tvs) {
   phones.rotation.y = .5;
   g.add(phones);
   add(new THREE.CylinderGeometry(.022, .022, .3, 10), mats.chrome, -8.64, 5.1, 1.32).rotation.x = Math.PI / 2;
-  const mug = kit.make("mug", { accent: ["#1d0d06", .1], panel: ["#ff5a1f", .42], wood: ["#a46c42", .5, 0, 1.3], paper: ["#d9b991", .65] });
+  const mug = kit.make("mug", { accent: [SEAS.mug[1], .1], panel: [SEAS.mug[0], .42], wood: ["#a46c42", .5, 0, 1.3], paper: [SEAS.mug[2], .65] });
   mug.position.set(5.02, 6.2, 1.02);
   mug.rotation.y = -.5;
   mug.userData.keep = true;
