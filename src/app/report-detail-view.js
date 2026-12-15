@@ -6,7 +6,7 @@ import { can, state } from "./state.js";
 import { actionLabel } from "./people-names.js";
 import { productionNow } from "./report-now-core.js";
 import { classifyFiles, isFinalFile, isVideoFile } from "./report-overview-core.js";
-import { relTime, esc, initials, parseNoteTime, formatWhen } from "./utils.js";
+import { relTime, esc, initials, parseNoteTime, formatWhen, STATUS_COLOR_VAR, plural } from "./utils.js";
 import { loadAssignable, userOptionsHtml } from "./titles-admin.js";
 import { decodeSubs } from "./subs-core.js";
 import { countDubberLines } from "./subs-actors-core.js";
@@ -405,6 +405,135 @@ export function pipelineTimelineHtml(pipeline, parallel = false, canManage = fal
 }
 
 
+const LOG_EMOJI_RE = /[\p{Extended_Pictographic}\uFE0F\u200D]+/gu;
+const stripLogIcons = s => String(s ?? "").replace(LOG_EMOJI_RE, "").replace(/\s+/g, " ").trim();
+
+function collapseLogPipe(s) {
+  const parts = String(s || "").split(/\s*→\s*/).map(x => x.trim()).filter(Boolean);
+  if (parts.length < 3) return s;
+  const out = [];
+  for (const p of parts) {
+    const last = out[out.length - 1];
+    if (last && last.k === p) last.n += 1;
+    else out.push({ k: p, n: 1 });
+  }
+  return out.map(x => (x.n > 1 ? `${x.k} ×${x.n}` : x.k)).join(" → ");
+}
+
+function logEvVisual(ev) {
+  const key = `${ev.action || ""} ${actionLabel(ev.action) || ""}`.toLowerCase();
+  if (/overdue|просроч|delete|удал|cancel|отмен|fail|error|ошиб/.test(key)) {
+    return { tone: "bad", svg: svg('<path d="M12 4 3 20h18L12 4Z"/><path d="M12 10v4M12 17.2h.01"/>') };
+  }
+  if (/done|сдал|complet|заверш|approve|одобр|ready|готов|publish|опублик/.test(key)) {
+    return { tone: "ok", svg: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') };
+  }
+  if (/pipeline|пайплайн|маршрут|этап|step/.test(key)) {
+    return { tone: "pipe", svg: svg('<circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="7" r="2.2"/><circle cx="19" cy="17" r="2.2"/><path d="M7.2 12h4.2l5.4-4M11.4 12l5.4 4"/>') };
+  }
+  if (/raw|равк|file|файл|upload|загруз|source|audio|дорожк|торрент|torrent|сборк|render/.test(key)) {
+    return { tone: "file", svg: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M9 14h6M9 17.5h4"/>') };
+  }
+  if (/note|заметк|comment|коммент|таймкод/.test(key)) {
+    return { tone: "note", svg: svg('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v9a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V17H6.5A2.5 2.5 0 0 1 4 14.5Z"/><path d="M8 8.5h8M8 12h5"/>') };
+  }
+  if (/status|статус/.test(key)) {
+    return { tone: "status", svg: svg('<path d="M5 8h13l-3.5-3.5M19 16H6l3.5 3.5"/>') };
+  }
+  if (/assign|назнач|исполнител|снят|участник/.test(key)) {
+    return { tone: "team", svg: svg('<circle cx="12" cy="8" r="3.5"/><path d="M5 19.5c.8-3.4 3.4-5.2 7-5.2s6.2 1.8 7 5.2"/>') };
+  }
+  if (/remind|напомин|deadline|срок|warn|priority|приоритет/.test(key)) {
+    return { tone: "warn", svg: svg('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.8 1.8"/>') };
+  }
+  return { tone: "status", svg: svg('<path d="M4 12h4l2.5-5.5L14 17.5 16.5 12H20"/>') };
+}
+
+function statusColorForLabel(label, rawKey = "") {
+  if (rawKey && STATUS_COLOR_VAR[rawKey]) return STATUS_COLOR_VAR[rawKey];
+  const clean = stripLogIcons(label).toLowerCase();
+  const hit = (state.statusOptions || []).find(([, l]) => stripLogIcons(l).toLowerCase() === clean);
+  if (hit && STATUS_COLOR_VAR[hit[0]]) return STATUS_COLOR_VAR[hit[0]];
+  if (clean.includes("озвуч")) return "--s-review";
+  if (clean.includes("работ")) return "--s-work";
+  if (clean.includes("заверш") || clean.includes("готов")) return "--s-done";
+  if (clean.includes("перезап")) return "--s-fix";
+  if (clean.includes("отмен")) return "--s-stop";
+  return "--s-draft";
+}
+
+function parseUtcMs(s) {
+  if (!s) return NaN;
+  const iso = String(s).replace(" ", "T");
+  return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+}
+
+function fmtDelta(ms) {
+  if (!Number.isFinite(ms) || ms < 60000) return "";
+  const mins = Math.round(ms / 60000);
+  if (mins < 60) return `+${mins} мин`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 48) return `+${hrs} ч`;
+  return `+${Math.round(hrs / 24)} дн.`;
+}
+
+function historyRowsHtml(evs) {
+  if (!evs.length) return `<div class="pf-quiet">Пока пусто</div>`;
+  return `<div class="rd-log-list rd-hist-list">${evs.map((ev, i) => {
+    const lbl = stripLogIcons(ev.new_status_label || "");
+    const cVar = statusColorForLabel(lbl, ev.new_status);
+    const prev = evs[i + 1];
+    const delta = prev ? fmtDelta(parseUtcMs(ev.created_at) - parseUtcMs(prev.created_at)) : "";
+    return `<div class="rd-log-row rd-hist-row">
+      <span class="rd-log-ic" style="--c:var(${cVar})"><i></i></span>
+      <div class="rd-log-main">
+        <div class="rd-log-top">
+          <span class="rd-log-pill" style="--c:var(${cVar})"><i></i>${esc(lbl || "Статус")}</span>
+          ${delta ? `<span class="rd-log-delta" title="Время с предыдущего статуса">${esc(delta)}</span>` : ""}
+          <time>${esc(formatWhen(ev.created_at))}</time>
+        </div>
+        ${ev.comment ? `<div class="rd-log-det">${esc(stripLogIcons(ev.comment))}</div>` : ""}
+        <div class="rd-log-meta">${esc(ev.actor || "бот")}</div>
+      </div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function activityRowsHtml(evs) {
+  if (!evs.length) return `<div class="pf-quiet">Пока пусто</div>`;
+  return `<div class="rd-log-list">${evs.map(ev => {
+    const vis = logEvVisual(ev);
+    let title = stripLogIcons(actionLabel(ev.action));
+    let src = "";
+    const sm = title.match(/\s*\(([^)]+)\)\s*$/);
+    if (sm) { src = sm[1]; title = title.slice(0, sm.index).trim(); }
+    let kindPill = "";
+    const rawM = title.match(/^(добавлена|удалена)\s+равка\s*:\s*(.+)$/i);
+    if (rawM) {
+      title = `${rawM[1]} равка`;
+      kindPill = stripLogIcons(rawM[2]);
+    }
+    let det = stripLogIcons(ev.detail || "");
+    if (vis.tone === "pipe") det = collapseLogPipe(det);
+    const statusPillHtml = vis.tone === "status" && det
+      ? `<span class="rd-log-pill" style="--c:var(${statusColorForLabel(det)})"><i></i>${esc(det)}</span>`
+      : "";
+    return `<div class="rd-log-row t-${vis.tone}">
+      <span class="rd-log-ic">${vis.svg}</span>
+      <div class="rd-log-main">
+        <div class="rd-log-top">
+          <b>${esc(title)}</b>
+          ${kindPill ? `<span class="rd-log-kind">${esc(kindPill)}</span>` : ""}
+          ${src ? `<span class="rd-log-src">${esc(src)}</span>` : ""}
+          <time>${esc(formatWhen(ev.created_at))}</time>
+        </div>
+        ${statusPillHtml ? `<div class="rd-log-det">${statusPillHtml}</div>` : det ? `<div class="rd-log-det">${esc(det)}</div>` : ""}
+        <div class="rd-log-meta">${esc(ev.actor || "бот")}</div>
+      </div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
 export async function fillLogPanel(panel, publicId, kind) {
   if (panel.dataset.loaded) return;
   panel.dataset.loaded = "1";
@@ -419,31 +548,65 @@ export async function fillLogPanel(panel, publicId, kind) {
   }
   const evs = res.events || [];
   if (kind === "notifications") { renderNotifications(panel, publicId, res); return; }
-  panel.innerHTML = `<div class="pf-acts">${evs.map(ev => `
-    <div class="pf-act"><i></i><div>
-      <div class="a">${kind === "history" ? esc(ev.new_status_label || "") + (ev.comment ? ` <span>· ${esc(ev.comment)}</span>` : "") : esc(actionLabel(ev.action)) + (ev.detail ? ` <span>· ${esc(ev.detail)}</span>` : "")}</div>
-      <div class="m">${[ev.actor || "бот", formatWhen(ev.created_at)].filter(Boolean).map(esc).join(" · ")}</div>
-    </div></div>`).join("") || `<div class="pf-quiet">Пока пусто</div>`}</div>
+  panel.innerHTML = `${kind === "history" ? historyRowsHtml(evs) : activityRowsHtml(evs)}
     ${res.has_more ? `<button class="pf-link" data-log-more style="margin-top:10px;">показать всё →</button>` : ""}`;
   panel.querySelector("[data-log-more]")?.addEventListener("click", () => openReportLogSheet(publicId, kind));
 }
 
-export function renderNotifications(panel, publicId, res) {
+function groupNotifications(evs) {
+  const groups = [];
+  for (const ev of evs) {
+    const title = stripLogIcons(ev.title || "Уведомление");
+    const bucket = String(ev.created_at || "").slice(0, 16);
+    const key = `${ev.ok ? 1 : 0}|${title}|${ev.error || ""}|${ev.source || ""}|${bucket}`;
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) {
+      if (ev.to && !last.recipients.includes(ev.to)) last.recipients.push(ev.to);
+      last.count += 1;
+    } else {
+      groups.push({ key, title, ok: !!ev.ok, error: ev.error || "", source: ev.source || "", created_at: ev.created_at, recipients: ev.to ? [ev.to] : [], count: 1 });
+    }
+  }
+  return groups;
+}
+
+export function renderNotifications(panel, publicId, res, filter = "all") {
   const evs = res.events || [];
-  const sorted = [...evs.filter(ev => !ev.ok), ...evs.filter(ev => ev.ok)];
-  panel.innerHTML = `${res.total ? `<div class="rd-nt-sum"><span class="ok">✓ доставлено ${res.total - res.failed}</span>${res.failed ? `<span class="bad">✗ не доставлено ${res.failed}</span>` : ""}</div>` : ""}
-    <div class="rd-nt">${sorted.map(ev => `
-    <div class="rd-nt-row ${ev.ok ? "ok" : "bad"}"><i aria-hidden="true">${ev.ok ? "✓" : "✗"}</i><div>
-      <div class="a">${esc(ev.title || "Уведомление")}</div>
-      <div class="m">${ev.to ? `→ ${esc(ev.to)}` : "→ никому"}${ev.ok ? " · доставлено" : ` · <b>${esc(ev.error || "не доставлено")}</b>`}</div>
-      <div class="t">${esc(formatWhen(ev.created_at))}${ev.source ? ` · через ${esc(ev.source)}` : ""}</div>
-    </div></div>`).join("") || `<div class="pf-quiet">Уведомлений по этому отчёту ещё не было. Они появятся здесь, когда кто-то сменит статус, загрузит файл, оставит заметку или подойдёт срок.</div>`}</div>
+  const failed = evs.filter(ev => !ev.ok);
+  const ok = evs.filter(ev => ev.ok);
+  const filtered = filter === "bad" ? failed : filter === "ok" ? ok : [...failed, ...ok];
+  const groups = groupNotifications(filtered);
+  const checkSvg = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
+  const failSvg = svg('<path d="M6 6l12 12M18 6L6 18"/>');
+  const sumBar = res.total ? `<div class="rd-nt-sum">
+    ${res.failed ? `<button type="button" class="rd-nt-f${filter === "all" ? " on" : ""}" data-nt-filter="all">Все ${res.total}</button>` : ""}
+    <button type="button" class="rd-nt-f ok${filter === "ok" ? " on" : ""}" data-nt-filter="ok">✓ доставлено ${res.total - res.failed}</button>
+    ${res.failed ? `<button type="button" class="rd-nt-f bad${filter === "bad" ? " on" : ""}" data-nt-filter="bad">✗ ошибки ${res.failed}</button>` : ""}
+  </div>` : "";
+  panel.innerHTML = `${sumBar}
+    <div class="rd-nt">${groups.map(g => `
+    <div class="rd-nt-card ${g.ok ? "ok" : "bad"}">
+      <i aria-hidden="true">${g.ok ? checkSvg : failSvg}</i>
+      <div class="rd-nt-body">
+        <div class="rd-nt-top">
+          <b>${esc(g.title)}</b>
+          ${g.recipients.length > 1 ? `<span class="rd-nt-cnt">${g.recipients.length} ${plural(g.recipients.length, "получатель", "получателя", "получателей")}${g.count > g.recipients.length ? ` · ×${Math.max(2, Math.round(g.count / g.recipients.length))}` : ""}</span>` : g.count > 1 ? `<span class="rd-nt-cnt">×${g.count}</span>` : ""}
+          ${g.source ? `<span class="rd-log-src">${esc(g.source)}</span>` : ""}
+          <time>${esc(formatWhen(g.created_at))}</time>
+        </div>
+        ${g.recipients.length ? `<div class="rd-nt-chips">${g.recipients.map(r => `<span class="rd-nt-chip">${esc(r)}</span>`).join("")}</div>` : `<div class="rd-nt-err">Получатель не указан</div>`}
+        ${!g.ok ? `<div class="rd-nt-err">${esc(g.error || "Не доставлено")}</div>` : ""}
+      </div>
+    </div>`).join("") || `<div class="pf-quiet">Уведомлений по этому отчёту ещё не было. Они появятся здесь, когда кто-то сменит статус, загрузит файл, оставит заметку или подойдёт срок.</div>`}</div>
     ${res.has_more ? `<button class="pf-link" data-nt-more style="margin-top:10px;">показать ещё →</button>` : ""}`;
+  panel.querySelectorAll("[data-nt-filter]").forEach(b => b.addEventListener("click", () => {
+    renderNotifications(panel, publicId, res, b.dataset.ntFilter);
+  }));
   panel.querySelector("[data-nt-more]")?.addEventListener("click", async e => {
     e.currentTarget.disabled = true;
     try {
       const more = await apiGet(`/report/${publicId}/notifications`, { offset: evs.length, page_size: 100 });
-      renderNotifications(panel, publicId, { ...more, events: evs.concat(more.events || []) });
+      renderNotifications(panel, publicId, { ...more, events: evs.concat(more.events || []) }, filter);
     } catch (err) { toast(`Не удалось загрузить: ${err.message}`, "error"); e.currentTarget.disabled = false; }
   });
 }

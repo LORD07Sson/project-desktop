@@ -186,16 +186,17 @@ function tenureProgressHtml(days) {
     </div>`;
 }
 
+const roleSvg = d => `<svg class="role-ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 function roleMeta(role) {
   const r = (role || "").toLowerCase();
-  if (r.includes("актр") || r.includes("актё") || r.includes("дублир")) return { ic: "🎙", c: "var(--sakura)" };
-  if (r.includes("режисс")) return { ic: "🎬", c: "var(--fire)" };
-  if (r.includes("звукореж")) return { ic: "🔊", c: "var(--s-review)" };
-  if (r.includes("перевод")) return { ic: "📝", c: "var(--gold)" };
-  if (r.includes("тайпсет") || r.includes("тайминг")) return { ic: "⏱", c: "var(--ember)" };
-  if (r.includes("монтаж")) return { ic: "🎞", c: "var(--sakura)" };
-  if (r.includes("дизайн")) return { ic: "✏️", c: "var(--gold)" };
-  return { ic: "🎭", c: "var(--fire)" };
+  if (r.includes("актр") || r.includes("актё") || r.includes("дублир") || r.includes("даббер")) return { ic: roleSvg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>'), c: "var(--sakura)" };
+  if (r.includes("режисс")) return { ic: roleSvg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>'), c: "var(--fire)" };
+  if (r.includes("звук")) return { ic: roleSvg('<path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>'), c: "var(--s-review)" };
+  if (r.includes("перевод") || r.includes("роспис")) return { ic: roleSvg('<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/>'), c: "var(--gold)" };
+  if (r.includes("тайпсет") || r.includes("тайминг")) return { ic: roleSvg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9.5 2.5h5"/>'), c: "var(--ember)" };
+  if (r.includes("монтаж")) return { ic: roleSvg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 12h18"/>'), c: "var(--sakura)" };
+  if (r.includes("дизайн")) return { ic: roleSvg('<path d="M12 3a9 9 0 1 0 0 18 2.5 2.5 0 0 0 0-5h1.5A4.5 4.5 0 0 0 18 11.5C18 6.8 15.3 3 12 3z"/>'), c: "var(--gold)" };
+  return { ic: roleSvg('<circle cx="12" cy="8" r="3.5"/><path d="M5 19.5c.8-3.4 3.4-5.2 7-5.2s6.2 1.8 7 5.2"/>'), c: "var(--fire)" };
 }
 
 function profileRolesHtml(d, compact = false) {
@@ -204,9 +205,9 @@ function profileRolesHtml(d, compact = false) {
   const tags = roles.length
     ? roles.map(role => {
       const meta = roleMeta(role);
-      return `<span class="role-tag" style="--tag-c:${meta.c}">${meta.ic} ${esc(role)}</span>`;
+      return `<span class="role-tag" style="--tag-c:${meta.c}">${meta.ic}<span>${esc(role)}</span></span>`;
     }).join("")
-    : `<span class="role-tag" style="--tag-c:var(--fire)">🎭 Участник Project</span>`;
+    : `<span class="role-tag" style="--tag-c:var(--fire)">${roleSvg('<circle cx="12" cy="8" r="3.5"/><path d="M5 19.5c.8-3.4 3.4-5.2 7-5.2s6.2 1.8 7 5.2"/>')}<span>Участник Project</span></span>`;
   const manage = state.isAdmin
     ? `<button class="btn ghost role-manage-btn" data-manage-roles="${esc(String(d.telegram_id))}">${compact ? "Роли" : "Назначить роли"}</button>`
     : "";
@@ -751,16 +752,36 @@ function myWorkHtml(me, other = false) {
       </section>`;
   }
   const counts = {};
-  for (const r of reports) counts[r.status] = (counts[r.status] || 0) + 1;
+  let lateN = 0;
+  let ontimeN = 0;
+  let nodlN = 0;
+  for (const r of reports) {
+    counts[r.status] = (counts[r.status] || 0) + 1;
+    if (!r.deadline) nodlN += 1;
+    else if (isOverdue(r)) lateN += 1;
+    else ontimeN += 1;
+  }
   const label = st => state.statusOptions.find(([v]) => v === st)?.[1] || st;
   const segs = Object.entries(STATUS_COLOR_VAR).filter(([st]) => counts[st]);
   const bar = segs.map(([st, c]) => `<i style="flex:${counts[st]}; background:var(${c});" title="${esc(label(st))}: ${counts[st]}"></i>`).join("");
   const legend = segs.map(([st, c]) => `<span><i style="background:var(${c});"></i>${esc(label(st))} <b>${counts[st]}</b></span>`).join("");
-  const rows = (other ? reports : reports.slice(0, 6)).map(r => {
+  const workBuckets = [
+    ["all", "Все", reports.length],
+    lateN ? ["late", "Просрочено", lateN] : null,
+    ontimeN ? ["ok", "В срок", ontimeN] : null,
+    nodlN ? ["none", "Без срока", nodlN] : null,
+  ].filter(Boolean);
+  const filterTabs = other && workBuckets.length > 2
+    ? `<div class="pf-w-tabs">${workBuckets.map(([k, l, n]) => `<button type="button" class="pf-w-tab${k === "all" ? " on" : ""}${k === "late" ? " late" : ""}" data-pf-wf="${k}">${l} <b>${n}</b></button>`).join("")}</div>`
+    : "";
+  const WORK_COLLAPSE = 8;
+  const canFold = other && reports.length > WORK_COLLAPSE;
+  const rows = (other ? reports : reports.slice(0, 6)).map((r, idx) => {
     const late = isOverdue(r);
+    const kind = !r.deadline ? "none" : late ? "late" : "ok";
     const c = STATUS_COLOR_VAR[r.status] || "--ink-dim";
     return `
-      <button class="pf-rep" data-open-report="${esc(r.public_id)}">
+      <button class="pf-rep${canFold && idx >= WORK_COLLAPSE ? " pf-rep-extra" : ""}" data-open-report="${esc(r.public_id)}" data-pf-wk="${kind}"${canFold && idx >= WORK_COLLAPSE ? " hidden" : ""}>
         <i class="pf-rep-dot" style="background:var(${c});"></i>
         <span class="t">${(p => esc(p.ep ? `${p.name} · ${p.ep}` : p.sub ? `${p.name} · ${p.sub}` : p.name))(seriesParts(r))}</span>
         <span class="id">${esc(r.public_id)}</span>
@@ -771,11 +792,12 @@ function myWorkHtml(me, other = false) {
   }).join("");
   const roles = (me.role_breakdown || []).map(rb => `<span class="pf-role">${esc(rb.role)} <b>${rb.pct}%</b></span>`).join("");
   return `
-    <section class="pf-card">
-      <div class="pf-card-head"><h3>${heading} <span class="n">${reports.length}</span></h3></div>
+    <section class="pf-card pf-work-card">
+      <div class="pf-card-head"><h3>${heading} <span class="n">${reports.length}</span></h3>${filterTabs}</div>
       <div class="pf-bar">${bar}</div>
       <div class="pf-legend">${legend}</div>
       <div class="pf-reps${other && can("reports.manage") ? " pd" : ""}">${rows}</div>
+      ${canFold ? `<button type="button" class="pf-w-more" data-pf-wmore data-total="${reports.length}">Показать все ${reports.length}</button>` : ""}
       ${!other && reports.length > 6 ? `<div class="pf-quiet">и ещё ${reports.length - 6}, смотрите во вкладке «Список»</div>` : ""}
       ${roles ? `<div class="pf-roles"><span class="l">Роли в пайплайне</span>${roles}</div>` : ""}
     </section>`;
@@ -813,19 +835,20 @@ function voicedRolesHtml(d) {
   const groups = (d.voiced_roles || []).filter(g => g.characters?.length);
   if (!groups.length) return "";
   const total = groups.reduce((s, g) => s + g.characters.length, 0);
+  const autoOpen = groups.length === 1;
   return `
     <section class="pf-card pf-voiced">
-      <div class="pf-card-head"><h3>🎙️ Озвученные персонажи</h3><span class="pf-voiced-m">${total} в ${groups.length} ${plural(groups.length, "тайтле", "тайтлах", "тайтлах")}</span></div>
+      <div class="pf-card-head"><h3 class="pf-h-ic">${roleSvg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>')}Озвученные персонажи</h3><span class="pf-voiced-m">${total} в ${groups.length} ${plural(groups.length, "тайтле", "тайтлах", "тайтлах")}</span></div>
       <div class="pf-vr-grid">${groups.map(g => {
         const poster = imgProxy(g.poster_url);
         return `
-        <div class="pf-vr">
-          <button type="button" class="pf-vr-poster" data-pf-vr aria-expanded="false" title="${esc(g.title_name || "")}">
+        <div class="pf-vr${autoOpen ? " open" : ""}">
+          <button type="button" class="pf-vr-poster" data-pf-vr aria-expanded="${autoOpen}" title="${esc(g.title_name || "")}">
             ${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="ph"></span>`}
             <span class="pf-vr-count">${g.characters.length}</span>
             <span class="pf-vr-name">${esc(g.title_name || "Без названия")}</span>
           </button>
-          <div class="pf-vr-lid" hidden><div class="pf-voiced-chars">${g.characters.map(c => {
+          <div class="pf-vr-lid"${autoOpen ? "" : " hidden"}><div class="pf-voiced-chars">${g.characters.map(c => {
             const img = imgProxy(c.image_url);
             return `<div class="pf-voiced-char">${img ? `<img src="${img}" alt="" loading="lazy">` : `<span class="ph"></span>`}<span>${esc(c.name)}</span></div>`;
           }).join("")}</div></div>
@@ -872,6 +895,28 @@ const ACT_ICONS = {
   etc: `<circle cx="12" cy="12" r="2.5"/>`,
 };
 
+function formatProfileAct(ev) {
+  let title = String(actionLabel(ev.action) || "").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, "").replace(/\s+/g, " ").trim();
+  title = title.replace(/сдал\(а\)/gi, "сдал этап");
+  let src = "";
+  const sm = title.match(/\s*\((десктоп|мини-апп|бот|desktop|mini-app|miniapp|bot|телеграм|telegram|веб|web|приложение)\)\s*$/i);
+  if (sm) { src = sm[1]; title = title.slice(0, sm.index).trim(); }
+  let det = cleanDetail(ev.detail || "");
+  if (det.includes("→")) {
+    const parts = det.split(/\s*→\s*/).filter(Boolean);
+    if (parts.length >= 3) {
+      const out = [];
+      for (const p of parts) {
+        const last = out[out.length - 1];
+        if (last && last.k === p) last.n += 1;
+        else out.push({ k: p, n: 1 });
+      }
+      det = out.map(x => (x.n > 1 ? `${x.k} ×${x.n}` : x.k)).join(" → ");
+    }
+  }
+  return { title, src, det };
+}
+
 async function fillRecentActivity(root, base = "/me") {
   const box = root.querySelector("#activity-list");
   if (!box) return;
@@ -883,11 +928,15 @@ async function fillRecentActivity(root, base = "/me") {
   box.classList.add("pff-tl");
   box.innerHTML = evs.map((ev, i) => {
     const kind = actKind(ev.action);
+    const { title, src, det } = formatProfileAct(ev);
     return `
     <div class="pf-act k-${kind}" style="--i:${i};"${ev.public_id ? ` data-open-report="${esc(ev.public_id)}"` : ""}>
       <i><svg viewBox="0 0 24 24" aria-hidden="true">${ACT_ICONS[kind]}</svg></i>
-      <div class="pff-tl-b"><div class="a">${esc(actionLabel(ev.action))}${ev.detail ? ` <span>· ${esc(cleanDetail(ev.detail))}</span>` : ""}</div>
-      <div class="m">${ev.public_id ? `${esc(ev.public_id)} ${esc(ev.title || "")}` : ""}</div></div>
+      <div class="pff-tl-b">
+        <div class="a"><b>${esc(title)}</b>${src ? `<em class="pf-act-src">${esc(src)}</em>` : ""}</div>
+        ${det ? `<div class="pf-act-det">${esc(det)}</div>` : ""}
+        <div class="m">${ev.public_id ? `<span class="pf-act-id">${esc(ev.public_id)}</span>` : ""}${esc(ev.title || "")}</div>
+      </div>
       <time title="${esc(formatWhen(ev.created_at))}">${esc(relTime(ev.created_at))}</time>
     </div>`;
   }).join("");
@@ -1100,7 +1149,7 @@ export async function openUserProfile(telegramId) {
   const st = (person && person.stats) || {};
   const avg = st.avg_days ?? d.avg_days;
   const late = st.overdue_count ?? d.overdue ?? 0;
-  const kpi = (label, val, sub) => `<div class="pf-kpi"><span class="l">${label}</span><b>${val}</b><span class="s">${sub}</span></div>`;
+  const kpi = (label, val, sub, cls = "") => `<div class="pf-kpi${cls ? ` ${cls}` : ""}"><span class="l">${label}</span><b>${val}</b><span class="s">${sub}</span></div>`;
   const manage = person && (person.can_pause || (person.can_transfer && person.load.length));
 
   const sheet = overlay.querySelector(".sheet");
@@ -1115,8 +1164,8 @@ export async function openUserProfile(telegramId) {
       <section class="pff-sec" id="pff-about">${folioHeroHtml(d, false)}</section>
       <div class="pf-kpis pff-stats pff-rv">
         ${kpi("Сейчас в работе", (d.reports || []).length, late ? `<span class="warn">${late} просрочено</span>` : "всё в сроках")}
-        ${kpi("Закрыто", st.completed_count ?? d.completed_total ?? 0, st.assigned_total != null ? `из ${st.assigned_total} назначенных` : "за всё время")}
-        ${kpi("Просрочено", late, "за всё время")}
+        ${kpi("Закрыто", st.completed_count ?? d.completed_total ?? 0, st.assigned_total != null ? `из ${st.assigned_total} назначенных` : "за всё время", "k-done")}
+        ${kpi("Просрочено", late, "за всё время", late ? "k-warn" : "")}
         ${kpi("Средний срок", avg != null ? `${avg.toFixed ? avg.toFixed(1) : avg} дн.` : "пока нет", "на один отчёт")}
       </div>
       <section class="pff-sec pff-rv" id="pff-work">
@@ -1127,10 +1176,11 @@ export async function openUserProfile(telegramId) {
         <div class="pff-two">
           <section class="pf-card pf-tenure"><h3>Стаж в команде</h3>${tenureProgressHtml(d.member_since_days) || `<div class="pf-quiet">стаж появится позже</div>`}</section>
           ${manage ? `<section class="pf-card pf-manage">
-            <h3>Управление</h3>
-            <div class="pf-quiet">${person.paused_until ? `На паузе до ${esc(fmtDay(person.paused_until))}` : "Напоминания приходят"}</div>
-            ${person.can_pause ? `<button type="button" class="btn" data-pp-pause>${person.paused_until ? "Изменить паузу" : "Поставить паузу"}</button>` : ""}
-            ${person.can_transfer && person.load.length ? `<button type="button" class="btn" data-pp-transfer>Передать дела · ${person.load.length}</button>` : ""}
+            <div class="pf-manage-head"><h3>Управление</h3><span class="pf-manage-st${person.paused_until ? " paused" : ""}"><i></i>${person.paused_until ? `Пауза до ${esc(fmtDay(person.paused_until))}` : "Напоминания активны"}</span></div>
+            <div class="pf-manage-acts">
+              ${person.can_pause ? `<button type="button" class="btn pf-m-btn" data-pp-pause><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><span>${person.paused_until ? "Изменить паузу" : "Поставить паузу"}</span></button>` : ""}
+              ${person.can_transfer && person.load.length ? `<button type="button" class="btn pf-m-btn" data-pp-transfer><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>Передать дела · ${person.load.length}</span></button>` : ""}
+            </div>
           </section>` : teamTeaserHtml(d)}
         </div>
         ${manage ? teamTeaserHtml(d) : ""}
@@ -1153,7 +1203,7 @@ export async function openUserProfile(telegramId) {
       </section>
       </div>
       ${devModeActive() ? devPanelHtml(d) : ""}
-      ${state.isDeveloper && String(telegramId) !== String(state.telegramId) ? `<div class="sheet-actions"><button class="btn danger" data-purge-chats title="Только владелец команды">Удалить личные переписки</button></div>` : ""}
+      ${state.isDeveloper && String(telegramId) !== String(state.telegramId) ? `<div class="dev-danger-bar"><div><b>Личные переписки</b><small>Удалит все личные чаты с этим участником у обеих сторон без возможности восстановления.</small></div><button class="btn danger" data-purge-chats title="Только владелец команды">Удалить переписки</button></div>` : ""}
     </div>
   `;
   wireFolio(sheet);
@@ -1170,6 +1220,37 @@ export async function openUserProfile(telegramId) {
     e.stopPropagation();
     personalDeadlineDialog(el.dataset.pdReport, telegramId, d.display_name || d.name || "", null, async () => { await openUserProfile(telegramId); overlay.remove(); });
   }));
+  const workCard = sheet.querySelector(".pf-work-card");
+  if (workCard) {
+    let wf = "all";
+    let expanded = false;
+    const moreBtn = workCard.querySelector("[data-pf-wmore]");
+    const applyWorkFilter = () => {
+      let shown = 0;
+      let matching = 0;
+      workCard.querySelectorAll(".pf-rep").forEach(row => {
+        const match = wf === "all" || row.dataset.pfWk === wf;
+        if (!match) { row.hidden = true; return; }
+        matching += 1;
+        const hideExtra = wf === "all" && !expanded && shown >= 8;
+        row.hidden = hideExtra;
+        if (!hideExtra) shown += 1;
+      });
+      if (moreBtn) {
+        moreBtn.hidden = wf !== "all" || matching <= 8;
+        moreBtn.textContent = expanded ? "Свернуть до 8" : `Показать все ${matching}`;
+      }
+    };
+    workCard.querySelectorAll("[data-pf-wf]").forEach(b => b.addEventListener("click", () => {
+      wf = b.dataset.pfWf;
+      workCard.querySelectorAll("[data-pf-wf]").forEach(x => x.classList.toggle("on", x === b));
+      applyWorkFilter();
+    }));
+    moreBtn?.addEventListener("click", () => {
+      expanded = !expanded;
+      applyWorkFilter();
+    });
+  }
   if (person) wireWorkSection(sheet, person, async () => { await openUserProfile(telegramId); overlay.remove(); });
   const purgeBtn = sheet.querySelector("[data-purge-chats]");
   if (purgeBtn) purgeBtn.addEventListener("click", async () => {

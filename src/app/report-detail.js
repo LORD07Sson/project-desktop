@@ -499,7 +499,7 @@ export async function openReportDetail(publicId) {
         </div>
         <div class="rd-steps">
           ${steps}
-          <button class="rd-step-side${side === "revision" ? " on" : ""}" data-set-status="revision" style="--c:var(--s-fix);"${canEdit ? "" : " disabled title=\"Только просмотр\""}>↺ На перезапись</button>
+          <button class="rd-step-side${side === "revision" ? " on" : ""}" data-set-status="revision" style="--c:var(--s-fix);"${canEdit ? "" : " disabled title=\"Только просмотр\""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg><span>На перезапись</span></button>
           ${side === "cancelled" ? `<span class="rd-step-side on" style="--c:var(--s-stop);">Отменено</span>` : ""}
         </div>
       </div>

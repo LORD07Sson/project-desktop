@@ -130,20 +130,27 @@ window.addEventListener("project:density", e => {
 function listViewDialog() {
   const current = loadListView();
   const visible = new Set(current.visibleColumns);
+  let density = current.density;
   const overlay = openSheet(`
-    <h2>Вид списка</h2>
-    <p class="list-view-hint">Настройки сохраняются на этом компьютере отдельно для каждого аккаунта.</p>
+    <div class="lv-head">
+      <div><h2>Вид списка</h2><p class="list-view-hint">Сохраняется локально для текущего аккаунта.</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="lv-sec-lbl">Столбцы таблицы</div>
     <div class="list-view-options">
       ${LIST_VIEW_COLUMNS.map(([key, label]) => `
-        <label class="list-view-option"><input type="checkbox" data-view-column="${key}" ${visible.has(key) ? "checked" : ""}><span>${label}</span></label>
+        <label class="list-view-option"><input type="checkbox" data-view-column="${key}" ${visible.has(key) ? "checked" : ""}><i class="lv-chk" aria-hidden="true"></i><span>${label}</span></label>
       `).join("")}
     </div>
-    <label class="list-view-option list-view-group"><input type="checkbox" id="list-view-group" ${current.groupByTitle ? "checked" : ""}><span>Группировать по тайтлу<small>сводка по каждому тайтлу, группы сворачиваются</small></span></label>
-    <label class="field-label" for="list-view-density">Плотность строк</label>
-    <select class="field-input" id="list-view-density">
-      <option value="comfortable" ${current.density === "comfortable" ? "selected" : ""}>Обычная</option>
-      <option value="compact" ${current.density === "compact" ? "selected" : ""}>Компактная</option>
-    </select>
+    <div class="lv-sec-lbl">Отображение</div>
+    <label class="list-view-option list-view-group"><input type="checkbox" id="list-view-group" ${current.groupByTitle ? "checked" : ""}><i class="lv-chk" aria-hidden="true"></i><span>Группировать по тайтлу<small>сводка и сворачивание серий по каждому тайтлу</small></span></label>
+    <div class="lv-density-row">
+      <span>Плотность строк</span>
+      <div class="lv-seg" role="radiogroup" aria-label="Плотность строк">
+        <button type="button" data-lv-density="compact" class="${density === "compact" ? "on" : ""}">Компактная</button>
+        <button type="button" data-lv-density="comfortable" class="${density === "comfortable" ? "on" : ""}">Обычная</button>
+      </div>
+    </div>
     <div class="sheet-actions list-view-actions">
       <button class="btn ghost" id="list-view-reset">Сбросить</button>
       <button class="btn ghost" data-close>Отмена</button>
@@ -151,11 +158,15 @@ function listViewDialog() {
     </div>
   `);
   const close = () => overlay.remove();
-  overlay.querySelector("[data-close]").addEventListener("click", close);
+  overlay.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", close));
+  overlay.querySelectorAll("[data-lv-density]").forEach(b => b.addEventListener("click", () => {
+    density = b.dataset.lvDensity;
+    overlay.querySelectorAll("[data-lv-density]").forEach(x => x.classList.toggle("on", x === b));
+  }));
   overlay.querySelector("#list-view-apply").addEventListener("click", () => {
     const next = {
       visibleColumns: ["select", "series", ...[...overlay.querySelectorAll("[data-view-column]:checked")].map(input => input.dataset.viewColumn)],
-      density: overlay.querySelector("#list-view-density").value,
+      density,
       groupByTitle: overlay.querySelector("#list-view-group").checked,
     };
     applyListView(saveListView(next));

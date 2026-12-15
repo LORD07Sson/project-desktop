@@ -103,7 +103,12 @@ function fillDevOverdue(root, telegramId, list) {
   const card = root.querySelector("#dev-overdue");
   if (!card || !list.length) return;
   card.hidden = false;
-  card.querySelector("#dev-overdue-list").textContent = list.map(r => `${r.public_id} ${r.title} (${r.deadline})`).join(", ");
+  const host = card.querySelector("#dev-overdue-list");
+  host.innerHTML = `<div class="dev-od-chips">${list.map(r => {
+    const dt = String(r.deadline || "").slice(5, 10).split("-").reverse().join(".");
+    return `<button type="button" class="dev-od-chip" data-dev-report="${esc(r.public_id)}" title="Открыть ${esc(r.public_id)} · срок ${esc(r.deadline || "")}"><b>${esc(r.public_id)}</b><span>${esc(r.title || "")}</span>${dt ? `<i>${esc(dt)}</i>` : ""}</button>`;
+  }).join("")}</div>`;
+  host.querySelectorAll("[data-dev-report]").forEach(b => b.addEventListener("click", () => openReportDetail(b.dataset.devReport)));
   const date = card.querySelector("#dev-overdue-date");
   date.min = new Date().toISOString().slice(0, 10);
   const run = async deadline => {
@@ -120,6 +125,15 @@ function fillDevOverdue(root, telegramId, list) {
     run(date.value);
   });
   card.querySelector("#dev-overdue-clear").addEventListener("click", () => run(""));
+}
+
+function cleanActTitle(raw) {
+  let title = String(actionLabel(raw) || "").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, "").replace(/\s+/g, " ").trim();
+  title = title.replace(/сдал\(а\)/gi, "сдал этап");
+  let src = "";
+  const sm = title.match(/\s*\((десктоп|мини-апп|бот|desktop|mini-app|miniapp|bot|телеграм|telegram|веб|web|приложение)\)\s*$/i);
+  if (sm) { src = sm[1]; title = title.slice(0, sm.index).trim(); }
+  return { title, src };
 }
 
 async function fillDevExtra(root, telegramId) {
@@ -139,11 +153,16 @@ async function fillDevExtra(root, telegramId) {
   const byId = new Map(users.map(u => [Number(u.id), u.name]));
   const detailText = d => { const m = String(d).match(/^U-0*(\d+)$/); return (m && byId.get(Number(m[1]))) || cleanDetail(d); };
   if (!box.isConnected) return;
-  box.innerHTML = evs.length ? evs.map(ev => `
+  box.innerHTML = evs.length ? evs.map(ev => {
+    const { title, src } = cleanActTitle(ev.action);
+    const det = ev.detail ? detailText(ev.detail) : "";
+    return `
     <button type="button" class="dev-act" data-dev-report="${esc(ev.public_id || "")}">
-      <b>${esc(actionLabel(ev.action))}</b>${ev.detail ? ` <span>· ${esc(detailText(ev.detail))}</span>` : ""}
-      <small>${esc(ev.public_id || "")} ${esc(ev.title || "")} · ${esc(relTime(ev.created_at))}</small>
-    </button>`).join("") : `<div class="dev-hint">Действий пока нет.</div>`;
+      <span class="dev-act-top"><b>${esc(title)}</b>${src ? `<i class="dev-act-src">${esc(src)}</i>` : ""}<time>${esc(relTime(ev.created_at))}</time></span>
+      ${det ? `<span class="dev-act-det">${esc(det)}</span>` : ""}
+      <small>${ev.public_id ? `<span class="dev-act-id">${esc(ev.public_id)}</span>` : ""}${esc(ev.title || "")}</small>
+    </button>`;
+  }).join("") : `<div class="dev-hint">Действий пока нет.</div>`;
   box.querySelectorAll("[data-dev-report]").forEach(b => b.addEventListener("click", () => {
     openReportDetail(b.dataset.devReport);
   }));
@@ -281,8 +300,27 @@ const TITLE_DOCS = {
   watermark_y: "Сдвиг логотипа по вертикали.",
 };
 
+function rawValueHtml(k, v) {
+  if (v == null || v === "") return `<span class="dev-raw-nil">—</span>`;
+  const str = String(v);
+  if (k === "pipeline_roles" && str.includes(",")) {
+    const items = str.split(",").map(s => s.trim()).filter(Boolean);
+    return `<span class="dev-raw-pills">${items.map(it => {
+      const [role, uid] = it.split(":");
+      return `<span class="dev-raw-pill">${esc(role)}${uid ? ` <i>#${esc(uid)}</i>` : ""}</span>`;
+    }).join("")}</span>`;
+  }
+  return esc(str);
+}
+
 function rawHtml(row, editable = {}, docs = {}) {
-  return `<dl class="dev-raw">${Object.entries(row).map(([k, v]) => `<dt>${docs[k] ? `<details class="dev-doc"><summary>${esc(k)}</summary><p>${esc(docs[k])}</p></details>` : esc(k)}</dt><dd><button type="button" class="dev-raw-v" data-copy="${esc(String(v ?? ""))}" title="Копировать">${v == null || v === "" ? "—" : esc(String(v))}</button>${editable[k] ? `<button type="button" class="dev-raw-edit" data-dev-edit="${esc(k)}">изменить</button>` : ""}</dd>`).join("")}</dl>`;
+  return `<div class="dev-raw-card"><dl class="dev-raw">${Object.entries(row).map(([k, v]) => {
+    const nil = v == null || v === "";
+    return `<div class="dev-raw-row" data-raw-k="${esc(k.toLowerCase())}">
+      <dt>${docs[k] ? `<details class="dev-doc"><summary><span>${esc(k)}</span><i class="dev-doc-q" aria-hidden="true">?</i></summary><p>${esc(docs[k])}</p></details>` : `<span>${esc(k)}</span>`}</dt>
+      <dd><button type="button" class="dev-raw-v${nil ? " nil" : ""}" data-copy="${esc(String(v ?? ""))}" title="${nil ? "" : "Нажмите, чтобы скопировать"}">${rawValueHtml(k, v)}</button>${editable[k] ? `<button type="button" class="dev-raw-edit" data-dev-edit="${esc(k)}">изменить</button>` : ""}</dd>
+    </div>`;
+  }).join("")}</dl></div>`;
 }
 
 const REPORT_EDITABLE = {
@@ -337,11 +375,18 @@ export async function fillReportDevPanel(box, publicId) {
   catch (e) { box.innerHTML = `<div class="dev-hint">Не удалось загрузить: ${esc(e.message)}</div>`; return; }
   box.innerHTML = `
     <div class="dev-actions dev-actions-top">
-      <button class="btn" data-dev-json>Скопировать запись</button>
+      <button class="btn" data-dev-json>Скопировать JSON</button>
       <button class="btn" data-dev-reset title="Бот снова напомнит о сроке и просрочке">Сбросить напоминания</button>
+      <input type="search" class="field-input dev-raw-q" id="dev-raw-q" placeholder="Фильтр полей…" aria-label="Фильтр полей">
     </div>
     ${rawHtml(row, REPORT_EDITABLE, REPORT_DOCS)}`;
   wireCopy(box, row);
+  box.querySelector("#dev-raw-q")?.addEventListener("input", e => {
+    const q = e.target.value.trim().toLowerCase();
+    box.querySelectorAll(".dev-raw-row").forEach(r => {
+      r.hidden = !!q && !r.dataset.rawK.includes(q) && !r.textContent.toLowerCase().includes(q);
+    });
+  });
   box.querySelectorAll("[data-dev-edit]").forEach(b => b.addEventListener("click", () => {
     editReportField(publicId, b.dataset.devEdit, row[b.dataset.devEdit], () => fillReportDevPanel(box, publicId));
   }));

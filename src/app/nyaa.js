@@ -1255,6 +1255,23 @@ export function drawerBodyHtml(d) {
     + (v.description && !/^[#\s]*no description\.?\s*$/i.test(v.description) ? `<div class="ny-desc">${descHtml(v.description)}</div>` : (v.images.length ? "" : `<div class="ny-empty"><p>У раздачи нет описания и картинок.</p></div>`));
 }
 
+function formatDrawerField(k, val) {
+  const s = String(val);
+  if (k === "Информация" && /^https?:\/\//i.test(s)) {
+    let short = s.replace(/^https?:\/\/(?:www\.)?/i, "");
+    try {
+      const u = new URL(s);
+      const segs = u.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
+      short = segs.length && segs[0].length <= 16 ? `${u.hostname.replace(/^www\./, "")}/${segs[0]}` : u.hostname.replace(/^www\./, "");
+    } catch (_) { short = short.slice(0, 28); }
+    return `<button type="button" class="ny-dg-link" data-ext="${esc(s)}" title="${esc(s)}"><span>${esc(short)}</span><i>↗</i></button>`;
+  }
+  if (k === "Раздают") return `<b class="ny-dg-se">↑ ${esc(s)}</b>`;
+  if (k === "Качают") return `<b class="ny-dg-le">↓ ${esc(s)}</b>`;
+  if (k === "Скачали") return `<b class="ny-dg-dl">✓ ${esc(s)}</b>`;
+  return `<b title="${esc(s)}">${esc(s)}</b>`;
+}
+
 function drawerHtml() {
   const d = detail, it = d.item;
   const v = d.view;
@@ -1269,10 +1286,10 @@ function drawerHtml() {
       </header>
       <div class="ny-d-acts">
         <button type="button" class="btn primary" data-d-a="mag" title="Копировать magnet-ссылку">${ICONS.magnet} Magnet</button>
-        <button type="button" class="btn" data-d-a="send">${ICONS.send} В торрент-клиент</button>
-        <button type="button" class="btn" data-d-a="sys" title="Открыть magnet в торрент-клиенте, назначенном в системе">${ICONS.magnet} В системный клиент</button>
-        <button type="button" class="btn" data-d-a="tor">${ICONS.torrent} Скачать .torrent</button>
-        <button type="button" class="btn" data-d-a="share" data-share-open title="Бот напишет участнику команды в личные сообщения">${ICONS.send} Отправить участнику</button>
+        <button type="button" class="btn" data-d-a="send">${ICONS.send} В клиент</button>
+        <button type="button" class="btn" data-d-a="sys" title="Открыть magnet в торрент-клиенте, назначенном в системе">${ICONS.magnet} Системный</button>
+        <button type="button" class="btn" data-d-a="tor">${ICONS.torrent} .torrent</button>
+        <button type="button" class="btn" data-d-a="share" data-share-open title="Бот напишет участнику команды в личные сообщения">${ICONS.send} Участнику</button>
       </div>
       <div class="ny-d-sub">
         <span>Копировать:</span>
@@ -1284,8 +1301,8 @@ function drawerHtml() {
         ${uploaderOf(d) ? `<button type="button" class="ny-link" data-d-a="watch">Следить за ${esc(uploaderOf(d))}</button>` : ""}
       </div>
       <div class="ny-d-links">${((d.exact && d.exact.length ? d.exact : titleLinks((v && v.title) || it.title))).concat([{ label: "NekoBT", url: titleLinks(it.title).find(x => x.label === "NekoBT")?.url || "" }].filter(x => x.url && d.exact && d.exact.length)).map(l => `<button type="button" class="ny-link" data-ext="${esc(l.url)}">${esc(l.label)} ↗</button>`).join("")}</div>
-      <div class="ny-d-grid">${grid.map(([k, val]) => `<div><span>${esc(k)}</span><b>${esc(String(val))}</b></div>`).join("")}
-        ${hash ? `<div class="wide"><span>Info hash</span><b class="mono" data-copy="${esc(hash)}" title="Нажмите, чтобы скопировать" style="cursor:copy">${esc(hash)}</b></div>` : ""}</div>
+      <div class="ny-d-grid">${grid.map(([k, val]) => `<div><span>${esc(k)}</span>${formatDrawerField(k, val)}</div>`).join("")}
+        ${hash ? `<div class="wide"><span>Info hash</span><button type="button" class="ny-dg-hash" data-copy="${esc(hash)}" title="Нажмите, чтобы скопировать"><b class="mono">${esc(hash)}</b>${ICONS.copy}</button></div>` : ""}</div>
       <div class="ny-d-body" id="ny-d-body">${drawerBodyHtml(d)}</div>
       ${d.lightbox != null || d.lbSrc ? lightboxHtml(d) : ""}
     </aside>`;
