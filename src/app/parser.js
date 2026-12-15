@@ -192,7 +192,6 @@ function layout() {
               <span>Не нашлось видео? <button type="button" class="pr-link" id="pr-deep" title="Открыть страницу в браузере на сервере и перехватить сеть">Глубокий анализ</button></span>
               <button type="button" class="pr-set-pill" id="pr-set-pill" hidden title="Активные настройки загрузчика. Нажмите, чтобы открыть"></button>
             </span>
-            <span class="pr-hints-r">Перетащите ссылку сюда или нажмите <kbd>Ctrl</kbd>+<kbd>V</kbd></span>
           </div>
           <div class="pr-recent" id="pr-recent" hidden></div>
           <div class="pr-drop-hint" aria-hidden="true">Отпустите, чтобы найти видео</div>
