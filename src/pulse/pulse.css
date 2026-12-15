@@ -2,7 +2,7 @@
   color-scheme: dark;
   --bg: #070403; --surface: #150e0b; --surface-2: #1c1310; --surface-3: #261a15;
   --line: #2a1d17; --line-2: #3a2820; --ink: #f4ece8; --ink-soft: #b5a39b; --ink-dim: #75625a;
-  --fire: #ff6a2b; --ember: #ff9448; --gold: #ffb444; --on-accent: #1b0a04;
+  --fire: #ff6a2b; --ember: #ff9448; --gold: #ffb444; --amber: #ffb444; --on-accent: #1b0a04;
   --violet: #a98bff;
   --s-work: #f5c542; --s-done: #33d17a; --s-stop: #ff6b6b;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
@@ -87,7 +87,7 @@ button { font: inherit; color: inherit; }
 .alerts { border-radius: 18px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--bg-2) 90%, transparent); padding: 12px; box-shadow: 0 24px 70px -24px #000; animation: materialize .7s var(--ease) both; }
 @keyframes materialize { from { opacity: 0; filter: blur(14px); transform: translateY(10px) scale(.96); } }
 .alerts-h { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 8px; font: 600 12px var(--disp); letter-spacing: .06em; color: var(--ink-soft); }
-.alerts-h b { color: var(--gold); font-weight: 800; }
+.alerts-h b { color: var(--amber); font-weight: 800; }
 .alerts-h span { font: 700 10.5px var(--mono); padding: 2px 8px; border-radius: 99px; background: var(--surface-3); }
 .al { position: relative; display: block; width: 100%; text-align: left; padding: 10px 14px 11px 22px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); cursor: pointer; margin-top: 8px; overflow: hidden; opacity: 0; animation: alIn .5s var(--ease) both; }
 @keyframes alIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
@@ -380,7 +380,7 @@ button.rrow.log:hover, button.rrow.team:hover { border-color: rgba(var(--gold-rg
 .tm-vote { display: flex; gap: 12px; padding: 10px 0; }
 .tm-vote + .tm-vote { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
 .tm-rank { flex: none; width: 22px; font: 800 15px var(--disp); color: var(--ink-dim); text-align: right; }
-.tm-vote:first-child .tm-rank { color: var(--gold); }
+.tm-vote:first-child .tm-rank { color: var(--amber); }
 .tm-vote-b { display: grid; gap: 7px; min-width: 0; flex: 1; }
 .tm-vote-b > b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-vbar { display: flex; height: 4px; border-radius: 3px; background: var(--line-2); overflow: hidden; }

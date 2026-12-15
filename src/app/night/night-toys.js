@@ -367,7 +367,7 @@ export function createToys(a) {
   const tree = {
     id: "tree", name: "Ёлка", tip: "Клик переключает гирлянду", quiet: true, held: null,
     ready: () => !!room.season?.tree,
-    view: () => ({ c: room.season.tree.at.clone(), w: 3.2, h: 4.4, yaw: .1, pitch: .05 }), limit: [-.14, .55, -.07, .35],
+    view: () => { const c = room.season.tree.at.clone(); c.y -= .18; return { c, w: 3.5, h: 4.9, yaw: .1, pitch: .05 }; }, limit: [-.14, .55, -.07, .35],
     hits: () => room.season.tree.hits,
     title: () => "", sub: () => "", controls: () => [],
     enter() { tree.held = null; if (!a.still()) room.season.tree.touch(); },

@@ -82,7 +82,7 @@ document.addEventListener("keydown", e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const n = Number(e.key);
   if (!Number.isInteger(n) || n < 1 || n > 9) return;
-  const tabs = $all(".tab-btn");
+  const tabs = $all(".tab-btn").filter(b => !b.hidden);
   const btn = tabs[n - 1];
   if (!btn) return;
   e.preventDefault();

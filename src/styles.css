@@ -1584,7 +1584,7 @@ kbd {
 .tpg-score b { background: var(--accent-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .tpg-stars { display: inline-flex; gap: 2px; }
 .tpg-star { position: relative; width: 13px; height: 13px; display: inline-block; background: var(--line); clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
-.tpg-star::after { content: ""; position: absolute; inset: 0; width: var(--fill); background: var(--gold); }
+.tpg-star::after { content: ""; position: absolute; inset: 0; width: var(--fill); background: var(--amber); }
 .tpg-approval { display: block; height: 5px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--s-stop) 40%, var(--line)); overflow: hidden; margin: 2px 0; }
 .tpg-approval i { display: block; height: 100%; background: var(--s-done); border-radius: var(--radius-xs); transition: width .4s var(--ease); }
 .tpg-eps-bar { background: var(--line); }

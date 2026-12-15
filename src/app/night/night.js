@@ -782,8 +782,10 @@ export async function mountNight(host, o) {
     if (ptr && !tele && !id && now - peek > (seek ? 16 : 140)) { peek = now; seek = false; if (cur < 0 || now - zoomAt * 1000 > 900) setHover(pick(ptr)); }
   }
 
-  const mo = new MutationObserver(() => { still = isStill(); root.classList.toggle("still", still); touch(); });
+  const syncStill = () => { still = isStill(); root.classList.toggle("still", still); touch(); };
+  const mo = new MutationObserver(syncStill);
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
+  reduced.addEventListener("change", syncStill);
 
   function dropTV(v) {
     v.g.traverse(x => {
@@ -801,6 +803,7 @@ export async function mountNight(host, o) {
     cancelAnimationFrame(raf);
     ro.disconnect();
     mo.disconnect();
+    reduced.removeEventListener("change", syncStill);
     document.removeEventListener("keydown", onKey, true);
     document.removeEventListener("keyup", offKey, true);
     toys.dispose();

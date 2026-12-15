@@ -219,7 +219,7 @@ export function startPulse(DATA) {
       const tn = titleNodes.find(x => x.t.id === ev.tid);
       const en = tn && epNodes.find(x => x.tn === tn && x.e.ep === ev.ep);
       const low = String(ev.text).toLowerCase();
-      return en ? { en, who: ev.who, at: ev.at, text: `${ev.who} · ${ev.text}`, kind: /завершен|готов|сдан/.test(low) ? "done" : /замечан|ошиб|удал/.test(low) ? "qc" : "up" } : null;
+      return en ? { en, who: ev.who, at: ev.at, text: `${ev.who} · ${ev.text}`, kind: /заверш[её]н|готов|сдан/.test(low) ? "done" : /замечан|ошиб|удал/.test(low) ? "qc" : "up" } : null;
     }).filter(Boolean);
   };
   let evCursor = 0;

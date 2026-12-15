@@ -97,24 +97,24 @@ function EmptyStudio(props) {
     <div class="ov2-empty">
       <div class="ov2-empty-mark brand-logo"><img class="brand-img" src={brandLogoUrl} alt="" draggable={false} /></div>
       <h1>Команда готова к первому сезону</h1>
-      <p>Серий пока нет — поэтому здесь три шага вместо пустых графиков. Как только появится первая серия, тут будет живой обзор.</p>
+      <p>Серий пока нет, поэтому здесь три шага вместо пустых графиков. Как только появится первая серия, тут будет живой обзор.</p>
       <div class="ov2-steps">
         <div class={`bcell ov2-step${teamReady ? " done" : ""}`}>
           <span class="ov2-step-n">{teamReady ? "✓" : "1"}</span>
           <b>{teamReady ? "Команда в сборе" : "Соберите команду"}</b>
-          <p>{teamReady ? `В команде ${members} ${plural(members, "участник", "участника", "участников")}.` : "Пригласите озвучку и звукорежиссёра — доступ выдаётся через бота."}</p>
+          <p>{teamReady ? `В команде ${members} ${plural(members, "участник", "участника", "участников")}.` : "Пригласите озвучку и звукорежиссёра, доступ выдаётся через бота."}</p>
           <button class="btn" onClick={() => switchTab("team")}>Команда</button>
         </div>
         <div class="bcell ov2-step">
           <span class="ov2-step-n">2</span>
           <b>Выберите тайтл</b>
-          <p>Проголосуйте за тайтлы эфир-сезона — лидер голосования и пойдёт в работу.</p>
+          <p>Проголосуйте за тайтлы эфир-сезона: лидер голосования и пойдёт в работу.</p>
           <button class="btn primary" onClick={() => switchTab("titles")}>К голосованию</button>
         </div>
         <div class="bcell ov2-step">
           <span class="ov2-step-n">3</span>
           <b>Заведите первую серию</b>
-          <p>На «Доске» — серия, исполнители и дедлайн. Дальше статусы двигаются по ходу работы.</p>
+          <p>На «Доске» задаются серия, исполнители и дедлайн. Дальше статусы двигаются по ходу работы.</p>
           <button class="btn" onClick={() => switchTab("board")}>Открыть доску</button>
         </div>
       </div>
@@ -143,11 +143,11 @@ function countdown(now) {
 
 function heroLead(it) {
   const left = daysLeft(it.r.deadline);
-  if (it.tone === "blue") return "Статус не менялся три дня и больше — стоит узнать, что мешает.";
-  if (left !== null && left < 0) return `Срок был ${ddmm(it.r.deadline)} — серия опаздывает на ${-left} ${plural(-left, "день", "дня", "дней")}.`;
+  if (it.tone === "blue") return "Статус не менялся три дня и больше: стоит узнать, что мешает.";
+  if (left !== null && left < 0) return `Срок был ${ddmm(it.r.deadline)}, серия опаздывает на ${-left} ${plural(-left, "день", "дня", "дней")}.`;
   if (left === 0) return "Сдать нужно сегодня до полуночи.";
-  if (left === 1) return "Срок завтра — самое время проверить, всё ли готово.";
-  return left !== null ? `Срок ${ddmm(it.r.deadline)} — через ${left} ${plural(left, "день", "дня", "дней")}.` : "Срок не назначен.";
+  if (left === 1) return "Срок завтра, самое время проверить, всё ли готово.";
+  return left !== null ? `Срок ${ddmm(it.r.deadline)}, через ${left} ${plural(left, "день", "дня", "дней")}.` : "Срок не назначен.";
 }
 
 function heroKick(it) {
@@ -165,7 +165,8 @@ function Hero(props) {
   const [now, setNow] = createSignal(new Date());
   const [paused, setPaused] = createSignal(false);
   const tick = setInterval(() => setNow(new Date()), 1000);
-  const flip = setInterval(() => { if (!paused() && items.length > 1) setIdx(i => (i + 1) % items.length); }, 8000);
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const flip = setInterval(() => { if (!reducedMotion && !paused() && items.length > 1) setIdx(i => (i + 1) % items.length); }, 8000);
   onCleanup(() => { clearInterval(tick); clearInterval(flip); });
   createEffect(() => {
     const r = items[idx()]?.r;
@@ -355,13 +356,13 @@ function Overview(props) {
         <Show when={reelShown().length} fallback={<div class="kd-quiet kd-reel-empty">{reelMode() === "mine" ? "На вас сейчас ничего не назначено." : "Горящих сроков нет."}</div>}>
         <div class={`kd-reel${reelShown().length < 3 ? " kd-reel-few" : ""}`} ref={el => { reelEl = el; requestAnimationFrame(syncReelEdge); }} onScroll={syncReelEdge}>
           <For each={reelShown()}>
-            {r => {
+            {(r, i) => {
               const left = daysLeft(r.deadline);
               const ep = epNum(r);
               return (
                 <button type="button" class="kd-fr" onClick={() => openReportDetail(r.public_id)} title={r.title}>
                   <span class="kd-fr-pc">
-                    <Show when={r.poster_url} fallback={<span class="kd-fr-ph">{initials(showName(r))}</span>}><img src={imgProxy(r.poster_url)} alt="" loading="lazy" /></Show>
+                    <Show when={r.poster_url} fallback={<span class="kd-fr-ph">{initials(showName(r))}</span>}><img src={imgProxy(r.poster_url)} alt="" loading={i() < 10 ? "eager" : "lazy"} /></Show>
                     <span class={`kd-fr-ep${left !== null && left <= 0 ? " hot" : ""}`}>{ep != null ? `EP ${pad2(ep)}` : r.public_id}</span>
                     <span class="kd-track"><i style={{ width: `${progressOf(r)}%`, background: statusColor(r.status) }} /></span>
                   </span>

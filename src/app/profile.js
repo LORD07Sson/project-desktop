@@ -657,11 +657,14 @@ const dayLabel = ts => { const d = new Date(ts); return `${d.getUTCDate()} ${MON
 
 function pulseHtml(m) {
   const lvl = n => (n > 0 ? Math.min(4, Math.max(1, Math.ceil((n / m.max) * 4))) : 0);
-  let lastMonth = -1;
-  const months = m.weeks.map(w => {
+  let lastMonth = -1, lastShown = -99;
+  const months = m.weeks.map((w, wi) => {
     const mo = new Date(w.ts).getUTCMonth();
-    const show = mo !== lastMonth;
+    const changed = mo !== lastMonth;
     lastMonth = mo;
+    const crowdedStart = wi === 0 && m.weeks.slice(1, 3).some(nw => new Date(nw.ts).getUTCMonth() !== mo);
+    const show = changed && !crowdedStart && wi - lastShown >= 3;
+    if (show) lastShown = wi;
     return `<span>${show ? MONTHS_RU[mo + 1] : ""}</span>`;
   }).join("");
   const cells = m.weeks.map((w, wi) => w.days.map(day => day.future
