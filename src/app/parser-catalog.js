@@ -4,40 +4,88 @@ import { imgProxy } from "./title-page.js";
 
 const proxied = new WeakMap();
 const PROXY_HOSTS_KEY = "pc-proxy-hosts";
-const PROXY_HOST_TTL_MS = 24 * 60 * 60 * 1000;
+const PROXY_HOST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const proxyHosts = new Set();
+const hostOf = u => {
+  try { return new URL(u).hostname.toLowerCase(); } catch (_) { return ""; }
+};
+const baseHost = h => {
+  const parts = String(h || "").toLowerCase().split(".").filter(Boolean);
+  return parts.length > 2 ? parts.slice(-2).join(".") : parts.join(".");
+};
+const needsProxy = h => {
+  if (!h) return false;
+  if (proxyHosts.has(h)) return true;
+  const bh = baseHost(h);
+  return !!bh && proxyHosts.has(bh);
+};
 const loadProxyHosts = () => {
   try {
     const raw = JSON.parse(localStorage.getItem(PROXY_HOSTS_KEY) || "{}");
     const now = Date.now();
     let changed = false;
     for (const [h, t] of Object.entries(raw || {})) {
-      if (typeof t === "number" && now - t < PROXY_HOST_TTL_MS) proxyHosts.add(h);
-      else changed = true;
+      if (typeof t === "number" && now - t < PROXY_HOST_TTL_MS) {
+        proxyHosts.add(h);
+        const bh = baseHost(h);
+        if (bh) proxyHosts.add(bh);
+      } else {
+        changed = true;
+      }
     }
     if (changed) {
       const clean = {};
-      for (const h of proxyHosts) clean[h] = raw[h];
+      for (const h of proxyHosts) if (typeof raw[h] === "number") clean[h] = raw[h];
       localStorage.setItem(PROXY_HOSTS_KEY, JSON.stringify(clean));
     }
   } catch (_) { }
 };
 const saveProxyHost = h => {
+  if (!h) return;
   try {
     const raw = JSON.parse(localStorage.getItem(PROXY_HOSTS_KEY) || "{}");
-    raw[h] = Date.now();
+    const now = Date.now();
+    raw[h] = now;
+    const bh = baseHost(h);
+    if (bh && bh !== h) raw[bh] = now;
     localStorage.setItem(PROXY_HOSTS_KEY, JSON.stringify(raw));
   } catch (_) { }
 };
-loadProxyHosts();
-const hostOf = u => {
-  try { return new URL(u).hostname.toLowerCase(); } catch (_) { return ""; }
+const rememberProxyHost = h => {
+  if (!h) return;
+  const bh = baseHost(h);
+  const had = proxyHosts.has(h) && (!bh || proxyHosts.has(bh));
+  proxyHosts.add(h);
+  if (bh) proxyHosts.add(bh);
+  if (!had) saveProxyHost(h);
 };
+loadProxyHosts();
 const pcImg = u => {
   if (!u || !/^https:\/\//i.test(u) || u.includes("/img_proxy")) return u || "";
   const h = hostOf(u);
-  if (h && proxyHosts.has(h)) return imgProxy(u) || u;
+  if (needsProxy(h)) return imgProxy(u) || u;
   return u;
+};
+const upgradeHostImages = (h, skipIm = null) => {
+  if (!h) return;
+  const bh = baseHost(h);
+  document.querySelectorAll("#pr-results .pc-wrap img, .pp-zoom img").forEach(other => {
+    if (other === skipIm || (other.complete && other.naturalWidth > 0)) return;
+    const osrc = other.currentSrc || other.src;
+    if (!osrc || !/^https:\/\//i.test(osrc) || osrc.includes("/img_proxy")) return;
+    const oh = hostOf(osrc);
+    if (oh !== h && (!bh || baseHost(oh) !== bh)) return;
+    const alt = imgProxy(osrc);
+    if (!alt || alt === osrc) return;
+    const tried = proxied.get(other) || new Set();
+    if (tried.has(alt)) return;
+    tried.add(osrc);
+    tried.add(alt);
+    proxied.set(other, tried);
+    other.dataset.pcDirectHost = oh;
+    other.classList.add("is-retrying");
+    other.src = alt;
+  });
 };
 document.addEventListener("error", e => {
   const im = e.target;
@@ -53,37 +101,42 @@ document.addEventListener("error", e => {
         tried.add(alt);
         proxied.set(im, tried);
         const h = hostOf(src);
-        if (h) im.dataset.pcDirectHost = h;
+        if (h) {
+          im.dataset.pcDirectHost = h;
+          upgradeHostImages(h, im);
+        }
         e.stopImmediatePropagation();
+        im.classList.add("is-retrying");
         im.src = alt;
         return;
       }
     }
   }
-  if (im.classList.contains("pc-banner")) im.remove();
+  if (im.classList.contains("pc-banner")) { im.remove(); return; }
+  if (im.classList.contains("pc-ava")) {
+    const ph = document.createElement("span");
+    ph.className = `${im.className} is-empty`;
+    ph.setAttribute("aria-hidden", "true");
+    const nm = im.closest(".pc-card, .pc-head")?.querySelector(".pc-name")?.textContent?.trim() || "";
+    ph.textContent = nm.slice(0, 1).toUpperCase();
+    im.replaceWith(ph);
+    return;
+  }
+  const th = im.closest(".pc-thumb, .pc-cover");
+  if (th) {
+    th.classList.add("is-empty");
+    im.remove();
+  }
 }, true);
 document.addEventListener("load", e => {
   const im = e.target;
   if (im?.tagName !== "IMG") return;
+  im.classList.remove("is-retrying");
   const h = im.dataset?.pcDirectHost;
   if (!h) return;
   delete im.dataset.pcDirectHost;
-  if (proxyHosts.has(h)) return;
-  proxyHosts.add(h);
-  saveProxyHost(h);
-  document.querySelectorAll("#pr-results .pc-wrap img, .pp-zoom img").forEach(other => {
-    if (other === im || (other.complete && other.naturalWidth > 0)) return;
-    const osrc = other.currentSrc || other.src;
-    if (!osrc || !/^https:\/\//i.test(osrc) || osrc.includes("/img_proxy")) return;
-    if (hostOf(osrc) !== h) return;
-    const alt = imgProxy(osrc);
-    if (!alt || alt === osrc) return;
-    const tried = proxied.get(other) || new Set();
-    tried.add(osrc);
-    tried.add(alt);
-    proxied.set(other, tried);
-    other.src = alt;
-  });
+  rememberProxyHost(h);
+  upgradeHostImages(h, im);
 }, true);
 
 const CACHE_MS = 60 * 60 * 1000;
@@ -226,6 +279,19 @@ function warmImgUrls(urls, limit = 16) {
     const im = new Image();
     im.referrerPolicy = "no-referrer";
     im.decoding = "async";
+    if (!src.includes("/img_proxy") && /^https:\/\//i.test(src)) {
+      const h = hostOf(src);
+      im.onerror = () => {
+        const alt = imgProxy(src);
+        if (!alt || alt === src || warmedImgs.has(alt)) return;
+        warmedImgs.add(alt);
+        const fb = new Image();
+        fb.referrerPolicy = "no-referrer";
+        fb.decoding = "async";
+        fb.onload = () => { if (h) rememberProxyHost(h); };
+        fb.src = alt;
+      };
+    }
     im.src = src;
     n++;
   }
@@ -348,7 +414,7 @@ function rememberAuthor(a) {
 const st = { q: "", service: "", sort: "favorited", order: "", imported: false, page: 1, services: [] };
 const effectiveOrder = () => st.order || (st.sort === "name" || st.sort === "service" ? "asc" : "desc");
 const rs = { q: "", category: "", sort: "id", page: 1 };
-const fs = { mode: "search", q: "", tag: "", period: "week", page: 1 };
+const fs = { mode: "search", q: "", tag: "", period: "week", page: 1, mediaOnly: false };
 let detachKeys = null;
 
 // Full-screen viewer: wheel zooms toward the cursor, drag pans, click on the image toggles
@@ -544,15 +610,16 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         activeIo?.unobserve(en.target);
         cget(`/parser/access/release-cover/${encodeURIComponent(en.target.dataset.pcCover)}`)
           .then(c => {
-            if (!c?.url || !en.target.isConnected) return;
+            if (!en.target.isConnected) return;
+            if (!c?.url) { en.target.classList.add("is-empty"); return; }
             const img = document.createElement("img");
             img.alt = "";
             img.referrerPolicy = "no-referrer";
-            img.addEventListener("error", () => img.remove());
+            img.addEventListener("error", () => { en.target.classList.add("is-empty"); img.remove(); });
             img.src = pcImg(c.url);
             en.target.replaceChildren(img);
           })
-          .catch(() => { });
+          .catch(() => { if (en.target.isConnected) en.target.classList.add("is-empty"); });
       }), { rootMargin: "200px" });
       box.querySelectorAll("[data-pc-cover]").forEach(el => {
         if (!el.querySelector("img")) activeIo.observe(el);
@@ -623,25 +690,26 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     const fmtTs = t => (t ? new Date(t * 1000).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
     const nav = `<div class="pc-pager"><button type="button" class="pc-page" data-pc-rpage="${rs.page - 1}"${rs.page === 1 ? " disabled" : ""}>‹ Назад</button>
       <span class="pc-page on">${rs.page}</span><button type="button" class="pc-page" data-pc-rpage="${rs.page + 1}"${d.has_next ? "" : " disabled"}>Вперёд ›</button></div>`;
+    const rCount = (d.items || []).length;
     box.innerHTML = `<div class="pc-wrap">${tabs("releases")}
       <div class="pc-bar">
         <input type="search" class="pc-search" placeholder="Название, студия, RJ-код" value="${esc(rs.q)}" spellcheck="false">
         <select class="pc-select" data-pc-rcat>${(d.categories || []).map(c => `<option value="${esc(c.id)}"${c.id === rs.category ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
         <select class="pc-select" data-pc-rsort>${(d.sorts || []).map(c => `<option value="${esc(c.id)}"${c.id === rs.sort ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
       </div>
-      ${nav}
+      <div class="pc-subbar"><span class="pc-count">Страница ${rs.page}${rCount ? ` · на странице ${rCount}` : ""}</span>${nav}</div>
       <div class="pc-rels">${(d.items || []).map((x, i) => {
         const dead = isDead(x);
         const job = queuedReleases.get(x.magnet);
         return `
         <div class="pc-rel${x.trusted ? " trusted" : ""}${x.remake ? " remake" : ""}${dead ? " dead" : ""}">
           ${"cover" in x
-            ? `<span class="pc-cover" data-pc-open="${i}" title="Подробнее">${x.cover ? `<img src="${esc(pcImg(x.cover))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>`
+            ? `<span class="pc-cover${x.cover ? "" : " is-empty"}" data-pc-open="${i}" title="Подробнее">${x.cover ? `<img src="${esc(pcImg(x.cover))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>`
             : `<span class="pc-cover" data-pc-cover="${esc(x.id)}" data-pc-open="${i}" title="Подробнее"></span>`}
           <span class="pc-rbody">
             <span class="pc-rflags"><span class="pc-badge">${esc(x.category_name)}</span>${x.trusted ? `<span class="pc-rflag ok" title="Раздачу выложил доверенный автор">доверенный</span>` : ""}${x.remake ? `<span class="pc-rflag bad" title="Перезалив чужой раздачи">перезалив</span>` : ""}${dead ? `<span class="pc-rflag bad" title="Сейчас никто не раздаёт, скачивание может не начаться">нет сидов</span>` : ""}</span>
             <b class="pc-ptitle pc-open" data-pc-open="${i}" title="${esc(x.title)}">${esc(x.title)}</b>
-            <small class="pc-rstats"><span>${esc(x.size)}</span><span class="up">▲ ${x.seeders}</span><span class="down">▼ ${x.leechers}</span><span>⬇ ${fmtNum(x.downloads)}</span><span>${esc(fmtTs(x.published))}</span></small>
+            <small class="pc-rstats"><span class="pc-rsize">${esc(x.size)}</span><span class="up">▲ ${x.seeders}</span><span class="down">▼ ${x.leechers}</span><span>⬇ ${fmtNum(x.downloads)}</span><span class="pc-rdate">${esc(fmtTs(x.published))}</span></small>
             <span class="pc-ract"><button type="button" class="btn sm primary" data-pc-server="${i}"${job ? ` data-job-id="${esc(String(job))}" data-idle="Скачать" disabled` : ""} title="Сервер скачает раздачу сам, потом заберёте файл из «Очереди и загрузок»">${job ? "В очереди" : "Скачать"}</button><button type="button" class="btn sm" data-pc-magnet="${i}">В торрент-клиент</button><button type="button" class="btn sm" data-pc-copy="${i}">Magnet</button></span>
           </span>
         </div>`;
@@ -1048,7 +1116,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       if (im.complete && im.naturalWidth > 0) return;
       const src = im.currentSrc || im.src;
       if (!src || !/^https:\/\//i.test(src) || src.includes("/img_proxy")) return;
-      if (!proxyHosts.has(hostOf(src))) return;
+      if (!needsProxy(hostOf(src))) return;
       const alt = imgProxy(src);
       if (alt && alt !== src) im.src = alt;
     });
@@ -1062,10 +1130,23 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     const my = ++seq;
     keys = null;
     if ((fs.mode === "popular" && !can("popular")) || ((fs.mode === "tags" || fs.mode === "tag") && !can("tags"))) fs.mode = "search";
+    const applyMediaFilter = root => {
+      const btn = root.querySelector("[data-pc-media-only]");
+      if (btn) btn.classList.toggle("on", !!fs.mediaOnly);
+      let shown = 0;
+      root.querySelectorAll(".pc-post").forEach(el => {
+        const hide = !!fs.mediaOnly && !el.classList.contains("has-media");
+        el.hidden = hide;
+        if (!hide) shown++;
+      });
+      const none = root.querySelector("[data-pc-medianone]");
+      if (none) none.hidden = !fs.mediaOnly || shown > 0;
+    };
     const bindFeedClick = () => {
       box.onclick = ev => {
         if (tabClick(ev)) return;
         if (ev.target.closest("[data-pc-random]")) { randomPick("post"); return; }
+        if (ev.target.closest("[data-pc-media-only]")) { fs.mediaOnly = !fs.mediaOnly; applyMediaFilter(box); return; }
         const md = ev.target.closest("[data-pc-mode]");
         if (md) { fs.mode = md.dataset.pcMode; fs.page = 1; showFeed(); return; }
         const tg = ev.target.closest("[data-pc-tag]");
@@ -1087,15 +1168,17 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       const fsearch = cached.el.querySelector(".pc-search:not([data-pc-tagq])");
       if (fsearch) fsearch.value = fs.q;
       syncSeen(cached.el);
+      applyMediaFilter(cached.el);
       upgradeProxied(cached.el);
       bindFeedClick();
       return;
     }
     const head = (extra, sub = "") => `<div class="pc-wrap">${tabs("posts")}
       <div class="pc-bar">
-        ${MODES.filter(([m]) => m === "search" || can(m)).map(([m, n]) => `<button type="button" class="btn sm${(fs.mode === m || (m === "tags" && fs.mode === "tag")) ? " primary" : ""}" data-pc-mode="${m}">${n}</button>`).join("")}
-        ${can("random") ? `<button type="button" class="btn sm" data-pc-random="post">${DICE}Случайный пост</button>` : ""}
+        <span class="pc-seg">${MODES.filter(([m]) => m === "search" || can(m)).map(([m, n]) => `<button type="button" class="pc-seg-b${(fs.mode === m || (m === "tags" && fs.mode === "tag")) ? " on" : ""}" data-pc-mode="${m}">${n}</button>`).join("")}</span>
         ${sub}
+        ${fs.mode !== "tags" ? `<button type="button" class="btn sm${fs.mediaOnly ? " on" : ""}" data-pc-media-only title="Показать на этой странице только посты с файлами для загрузки">С файлами</button>` : ""}
+        ${can("random") ? `<button type="button" class="btn sm" data-pc-random="post">${DICE}Случайный</button>` : ""}
       </div>${extra}`;
     const reqPath = fs.mode === "tags" ? "/parser/access/tags" : "/parser/access/posts";
     const reqQ = fs.mode === "tags" ? { site } : { mode: fs.mode, q: fs.q, tag: fs.tag, period: fs.period, page: fs.page, site };
@@ -1122,21 +1205,25 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         ? `<select class="pc-select" data-pc-period>${(d.periods || []).map(x => `<option value="${esc(x.id)}"${x.id === fs.period ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select><span class="pc-count">${esc(d.range || "")}</span>`
         : fs.mode === "tag" ? `<span class="pc-count">Тег: <b>${esc(fs.tag)}</b></span>`
           : `<input type="search" class="pc-search" placeholder="Текст в названии или описании" value="${esc(fs.q)}" spellcheck="false">`;
-      body = `<div class="pc-count">${d.approx ? `Страница ${d.page}` : `Постов: ${fmtNum(d.total)}${d.pages > 1 ? ` · страница ${d.page} из ${fmtNum(d.pages)}` : ""}`}</div>
-        ${pager(d.page, d.pages, "data-pc-fpage")}
+      const pgHtml = pager(d.page, d.pages, "data-pc-fpage");
+      body = `<div class="pc-subbar"><span class="pc-count">${d.approx ? `Страница ${d.page}` : `Постов: ${fmtNum(d.total)}${d.pages > 1 ? ` · стр. ${d.page} из ${fmtNum(d.pages)}` : ""}`}</span>${pgHtml}</div>
         <div class="pc-posts">${(d.items || []).map(p => `
           <button type="button" class="pc-post${p.media ? " has-media" : ""}${seenPosts.has(p.url) ? " seen" : ""}" data-pc-post="${esc(p.url)}" title="${esc(p.title)}">
-            <span class="pc-thumb">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
+            <span class="pc-thumb${p.thumb ? "" : " is-empty"}">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
               ${p.media ? `<span class="pc-flag">${p.media} для загрузки</span>` : ""}${seenPosts.has(p.url) ? `<span class="pc-seen">просмотрено</span>` : ""}</span>
-            <b class="pc-ptitle">${esc(p.title)}</b>
-            <small><span class="pc-badge" data-svc="${esc(p.service)}">${esc(p.service_name)}</span> ${esc(fmtDate(p.published))}${p.favs ? ` · ♥ ${fmtNum(p.favs)}` : ""}</small>
-            <small class="pc-alink" data-pc-author="${esc(p.service)}/${esc(p.user)}">Все посты автора →</small>
+            <span class="pc-pbody">
+              <b class="pc-ptitle">${esc(p.title)}</b>
+              <small class="pc-pmeta"><span class="pc-badge" data-svc="${esc(p.service)}">${esc(p.service_name)}</span><span>${esc(fmtDate(p.published))}${p.favs ? ` · ♥ ${fmtNum(p.favs)}` : ""}</span></small>
+              <small class="pc-alink" data-pc-author="${esc(p.service)}/${esc(p.user)}">Все посты автора →</small>
+            </span>
           </button>`).join("") || `<div class="pc-empty">Ничего не нашлось.</div>`}</div>
-        ${pager(d.page, d.pages, "data-pc-fpage")}`;
+        <div class="pc-empty" data-pc-medianone hidden>На этой странице нет постов с файлами для загрузки.</div>
+        ${pgHtml}`;
     }
     box.innerHTML = head(body + "</div>", sub);
     const wrap = box.firstElementChild;
     putView(vkey, wrap, d);
+    applyMediaFilter(box);
     const search = box.querySelector(".pc-search:not([data-pc-tagq])");
     restoreSearchFocus(search, focusSnap);
     search?.addEventListener("input", () => {
@@ -1261,8 +1348,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         ${can("random") ? `<button type="button" class="btn sm" data-pc-random="author">${DICE}Случайный</button>` : ""}
       </div>
       ${hasShelf ? `<div style="display:contents" data-pc-shelves>${shelfHtml()}</div>` : ""}
-      <div class="pc-count">Авторов: ${fmtNum(d.total)}${d.pages > 1 ? ` · страница ${d.page} из ${fmtNum(d.pages)}` : ""}</div>
-      ${pager(d.page, d.pages, "data-pc-page")}
+      <div class="pc-subbar"><span class="pc-count">Авторов: ${fmtNum(d.total)}${d.pages > 1 ? ` · стр. ${d.page} из ${fmtNum(d.pages)}` : ""}</span>${pager(d.page, d.pages, "data-pc-page")}</div>
       <div class="pc-grid">${(d.items || []).map(a => `
         <button type="button" class="pc-card" data-pc-author="${esc(a.service)}/${esc(a.id)}">
           ${a.banner ? `<img class="pc-banner" src="${esc(pcImg(a.banner))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
@@ -1371,10 +1457,12 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         const postTip = [p.title, p.published ? `Опубликовано: ${fmtDateTime(p.published)}` : "", p.added && p.added !== p.published ? `В базе: ${fmtDateTime(p.added)}` : ""].filter(Boolean).join("\n");
         return `
         <button type="button" class="pc-post${p.media ? " has-media" : ""}${seenPosts.has(p.url) ? " seen" : ""}" data-pc-post="${esc(p.url)}" title="${esc(postTip)}">
-          <span class="pc-thumb">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
+          <span class="pc-thumb${p.thumb ? "" : " is-empty"}">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
             ${p.media ? `<span class="pc-flag">${p.media} для загрузки</span>` : ""}${seenPosts.has(p.url) ? `<span class="pc-seen">просмотрено</span>` : ""}</span>
-          <b class="pc-ptitle">${esc(p.title)}</b>
-          <small>${esc(fmtDate(p.published))}${p.files ? ` · файлов: ${p.files}` : ""}</small>
+          <span class="pc-pbody">
+            <b class="pc-ptitle">${esc(p.title)}</b>
+            <small class="pc-pmeta"><span>${esc(fmtDate(p.published))}</span>${p.files ? `<span>файлов: ${p.files}</span>` : ""}</small>
+          </span>
         </button>`;
       }).join("") || `<div class="pc-empty">Постов нет.</div>`}</div>
       ${pager(d.page, d.pages, "data-pc-ppage")}

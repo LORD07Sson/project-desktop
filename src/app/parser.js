@@ -192,6 +192,7 @@ function layout() {
               <span>Не нашлось видео? <button type="button" class="pr-link" id="pr-deep" title="Открыть страницу в браузере на сервере и перехватить сеть">Глубокий анализ</button></span>
               <button type="button" class="pr-set-pill" id="pr-set-pill" hidden title="Активные настройки загрузчика. Нажмите, чтобы открыть"></button>
             </span>
+            <span class="pr-hints-r">Перетащите ссылку сюда или нажмите <kbd>Ctrl</kbd>+<kbd>V</kbd></span>
           </div>
           <div class="pr-recent" id="pr-recent" hidden></div>
           <div class="pr-drop-hint" aria-hidden="true">Отпустите, чтобы найти видео</div>
@@ -230,18 +231,23 @@ function layout() {
           <button type="button" class="pr-tip" id="pr-tip-page">
             <span class="pr-tip-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.5 15 12l-5 2.5z"/></svg></span>
             <b>Страница с плеером</b>
-            <small>Ссылка на серию или ролик, найдём все качества</small>
+            <small>Ссылка на серию или ролик, найдём все доступные качества</small>
           </button>
           <button type="button" class="pr-tip" id="pr-tip-direct">
             <span class="pr-tip-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span>
             <b>Прямая ссылка</b>
-            <small>.m3u8, .mpd или .mp4, скачаем как есть</small>
+            <small>Потоки .m3u8, .mpd или готовый .mp4, заберём без потерь</small>
           </button>
           <button type="button" class="pr-tip pr-tip-cat" id="pr-tip-catalog">
             <span class="pr-tip-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span>
             <b>Каталог сайтов <span class="pr-tip-arr" aria-hidden="true">→</span></b>
-            <small>Поиск по подключённым источникам</small>
+            <small>Авторы, лента постов и раздачи по подключённым источникам</small>
           </button>
+        </div>
+        <div class="pr-empty-meta">
+          <span>Серверная загрузка</span>
+          <span>HLS · DASH · MP4</span>
+          <span>Хранение 30 минут</span>
         </div>
       </div>
     </div>
