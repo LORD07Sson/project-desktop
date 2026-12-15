@@ -150,7 +150,7 @@ export async function modelKit(season) {
     m.addEventListener("dispose", () => shade.dispose());
     return m;
   };
-  const tv = skin(pics[0]), props = skin(pics[1]), room = skin(pics[4]), extra = pack ? skin(pack.shade) : null, ROOM = ["sofa", "vacuum", "dock", "sidebrush"];
+  const tv = skin(pics[0]), props = skin(pics[1]), room = skin(pics[4]), extra = pack ? skin(pack.shade) : null, ROOM = ["sofa", "vacuum", "dock", "sidebrush", "clapper", "mixer", "lava", "lamp", "speaker", "can", "script_stack", "figurine"];
   const geometry = (name, paint, scale = 1) => {
     const s = parts[name], n = s.slot.length, color = new Float32Array(n * 3), rmw = new Float32Array(n * 3), set = SLOTS.map(k => tone(paint?.[k] || s.paint?.[k] || BASE[k]));
     for (let i = 0; i < n; i++) {

@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { canvas, tex, lit, mesh, glow, bake, dice, tagRough, shortName, DISPLAY, PIXEL } from "./night-kit.js";
 import { looks } from "./night-looks.js";
 
@@ -66,6 +65,7 @@ export function recorder(ctx, parent) {
     return n;
   });
   const rec = mesh(new THREE.CircleGeometry(.026, 20), glow("#ff2f2f", 2.4), .52, .125, .2485);
+  const peaks = [-.52, .52].map(px => { const m = mesh(new THREE.CircleGeometry(.009, 14), glow("#ff3b2f", 1.8), px, .572, .2545); g.add(m); return m; });
   bake(hull);
   g.add(hull, rec);
   g.position.set(7.9, 3.42, .95);
@@ -81,6 +81,7 @@ export function recorder(ctx, parent) {
       reels.forEach((r, i) => { r.rotation.z -= dt * (live ? 2.6 : .7) * (i ? 1.25 : 1); });
       needles.forEach((n, i) => { const a = .85 - (live ? beat * 1.5 : .16 + .06 * Math.sin(T * 1.3 + i)) - i * .04; n.rotation.z += (a - n.rotation.z) * (1 - Math.exp(-dt * 14)); });
       rec.visible = T % 1.4 < .8;
+      peaks.forEach((pk, i) => { pk.visible = live ? beat > (.55 + i * .12) : T % 3.2 < .18; });
     },
   };
 }
@@ -468,7 +469,7 @@ export function clutter(ctx, tvs) {
     block(x, y + n * .0625, z, .3, n * .0625, .18, [.05, .045, .06]);
   };
   const out = { g, prims, boom: null, cactus: null, console: null, pad: null, held: 0, lean: 0, mug: null };
-  const t2 = top(2), t5 = top(5), t6 = top(6), t10 = top(10), t11 = top(11), t4 = top(4), t1 = top(1);
+  const t1 = top(1), t2 = top(2), t4 = top(4), t5 = top(5), t6 = top(6), t8 = top(8), t10 = top(10), t11 = top(11);
   if (t2) vcr(t2, -.4);
   if (t5) tapes(t5.x + .15, vcr(t5, -.1), t5.z + .25, 3);
   if (t10) {
@@ -512,8 +513,161 @@ export function clutter(ctx, tvs) {
     prims.push({ x: t11.x + .65, y: t11.y + .3, z: t11.z + .3, kind: 1, hx: .2, color: [.06, .2, .08] });
     tapes(t11.x - .5, t11.y, t11.z + .3, 4);
   }
-  if (t4) for (let i = 0; i < 4; i++) add(new RoundedBoxGeometry(.9 - i * .05, .045, .62, 1, .008), i % 2 ? mats.violet : mats.paper, t4.x - .2 + rr(-.04, .04), t4.y + .024 + i * .05, t4.z + .3).rotation.y = rr(-.15, .15);
+  if (t4) {
+    const sc = kit.make("script_stack", { wood: ["#a67346", .5, 0, 1.3], paper: ["#f3ecda", .82], accent: ["#d7ff3e", .38] }, t4.x - .22, t4.y, t4.z + .38, 1.15);
+    sc.rotation.y = -.14;
+    g.add(sc);
+    const c1 = kit.make("can", { shell: ["#d93226", .24, .55], accent: ["#f2ead8", .36], gold: ["#e0aa3e", .24, .82] }, t4.x + .44, t4.y, t4.z + .4, .95);
+    c1.rotation.y = .45;
+    g.add(c1);
+    block(t4.x - .22, t4.y + .07, t4.z + .38, .4, .07, .3, [.6, .55, .48], -.14);
+  }
+  if (t8) {
+    const cl = new THREE.Group();
+    cl.position.set(t8.x - .54, t8.y, t8.z + .24);
+    cl.rotation.y = .18;
+    cl.scale.setScalar(1.04);
+    cl.add(kit.make("clapper", { black: ["#1b1724", .48], wood: ["#9e6c44", .46, 0, 1.2], paper: ["#f2ece0", .72] }));
+    const [cc, cx] = canvas(384, 272);
+    cx.fillStyle = "#17131e";
+    cx.fillRect(0, 0, 384, 272);
+    cx.strokeStyle = "#e8e0cf";
+    cx.lineWidth = 4;
+    cx.strokeRect(12, 12, 360, 248);
+    cx.beginPath();
+    cx.moveTo(12, 72);
+    cx.lineTo(372, 72);
+    cx.moveTo(12, 152);
+    cx.lineTo(372, 152);
+    cx.moveTo(192, 72);
+    cx.lineTo(192, 152);
+    cx.stroke();
+    cx.fillStyle = "#d7ff3e";
+    cx.font = `700 32px ${PIXEL}`;
+    cx.textAlign = "center";
+    cx.fillText("ПРОЕКТ · ДУБЛЯЖ", 192, 52);
+    cx.fillStyle = "#f2ece0";
+    cx.font = `700 22px ${PIXEL}`;
+    cx.fillText("СЦЕНА", 102, 102);
+    cx.fillText("ДУБЛЬ", 282, 102);
+    cx.font = `700 38px ${PIXEL}`;
+    cx.fillText("12", 102, 140);
+    cx.fillText("04", 282, 140);
+    cx.fillStyle = "#ffb444";
+    cx.font = `700 24px ${PIXEL}`;
+    cx.fillText("НОЧНОЙ ЭФИР · Hi-Fi", 192, 204);
+    cx.fillStyle = "rgba(242,236,224,.7)";
+    cx.font = `700 18px ${PIXEL}`;
+    cx.fillText("РЕЖ: ЛОРД  ///  ЗВУК: ОК", 192, 242);
+    const slate = mesh(new THREE.PlaneGeometry(.56, .38), lit({ map: tex(cc), roughness: .62 }), 0, .248, .0185);
+    slate.rotation.x = -.14;
+    cl.add(slate);
+    g.add(cl);
+    block(t8.x - .54, t8.y + .28, t8.z + .24, .34, .28, .08, [.05, .04, .06], .18);
+
+    const dl = new THREE.Group();
+    dl.userData.keep = true;
+    dl.position.set(t8.x + .58, t8.y, t8.z + .16);
+    dl.rotation.y = -2.55;
+    dl.scale.setScalar(.96);
+    dl.add(kit.make("lamp", { shell: ["#2d5e58", .32], gold: ["#d4a046", .24, .82], steel: ["#bcb6c4", .28, .7] }));
+    const bulb = mesh(new THREE.SphereGeometry(.052, 16, 12), glow("#ffe096", 2.4), .29, .65, 0);
+    bulb.userData.keep = true;
+    dl.add(bulb);
+    const dlLight = new THREE.PointLight("#ffbe66", 3.6, 3.4, 1.7);
+    dlLight.position.set(.36, .58, .12);
+    dl.add(dlLight);
+    g.add(dl);
+    block(t8.x + .58, t8.y + .36, t8.z + .16, .22, .36, .18, [.14, .28, .26], -2.55);
+  }
   if (t1 && !tvs.find(a => a.tile === 1).sign) tapes(t1.x, t1.y, t1.z + .3, 2);
+
+  const mix = new THREE.Group();
+  mix.userData.keep = true;
+  mix.position.set(-3.74, 3.44, 1.12);
+  mix.rotation.set(.22, .08, 0);
+  mix.scale.setScalar(.9);
+  mix.add(kit.make("mixer", { panel: ["#2e293a", .38], wood: ["#b57c4e", .4, 0, 1.3], accent: ["#ff5a1f", .36] }));
+  const vuBars = [];
+  for (let ch = 0; ch < 2; ch++) for (let k = 0; k < 6; k++) {
+    const col = k > 4 ? "#ff3b3b" : k > 3 ? "#ffb444" : "#39ff88";
+    const seg = mesh(new THREE.BoxGeometry(.028, .006, .016), glow(col, 1.8), .216 + ch * .048, .162 - k * .0026, -.045 - k * .022);
+    seg.rotation.x = .12;
+    seg.userData.keep = true;
+    mix.add(seg);
+    vuBars.push({ seg, ch, k });
+  }
+  g.add(mix);
+  block(-3.74, 3.5, .98, .3, .09, .22, [.14, .12, .18], .08);
+
+  const lavaG = new THREE.Group();
+  lavaG.userData.keep = true;
+  lavaG.position.set(-4.18, 6.2, .96);
+  lavaG.scale.setScalar(1.08);
+  lavaG.add(kit.make("lava", { chrome: ["#e0dce8", .14, .88], gold: ["#d8a54a", .24, .84] }));
+  const lavaGlass = mesh(new THREE.CylinderGeometry(.074, .112, .41, 24), new THREE.MeshPhysicalMaterial({ color: "#3d1258", emissive: "#5e157a", emissiveIntensity: .65, roughness: .1, metalness: .05, transparent: true, opacity: .62, depthWrite: false }), 0, .445, 0);
+  lavaGlass.userData.keep = true;
+  lavaG.add(lavaGlass);
+  const blobs = Array.from({ length: 5 }, (_, i) => {
+    const b = mesh(new THREE.SphereGeometry(.028 + (i % 3) * .009, 14, 12), glow(i % 2 ? "#ff4fd8" : "#ff7a36", 1.9), (i % 2 ? 1 : -1) * .022, .32 + i * .06, (i - 2) * .01);
+    b.userData.keep = true;
+    lavaG.add(b);
+    return { b, ph: i * 1.45, sp: .38 + i * .08, rx: (i % 2 ? 1 : -1) * (.016 + (i % 3) * .008) };
+  });
+  const lavaLight = new THREE.PointLight("#ff52c2", 2.4, 2.6, 1.8);
+  lavaLight.position.set(0, .46, .24);
+  lavaG.add(lavaLight);
+  g.add(lavaG);
+  block(-4.18, 6.62, .96, .13, .42, .13, [.45, .14, .36]);
+
+  const fig = new THREE.Group();
+  fig.userData.keep = true;
+  fig.position.set(-.86, 6.2, .98);
+  fig.rotation.y = .16;
+  fig.scale.setScalar(1.06);
+  fig.add(kit.make("figurine", { shell: ["#e4dcc8", .36], panel: ["#342e44", .4], accent: ["#ff5a1f", .36], gold: ["#e0aa3e", .24, .82] }));
+  const [fc, fx] = canvas(128, 96), figTex = tex(fc);
+  const drawFace = shut => {
+    fx.fillStyle = "#0b1a16";
+    fx.fillRect(0, 0, 128, 96);
+    fx.strokeStyle = "#39ffb0";
+    fx.fillStyle = "#39ffb0";
+    fx.lineWidth = 7;
+    fx.lineCap = "round";
+    for (const ex of [38, 90]) {
+      fx.beginPath();
+      if (shut) { fx.moveTo(ex - 12, 46); fx.lineTo(ex + 12, 46); } else { fx.arc(ex, 48, 12, Math.PI * 1.12, Math.PI * 1.88); }
+      fx.stroke();
+    }
+    fx.beginPath();
+    fx.arc(64, 58, 10, .15 * Math.PI, .85 * Math.PI);
+    fx.stroke();
+    figTex.needsUpdate = true;
+  };
+  drawFace(false);
+  const figScr = mesh(new THREE.PlaneGeometry(.206, .15), new THREE.MeshBasicMaterial({ map: figTex, color: new THREE.Color(1.3, 1.3, 1.3), toneMapped: false }), 0, .368, .098);
+  figScr.userData.keep = true;
+  fig.add(figScr);
+  g.add(fig);
+  block(-.86, 6.48, .98, .16, .28, .14, [.55, .5, .42], .16);
+
+  const speakers = [[-5.08, .34, .96, .14], [5.18, .34, .96, -.14]].map(([sx, sy, sz, ry]) => {
+    const sp = new THREE.Group();
+    sp.userData.keep = true;
+    sp.position.set(sx, sy, sz);
+    sp.rotation.y = ry;
+    sp.add(kit.make("speaker", { panel: ["#23202c", .44], wood: ["#8f5d38", .42, 0, 1.4], paper: ["#f0ece2", .72] }));
+    const led = mesh(new THREE.CircleGeometry(.008, 12), glow("#39ff88", 2.2), -.13, .57, .197);
+    led.userData.keep = true;
+    sp.add(led);
+    g.add(sp);
+    block(sx, sy + .32, sz, .22, .32, .19, [.12, .1, .14], ry);
+    return sp;
+  });
+
+  const c2 = kit.make("can", { shell: ["#25b3a6", .24, .55], accent: ["#f5efe2", .38], gold: ["#e0aa3e", .24, .82] }, .14, 3.42, 1.02, .95);
+  c2.rotation.y = -.55;
+  g.add(c2);
 
   const [sc, sx] = canvas(256, 360);
   sx.fillStyle = "#efe9da";
@@ -538,14 +692,28 @@ export function clutter(ctx, tvs) {
   phones.rotation.y = .5;
   g.add(phones);
   add(new THREE.CylinderGeometry(.022, .022, .3, 10), mats.chrome, -8.64, 5.1, 1.32).rotation.x = Math.PI / 2;
-  const mug = kit.make("mug", { accent: ["#1d0d06", .1], panel: ["#ff5a1f", .42] });
+  const mug = kit.make("mug", { accent: ["#1d0d06", .1], panel: ["#ff5a1f", .42], wood: ["#a46c42", .5, 0, 1.3], paper: ["#d9b991", .65] });
   mug.position.set(5.02, 6.2, 1.02);
   mug.rotation.y = -.5;
   mug.userData.keep = true;
   mug.userData.pick = { kind: "mug" };
   g.add(mug);
+  const [stC, stX] = canvas(64, 64), stG = stX.createRadialGradient(32, 32, 2, 32, 32, 30);
+  stG.addColorStop(0, "rgba(255,248,236,.55)");
+  stG.addColorStop(.5, "rgba(255,245,232,.2)");
+  stG.addColorStop(1, "rgba(255,245,232,0)");
+  stX.fillStyle = stG;
+  stX.fillRect(0, 0, 64, 64);
+  const stMap = tex(stC), steam = Array.from({ length: 5 }, (_, i) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: stMap, transparent: true, opacity: .25, depthWrite: false, toneMapped: false }));
+    s.userData.keep = true;
+    s.layers.set(1);
+    g.add(s);
+    return { s, ph: i / 5 };
+  });
   out.mug = { g: mug, t: 9, left: 4 };
   bake(g);
+  let wasShut = false;
   out.tick = (T, dt, beat, rs) => {
     clocks.forEach(c => { c.visible = T % 1.2 < .75; });
     out.boom?.tick(dt, beat, rs);
@@ -554,6 +722,28 @@ export function clutter(ctx, tvs) {
     const m = out.mug, k = Math.max(0, Math.sin(Math.min(1, (m.t += dt) / .9) * Math.PI));
     mug.position.set(5.02, 6.2 + k * .3, 1.02 + k * .25);
     mug.rotation.set(k * .75, -.5, 0);
+    steam.forEach(p => {
+      const u = (T * .22 + p.ph) % 1;
+      p.s.position.set(5.02 + Math.sin(T * 1.4 + p.ph * 12) * .045 * u, 6.52 + u * .42, 1.02 + Math.cos(T * 1.1 + p.ph * 9) * .03 * u);
+      p.s.scale.setScalar(.12 + u * .2);
+      p.s.material.opacity = Math.sin(u * Math.PI) * .24 * (1 - k);
+    });
+    blobs.forEach(q => {
+      const y = .44 + Math.sin(T * q.sp + q.ph) * .145;
+      q.b.position.set(q.rx * Math.cos(T * .3 + q.ph), y, Math.sin(T * .4 + q.ph) * .02);
+      const s = 1 + Math.sin(T * .9 + q.ph) * .16;
+      q.b.scale.set(s, 1 / Math.sqrt(s), s);
+    });
+    const lvl = rs?.status === "playing" ? (.35 + beat * .65) : (.18 + .15 * Math.sin(T * 1.7));
+    vuBars.forEach(v => {
+      const th = (v.k + .5) / 6;
+      v.seg.visible = (lvl + (v.ch ? Math.sin(T * 7.3) * .08 : Math.cos(T * 5.9) * .08)) > th;
+    });
+    const shut = (T % 4.3) > 4.14;
+    if (shut !== wasShut) { wasShut = shut; drawFace(shut); }
+    fig.rotation.y = .16 + Math.sin(T * .85) * .08;
+    const thump = rs?.status === "playing" ? 1 + beat * .018 : 1;
+    speakers.forEach(sp => { sp.scale.set(thump, 1, thump); });
   };
   return out;
 }
