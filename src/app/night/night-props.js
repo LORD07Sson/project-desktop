@@ -398,14 +398,26 @@ export function clutter(ctx, tvs) {
     k.rotation.y = p.yaw + .03;
     k.add(kit.make("vcr", { shell: ["#3d3848", .36], panel: ["#393345", .4] }));
     add(new THREE.PlaneGeometry(.26, .05), mats.plate("ВИДЕО", "#cfc6b4"), -.45, .178, .4895, k);
-    const [c, x] = canvas(128, 48);
-    x.fillStyle = "#021a12";
-    x.fillRect(0, 0, 128, 48);
+    const [c, x] = canvas(256, 96);
+    x.fillStyle = "#031610";
+    x.fillRect(0, 0, 256, 96);
+    x.strokeStyle = "rgba(57,255,176,.22)";
+    x.lineWidth = 3;
+    x.strokeRect(4, 4, 248, 88);
+    x.fillStyle = "#ff4438";
+    x.beginPath();
+    x.arc(28, 24, 7, 0, Math.PI * 2);
+    x.fill();
     x.fillStyle = "#39ffb0";
-    x.font = `700 46px ${PIXEL}`;
+    x.font = `700 18px ${PIXEL}`;
+    x.textAlign = "left";
+    x.fillText("REC  Hi-Fi", 42, 30);
+    x.textAlign = "right";
+    x.fillText("SP", 238, 30);
+    x.font = `700 54px ${PIXEL}`;
     x.textAlign = "center";
-    x.fillText("12:00", 64, 39);
-    const led = mesh(new THREE.PlaneGeometry(.262, .092), new THREE.MeshBasicMaterial({ map: tex(c), color: new THREE.Color(1.6, 1.6, 1.6), toneMapped: false }), .22, .172, .486);
+    x.fillText("12:00", 128, 80);
+    const led = mesh(new THREE.PlaneGeometry(.262, .092), new THREE.MeshBasicMaterial({ map: tex(c), color: new THREE.Color(1.45, 1.45, 1.45), toneMapped: false }), .22, .172, .486);
     led.userData.keep = true;
     k.add(led);
     clocks.push(led);
@@ -413,21 +425,44 @@ export function clutter(ctx, tvs) {
     block(p.x + dx, p.y + .14, p.z + .25, .75, .125, .47, [.04, .035, .045], p.yaw);
     return p.y + .265;
   };
+  const vhsDesigns = [
+    ["#d93829", "#f4ecd8", "E-180", "ДУБЛЯЖ · 01"],
+    ["#2f62b8", "#f0ece0", "Hi-Fi", "ЭФИР · МАСТЕР"],
+    ["#d49b2a", "#f5efe0", "PRO", "АРХИВ · 2025"],
+    ["#2f8f6b", "#eee8d6", "E-240", "СВЕДЕНИЕ · 04"],
+    ["#7b46b8", "#f3edf7", "SHG", "ТЕЙК · БЭКАП"],
+    ["#c95c2b", "#f4ead8", "VHS", "РЕЗЕРВ · 09"],
+  ];
+  const vhsLabels = vhsDesigns.map(([col, bg, tag, txt], idx) => mats.sheet.add(512, 96, q => {
+    q.fillStyle = "#18141f";
+    q.fillRect(0, 0, 512, 96);
+    q.fillStyle = bg;
+    q.fillRect(14, 10, 484, 76);
+    q.fillStyle = col;
+    q.fillRect(14, 10, 108, 76);
+    q.fillRect(122, 68, 376, 18);
+    q.fillStyle = "#faf7f0";
+    q.font = `700 30px ${PIXEL}`;
+    q.textAlign = "center";
+    q.textBaseline = "middle";
+    q.fillText(tag, 68, 49);
+    q.fillStyle = "#17121f";
+    q.font = `700 32px ${PIXEL}`;
+    q.textAlign = "left";
+    q.fillText(txt, 140, 42);
+    q.fillStyle = "rgba(255,255,255,.85)";
+    q.font = `700 14px ${PIXEL}`;
+    q.textAlign = "right";
+    q.fillText("VHS STEREO", 488, 77);
+  }, `tape-${idx}`));
+  let tapeIdx = 0;
   const tapes = (x, y, z, n) => {
-    const [c, q] = canvas(256, 48);
-    q.fillStyle = "#1b1822";
-    q.fillRect(0, 0, 256, 48);
-    q.fillStyle = "#efe9da";
-    q.fillRect(16, 9, 190, 30);
-    q.fillStyle = "#35303e";
-    for (let i = 0; i < 9; i++) q.fillRect(26 + i * 19, 18, 12 - (i * 5) % 6, 11);
-    const label = mats.sheet.add(256, 48, z => z.drawImage(c, 0, 0), "tape");
     for (let i = 0; i < n; i++) {
       const b = new THREE.Group();
       b.position.set(x + rr(-.03, .03), y + .065 + i * .125, z + rr(-.04, .04));
       b.rotation.y = rr(-.22, .22);
-      b.add(kit.make("vhs", { shell: [one(["#3d3848", "#1f1b27", "#4a3a78", "#3d3848"]), .38] }));
-      add(new THREE.PlaneGeometry(.483, .071), label, 0, 0, .1775, b);
+      b.add(kit.make("vhs", { shell: [one(["#2d2838", "#1d1a24", "#3d3354", "#362f3e"]), .42] }));
+      add(new THREE.PlaneGeometry(.483, .071), vhsLabels[tapeIdx++ % vhsLabels.length], 0, 0, .1775, b);
       g.add(b);
     }
     block(x, y + n * .0625, z, .3, n * .0625, .18, [.05, .045, .06]);

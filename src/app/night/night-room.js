@@ -122,24 +122,36 @@ function rack(ctx, scene) {
 }
 
 function foam(ctx, scene) {
-  const geo = new THREE.ConeGeometry(.25, .2, 4, 1, true);
-  geo.rotateY(Math.PI / 4);
-  geo.rotateX(Math.PI / 2);
+  const geo = new THREE.BufferGeometry();
+  const pos = [], nrm = [], idx = [];
+  const ribs = 4, s = .33, d = .11;
+  for (let r = 0; r < ribs; r++) {
+    const x0 = -s / 2 + r * s / ribs, xm = x0 + s / ribs / 2, x1 = x0 + s / ribs, y0 = -s / 2, y1 = s / 2;
+    const base = pos.length / 3;
+    pos.push(x0, y0, 0, xm, y0, d, xm, y1, d, x0, y1, 0, xm, y0, d, x1, y0, 0, x1, y1, 0, xm, y1, d);
+    const l = Math.hypot(d, s / ribs / 2), nx = d / l, nz = (s / ribs / 2) / l;
+    nrm.push(-nx, 0, nz, -nx, 0, nz, -nx, 0, nz, -nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3, base + 4, base + 5, base + 6, base + 4, base + 6, base + 7);
+  }
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setIndex(idx);
   const spots = [], blocks = [[9.05, .6, 9, 9], [-11.85, 5.9, 8, 10], [-11.85, .4, 8, 6], [9.05, 7.6, 9, 6]];
-  const backMat = lit({ color: "#14101c", roughness: .9 });
+  const backMat = lit({ color: "#120e19", roughness: .88 });
   for (const [x0, y0, nx, ny] of blocks) {
     const bw = nx * .355 + .14, bh = ny * .355 + .14;
     scene.add(mesh(new THREE.BoxGeometry(bw, bh, .04), backMat, x0 + (nx - 1) * .355 / 2, y0 + (ny - 1) * .355 / 2, -2.26));
-    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) spots.push([x0 + i * .355, y0 + j * .355, (Math.floor(i / 3) + Math.floor(j / 3)) % 3]);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) spots.push([x0 + i * .355, y0 + j * .355, (i + j) % 2, (Math.floor(i / 3) + Math.floor(j / 3)) % 3]);
   }
-  const m = new THREE.InstancedMesh(geo, lit({ color: "#ffffff", roughness: .95 }), spots.length), o = new THREE.Object3D();
-  spots.forEach(([x, y, k], i) => {
-    o.position.set(x, y, -2.2);
+  const m = new THREE.InstancedMesh(geo, lit({ color: "#ffffff", roughness: .9 }), spots.length), o = new THREE.Object3D();
+  spots.forEach(([x, y, rot, k], i) => {
+    o.position.set(x, y, -2.24);
+    o.rotation.set(0, 0, rot ? Math.PI / 2 : 0);
     o.updateMatrix();
     m.setMatrixAt(i, o.matrix);
-    m.setColorAt(i, new THREE.Color(["#2c2438", "#3b2a6b", "#241d2e"][k]));
+    m.setColorAt(i, new THREE.Color(["#262133", "#322a47", "#1e1a29"][k]));
   });
-  m.userData.rough = .95;
+  m.userData.rough = .9;
   m.onBeforeRender = tagRough;
   scene.add(m);
 }
@@ -204,10 +216,19 @@ export function buildRoom(ctx, scene, tvs) {
       room.stuff.g.traverse(o => { o.geometry?.dispose(); });
     }
     const stuff = clutter(ctx, list), wires = new THREE.Group();
-    for (let i = 0; i < Math.min(9, list.length - 1); i++) {
+    for (let i = 0; i < Math.min(10, list.length - 1); i++) {
       const p = list[i].g.position, q = list[(i + 3) % list.length].g.position;
-      const c = new THREE.CatmullRomCurve3([new THREE.Vector3(p.x, p.y - .5, -1.1), new THREE.Vector3((p.x + q.x) / 2 + (i % 3 - 1) * .5, Math.min(p.y, q.y) - .9 - (i % 4) * .25, -1.5), new THREE.Vector3(q.x, q.y - .4, -1.1)]);
-      wires.add(mesh(new THREE.TubeGeometry(c, 34, .028, 6), i % 3 ? ctx.mats.rubber : ctx.mats.red));
+      const c = new THREE.CatmullRomCurve3([new THREE.Vector3(p.x, p.y - .5, -1.1), new THREE.Vector3((p.x + q.x) / 2 + (i % 3 - 1) * .5, Math.min(p.y, q.y) - .9 - (i % 4) * .25, -1.55), new THREE.Vector3(q.x, q.y - .4, -1.1)]);
+      wires.add(mesh(new THREE.TubeGeometry(c, 34, i % 2 ? .024 : .032, 8), i % 4 === 0 ? ctx.mats.red : i % 4 === 2 ? ctx.mats.steel : ctx.mats.rubber));
+      const mid = c.getPoint(.5);
+      wires.add(mesh(new THREE.CylinderGeometry(.04, .04, .05, 8), ctx.mats.chrome, mid.x, mid.y, mid.z));
+    }
+    const patch = mesh(new THREE.BoxGeometry(.42, .62, .12), ctx.mats.dark, -9.2, 3.2, -2.18);
+    wires.add(patch);
+    for (let k = 0; k < 4; k++) {
+      const cx = -9.2 + (k - 1.5) * .08;
+      const c = new THREE.CatmullRomCurve3([new THREE.Vector3(cx, 2.9, -2.14), new THREE.Vector3(cx - .18, 2.0, -2.06), new THREE.Vector3(cx + .3, .6, -1.85)]);
+      wires.add(mesh(new THREE.TubeGeometry(c, 18, .018, 6), k % 2 ? ctx.mats.rubber : ctx.mats.red));
     }
     stuff.g.add(bake(wires));
     scene.add(stuff.g);

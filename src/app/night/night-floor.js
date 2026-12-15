@@ -48,20 +48,46 @@ function planks(wood) {
 }
 
 function weave([base, trim, dark, gold, field, bead, light]) {
-  const W = 1024, H = 640, [c, x] = canvas(W, H), { rnd, rr } = dice(19), box = (i, col) => { x.fillStyle = col; x.fillRect(i, i, W - i * 2, H - i * 2); };
+  const W = 2048, H = 1280, [c, x] = canvas(W, H), [bc, bx] = canvas(W / 2, H / 2), { rnd, rr } = dice(19);
+  const box = (i, col) => { x.fillStyle = col; x.fillRect(i, i, W - i * 2, H - i * 2); };
   box(0, base);
-  box(16, trim);
-  box(26, dark);
-  box(70, gold);
-  box(78, field);
-  const gem = (a, b, r, col) => { x.fillStyle = col; x.beginPath(); x.moveTo(a, b - r); x.lineTo(a + r * 1.15, b); x.lineTo(a, b + r); x.lineTo(a - r * 1.15, b); x.fill(); };
-  for (let i = 0; i < 22; i++) for (const b of [48, H - 48]) { gem(52 + i * 43.8, b, 15, i % 2 ? trim : bead); gem(52 + i * 43.8, b, 6, light); }
-  for (let i = 1; i < 13; i++) for (const a of [48, W - 48]) { gem(a, 48 + i * 41.9, 14, i % 2 ? bead : trim); gem(a, 48 + i * 41.9, 6, light); }
-  for (const [a, r] of [[W / 2, 208], [W / 2 - 290, 122], [W / 2 + 290, 122]]) [[trim, 1], [dark, .9], [bead, .76], [gold, .52], [dark, .44], [trim, .26], [light, .1]].forEach(([col, k]) => gem(a, H / 2, r * k, col));
-  for (let i = 0; i < W * H / 26; i++) { x.fillStyle = `rgba(${rnd() > .5 ? "255,236,214" : "10,4,16"},${rr(.03, .16)})`; x.fillRect(Math.floor(rnd() * W), Math.floor(rnd() * H), rr(2, 6), 1); }
-  x.fillStyle = "rgba(0,0,0,.07)";
-  for (let j = 0; j < H; j += 3) x.fillRect(0, j, W, 1);
-  return tex(c);
+  box(26, trim);
+  box(44, dark);
+  box(134, gold);
+  box(150, field);
+  box(176, dark);
+  box(192, field);
+  const gem = (a, b, r, col) => { x.fillStyle = col; x.beginPath(); x.moveTo(a, b - r); x.lineTo(a + r * 1.18, b); x.lineTo(a, b + r); x.lineTo(a - r * 1.18, b); x.fill(); };
+  const star8 = (a, b, r, col) => {
+    x.fillStyle = col;
+    x.beginPath();
+    for (let k = 0; k < 16; k++) { const ang = k * Math.PI / 8, rad = k % 2 ? r * .46 : r; x[k ? "lineTo" : "moveTo"](a + Math.cos(ang) * rad * 1.15, b + Math.sin(ang) * rad); }
+    x.closePath();
+    x.fill();
+  };
+  for (let i = 0; i < 24; i++) for (const b of [88, H - 88]) { gem(96 + i * 80.5, b, 28, i % 2 ? trim : bead); gem(96 + i * 80.5, b, 13, i % 2 ? gold : light); gem(96 + i * 80.5, b, 5, dark); }
+  for (let i = 1; i < 14; i++) for (const a of [88, W - 88]) { gem(a, 88 + i * 79, 26, i % 2 ? bead : trim); gem(a, 88 + i * 79, 12, i % 2 ? light : gold); gem(a, 88 + i * 79, 5, dark); }
+  for (const cx of [270, W - 270]) for (const cy of [265, H - 265]) { gem(cx, cy, 56, trim); gem(cx, cy, 38, dark); gem(cx, cy, 22, gold); gem(cx, cy, 9, light); }
+  for (const [a, r] of [[W / 2, 412], [W / 2 - 570, 240], [W / 2 + 570, 240]]) {
+    [[trim, 1], [dark, .91], [gold, .84], [bead, .77], [dark, .64], [gold, .53], [dark, .44], [trim, .3], [light, .14]].forEach(([col, k]) => gem(a, H / 2, r * k, col));
+    star8(a, H / 2, r * .24, dark);
+    star8(a, H / 2, r * .13, light);
+  }
+  x.strokeStyle = gold;
+  x.lineWidth = 4;
+  x.strokeRect(184, 184, W - 368, H - 368);
+  for (let i = 0; i < W * H / 48; i++) { x.fillStyle = `rgba(${rnd() > .5 ? "255,238,214" : "8,4,16"},${rr(.03, .15)})`; x.fillRect(Math.floor(rnd() * W), Math.floor(rnd() * H), rr(3, 9), 2); }
+  x.fillStyle = "rgba(0,0,0,.09)";
+  for (let j = 0; j < H; j += 4) x.fillRect(0, j, W, 1.5);
+  x.fillStyle = "rgba(255,244,226,.04)";
+  for (let i = 0; i < W; i += 6) x.fillRect(i, 0, 1.5, H);
+  bx.fillStyle = "#808080";
+  bx.fillRect(0, 0, W / 2, H / 2);
+  for (let j = 0; j < H / 2; j += 3) { bx.fillStyle = j % 6 ? "#9a9a9a" : "#646464"; bx.fillRect(0, j, W / 2, 1.5); }
+  for (let i = 0; i < 18000; i++) { const v = Math.round(rr(90, 170)); bx.fillStyle = `rgb(${v},${v},${v})`; bx.fillRect(rnd() * W / 2, rnd() * H / 2, rr(2, 6), 2); }
+  const map = tex(c), bump = tex(bc, { data: true });
+  map.anisotropy = bump.anisotropy = 16;
+  return [map, bump];
 }
 
 export function floor(ctx, scene) {
@@ -105,10 +131,11 @@ export function floor(ctx, scene) {
   back.copy(r.matrixWorld).invert();
   own.tMirror.value = target.texture;
 
-  const carpet = new THREE.Group(), pile = mesh(new RoundedBoxGeometry(4.5, .034, 2.8, 2, .014), lit({ color: rug[0], roughness: 1 }), 0, .013, 0), top = mesh(new THREE.PlaneGeometry(4.46, 2.76), lit({ map: weave(rug), roughness: 1 }), 0, .0315, 0);
+  const [rugMap, rugBump] = weave(rug);
+  const carpet = new THREE.Group(), pile = mesh(new RoundedBoxGeometry(4.5, .036, 2.8, 2, .015), lit({ color: rug[0], roughness: .96 }), 0, .014, 0), top = mesh(new THREE.PlaneGeometry(4.46, 2.76), lit({ map: rugMap, bumpMap: rugBump, bumpScale: .022, roughness: .95 }), 0, .0325, 0);
   top.rotation.x = -Math.PI / 2;
-  const fringe = new THREE.InstancedMesh(new THREE.CylinderGeometry(.006, .003, .13, 5), lit({ color: "#d8c7a0", roughness: 1 }), 148), o = new THREE.Object3D(), { rr } = dice(5);
-  for (let i = 0; i < 148; i++) { const s = i < 74 ? -1 : 1; o.position.set(s * 2.31, .008, -1.36 + (i % 74) * .0372); o.rotation.set(rr(-.2, .2), rr(-.25, .25), Math.PI / 2 + rr(-.04, .04)); o.updateMatrix(); fringe.setMatrixAt(i, o.matrix); }
+  const FN = 220, fringe = new THREE.InstancedMesh(new THREE.CylinderGeometry(.0055, .0025, .145, 5), lit({ color: "#dfd0ad", roughness: .95 }), FN), o = new THREE.Object3D(), { rr } = dice(5);
+  for (let i = 0; i < FN; i++) { const s = i < FN / 2 ? -1 : 1, k = i % (FN / 2); o.position.set(s * (2.315 + rr(-.006, .01)), .008, -1.36 + k * (2.72 / (FN / 2 - 1))); o.rotation.set(rr(-.18, .18), rr(-.22, .22), Math.PI / 2 + rr(-.05, .05)); o.scale.set(1, rr(.85, 1.15), 1); o.updateMatrix(); fringe.setMatrixAt(i, o.matrix); }
   fringe.userData.rough = 1;
   fringe.onBeforeRender = pile.onBeforeRender;
   carpet.add(pile, top, fringe);
@@ -149,6 +176,6 @@ export function floor(ctx, scene) {
       f.visible = true;
       own.uMirM.value.multiplyMatrices(r.material.uniforms.textureMatrix.value, back);
     },
-    dispose() { r.dispose?.(); target.dispose(); gloss.dispose(); wetTex.dispose(); r.geometry.dispose(); r.material.dispose(); },
+    dispose() { r.dispose?.(); target.dispose(); gloss.dispose(); wetTex.dispose(); rugMap.dispose(); rugBump.dispose(); r.geometry.dispose(); r.material.dispose(); },
   };
 }

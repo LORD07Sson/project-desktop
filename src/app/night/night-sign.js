@@ -14,8 +14,8 @@ const TUBE_FS = `
 uniform vec3 uC; uniform float uK; varying vec3 vN,vV;
 void main(){
   vec3 n=normalize(vN); float f=clamp(abs(dot(n,normalize(vV))),0.,1.), e=pow(1.-f,3.);
-  vec3 glass=vec3(.05,.045,.06)+vec3(.35)*e+vec3(.55)*smoothstep(.93,.99,dot(n,normalize(vec3(-.35,.75,.55))));
-  vec3 hot=mix(uC,vec3(1.),.46)*1.03, lit=mix(uC*.92+.02,hot,pow(f,3.4));
+  vec3 glass=vec3(.05,.045,.06)+vec3(.38)*e+vec3(.65)*smoothstep(.92,.99,dot(n,normalize(vec3(-.35,.75,.55))));
+  vec3 hot=mix(uC,vec3(1.),.58)*1.08, lit=mix(uC*.95+.02,hot,pow(f,2.6));
   gl_FragColor=vec4(mix(glass,lit,uK),1.);
 }`;
 
@@ -35,7 +35,22 @@ export function neonSign(ctx, scene, word, name) {
     g.add(place(t), place(ctx.kit.make(`rail_${i ? "efir" : name}`, { black: ["#2a2632", .4, .4], rubber: ["#15121a", .6] })));
     return { t, px, line: i, k: 1, font: cx.font };
   });
-  for (const x of [-1.5, 1.5]) g.add(mesh(new THREE.CylinderGeometry(.014, .014, 3.4, 8), ctx.mats.chrome, x, 2.3, -.1));
+  for (const x of [-1.5, 1.5]) {
+    g.add(mesh(new THREE.CylinderGeometry(.016, .016, 3.4, 10), ctx.mats.chrome, x, 2.3, -.1));
+    g.add(mesh(new THREE.CylinderGeometry(.032, .032, .05, 12), ctx.mats.dark, x, .86, -.1));
+  }
+  const backMat = new THREE.MeshPhysicalMaterial({ color: "#0b0912", transparent: true, opacity: .48, roughness: .14, metalness: .15, depthWrite: false });
+  g.add(mesh(new THREE.BoxGeometry(4.25, 1.72, .02), backMat, 0, -.02, -.11));
+  for (const x of [-1.96, 1.96]) for (const y of [-.76, .72]) {
+    const s = mesh(new THREE.CylinderGeometry(.024, .024, .12, 12), ctx.mats.chrome, x, y, -.08);
+    s.rotation.x = Math.PI / 2;
+    g.add(s);
+  }
+  g.add(mesh(new THREE.BoxGeometry(.44, .18, .12), ctx.mats.dark, 0, .96, -.12));
+  for (const sx of [-1, 1]) {
+    const lead = new THREE.CatmullRomCurve3([new THREE.Vector3(sx * .14, .88, -.1), new THREE.Vector3(sx * .52, .68, -.08), new THREE.Vector3(sx * .85, .44, -.04)]);
+    g.add(mesh(new THREE.TubeGeometry(lead, 14, .012, 6), ctx.mats.rubber));
+  }
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.8), new THREE.MeshBasicMaterial({ map: halo, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
   glow.position.z = .05;
   glow.layers.set(1);
