@@ -158,7 +158,7 @@ export function vacuum(ctx, scene, mirror) {
   };
   const cellCenter = (ix, iz) => [AREA.left + (ix + .5) / GX * (AREA.right - AREA.left), AREA.far + (iz + .5) / GZ * (AREA.near - AREA.far)];
 
-  const S = { mode: "dock", h: 0, v: 0, turn: 0, goal: 0, rest: 16 + Math.random() * 14, area: 0, power: 1, water: 1, tankWater: .88, dirtyWater: .16, dustCount: 0, back: 0, way: [], done: null, bump: 0, tilt: 0, wait: 0, spotT: 0, washT: 0, lane: 1, wetT: 0 };
+  const S = { mode: "dock", h: 0, v: 0, turn: 0, goal: 0, rest: 16 + Math.random() * 14, area: 0, power: 1, water: 1, tankWater: .88, dirtyWater: .16, dustCount: 0, back: 0, way: [], done: null, bump: 0, tilt: 0, wait: 0, spotT: 0, washT: 0, lane: 1, wetT: 0, stuck: 0, lx: DOCK.x, lz: DOCK.z + .42 };
   const prims = [{ x: 0, y: .1, z: 0, hx: .43, hy: .1, hz: .43, yaw: 0, color: [.6, .58, .64] }, { x: DOCK.x, y: .41, z: DOCK.z - .14, hx: .31, hy: .41, hz: .17, color: [.6, .58, .64] }];
   const p = g.position;
 
@@ -185,10 +185,10 @@ export function vacuum(ctx, scene, mirror) {
   }
 
   function clearAngle(want) {
-    for (const off of [0, .35, -.35, .7, -.7, 1.15, -1.15, 1.6, -1.6]) {
+    for (const off of [0, .35, -.35, .7, -.7, 1.15, -1.15, 1.6, -1.6, 2.2, -2.2, Math.PI]) {
       const a = want + off;
       let ok = true;
-      for (let d = .18; d <= .62; d += .16) if (blocked(p.x + Math.sin(a) * d, p.z + Math.cos(a) * d)) { ok = false; break; }
+      for (let d = .2; d <= .62; d += .18) if (blocked(p.x + Math.sin(a) * d, p.z + Math.cos(a) * d)) { ok = false; break; }
       if (ok) return a;
     }
     return null;
@@ -205,7 +205,7 @@ export function vacuum(ctx, scene, mirror) {
     get at() { return p; },
     get mode() { return S.mode; },
     get moving() { return S.v > .05; },
-    start() { if (S.mode === "ride") return; S.mode = "clean"; S.rest = 85 + Math.random() * 45; S.way = []; if (Math.abs(p.x - DOCK.x) < .25 && p.z < DOCK.z + .65) { S.way = [[DOCK.x, DOCK.z + 1.45]]; S.mode = "leave"; } },
+    start() { if (S.mode === "ride") return; S.mode = "clean"; S.rest = 85 + Math.random() * 45; S.way = []; S.stuck = 0; if (Math.abs(p.x - DOCK.x) < .85 && p.z < DOCK.z + .95) { S.way = [[DOCK.x + .55, DOCK.z + 1.65]]; S.mode = "leave"; } },
     pause() { if (S.mode === "ride") return; S.mode = S.mode === "pause" ? "clean" : "pause"; },
     home() { if (S.mode === "ride" || S.mode === "dock" || S.mode === "wash") return; S.mode = "home"; S.way = route(DOCK.x, DOCK.z + 1.5); },
     drive(x, z, face, done) { S.mode = "ride"; S.way = route(x, z); if (Math.abs(p.x - DOCK.x) < .2 && p.z < DOCK.z + .6) S.way.unshift([DOCK.x, DOCK.z + 1.5]); S.face = face; S.done = done; },
@@ -213,7 +213,7 @@ export function vacuum(ctx, scene, mirror) {
     beep() { S.beep = 1; },
     away() { if (S.mode === "ride" || S.mode === "dock" || S.mode === "wash" || p.x > .9) return; S.mode = "leave"; S.way = [[1.85, 3.6]]; S.spin = false; S.back = 0; S.spotT = 0; },
     tick(T, dt, o) {
-      const step = v => { S.v += (v - S.v) * (1 - Math.exp(-dt * 5)); const x = p.x + Math.sin(S.h) * S.v * dt, z = p.z + Math.cos(S.h) * S.v * dt; if (!blocked(x, z) || S.mode === "home" || S.mode === "leave" || S.mode === "ride") { p.x = x; p.z = z; } S.area += Math.abs(S.v) * dt * .9 / 4; };
+      const step = v => { S.v += (v - S.v) * (1 - Math.exp(-dt * 5)); const x = clamp(p.x + Math.sin(S.h) * S.v * dt, AREA.left + .02, AREA.right - .02), z = clamp(p.z + Math.cos(S.h) * S.v * dt, AREA.far + .02, AREA.near - .02); if (!blocked(x, z) || S.back > 0 || S.mode === "home" || S.mode === "leave" || S.mode === "ride") { p.x = x; p.z = z; } S.area += Math.abs(S.v) * dt * .9 / 4; };
       const follow = (speed, rate) => { const [x, z] = S.way[0], d = Math.hypot(x - p.x, z - p.z), off = steer(Math.atan2(x - p.x, z - p.z), dt, rate); step(speed * clamp(1.25 - off * 1.1, .05, 1) * clamp(d * 1.6, .3, 1)); if (d < .18) S.way.shift(); return !S.way.length; };
       const busy = S.mode !== "dock" && S.mode !== "pause" && S.mode !== "wash";
       const mopping = (S.mode === "clean" || S.mode === "spot") && S.water > .05 && !o.still;
@@ -251,12 +251,14 @@ export function vacuum(ctx, scene, mirror) {
         else {
           if (!S.way.length || Math.hypot(S.way[0][0] - p.x, S.way[0][1] - p.z) < .24) S.way = [pickSmartTarget()];
           const [tx, tz] = S.way[0], want = Math.atan2(tx - p.x, tz - p.z), safe = clearAngle(want);
-          if (safe === null) { S.back = .3; S.v = 0; S.bump = 1; S.way = []; if (o.close) o.sfx("drum"); }
+          if (safe === null) { S.back = .35; S.v = 0; S.bump = 1; S.way = []; if (o.close) o.sfx("drum"); }
           else {
             const off = steer(safe, dt, 2.6);
             step(.96 * clamp(1.2 - off * .95, .12, 1));
           }
         }
+        if (Math.hypot(p.x - S.lx, p.z - S.lz) > .04) { S.lx = p.x; S.lz = p.z; S.stuck = 0; }
+        else if ((S.stuck += dt) > .85) { S.stuck = 0; S.back = 0; S.mode = "leave"; S.way = [[1.4, 3.6]]; }
       } else if (S.mode === "home") {
         if (S.way.length) follow(1.05, 2.3);
         else if (steer(0, dt, 1.9) < .03) {
