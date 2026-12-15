@@ -166,18 +166,23 @@ export function microphone(ctx, parent) {
 }
 
 export function spines(ctx, parent, gaps) {
-  const { rnd, rr, one } = dice(4242), N = 48, o = new THREE.Object3D(), items = [], COLS = 16, CW = 64, CH = 208;
-  const pal = ["#8d879c", "#e9e4f2", "#d7ff3e", "#ff5a1f", "#8a5cff", "#ffd0a8", "#6b6478", "#f4efff", "#ff8aa0"];
-  const m = new THREE.InstancedMesh(ctx.kit.geometry("binder", { shell: ["#c9c5d2", .5], paper: ["#ffffff", .7], chrome: ["#ffffff", .2, .8] }), ctx.kit.props, N);
+  const { rnd, rr, one } = dice(4242), N = 48, o = new THREE.Object3D(), items = [], COLS = 16, CW = 128, CH = 416;
+  const pal = ["#3d4659", "#9e3b33", "#c88a36", "#3b6b5c", "#59486b", "#b85a3a", "#4a5343", "#73697a", "#d6cbb8", "#2d3340"];
+  const tabs = ["#9e3b33", "#3b6b5c", "#c88a36", "#4f5d75", "#6c4f7a", "#8f4f36", "#3a6e7c", "#7c3f58"];
+  const arch = [["АРХ", "АРХИВ 2025"], ["ДУБ", "ДУБЛЯЖ"], ["SFX", "ЗВУК SFX"], ["СЦН", "СЦЕНАРИИ"], ["МИКС", "СВЕДЕНИЕ"], ["КАСТ", "КАСТИНГ"], ["ТЕЙК", "ТЕЙКИ"], ["РЕП", "РЕПЛИКИ"], ["МОН", "МОНТАЖ"], ["ТЗ", "ТАЙМИНГИ"], ["ЭФР", "ЭФИР"], ["ЛОГ", "ЖУРНАЛ"]];
+  const papers = ["#f5efe0", "#efe7d4", "#ebe2cc", "#f2ecde"];
+  const m = new THREE.InstancedMesh(ctx.kit.geometry("binder", { shell: ["#d2cec8", .72], paper: ["#ffffff", .78], chrome: ["#e8e0cf", .22, .82] }), ctx.kit.props, N);
   gaps.forEach(([x0, x1, y], group) => {
     for (let px = x0; px < x1 && items.length < N;) {
-      const lean = rnd() > .88 ? rr(.1, .26) : 0, h = rr(.92, 1.06);
-      items.push({ group, x: px, y: y + .28 * h, z: .85 + rr(-.05, .05), h, ry: rr(-.05, .05), lean, out: 0, was: -1 });
-      m.setColorAt(items.length - 1, new THREE.Color(one(pal)).multiplyScalar(.8));
-      px += .142 + lean * .6;
+      const lean = rnd() > .84 ? rr(.08, .22) : 0, h = rr(.88, 1.07), w = rr(.84, 1.18);
+      if (px + w * .07 > x1) break;
+      items.push({ group, x: px, y: y + .28 * h, z: .85 + rr(-.05, .04), h, w, ry: rr(-.05, .05), lean, out: 0, was: -1, tab: one(tabs), paper: one(papers), code: arch[items.length % arch.length] });
+      m.setColorAt(items.length - 1, new THREE.Color(one(pal)).multiplyScalar(.88));
+      px += w * .142 + lean * .58;
     }
   });
-  const [c, x] = canvas(COLS * CW, 3 * CH), map = tex(c), paper = lit({ map, color: "#d8d4d0", roughness: .8 }), base = paper.onBeforeCompile;
+  const [c, x] = canvas(COLS * CW, 3 * CH), map = tex(c), paper = lit({ map, color: "#f4f1eb", roughness: .84 }), base = paper.onBeforeCompile;
+  map.anisotropy = 16;
   paper.onBeforeCompile = s => {
     base(s);
     s.vertexShader = s.vertexShader.replace("void main() {", "attribute float aCell;\nvoid main() {").replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv=vec2((mod(aCell,16.)+uv.x)/16.,1.-(floor(aCell/16.)+1.-uv.y)/3.);");
@@ -197,28 +202,43 @@ export function spines(ctx, parent, gaps) {
     prims: gaps.map(([x0, x1, y]) => ({ x: (x0 + x1) / 2, y: y + .28, z: .85, hx: (x1 - x0) / 2 + .05, hy: .28, hz: .17, color: [.24, .2, .22] })),
     name(titles) {
       items.forEach((b, i) => {
-        const t = titles[i], px = i % COLS * CW, py = Math.floor(i / COLS) * CH, words = t ? shortName(t).toUpperCase().split(" ") : [];
+        const t = titles[i], px = i % COLS * CW, py = Math.floor(i / COLS) * CH;
+        const words = (t ? shortName(t).toUpperCase() : b.code[1]).split(" ");
+        const headC = t ? (t.total && t.done >= t.total ? "#a3d629" : t.done > 0 ? "#e85d35" : "#7c5ce6") : b.tab;
         x.save();
         x.beginPath();
         x.rect(px, py, CW, CH);
         x.clip();
-        x.fillStyle = t ? "#f2ecdc" : "#cfc8b8";
+        x.fillStyle = b.paper;
         x.fillRect(px, py, CW, CH);
-        x.fillStyle = "#17121f";
+        x.fillStyle = "rgba(30,22,40,.06)";
+        for (let ly = 72; ly < CH - 84; ly += 22) x.fillRect(px + 12, py + ly, CW - 24, 2);
+        x.strokeStyle = "rgba(24,18,32,.26)";
+        x.lineWidth = 3;
+        x.strokeRect(px + 5, py + 5, CW - 10, CH - 10);
+        x.fillStyle = headC;
+        x.fillRect(px + 6, py + 6, CW - 12, 48);
+        x.fillStyle = t && t.total && t.done >= t.total ? "#14101c" : "#faf7f0";
         x.textBaseline = "middle";
         x.textAlign = "center";
-        x.font = `700 30px ${PIXEL}`;
-        x.fillText(t ? String(i + 1).padStart(2, "0") : "...", px + CW / 2, py + CH - 20);
-        x.fillRect(px + 8, py + CH - 40, CW - 16, 2);
-        x.translate(px + CW / 2, py + (CH - 42) / 2);
+        x.font = `700 28px ${PIXEL}`;
+        x.fillText(t ? (t.total ? `${t.done}/${t.total}` : `К${String(i + 1).padStart(2, "0")}`) : b.code[0], px + CW / 2, py + 31);
+        x.fillStyle = "#1a1424";
+        x.fillRect(px + 12, py + CH - 78, CW - 24, 3);
+        x.font = `700 34px ${PIXEL}`;
+        x.fillText(t ? String(i + 1).padStart(2, "0") : `${String.fromCharCode(65 + (i % 6))}-${String(i % 9 + 1).padStart(2, "0")}`, px + CW / 2, py + CH - 52);
+        x.fillStyle = "rgba(26,20,36,.42)";
+        for (let bx = 0; bx < 16; bx++) if ((i * 7 + bx * 5) % 3) x.fillRect(px + 18 + bx * 6, py + CH - 28, (bx + i) % 2 ? 3 : 2, 14);
+        x.fillStyle = "#17121f";
+        x.translate(px + CW / 2, py + 56 + (CH - 134) / 2);
         x.rotate(-Math.PI / 2);
-        x.font = `700 25px ${PIXEL}`;
+        x.font = `700 42px ${PIXEL}`;
         const lines = [""];
-        words.forEach(w => { const l = `${lines.at(-1)} ${w}`.trim(); if (x.measureText(l).width > 152 && lines.at(-1)) lines.push(w); else lines[lines.length - 1] = l; });
+        words.forEach(w => { const l = `${lines.at(-1)} ${w}`.trim(); if (x.measureText(l).width > 256 && lines.at(-1)) lines.push(w); else lines[lines.length - 1] = l; });
         lines.slice(0, 2).forEach((l, k, all) => {
           let s = k === 1 && lines.length > 2 ? `${l}…` : l;
-          while (x.measureText(s).width > 156 && s.length > 2) s = `${s.replace(/…$/, "").slice(0, -1)}…`;
-          x.fillText(s, 0, (k - (all.length - 1) / 2) * 25);
+          while (x.measureText(s).width > 262 && s.length > 2) s = `${s.replace(/…$/, "").slice(0, -1)}…`;
+          x.fillText(s, 0, (k - (all.length - 1) / 2) * 44);
         });
         x.restore();
       });
@@ -232,12 +252,12 @@ export function spines(ctx, parent, gaps) {
         b.was = b.out;
         dirty = true;
         o.position.set(b.x, b.y + b.out * .03, b.z + b.out * .24);
-        o.scale.set(1, b.h, 1);
+        o.scale.set(b.w, b.h, 1);
         o.rotation.set(b.out * -.1, b.ry, b.lean * (1 - b.out * .6));
         o.updateMatrix();
         m.setMatrixAt(i, o.matrix);
         o.translateY(.06 * b.h);
-        o.translateZ(.1705);
+        o.translateZ(.1715);
         o.updateMatrix();
         tags.setMatrixAt(i, o.matrix);
       });

@@ -342,7 +342,7 @@ export function createToys(a) {
     mine: () => room.books.items.map((b, i) => ({ ...b, i })).filter(b => b.group === folders.group),
     title() { const i = room.books.pull; return i >= 0 ? folders.label(i) : "Выбери папку"; },
     sub() { const t = a.titles()[room.books.pull]; return t ? (t.total ? `${t.done} из ${t.total} озвучено` : `За ${t.likes}`) : "Наведи на корешок или выбери в списке"; },
-    label: i => a.titles()[i] ? a.titles()[i].name : "Пустая папка",
+    label: i => a.titles()[i] ? a.titles()[i].name : room.books.items[i]?.code?.[1] || "Архив студии",
     controls: () => [{ t: "chips", tall: true, list: folders.mine().filter(b => a.titles()[b.i]).map(b => shortName(a.titles()[b.i])), get: () => folders.mine().filter(b => a.titles()[b.i]).findIndex(b => b.i === room.books.pull), set: i => folders.open(folders.mine().filter(b => a.titles()[b.i])[i].i) }],
     open(i) { room.books.pull = i; sfx("page"); if (a.titles()[i]) a.openTitle(i); },
     move(h) { const k = h ? h.instanceId : -1; if (k !== room.books.pull && (k < 0 || room.books.items[k].group === folders.group)) { room.books.pull = k; if (k >= 0) sfx("page"); } },
