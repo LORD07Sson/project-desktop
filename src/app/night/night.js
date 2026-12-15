@@ -130,9 +130,10 @@ export async function mountNight(host, o) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .4, .6, .95);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  const fin = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uG: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") } }, vertexShader: FLAT_VS, fragmentShader: FINAL_FS });
+  const fin = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uG: { value: 0 }, uSoft: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") } }, vertexShader: FLAT_VS, fragmentShader: FINAL_FS });
   composer.addPass(fin);
 
+  const lens = { fov: 40, roll: 0, soft: 0 };
   const pos = new THREE.Vector3(0, 4.6, 24), look = new THREE.Vector3(0, 4.5, 0), tp = new THREE.Vector3(), tl = new THREE.Vector3();
   let cur = -1, hov = null, filter = null, query = "", motto = "", mx = 0, my = 0, px = 0, py = 0, glitch = still ? 0 : 1, zoomAt = 0, act = window.performance.now(), tele = null, teleAt = 0, tapes = [], ptr = null, peek = 0, swap = null, night = false, dark = 0, skip = false, shownMode = -1, seek = false;
   const aim = new THREE.Vector3(0, 4, 1), aimed = new THREE.Vector3(0, 4, 1);
@@ -403,7 +404,7 @@ export async function mountNight(host, o) {
   }
   const luck = () => { setTimeout(() => { if (cur < 0 && root.isConnected) go(Math.floor(Math.random() * tvs.length)); }, still ? 0 : 520); };
   const toys = createToys({
-    root, hud, cam, scene, room, sfx: o.sfx, radio: o.radio, tvs: () => tvs, cur: () => cur, titles: () => titles, night: () => night, setNight, openTitle, pickRandom: luck, touch,
+    root, hud, cam, scene, room, still: () => still, sfx: o.sfx, radio: o.radio, tvs: () => tvs, cur: () => cur, titles: () => titles, night: () => night, setNight, openTitle, pickRandom: luck, touch,
     close: leaveToy, channel: d => { go(cur + d); near("panel"); }, flash: () => { if (!still) glitch = .5; },
   });
   size();
@@ -659,9 +660,9 @@ export async function mountNight(host, o) {
     last = now;
     beat += ((mu === null ? .3 : mu) - beat) * ease(16);
     if (!still) { px += (mx - px) * ease(4); py += (my - py) * ease(4); }
-    if (toys.on) toys.aim(tp, tl, px, py, ease);
-    else if (cur < 0) { tp.set(px * 3.2, 4.45 - py * 1.3, Math.max(16.4, 30.4 / cam.aspect)); tl.set(px * 1.1, 3.65, 0); }
-    else {
+    const grip = toys.on ? toys.aim(tp, tl, px, py, ease) : null, held = grip?.k || 0;
+    if (!toys.on && cur < 0) { tp.set(px * 3.2, 4.45 - py * 1.3, Math.max(16.4, 30.4 / cam.aspect)); tl.set(px * 1.1, 3.65, 0); }
+    else if (!toys.on) {
       const v = tvs[cur], g = v.g, vw = tele ? v.sW * .9 : v.W / .43, d = vw / (2 * Math.tan(20 * Math.PI / 180) * cam.aspect);
       if (tele) tl.set(g.position.x + v.sx, g.position.y + v.sy, g.position.z + v.W * .33);
       else tl.set(g.position.x - .235 * vw, g.position.y - vw / cam.aspect * .085, g.position.z + v.W * .33);
@@ -669,12 +670,16 @@ export async function mountNight(host, o) {
       tp.z += d;
       if (!tele) { tp.x += px * .5; tp.y -= py * .3; }
     }
-    const e = ease(toys.on ? 4.4 : cur < 0 ? 3.2 : tele ? 7 : 4.6);
+    const e = THREE.MathUtils.lerp(ease(toys.on ? 4.4 : cur < 0 ? 3.2 : tele ? 7 : 4.6), 1, held ** 3);
     pos.lerp(tp, e);
     look.lerp(tl, e);
     cam.position.copy(pos);
     cam.lookAt(look);
-    cam.rotateZ((tp.x - pos.x) * .012);
+    lens.roll += ((grip?.roll || 0) * held - lens.roll) * e;
+    lens.soft += ((grip?.soft || 0) - lens.soft) * e;
+    lens.fov += ((grip?.wide ? 40 + (Math.atan(Math.max(.2893, .5143 / cam.aspect)) * 360 / Math.PI - 40) * held : 40) - lens.fov) * e;
+    if (Math.abs(cam.fov - lens.fov) > .005) { cam.fov = lens.fov; cam.updateProjectionMatrix(); }
+    cam.rotateZ((tp.x - pos.x) * .012 + lens.roll);
     const rs = o.radio?.state() || null, id = toys.id, wide = cur < 0 && !id, slowdown = still ? 0 : dt;
     toys.tick(T, dt, now);
     const modeNow = picture.value.z;
@@ -725,7 +730,7 @@ export async function mountNight(host, o) {
     mic.mic.position.y = 2.25 + Math.sin(T * .9) * .025;
     room.weather.tick(T, still ? 0 : dt);
     room.garland?.tick(T);
-    if (!id || id !== "game") room.season?.tick(T, still ? 0 : dt, { late: room.part.sign === "vecher" || room.part.sign === "noch", vac: vac.at });
+    if (!id || id !== "game") room.season?.tick(T, still ? 0 : dt, { late: room.part.sign === "vecher" || room.part.sign === "noch", vac: vac.at, eye: cam.position });
     if (room.garland) room.garland.all.visible = id !== "cactus";
     room.stuff.tick(T, dt, beat, rs);
     if (!id) books.pull = hov?.kind === "folder" ? hov.i : -1;
@@ -756,6 +761,7 @@ export async function mountNight(host, o) {
     if (cs && !tele) scope(cs, tvs[cur], T, beat);
     glitch = still ? 0 : Math.max(0, glitch - dt * 2.4);
     fin.uniforms.uG.value = glitch * glitch;
+    fin.uniforms.uSoft.value = lens.soft;
     fin.uniforms.uT.value = T % 1000;
     bloom.strength = .25 + beat * .14;
     if (tracing()) {

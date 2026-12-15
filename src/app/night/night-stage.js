@@ -109,7 +109,7 @@ export function stage({ kit }, scene) {
       });
       all.add(m);
       let next = 0;
-      ticks.push((T, dt) => {
+      ticks.push((T, dt, { eye }) => {
         bits.forEach((b, i) => {
           if (b.rest > 0) {
             b.rest -= dt;
@@ -129,7 +129,7 @@ export function stage({ kit }, scene) {
           const lies = b.rest > 0;
           o.position.set(b.x, b.y, b.z);
           o.rotation.set(lies ? 0 : Math.sin(b.a) * 1.2, b.b, lies ? 0 : Math.cos(b.a * .8) * 1.1);
-          o.scale.setScalar(b.s * (lies ? Math.min(1, b.rest * 1.5) : 1));
+          o.scale.setScalar(b.s * (lies ? Math.min(1, b.rest * 1.5) : 1) * THREE.MathUtils.smoothstep(o.position.distanceTo(eye), .75, 1.6));
           o.updateMatrix();
           m.setMatrixAt(i, o.matrix);
         });

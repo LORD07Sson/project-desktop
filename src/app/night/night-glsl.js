@@ -52,12 +52,13 @@ uniform sampler2D tDiffuse,tHaze; uniform float uK; varying vec2 vUv;
 void main(){ vec4 c=texture2D(tDiffuse,vUv); gl_FragColor=vec4(c.rgb+texture2D(tHaze,vUv).rgb*uK,c.a); }`;
 
 export const FINAL_FS = `
-uniform sampler2D tDiffuse; uniform float uT,uG; uniform vec3 uTint; varying vec2 vUv;
+uniform sampler2D tDiffuse; uniform float uT,uG,uSoft; uniform vec3 uTint; varying vec2 vUv;
 ${HASH}
 void main(){
   vec2 u=vUv; vec2 c=u-.5; float t=floor(uT*30.); float b=floor(u.y*(8.+h(vec2(t,2.))*26.));
   u.x+=(h(vec2(b,t))-.5)*uG*.22*step(.4,h(vec2(b,t+3.))); float a=dot(c,c)*.0028+uG*.018;
   vec3 k=vec3(texture2D(tDiffuse,u+c*a*2.).r,texture2D(tDiffuse,u).g,texture2D(tDiffuse,u-c*a*2.).b);
+  float e=uSoft*smoothstep(.3,.46,abs(c.x)); if(e>.004){ vec2 p=vec2(1.,float(textureSize(tDiffuse,0).x)/float(textureSize(tDiffuse,0).y))*.017*e; vec3 q=vec3(0.); for(int i=0;i<28;i++){ float o=float(i)*2.39996; q+=texture2D(tDiffuse,u+vec2(cos(o),sin(o))*sqrt((float(i)+.5)/28.)*p).rgb; } k=q/28.; }
   float n=h(floor(gl_FragCoord.xy)+t*17.); k+=(n-.5)*(.034+uG*.5);
   k=mix(k,uTint*(.4+n),step(.93,h(vec2(b,t+9.)))*uG*.8);
   k*=1.-dot(c,c)*.7; gl_FragColor=vec4(k,1.);

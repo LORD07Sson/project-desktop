@@ -233,10 +233,10 @@ export function createToys(a) {
     close: () => room[who].close(),
     soft: true,
   });
-  const FOX = { idle: "Смотрит эфир", yawn: "Зевает" };
+  const FOX = { idle: "Смотрит эфир", yawn: "Зевает", notice: "Заметила тебя", hug: "Тянется обнять" };
   const fox = {
     ...petting("miyabi"),
-    id: "miyabi", name: "Мияби", tip: "Гладь по голове мышью. Наведи на телевизор на стене, и она посмотрит туда же",
+    id: "miyabi", name: "Мияби", get tip() { return `Гладь по голове мышью${a.still() ? "" : " подольше, и она обнимет"}. Наведи на телевизор на стене, и она посмотрит туда же`; },
     view: () => { const up = room.miyabi.lift, c = room.miyabi.at; c.y += up * .72; return { c, w: 3.4 + up * .5, h: 1.85 + up * .75, yaw: 1.22, pitch: .07 }; }, limit: [-.65, .4, -.04, .4],
     hits: () => room.miyabi.hits,
     title: () => FOX[room.miyabi.mood] || FOX.idle,
@@ -420,8 +420,10 @@ export function createToys(a) {
       const hug = toy.close?.();
       if (hug?.k > 0) { tp.lerp(hug.eye, hug.k); tl.lerp(hug.look, hug.k); }
       a.root.classList.toggle("hug", hug?.k > .3);
+      return hug?.k > 0 ? hug : null;
     },
     down(ray, e) {
+      if (a.root.classList.contains("hug")) return;
       const h = ray.intersectObjects(toy.hits(), true)[0] || null, p = part(h);
       moved = 0;
       if (h && toy.press && !toy.press(h, p)) { grab = null; return; }
@@ -430,6 +432,7 @@ export function createToys(a) {
     },
     move(ray, e, x) {
       mx = x;
+      if (a.root.classList.contains("hug")) { grab = null; toy.move?.(null); return "default"; }
       const h = ray.intersectObjects(toy.hits(), true)[0] || null, p = part(h);
       if (grab) {
         const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
