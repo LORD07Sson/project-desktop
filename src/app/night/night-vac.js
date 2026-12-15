@@ -211,7 +211,7 @@ export function vacuum(ctx, scene, mirror) {
     drive(x, z, face, done) { S.mode = "ride"; S.way = route(x, z); if (Math.abs(p.x - DOCK.x) < .2 && p.z < DOCK.z + .6) S.way.unshift([DOCK.x, DOCK.z + 1.5]); S.face = face; S.done = done; },
     free() { S.mode = "clean"; S.rest = 30; S.way = []; S.done = null; },
     beep() { S.beep = 1; },
-    away() { if (S.mode === "ride" || S.mode === "dock" || S.mode === "wash" || p.x > .4) return; S.mode = "leave"; S.way = [[1.6, 3.6]]; S.spin = false; S.back = 0; },
+    away() { if (S.mode === "ride" || S.mode === "dock" || S.mode === "wash" || p.x > .9) return; S.mode = "leave"; S.way = [[1.85, 3.6]]; S.spin = false; S.back = 0; S.spotT = 0; },
     tick(T, dt, o) {
       const step = v => { S.v += (v - S.v) * (1 - Math.exp(-dt * 5)); const x = p.x + Math.sin(S.h) * S.v * dt, z = p.z + Math.cos(S.h) * S.v * dt; if (!blocked(x, z) || S.mode === "home" || S.mode === "leave" || S.mode === "ride") { p.x = x; p.z = z; } S.area += Math.abs(S.v) * dt * .9 / 4; };
       const follow = (speed, rate) => { const [x, z] = S.way[0], d = Math.hypot(x - p.x, z - p.z), off = steer(Math.atan2(x - p.x, z - p.z), dt, rate); step(speed * clamp(1.25 - off * 1.1, .05, 1) * clamp(d * 1.6, .3, 1)); if (d < .18) S.way.shift(); return !S.way.length; };

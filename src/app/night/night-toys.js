@@ -307,13 +307,21 @@ export function createToys(a) {
   };
 
   const VAC = { dock: "На зарядке", wash: "Моет швабру", clean: "Убирает и моет пол", spot: "Чистит пятно", leave: "Выезжает", home: "Едет на базу", pause: "Пауза" };
+  const vacFocus = V(0, .42, 2.5);
   const robot = {
     id: "vac", name: "Робот-пылесос", tip: "Пустое место тянет камеру, колёсико приближает",
-    view: () => ({ c: V(room.vac.at.x, .42, room.vac.at.z), w: 3.2, h: 1.6, yaw: .05, pitch: .26 }), limit: [-.7, .7, -.12, .5],
+    enter() { vacFocus.set(room.vac.at.x, .42, room.vac.at.z); },
+    view() {
+      vacFocus.x += (room.vac.at.x - vacFocus.x) * .12;
+      vacFocus.z += (room.vac.at.z - vacFocus.z) * .12;
+      const nearSofa = clamp((.6 - vacFocus.x) / 1.4, 0, 1);
+      return { c: V(vacFocus.x, .46, vacFocus.z), w: 3.1, h: 1.55, yaw: .08 + nearSofa * .34, pitch: .28 + nearSofa * .08 };
+    },
+    limit: [-.52, .62, -.04, .48],
     hits: () => room.vac.hits,
     title: () => VAC[room.vac.mode], sub: () => `Убрано ${room.vac.state.area.toFixed(1).replace(".", ",")} м² · Вода ${Math.round(room.vac.state.water * 100)}% · Пыль ${room.vac.state.dustCount}`,
-    controls: () => [{ t: "bar", label: "Заряд", get: () => room.vac.state.power }, { t: "bar", label: "Вода", get: () => room.vac.state.water }, { t: "acts", list: [[() => ["dock", "pause"].includes(room.vac.mode) ? "Пуск" : "Пауза", () => { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); }], ["На базу", () => { room.vac.home(); sfx("beep"); }], ["Сигнал", () => { room.vac.beep(); sfx("beep"); }]] }],
-    press() { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); return false; },
+    controls: () => [{ t: "bar", label: "Заряд", get: () => room.vac.state.power }, { t: "bar", label: "Вода", get: () => room.vac.state.water }, { t: "acts", list: [[() => ["dock", "pause", "wash"].includes(room.vac.mode) ? "Пуск" : "Пауза", () => { if (["dock", "wash"].includes(room.vac.mode)) room.vac.start(); else room.vac.pause(); sfx("beep"); }], ["На базу", () => { room.vac.home(); sfx("beep"); }], ["Сигнал", () => { room.vac.beep(); sfx("beep"); }]] }],
+    press() { if (["dock", "wash"].includes(room.vac.mode)) room.vac.start(); else room.vac.pause(); sfx("beep"); return false; },
     close: () => null,
   };
 
@@ -480,6 +488,7 @@ export function createToys(a) {
       grab = over = null;
       last = null;
       if (!seen.has(kind)) { seen.add(kind); write(SEEN, [...seen]); }
+      if (kind === "miyabi" || kind === "coin") room.vac.away();
       toy.enter?.();
       draw();
       return true;
