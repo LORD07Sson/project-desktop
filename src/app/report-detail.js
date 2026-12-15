@@ -6,7 +6,7 @@ import { apiGet, apiPost, apiUpload, apiBlob, openSheet, dismissSheet, toast, di
 import { track } from "./telemetry.js";
 import { wireAttachments, downloadAttachment, pickFile, pickFiles, pastedFile, renderPending, tooBig, CLIP_ICON } from "./attachments.js";
 import { can, state } from "./state.js";
-import { loadPeopleNames, nameByUsername, actionLabel } from "./people-names.js";
+import { loadPeopleNames, nameByUsername, actionLabel, cleanDetail } from "./people-names.js";
 import { devModeActive, fillReportDevPanel } from "./devmode.js";
 import { overviewKpis } from "./report-overview-core.js";
 import { pickOutputFile, pickInputFile, pinReportWindow, openExternal } from "./tauri.js";
@@ -602,7 +602,7 @@ export async function openReportDetail(publicId) {
               <div class="rd-dl"><span>Создан</span><span>${esc(authorName)} · ${esc(formatWhen(detail.created_at))}</span></div>
               ${detail.title_id ? "" : `<div class="rd-dl"><span>Тайтл</span><span class="rd-dl-off">не привязан</span></div>`}
             </div>
-            <div class="rd-recent" id="rd-recent"${detail.dub_only ? " hidden" : ""}><h4>Последняя активность</h4><div class="rd-recent-list"><div class="pf-quiet">Загружаем…</div></div></div>
+            <div class="rd-recent" id="rd-recent"${detail.dub_only ? " hidden" : ""}><div class="rd-recent-head"><h4>Последняя активность</h4><span class="rd-recent-cnt" hidden></span></div><div class="rd-recent-list"><div class="pf-quiet">Загружаем…</div></div></div>
           </div>
           <div class="rd-side-foot">
             <button class="btn ghost" id="btn-pin-window" title="Отчёт в отдельном окне поверх остальных">📌 Открепить в окне</button>
@@ -637,72 +637,146 @@ export async function openReportDetail(publicId) {
     }).catch(() => { });
     if (!detail.dub_only) Promise.all([apiGet(`/report/${publicId}/activity`, { offset: 0, page_size: 4 }), loadPeopleNames()]).then(([r]) => {
       const box = sheet.querySelector("#rd-recent .rd-recent-list");
+      const cnt = sheet.querySelector("#rd-recent .rd-recent-cnt");
       if (!box) return;
       const evs = (r && r.events) || [];
+      if (cnt && (r?.total || evs.length)) { cnt.textContent = r?.total || evs.length; cnt.hidden = false; }
       if (!evs.length) { box.innerHTML = '<div class="pf-quiet">Пока пусто</div>'; return; }
+      const stripIcons = s => String(s ?? "").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
       const evVisual = ev => {
-        const a = String(ev.action || "").toLowerCase();
-        const label = String(actionLabel(ev.action) || "").toLowerCase();
-        if (/overdue|просроч|delete|удал|cancel|отмен|fail|error|ошиб/.test(a + " " + label)) {
+        const key = `${ev.action || ""} ${actionLabel(ev.action) || ""}`.toLowerCase();
+        if (/overdue|просроч|delete|удал|cancel|отмен|fail|error|ошиб/.test(key)) {
           return {
             tone: "bad",
-            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 4 3 20h18L12 4Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M12 10v4M12 17.2h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 4 3 20h18L12 4Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4M12 17.2h.01" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>`,
           };
         }
-        if (/remind|напомин|deadline|срок|warn/.test(a + " " + label)) {
+        if (/done|сдал|complet|заверш|approve|одобр|ready|готов|publish|опублик/.test(key)) {
+          return {
+            tone: "ok",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          };
+        }
+        if (/pipeline|пайплайн|маршрут|этап|step/.test(key)) {
+          return {
+            tone: "pipe",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="5" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="19" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="19" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.2 12h4.2l5.4-4M11.4 12l5.4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          };
+        }
+        if (/raw|равк|file|файл|upload|загруз|source|audio|дорожк|торрент|torrent|сборк|render/.test(key)) {
+          return {
+            tone: "file",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M14 3v5h5M9 14h6M9 17.5h4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>`,
+          };
+        }
+        if (/note|заметк|comment|коммент|таймкод/.test(key)) {
+          return {
+            tone: "note",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v9a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V17H6.5A2.5 2.5 0 0 1 4 14.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M8 8.5h8M8 12h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>`,
+          };
+        }
+        if (/status|статус/.test(key)) {
+          return {
+            tone: "status",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 8h13l-3.5-3.5M19 16H6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          };
+        }
+        if (/assign|назнач|исполнител|снят|участник/.test(key)) {
+          return {
+            tone: "team",
+            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 19.5c.8-3.4 3.4-5.2 7-5.2s6.2 1.8 7 5.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+          };
+        }
+        if (/remind|напомин|deadline|срок|warn|priority|приоритет/.test(key)) {
           return {
             tone: "warn",
             svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v4l2.8 1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
           };
         }
-        if (/done|сдал|complet|заверш|approve|одобр|ready|готов/.test(a + " " + label)) {
-          return {
-            tone: "ok",
-            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-          };
-        }
-        if (/file|файл|upload|загруз|raw|source|audio/.test(a + " " + label)) {
-          return {
-            tone: "info",
-            svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-          };
-        }
         return {
-          tone: "info",
-          svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 12h4l2.5-5.5L14 17.5 16.5 12H20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          tone: "status",
+          svg: `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 12h4l2.5-5.5L14 17.5 16.5 12H20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
         };
+      };
+      const formatEv = (ev, tone) => {
+        let title = stripIcons(actionLabel(ev.action));
+        let src = "";
+        const sm = title.match(/\s*\(([^)]+)\)\s*$/);
+        if (sm) { src = sm[1]; title = title.slice(0, sm.index).trim(); }
+        let det = stripIcons(cleanDetail(ev.detail || ""));
+        const colIdx = title.indexOf(":");
+        if (colIdx > 0) {
+          const tail = title.slice(colIdx + 1).trim();
+          title = title.slice(0, colIdx).trim();
+          if (!det) det = tail;
+          else if (tail && !det.toLowerCase().includes(tail.toLowerCase()) && !/^равка\s+для\s+озвучки$/i.test(tail)) det = `${tail} · ${det}`;
+        }
+        let detHtml = "";
+        if (det) {
+          if (tone === "status") {
+            detHtml = `<span class="rd-ev-pill rd-ev-pill--status">${esc(det)}</span>`;
+          } else if (tone === "pipe" && det.includes("→")) {
+            const parts = det.split(/\s*→\s*/).filter(Boolean);
+            const grouped = [];
+            for (const p of parts) {
+              const prev = grouped[grouped.length - 1];
+              if (prev && prev.name === p) prev.n++;
+              else grouped.push({ name: p, n: 1 });
+            }
+            detHtml = `<div class="rd-ev-flow">${grouped.map(g => `<span class="rd-ev-step">${esc(g.name)}${g.n > 1 ? `<em>×${g.n}</em>` : ""}</span>`).join('<span class="rd-ev-arr" aria-hidden="true">→</span>')}</div>`;
+          } else if (tone === "file") {
+            detHtml = `<span class="rd-ev-file" title="${esc(det)}">${esc(det)}</span>`;
+          } else {
+            detHtml = `<p class="rd-ev-note" title="${esc(det)}">${esc(det)}</p>`;
+          }
+        }
+        return { title, src, detHtml };
       };
       const itemsHtml = evs.map((ev, idx) => {
         const v = evVisual(ev);
+        const f = formatEv(ev, v.tone);
+        const actor = ev.actor ? nameByUsername(ev.actor) : "бот";
+        const ini = initials(actor) || "•";
         return `<div class="rd-ev" data-ev-idx="${idx}" data-ev-tone="${v.tone}" style="--i:${idx}">
           <span class="rd-ev-ic rd-ev-ic--${v.tone}" aria-hidden="true">${v.svg}</span>
-          <span class="rd-ev-body"><b>${esc(actionLabel(ev.action))}${ev.detail ? ` · ${esc(ev.detail)}` : ""}</b><small>${[ev.actor ? nameByUsername(ev.actor) : "бот", formatWhen(ev.created_at)].map(esc).join(" · ")}</small></span>
+          <div class="rd-ev-body">
+            <div class="rd-ev-top"><b>${esc(f.title)}</b>${f.src ? `<span class="rd-ev-src">${esc(f.src)}</span>` : ""}</div>
+            ${f.detHtml}
+            <div class="rd-ev-meta"><span class="rd-ev-actor"><i aria-hidden="true">${esc(ini)}</i>${esc(actor)}</span><time>${esc(formatWhen(ev.created_at))}</time></div>
+          </div>
         </div>`;
       }).join("");
-      box.innerHTML = `<div class="rd-tl" data-tone="${evVisual(evs[0]).tone}">
-        <div class="rd-rail" aria-hidden="true"><div class="rd-rail-fill"></div><span class="rd-rail-dot"></span></div>
+      box.innerHTML = `<div class="rd-act" data-tone="${evVisual(evs[0]).tone}">
+        <div class="rd-spine" aria-hidden="true"><div class="rd-spine-fill"></div></div>
         <div class="rd-ev-hl" aria-hidden="true"></div>
-        <div class="rd-tl-items">${itemsHtml}</div>
-      </div><button type="button" class="pf-link" data-rd-all-activity>вся активность →</button>`;
+        <div class="rd-act-items">${itemsHtml}</div>
+      </div><button type="button" class="rd-recent-all" data-rd-all-activity><span>Вся активность</span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
 
-      const tl = box.querySelector(".rd-tl");
+      const tl = box.querySelector(".rd-act");
+      const spine = box.querySelector(".rd-spine");
       const hl = box.querySelector(".rd-ev-hl");
-      const fill = box.querySelector(".rd-rail-fill");
-      const dot = box.querySelector(".rd-rail-dot");
+      const fill = box.querySelector(".rd-spine-fill");
       const rows = [...box.querySelectorAll(".rd-ev")];
+      const syncSpine = () => {
+        if (!spine || rows.length < 2) { if (spine) spine.hidden = true; return; }
+        spine.hidden = false;
+        const firstY = rows[0].offsetTop + 23;
+        const lastY = rows[rows.length - 1].offsetTop + 23;
+        spine.style.top = `${firstY}px`;
+        spine.style.height = `${Math.max(0, lastY - firstY)}px`;
+      };
       const focusRow = idx => {
         const row = rows[idx];
-        if (!row || !tl || !hl || !fill || !dot) return;
+        if (!row || !tl || !hl || !fill) return;
+        syncSpine();
         rows.forEach((el, i) => el.classList.toggle("is-active", i === idx));
-        tl.dataset.tone = row.dataset.evTone || "info";
+        tl.dataset.tone = row.dataset.evTone || "status";
         const top = row.offsetTop;
         const h = row.offsetHeight;
-        const mid = top + h / 2;
         hl.style.transform = `translateY(${top}px)`;
         hl.style.height = `${h}px`;
         hl.style.opacity = "1";
-        fill.style.height = `${Math.max(18, mid + 6)}px`;
-        dot.style.transform = `translate(-50%, ${mid - 5}px)`;
+        fill.style.height = `${Math.max(0, top - rows[0].offsetTop)}px`;
       };
       requestAnimationFrame(() => focusRow(0));
       rows.forEach((row, idx) => {
