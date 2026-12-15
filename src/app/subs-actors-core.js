@@ -31,23 +31,89 @@ function splitDialogue(line, count) {
   return { prefix, parts };
 }
 
-/** Unique Actor values with how many dialogue lines use each. */
-export function assActors(text) {
-  const lines = String(text || "").replace(/^﻿/, "").split(/\r?\n/);
+const DRAWING_RE = /\{[^}]*\\p[1-9][^}]*\}/;
+const FX_EFFECT_RE = /^(?:fx|karaoke|template\b|code\b)/i;
+const SIGN_STYLE_RE = /^(?:signs?|sign[\s_-].*|надпис[ьи].*|титр[ы]?.*|title.*|credits?.*|karaoke.*|romaji.*|lyrics.*|opening.*|ending.*|op(?:[\s_-].*)?|ed(?:[\s_-].*)?|песня.*|примечан.*|notes?.*|logo.*|watermark.*|screen.*)$/i;
+
+function parseAssSecs(v) {
+  const m = /^(\d+):(\d+):(\d+(?:\.\d+)?)$/.exec(String(v || "").trim());
+  return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null;
+}
+
+function cleanAssText(raw) {
+  return String(raw || "").replace(/\{[^}]*\}/g, "").replace(/\\[Nnh]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function parseDialogueRows(text) {
+  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/);
   const layout = dialogueLayout(lines);
-  const counts = new Map();
-  let total = 0, empty = 0;
+  const rows = [];
   lines.forEach((line, i) => {
     const l = layout[i];
     if (!l) return;
     const d = splitDialogue(line, l.fields.length);
     if (!d) return;
-    total++;
+    const si = l.fields.indexOf("start");
+    const ei = l.fields.indexOf("end");
+    const yi = l.fields.indexOf("style");
+    const fi = l.fields.indexOf("effect");
+    const rawText = d.parts[l.fields.length - 1];
     const actor = d.parts[l.actor].trim();
-    if (!actor) { empty++; return; }
-    counts.set(actor, (counts.get(actor) || 0) + 1);
+    const style = yi >= 0 ? d.parts[yi].trim() : "";
+    const effect = fi >= 0 ? d.parts[fi].trim() : "";
+    const cleanText = cleanAssText(rawText);
+    const t0 = si >= 0 ? parseAssSecs(d.parts[si]) : null;
+    const t1 = ei >= 0 ? parseAssSecs(d.parts[ei]) : null;
+    const dur = t0 != null && t1 != null && t1 > t0 ? t1 - t0 : 0;
+    const isDrawing = DRAWING_RE.test(rawText);
+    const isFx = !!effect && FX_EFFECT_RE.test(effect);
+    const isEmptyText = !cleanText;
+    const isSignStyle = !!style && SIGN_STYLE_RE.test(style);
+    const isSignActor = !!actor && SIGN_ACTOR_RE.test(normName(actor));
+    const nonSpeech = isDrawing ? "drawing" : isFx ? "fx" : isEmptyText ? "empty_text" : "";
+    const isSign = !nonSpeech && (isSignActor || (!actor && isSignStyle));
+    rows.push({
+      lineNo: i + 1,
+      start: si >= 0 ? d.parts[si].trim().replace(/\.\d+$/, "") : "",
+      t0,
+      t1,
+      dur,
+      style,
+      actor,
+      text: cleanText,
+      words: cleanText ? cleanText.split(/\s+/).filter(Boolean).length : 0,
+      nonSpeech,
+      isSign,
+    });
   });
-  return { total, empty, actors: [...counts].map(([actor, lines]) => ({ actor, lines })).sort((a, b) => b.lines - a.lines) };
+  return rows;
+}
+
+export function assActors(text) {
+  const rows = parseDialogueRows(text);
+  const counts = new Map();
+  const styles = new Map();
+  let total = 0, empty = 0, signs = 0, nonSpeech = 0;
+  for (const row of rows) {
+    if (row.nonSpeech) { nonSpeech += 1; continue; }
+    total += 1;
+    if (row.style) styles.set(row.style, (styles.get(row.style) || 0) + 1);
+    if (row.isSign) { signs += 1; continue; }
+    if (!row.actor) { empty += 1; continue; }
+    const cur = counts.get(row.actor) || { lines: 0, dur: 0, words: 0 };
+    cur.lines += 1;
+    cur.dur += row.dur;
+    cur.words += row.words;
+    counts.set(row.actor, cur);
+  }
+  return {
+    total,
+    empty,
+    signs,
+    nonSpeech,
+    styles: [...styles].map(([name, lines]) => ({ name, lines })).sort((a, b) => b.lines - a.lines),
+    actors: [...counts].map(([actor, stat]) => ({ actor, lines: stat.lines, dur: stat.dur, words: stat.words })).sort((a, b) => b.lines - a.lines),
+  };
 }
 
 /** "Персонаж (Даббер)", "Персонаж - Даббер", "Персонаж | Даббер", "Персонаж / Даббер" or just one name. */
@@ -197,7 +263,7 @@ export function applyDubbers(text, characters, mode = "both") {
  * people and their characters sorted by lines, most first.
  */
 // Actor values that mark on-screen text, not a voiced line.
-const SIGN_ACTOR_RE = /^(надпис[ьи]|надпись \d+|sign|signs|text|title|caption|титр|титры|примечание|note|comment)$/;
+const SIGN_ACTOR_RE = /^(надпис[ьи]|надпись \d+|экран|вывеска|табличка|экранный текст|название|заголовок|глава|эпизод|опенинг|эндинг|песня|op|ed|sfx|fx|karaoke|sign|signs|text|title|caption|subtitle|титр|титры|примечание|note|comment|credit|credits)$/;
 
 // Separators between several speakers of one line, and "together" fillers.
 const JOIN_ACTOR_RE = /\s*(?:[,;&+]|\s(?:и|and|with|с)\s)\s*/i;
@@ -226,52 +292,36 @@ function stripFiller(s) {
  * → [{ start: "0:03:12", reason: "empty" | "sign" | "unknown" | "unvoiced", actor, text }]
  */
 export function assSkippedLines(text, unknown = []) {
-  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/);
-  const layout = dialogueLayout(lines);
+  const rows = parseDialogueRows(text);
   const bad = new Map(unknown.map(u => [u.actor.trim(), u.reason === "unvoiced" ? "unvoiced" : "unknown"]));
   const out = [];
-  lines.forEach((line, i) => {
-    const l = layout[i];
-    if (!l) return;
-    const d = splitDialogue(line, l.fields.length);
-    if (!d) return;
-    const actor = d.parts[l.actor].trim();
-    const reason = !actor ? "empty" : SIGN_ACTOR_RE.test(normName(actor)) ? "sign" : bad.get(actor) || "";
-    if (!reason) return;
-    const si = l.fields.indexOf("start");
-    const start = si >= 0 ? d.parts[si].trim().replace(/\.\d+$/, "") : "";
-    const body = d.parts[l.fields.length - 1].replace(/\{[^}]*\}/g, "").replace(/\\[Nnh]/g, " ").replace(/\s+/g, " ").trim();
-    out.push({ start, reason, actor, text: body });
-  });
+  for (const row of rows) {
+    if (row.nonSpeech) continue;
+    const reason = row.isSign ? "sign" : !row.actor ? "empty" : bad.get(row.actor) || "";
+    if (!reason) continue;
+    out.push({ start: row.start, reason, actor: row.actor, text: row.text, style: row.style });
+  }
   return out;
 }
 
-/** Dialogue lines in file order: [{ start: "0:03:12", actor, text }]. */
 export function assTimedLines(text) {
-  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/);
-  const layout = dialogueLayout(lines);
-  const out = [];
-  lines.forEach((line, i) => {
-    const l = layout[i];
-    if (!l) return;
-    const d = splitDialogue(line, l.fields.length);
-    if (!d) return;
-    const si = l.fields.indexOf("start"), ei = l.fields.indexOf("end"), yi = l.fields.indexOf("style");
-    const secs = v => { const m = /^(\d+):(\d+):(\d+(?:\.\d+)?)$/.exec(String(v || "").trim()); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null; };
-    out.push({
-      start: si >= 0 ? d.parts[si].trim().replace(/\.\d+$/, "") : "",
-      t0: si >= 0 ? secs(d.parts[si]) : null,
-      t1: ei >= 0 ? secs(d.parts[ei]) : null,
-      style: yi >= 0 ? d.parts[yi].trim() : "",
-      actor: d.parts[l.actor].trim(),
-      text: d.parts[l.fields.length - 1].replace(/\{[^}]*\}/g, "").replace(/\\[Nnh]/g, " ").replace(/\s+/g, " ").trim(),
-    });
-  });
-  return out;
+  return parseDialogueRows(text)
+    .filter(row => !row.nonSpeech)
+    .map(row => ({
+      lineNo: row.lineNo,
+      start: row.start,
+      t0: row.t0,
+      t1: row.t1,
+      dur: row.dur,
+      style: row.style,
+      actor: row.actor,
+      text: row.text,
+      isSign: row.isSign,
+    }));
 }
 
 export function countDubberLines(text, characters, users, aliases = {}) {
-  const { total, empty, actors } = assActors(text);
+  const { total, empty, signs: preSigns, nonSpeech, styles, actors } = assActors(text);
   const idx = characterIndex(characters);
   const voices = new Map((users || []).map(u => [String(u.telegram_id), u]));
   for (const c of characters || []) {
@@ -372,7 +422,7 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     }
     for (const [dub, role] of order) {
       const team = crew(dub);
-      if (team) return { crew: team, character: findCharacter(idx, role) };
+      if (team) return { crew: team, character: findCharacter(idx, role), roleName: role ? role.trim() : "" };
     }
     const lc = findCharacter(idx, left), rc = findCharacter(idx, right);
     let dub = null, role = null;
@@ -382,93 +432,129 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     const nick = dub && !REMARKS.has(key(dub)) && (form !== "paren" || /^[A-ZА-ЯЁ@]/.test(dub.trim()));
     if (nick) {
       const team = crew(dub, true);
-      if (team) return { crew: team, character: findCharacter(idx, role) };
+      if (team) return { crew: team, character: findCharacter(idx, role), roleName: role ? role.trim() : "" };
     }
     const ch = lc || rc;
     return ch ? cast(ch) : single(actor);
   };
   const people = new Map(), groups = new Map(), unknown = [], partial = [], everyone = [];
-  let signs = 0, joint = 0;
-  const credit = ({ user, nick }, character, lines, actor) => {
+  let signs = preSigns, joint = 0;
+  const credit = ({ user, nick }, character, roleName, stat, actor) => {
     const id = String(user.telegram_id);
-    const p = people.get(id) || { telegram_id: id, name: user.name || user.username || "", lines: 0, joint: 0, chars: new Map(), actors: new Set(), nicks: new Set() };
-    p.lines += lines;
+    const p = people.get(id) || { telegram_id: id, name: user.name || user.username || "", lines: 0, dur: 0, words: 0, joint: 0, chars: new Map(), actors: new Set(), nicks: new Set() };
+    p.lines += stat.lines;
+    p.dur += stat.dur || 0;
+    p.words += stat.words || 0;
     if (actor) p.actors.add(actor);
     if (nick) p.nicks.add(nick.trim());
     if (character) {
-      const c = p.chars.get(character.id) || { id: character.id, name: character.name, image_url: character.image_url || "", lines: 0 };
-      c.lines += lines;
-      p.chars.set(character.id, c);
+      const ck = `c:${character.id}`;
+      const c = p.chars.get(ck) || { id: character.id, name: character.name, image_url: character.image_url || "", lines: 0, matched: true };
+      c.lines += stat.lines;
+      p.chars.set(ck, c);
+    } else if (roleName && !REMARKS.has(key(roleName))) {
+      const rk = `r:${normName(roleName)}`;
+      const c = p.chars.get(rk) || { id: null, name: roleName.replace(/\s+/g, " ").trim(), image_url: "", lines: 0, matched: false };
+      c.lines += stat.lines;
+      p.chars.set(rk, c);
     }
     people.set(id, p);
   };
-  const together = (members, lines, actor) => {
+  const together = (members, stat, actor) => {
     const list = [...new Map(members.map(m => [String(m.user.telegram_id), m])).values()];
-    if (list.length < 2) { credit(list[0], null, lines, actor); return; }
-    joint += lines;
+    if (list.length < 2) { credit(list[0], null, "", stat, actor); return; }
+    joint += stat.lines;
     const id = list.map(m => String(m.user.telegram_id)).sort().join(",");
-    const g = groups.get(id) || { members: list.map(m => ({ telegram_id: String(m.user.telegram_id), name: m.user.name || m.user.username || "", nick: m.nick || "" })), lines: 0, actors: new Set() };
-    g.lines += lines;
+    const g = groups.get(id) || { members: list.map(m => ({ telegram_id: String(m.user.telegram_id), name: m.user.name || m.user.username || "", nick: m.nick || "" })), lines: 0, dur: 0, actors: new Set() };
+    g.lines += stat.lines;
+    g.dur += stat.dur || 0;
     g.actors.add(actor);
     groups.set(id, g);
   };
   for (const { actor } of actors) if (!SIGN_ACTOR_RE.test(normName(actor)) && !isEveryone(normName(actor))) resolve(actor);
-  for (const { actor, lines } of actors) {
+  for (const row of actors) {
+    const { actor, lines } = row;
     const n = normName(actor);
     if (SIGN_ACTOR_RE.test(n)) { signs += lines; continue; }
-    if (isEveryone(n)) { everyone.push({ actor, lines }); continue; }
+    if (isEveryone(n)) { everyone.push(row); continue; }
     const r = resolve(actor);
     if (!r || r.unvoiced) { unknown.push({ actor, lines, reason: r ? "unvoiced" : "unknown", character: r ? r.unvoiced.name : "" }); continue; }
     const ids = new Set(r.crew.map(m => String(m.user.telegram_id)));
-    if (ids.size === 1) credit(r.crew[0], r.character, lines, actor);
-    else together(r.crew, lines, actor);
+    if (ids.size === 1) credit(r.crew[0], r.character, r.roleName || "", row, actor);
+    else together(r.crew, row, actor);
     for (const part of r.partial || []) partial.push({ actor: part, of: actor, lines });
   }
-  for (const { actor, lines } of everyone) {
-    if (people.size < 2) { unknown.push({ actor, lines, reason: "unknown", character: "" }); continue; }
-    together([...people.values()].map(p => ({ user: p, nick: "" })), lines, actor);
+  for (const row of everyone) {
+    if (people.size < 2) { unknown.push({ actor: row.actor, lines: row.lines, reason: "unknown", character: "" }); continue; }
+    together([...people.values()].map(p => ({ user: p, nick: "" })), row, row.actor);
   }
   const groupList = [...groups.values()].map(g => ({ ...g, actors: [...g.actors] })).sort((a, b) => b.lines - a.lines);
   for (const g of groupList) for (const m of g.members) { const p = people.get(m.telegram_id); if (p) p.joint += g.lines; }
   const list = [...people.values()].map(({ chars, actors, nicks, ...p }) => ({ ...p, actors: [...actors], nicks: [...nicks], characters: [...chars.values()].sort((a, b) => b.lines - a.lines) }));
-  return { total, empty, signs, joint, people: list.sort((a, b) => b.lines - a.lines), groups: groupList, unknown, partial };
+  return { total, empty, signs, nonSpeech, styles, joint, people: list.sort((a, b) => b.lines - a.lines), groups: groupList, unknown, partial };
 }
 
-// Why a hand count tends to lose a line, with a base weight. A sign the counter evidently handles (lines with it
-// in the counts that matched the file) weighs less, the more such lines there are.
 const MISS_SIGNS = [
   { key: "repeat", label: () => "повтор предыдущей строки", w: 5 },
-  { key: "rolegap", label: l => `вся роль «${l.role}» — ровно разница`, w: 3 },
+  { key: "rolegap", label: l => `вся роль «${l.role}» — ровно разница`, w: 4 },
+  { key: "sametime", label: () => "тот же тайминг, что у соседней реплики", w: 4 },
+  { key: "cont_mid", label: () => "продолжение одной фразы (со строчной)", w: 3.5 },
   { key: "joint", label: l => `совместная «${l.role}» — могли не засчитать каждому`, w: 3 },
-  { key: "sametime", label: () => "тот же тайминг, что у предыдущей своей строки", w: 4 },
-  { key: "overlap", label: () => "звучит одновременно с другой репликой", w: 3 },
+  { key: "overlap", label: () => "звучит одновременно с другой репликой", w: 2.8 },
+  { key: "cont", label: () => "продолжение фразы без паузы", w: 2.2 },
+  { key: "style", label: () => "нестандартный стиль", w: 1.8 },
   { key: "rare", label: l => `редкая роль «${l.role}»`, w: 1.5 },
-  { key: "cont", label: () => "продолжение фразы без паузы", w: 2 },
-  { key: "style", label: () => "редкий стиль", w: 2 },
-  { key: "short", label: () => "очень короткая", w: 1 },
+  { key: "short", label: () => "короткая реплика", w: 1.2 },
 ];
-const EVIDENCE = 20;
+const EVIDENCE = 8;
 
-/**
- * Lines a hand count most likely missed.
- * timed: assTimedLines(text); missing: [{ actors: [...], joint: [...], d }] people whose note is short by d lines
- * (joint: Actor values of lines said together, part of actors); matched: [{ actors, joint }] people whose note matched. → per person [{ line, score, why: [labels] }], best first.
- */
+function baseStyleName(s) {
+  return String(s || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+(?:сверху|снизу|top|bot|bottom|up|down|left|right|alt|center|центре?)$/i, "")
+    .replace(/[\s_-]+(?:сверху|снизу|top|bot|bottom)$/i, "")
+    .trim();
+}
+
 export function missCandidates(timed, missing, matched = []) {
   const flat = s => String(s || "").toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "");
   const styleUse = new Map(), actorUse = new Map();
   for (const l of timed) {
-    styleUse.set(l.style, (styleUse.get(l.style) || 0) + 1);
+    const bs = baseStyleName(l.style);
+    if (bs) styleUse.set(bs, (styleUse.get(bs) || 0) + 1);
     actorUse.set(l.actor, (actorUse.get(l.actor) || 0) + 1);
   }
   const signs = (l, i) => {
     const prev = timed[i - 1];
     const out = new Set();
-    if (prev && prev.actor === l.actor && flat(l.text) && flat(prev.text) === flat(l.text)) out.add("repeat");
-    if (prev && prev.actor === l.actor && l.t0 != null && prev.t0 != null && Math.abs(l.t0 - prev.t0) < 0.05 && !out.has("repeat")) out.add("sametime");
-    if (prev && prev.actor !== l.actor && l.t0 != null && prev.t1 != null && l.t0 < prev.t1 - 0.05) out.add("overlap");
-    if (prev && prev.actor === l.actor && l.t0 != null && prev.t1 != null && l.t0 - prev.t1 <= 0.1 && !/[.!?…»"]$/.test(prev.text)) out.add("cont");
-    if (l.style && (styleUse.get(l.style) || 0) <= Math.max(2, timed.length * 0.05)) out.add("style");
+    let prevOwn = null;
+    for (let j = i - 1; j >= Math.max(0, i - 3); j--) {
+      if (timed[j].actor === l.actor) { prevOwn = timed[j]; break; }
+    }
+    if (prevOwn && flat(l.text) && flat(prevOwn.text) === flat(l.text) && (l.t0 == null || prevOwn.t0 == null || Math.abs(l.t0 - prevOwn.t0) < 8)) {
+      out.add("repeat");
+    }
+    if (prevOwn && l.t0 != null && prevOwn.t0 != null && Math.abs(l.t0 - prevOwn.t0) < 0.05 && !out.has("repeat")) {
+      out.add("sametime");
+    }
+    for (let j = Math.max(0, i - 2); j <= Math.min(timed.length - 1, i + 2); j++) {
+      if (j === i) continue;
+      const other = timed[j];
+      if (other.actor !== l.actor && l.t0 != null && other.t0 != null && other.t1 != null && l.t0 >= other.t0 && l.t0 < other.t1 - 0.15) {
+        out.add("overlap");
+        break;
+      }
+    }
+    if (prev && prev.actor === l.actor && l.t0 != null && prev.t1 != null) {
+      const gap = l.t0 - prev.t1;
+      const startsLower = /^[«"'(–—-]*[а-яёa-z]/.test(l.text);
+      const prevOpen = !/[.!?»"]$/.test(prev.text);
+      if (gap <= 0.35 && startsLower && prevOpen) out.add("cont_mid");
+      else if (gap <= 0.12 && prevOpen) out.add("cont");
+    }
+    const bs = baseStyleName(l.style);
+    if (bs && (styleUse.get(bs) || 0) <= Math.max(2, timed.length * 0.03)) out.add("style");
     if (flat(l.text).length <= 3) out.add("short");
     return out;
   };

@@ -10,6 +10,7 @@ import { invoke, pickOutputFile } from "./tauri.js";
 import { decodeSubs } from "./subs-core.js";
 import { assActors, planImport, applyDubbers, countDubberLines, assSkippedLines, assTimedLines, compareTally } from "./subs-actors-core.js";
 import { artSlidesHtml } from "./art-slides.js";
+import { loadAvatars } from "./profile.js";
 
 function seriesCount(n) {
   const mod10 = n % 10, mod100 = n % 100;
@@ -628,6 +629,15 @@ export async function markAssWithDubbers(characters, users, file = null, attach 
  * telegram_id resolved by the caller (roster). Differences are listed with each person's numbered lines,
  * so whoever counted by hand can see where their count drifted.
  */
+function fmtSpeechDur(sec) {
+  const s = Math.round(sec || 0);
+  if (s <= 0) return "";
+  if (s < 60) return `~${s} с`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem >= 15 ? `~${m}м ${rem}с` : `~${m} мин`;
+}
+
 export function showDubberLines(characters, users, file, post = null, aliases = {}, tally = null) {
   const r = countDubberLines(file.text, characters, users, aliases);
   const counted = r.total - r.signs - r.empty;
@@ -636,29 +646,32 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   const share = n => { const v = counted ? n / counted * 100 : 0; return v > 0 && v < 1 ? "<1%" : `${Math.round(v)}%`; };
   const bar = n => `<span class="nt-bar"><i style="width:${(n / max * 100).toFixed(1)}%"></i></span>`;
   const team = new Set((users || []).map(u => String(u.telegram_id)));
-  const tile = p => {
+  const totalDur = r.people.reduce((a, p) => a + (p.dur || 0), 0) + r.groups.reduce((a, g) => a + (g.dur || 0), 0);
+  const tile = (p, idx) => {
     const arts = p.characters.filter(c => c.image_url && !c.image_url.includes("/missing")).map(c => imgProxy(c.image_url));
-    const cast = p.characters.map(c => `${c.name} · ${c.lines}`).join("\n");
-    return `<div class="dl-tile${arts.length ? " art" : ""}" title="${esc(cast)}">${artSlidesHtml(arts)}
+    const castTip = p.characters.map(c => `${c.name} · ${c.lines}`).join("\n");
+    const durTxt = fmtSpeechDur(p.dur);
+    return `<button type="button" class="dl-tile${arts.length ? " art" : ""}" data-dl-pick="p:${idx}" title="${esc(castTip || p.name || "")}${durTxt ? `\nВремя речи: ${durTxt}` : ""}">${artSlidesHtml(arts)}
       ${dlAvatar(p.telegram_id, p.name)}
       <span class="dl-name">${esc(p.name || "без имени")}</span>
-      ${p.characters.length ? `<span class="dl-cast">${esc(p.characters.slice(0, 2).map(c => c.name).join(", "))}${p.characters.length > 2 ? ` +${p.characters.length - 2}` : ""}</span>` : ""}
+      ${p.characters.length ? `<span class="dl-cast">${esc(p.characters.slice(0, 2).map(c => c.name).join(", "))}${p.characters.length > 2 ? ` +${p.characters.length - 2}` : ""}</span>` : `<span class="dl-cast dim">без роли</span>`}
       <b>${p.lines}</b>
-      <span class="dl-meta"><small>${share(p.lines)}</small>${team.has(p.telegram_id) ? "" : `<span class="dl-chip dim" title="В Actor указан человек, которого нет в команде">не в команде</span>`}${p.joint ? `<span class="dl-chip" title="Ещё ${p.joint} ${plural(p.joint, "реплика", "реплики", "реплик")} вместе с другими (в плитке «вместе»)">+${p.joint} вместе</span>` : ""}</span>
+      <span class="dl-meta"><small>${share(p.lines)}${durTxt ? ` · ${durTxt}` : ""}</small>${team.has(p.telegram_id) ? "" : `<span class="dl-chip dim" title="В Actor указан человек, которого нет в команде">не в команде</span>`}${p.joint ? `<span class="dl-chip" title="Ещё ${p.joint} ${plural(p.joint, "реплика", "реплики", "реплик")} вместе с другими (в плитке «вместе»)">+${p.joint} вместе</span>` : ""}</span>
       ${bar(p.lines)}
-    </div>`;
+    </button>`;
   };
-  const groupTile = g => {
+  const groupTile = (g, idx) => {
     const shown = g.members.length > 3 ? g.members.slice(0, 2) : g.members;
     const names = g.members.map(m => m.name || "?").join(", ");
-    return `<div class="dl-tile dl-group" title="${esc(names)}">
+    const durTxt = fmtSpeechDur(g.dur);
+    return `<button type="button" class="dl-tile dl-group" data-dl-pick="g:${idx}" title="${esc(names)}">
       <span class="nt-avs">${shown.map(m => dlAvatar(m.telegram_id, m.name)).join("")}${g.members.length > 3 ? `<span class="avatar-bubble nt-more">+${g.members.length - 2}</span>` : ""}</span>
       <span class="dl-name">${esc(names)}</span>
       <span class="dl-cast">вместе</span>
       <b>${g.lines}</b>
-      <span class="dl-meta"><small>${share(g.lines)}</small></span>
+      <span class="dl-meta"><small>${share(g.lines)}${durTxt ? ` · ${durTxt}` : ""}</small></span>
       ${bar(g.lines)}
-    </div>`;
+    </button>`;
   };
   const unknownLines = r.unknown.reduce((a, u) => a + u.lines, 0);
   const noteName = n => String(n || "").replace(/[,;/&+\-–—]/g, " ").replace(/\s+/g, " ").trim();
@@ -666,7 +679,6 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
     ...r.people.map(p => `${noteName(p.name)} - ${p.lines}`),
     ...r.groups.map(g => `${g.members.map(m => noteName(m.name)).join(" и ")} вместе - ${g.lines}`),
   ].join(", ");
-  // Why there is nothing to show, in plain words: a signs-only file, an empty file, or Actor filled in a way we can't read.
   const emptyText = !r.total
     ? "В файле нет ни одной строки с репликами (Dialogue). Похоже, это не субтитры или файл пустой."
     : !counted && (r.signs || /надпис|sign/i.test(file.name))
@@ -675,11 +687,15 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
         ? `У всех ${r.empty} ${plural(r.empty, "строки", "строк", "строк")} пустое поле Actor (Name), неизвестно, кто их озвучивает. Распишите роли в Aegisub: в поле Actor укажите «Даббер - Персонаж».`
         : `Не узнали, кто озвучивает: ${unknownLines} ${plural(unknownLines, "реплика", "реплики", "реплик")} без знакомых имён. В поле Actor пишут «Даббер - Персонаж», «Персонаж (Даббер)» или только персонажа, если в тайтле ему назначен даббер. Ники, которых нет в команде, можно привязать к людям в заметке с подсчётом.`;
   const any = r.people.length || r.groups.length;
+  const stylesTip = (r.styles || []).map(s => `${s.name}: ${s.lines}`).join(" · ");
   const stats = any || unknownLines ? `<div class="dl-stats">
       <span class="dl-stat"><b>${voiced}</b> ${plural(voiced, "реплика", "реплики", "реплик")}</span>
       <span class="dl-stat"><b>${r.people.length}</b> ${plural(r.people.length, "даббер", "даббера", "дабберов")}</span>
+      ${totalDur > 0 ? `<span class="dl-stat dim" title="Суммарная длительность реплик по таймингам">${fmtSpeechDur(totalDur)}</span>` : ""}
+      ${r.styles && r.styles.length ? `<span class="dl-stat dim" title="${esc(stylesTip)}"><b>${r.styles.length}</b> ${plural(r.styles.length, "стиль", "стиля", "стилей")}</span>` : ""}
       ${r.joint ? `<span class="dl-stat"><b>${r.joint}</b> вместе</span>` : ""}
-      ${r.signs ? `<span class="dl-stat dim"><b>${r.signs}</b> ${plural(r.signs, "надпись", "надписи", "надписей")} (не в счёте)</span>` : ""}
+      ${r.signs ? `<span class="dl-stat dim"><b>${r.signs}</b> ${plural(r.signs, "надпись", "надписи", "надписей")}</span>` : ""}
+      ${r.nonSpeech ? `<span class="dl-stat dim" title="Рисунки (\\p1), FX/караоке и пустые строки без текста"><b>${r.nonSpeech}</b> служебн.</span>` : ""}
       ${r.empty ? `<span class="dl-stat warn"><b>${r.empty}</b> без Actor</span>` : ""}
       ${unknownLines ? `<span class="dl-stat bad"><b>${unknownLines}</b> не узнали</span>` : ""}
     </div>` : "";
@@ -703,24 +719,116 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
         <button type="button" class="dl-tc" data-tc="${esc(x.start)}">${esc(x.start)}</button><span class="dl-skip-why">${WHY[x.reason]}${x.actor && x.reason !== "empty" ? ` · ${esc(x.actor)}` : ""}</span>
         <span class="dl-skip-txt">${esc(x.text) || "—"}</span></div>`).join("")}${skipped.length > 200 ? `<div class="no-assignee">и ещё ${skipped.length - 200}</div>` : ""}</div>
     </details>` : "";
-  const side = checkHtml + unknownHtml + skippedHtml;
-  const overlay = openSheet(`<h2>Реплики <small class="ad-h-sub">${esc(file.name)}</small></h2>
-    <div class="dl-grid${side ? "" : " solo"}">
+  const defaultSide = checkHtml + unknownHtml + skippedHtml;
+  const overlay = openSheet(`<div class="dl-head"><h2>Реплики <small class="ad-h-sub">${esc(file.name)}</small></h2><button type="button" class="icon-btn" data-close aria-label="Закрыть">✕</button></div>
+    <div class="dl-grid${defaultSide ? "" : " solo"}" id="dl-grid">
       <div class="dl-main">
         ${stats}
-        ${any ? `<div class="dl-tiles">${r.people.map(tile).join("")}${r.groups.map(groupTile).join("")}</div>` : `<div class="no-assignee">${emptyText}</div>`}
+        ${any ? `<div class="dl-tiles">${r.people.map(tile).join("")}${r.groups.map(groupTile).join("")}</div><div class="dl-click-hint">Нажмите на карточку, чтобы открыть список реплик и разбивку по ролям</div>` : `<div class="no-assignee">${emptyText}</div>`}
         ${okHtml}
       </div>
-      ${side ? `<aside class="dl-side">${side}</aside>` : ""}
+      <aside class="dl-side" id="dl-side"${defaultSide ? "" : " hidden"}>${defaultSide}</aside>
     </div>
     <div class="sheet-actions">
+      ${any ? `<button class="btn dl-copy-btn" id="dl-copy">Скопировать роспись</button>` : ""}
       <button class="btn" data-close>Закрыть</button>
       ${post && r.people.length >= 2 ? `<button class="btn primary" id="dl-post">Опубликовать в заметки</button>` : ""}
     </div>`, "wide");
   const sheet = overlay.querySelector(".sheet");
   sheet.classList.add("dl-sheet");
-  if (side) sheet.classList.add("dl-wide");
+  if (defaultSide) sheet.classList.add("dl-wide");
+  const gridEl = sheet.querySelector("#dl-grid");
+  const sideEl = sheet.querySelector("#dl-side");
+  let activePick = null;
+
+  const wireSideSearch = () => {
+    sideEl.querySelectorAll("[data-dl-search]").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const q = inp.value.trim().toLowerCase();
+        const list = inp.closest(".dl-dp-all, .dl-insp")?.querySelector(".dl-skip-list");
+        if (!list) return;
+        list.querySelectorAll(".dl-skip-row").forEach(row => {
+          const roleOk = !list.dataset.roleFilter || row.dataset.actor === list.dataset.roleFilter;
+          row.hidden = !roleOk || (!!q && !row.textContent.toLowerCase().includes(q));
+        });
+      });
+    });
+  };
+  wireSideSearch();
+
+  const renderInspector = pickKey => {
+    activePick = pickKey;
+    sheet.querySelectorAll("[data-dl-pick]").forEach(b => b.classList.toggle("on", b.dataset.dlPick === pickKey));
+    if (!pickKey) {
+      sideEl.innerHTML = defaultSide;
+      sideEl.hidden = !defaultSide;
+      gridEl.classList.toggle("solo", !defaultSide);
+      sheet.classList.toggle("dl-wide", !!defaultSide);
+      loadAvatars(sideEl);
+      wireSideSearch();
+      return;
+    }
+    const [kind, rawIdx] = pickKey.split(":");
+    const idx = Number(rawIdx);
+    const entry = kind === "p" ? r.people[idx] : r.groups[idx];
+    if (!entry) return;
+    const actorsSet = new Set(entry.actors || []);
+    const lines = timed.filter(l => actorsSet.has(l.actor));
+    const roleCounts = new Map();
+    for (const l of lines) roleCounts.set(l.actor, (roleCounts.get(l.actor) || 0) + 1);
+    const roleBtns = roleCounts.size > 1
+      ? `<div class="dl-insp-roles"><button type="button" class="dl-role-pill on" data-dl-role="">Все <b>${lines.length}</b></button>${[...roleCounts].sort((a, b) => b[1] - a[1]).map(([act, n]) => {
+          const short = act.includes(" - ") ? act.split(" - ").slice(1).join(" - ").trim() : act;
+          return `<button type="button" class="dl-role-pill" data-dl-role="${esc(act)}" title="${esc(act)}">${esc(short || act)} <b>${n}</b></button>`;
+        }).join("")}</div>`
+      : "";
+    const title = kind === "p" ? (entry.name || "без имени") : entry.members.map(m => m.name || "?").join(", ");
+    const durTxt = fmtSpeechDur(entry.dur);
+    const metaBits = [
+      `${lines.length} ${plural(lines.length, "реплика", "реплики", "реплик")}`,
+      durTxt,
+      kind === "p" && entry.words ? `${entry.words} ${plural(entry.words, "слово", "слова", "слов")}` : "",
+    ].filter(Boolean).join(" · ");
+    sideEl.innerHTML = `
+      <section class="dl-sec dl-insp">
+        <div class="dl-insp-head">
+          ${kind === "p" ? dlAvatar(entry.telegram_id, entry.name) : ""}
+          <div class="dl-insp-t"><b>${esc(title)}</b><small>${esc(metaBits)}</small></div>
+          <button type="button" class="dl-insp-back" data-dl-back>${defaultSide ? "← Сверка" : "✕"}</button>
+        </div>
+        ${roleBtns}
+        <input type="search" class="field-input dl-search" data-dl-search placeholder="Поиск по репликам…" aria-label="Поиск по репликам">
+        <div class="dl-skip-list">${lines.map((l, i) => `<div class="dl-skip-row dl-insp-row" data-actor="${esc(l.actor)}"><span class="dl-skip-n">${i + 1}</span><button type="button" class="dl-tc" data-tc="${esc(l.start)}" title="Скопировать таймкод">${esc(l.start)}</button><span class="dl-skip-txt" title="${esc(l.text)}">${esc(l.text) || "—"}</span></div>`).join("")}</div>
+      </section>`;
+    sideEl.hidden = false;
+    gridEl.classList.remove("solo");
+    sheet.classList.add("dl-wide");
+    loadAvatars(sideEl);
+    wireSideSearch();
+    sideEl.querySelector("[data-dl-back]")?.addEventListener("click", () => renderInspector(null));
+    sideEl.querySelectorAll("[data-dl-role]").forEach(btn => btn.addEventListener("click", () => {
+      const val = btn.dataset.dlRole;
+      const list = sideEl.querySelector(".dl-insp .dl-skip-list");
+      const q = (sideEl.querySelector("[data-dl-search]")?.value || "").trim().toLowerCase();
+      sideEl.querySelectorAll("[data-dl-role]").forEach(x => x.classList.toggle("on", x === btn));
+      if (!list) return;
+      list.dataset.roleFilter = val;
+      list.querySelectorAll(".dl-skip-row").forEach(row => {
+        const roleOk = !val || row.dataset.actor === val;
+        row.hidden = !roleOk || (!!q && !row.textContent.toLowerCase().includes(q));
+      });
+    }));
+  };
+
+  sheet.querySelectorAll("[data-dl-pick]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.dlPick;
+    renderInspector(activePick === k ? null : k);
+  }));
   sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
+  sheet.querySelector("#dl-copy")?.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(note); toast("Роспись скопирована.", "success"); }
+    catch (_) { toast("Не удалось скопировать.", "error"); }
+  });
   sheet.addEventListener("click", async e => {
     const tc = e.target.closest("[data-tc]");
     if (!tc || !tc.dataset.tc) return;
@@ -750,7 +858,7 @@ function tallyCheckHtml(c, tally, timed) {
     const guess = x.candidates && x.candidates.length ? `<div class="dl-guess">
         <div class="dl-guess-h">${x.sure ? "Скорее всего пропущено" : "Возможно, пропущено"}</div>
         ${x.candidates.map((cd, k) => `<button type="button" class="dl-guess-row${x.sure && k < x.d ? " top" : ""}" data-tc="${esc(cd.line.start)}" title="Скопировать таймкод">
-          <b>${esc(cd.line.start)}</b><span>«${esc(cd.line.text) || "—"}»</span><small>${esc(cd.why.join(" · "))}</small></button>`).join("")}
+          <b>${esc(cd.line.start)}</b><span class="dl-guess-txt">«${esc(cd.line.text) || "—"}»</span><small>${cd.why.map(w => `<i>${esc(w)}</i>`).join("")}</small></button>`).join("")}
       </div>` : "";
     const hint = x.hint ? `<div class="dl-dp-hint">${esc(x.hint)}</div>` : "";
     return `<details class="dl-dp"${guess || hint ? " open" : ""}>
@@ -758,7 +866,8 @@ function tallyCheckHtml(c, tally, timed) {
       ${hint}${guess}
       <details class="dl-dp-all">
         <summary>Все реплики по порядку · ${lines.length}</summary>
-        <div class="dl-skip-list">${lines.map((l, i) => `<div class="dl-skip-row${picked.has(l) ? " sus" : ""}"><span class="dl-skip-n">${i + 1}</span><button type="button" class="dl-tc" data-tc="${esc(l.start)}">${esc(l.start)}</button><span class="dl-skip-txt">${esc(l.text) || "—"}</span></div>`).join("")}</div>
+        <input type="search" class="field-input dl-search" data-dl-search placeholder="Фильтр по тексту…" aria-label="Фильтр по тексту">
+        <div class="dl-skip-list">${lines.map((l, i) => `<div class="dl-skip-row${picked.has(l) ? " sus" : ""}"><span class="dl-skip-n">${i + 1}</span><button type="button" class="dl-tc" data-tc="${esc(l.start)}">${esc(l.start)}</button><span class="dl-skip-txt" title="${esc(l.text)}">${esc(l.text) || "—"}</span></div>`).join("")}</div>
       </details>
     </details>`;
   };

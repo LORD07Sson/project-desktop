@@ -23,8 +23,10 @@ export function parseAss(ass) {
     if (/^Format\s*:/i.test(line) && /\bText\b/i.test(line)) { fields = line.slice(line.indexOf(":") + 1).split(",").map(f => f.trim().toLowerCase()); continue; }
     if (!fields || !/^Dialogue\s*:/i.test(line)) continue;
     const parts = line.slice(line.indexOf(":") + 1).split(",");
+    const ei = fields.indexOf("effect");
+    if (ei >= 0 && /^(?:fx|karaoke|template\b|code\b)/i.test((parts[ei] || "").trim())) continue;
     const raw = parts.slice(fields.indexOf("text")).join(",");
-    if (/\\p[1-9]/.test(raw)) continue;
+    if (/\{[^}]*\\p[1-9][^}]*\}/.test(raw)) continue;
     const text = raw.replace(/\{[^}]*\}/g, "").replace(/\\[Nn]/g, "\n").replace(/\\h/g, " ").split("\n").map(l => l.trim()).filter(Boolean).join("\n");
     const start = seconds(parts[fields.indexOf("start")].trim()), end = seconds(parts[fields.indexOf("end")].trim());
     const key = `${start}|${end}|${text}`;
@@ -41,7 +43,16 @@ export function parseSubsFile(name, text) {
 
 export function decodeSubs(bytes) {
   const { TextDecoder: Decoder } = globalThis;
-  try { return new Decoder("utf-8", { fatal: true }).decode(bytes); } catch (_) { return new Decoder("windows-1251").decode(bytes); }
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (u8.length >= 2) {
+    if (u8[0] === 0xff && u8[1] === 0xfe) {
+      try { return new Decoder("utf-16le").decode(u8); } catch (_) { }
+    }
+    if (u8[0] === 0xfe && u8[1] === 0xff) {
+      try { return new Decoder("utf-16be").decode(u8); } catch (_) { }
+    }
+  }
+  try { return new Decoder("utf-8", { fatal: true }).decode(u8); } catch (_) { return new Decoder("windows-1251").decode(u8); }
 }
 
 export function parseVtt(vtt) {
