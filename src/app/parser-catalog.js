@@ -1,4 +1,4 @@
-import { apiGet, apiPost, toast, clientHeaders } from "./api.js";
+import { apiGet, apiPost, toast, clientHeaders, mediaUrl } from "./api.js";
 import { invoke, openExternal } from "./tauri.js";
 import { imgProxy } from "./title-page.js";
 
@@ -60,8 +60,9 @@ const rememberProxyHost = h => {
   if (!had) saveProxyHost(h);
 };
 loadProxyHosts();
+const releaseCoverSrc = id => mediaUrl(`/parser/access/release-cover/${encodeURIComponent(id)}/img`);
 const pcImg = u => {
-  if (!u || !/^https:\/\//i.test(u) || u.includes("/img_proxy")) return u || "";
+  if (!u || !/^https:\/\//i.test(u) || u.includes("/img_proxy") || u.includes("/parser/access/")) return u || "";
   const h = hostOf(u);
   if (needsProxy(h)) return imgProxy(u) || u;
   return u;
@@ -92,7 +93,7 @@ document.addEventListener("error", e => {
   if (im?.tagName !== "IMG") return;
   if (!im.closest("#pr-results .pc-wrap, .pp-zoom")) return;
   const src = im.currentSrc || im.src;
-  if (/^https:\/\//i.test(src) && !src.includes("/img_proxy")) {
+  if (/^https:\/\//i.test(src) && !src.includes("/img_proxy") && !src.includes("/parser/access/")) {
     const tried = proxied.get(im) || new Set();
     if (!tried.has(src)) {
       const alt = imgProxy(src);
@@ -122,6 +123,7 @@ document.addEventListener("error", e => {
     im.replaceWith(ph);
     return;
   }
+  if (im.dataset.pcFallback) return;
   const th = im.closest(".pc-thumb, .pc-cover");
   if (th) {
     th.classList.add("is-empty");
@@ -604,25 +606,46 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     keys = null;
     const reqQ = { q: rs.q, category: rs.category, sort: rs.sort, page: rs.page };
     const vkey = `releases:${rs.q}:${rs.category}:${rs.sort}:${rs.page}`;
+    const mountCover = (slot, rid, directUrl = "") => {
+      if (!slot || !slot.isConnected) return;
+      const img = document.createElement("img");
+      img.alt = "";
+      img.decoding = "async";
+      img.dataset.pcFallback = "1";
+      let triedDirect = false;
+      const fail = () => {
+        if (!triedDirect) {
+          triedDirect = true;
+          delete img.dataset.pcFallback;
+          const useDirect = u => {
+            if (!slot.isConnected) return;
+            if (!u) { slot.classList.add("is-empty"); img.remove(); return; }
+            img.referrerPolicy = "no-referrer";
+            img.src = pcImg(u);
+          };
+          if (directUrl) { useDirect(directUrl); return; }
+          cget(`/parser/access/release-cover/${encodeURIComponent(rid)}`)
+            .then(c => useDirect(c?.url || ""))
+            .catch(() => useDirect(""));
+          return;
+        }
+        slot.classList.add("is-empty");
+        img.remove();
+      };
+      img.addEventListener("error", fail);
+      img.src = releaseCoverSrc(rid);
+      slot.replaceChildren(img);
+    };
     const bindReleases = d => {
       activeIo = new window.IntersectionObserver(entries => entries.forEach(en => {
         if (!en.isIntersecting) return;
         activeIo?.unobserve(en.target);
-        cget(`/parser/access/release-cover/${encodeURIComponent(en.target.dataset.pcCover)}`)
-          .then(c => {
-            if (!en.target.isConnected) return;
-            if (!c?.url) { en.target.classList.add("is-empty"); return; }
-            const img = document.createElement("img");
-            img.alt = "";
-            img.referrerPolicy = "no-referrer";
-            img.addEventListener("error", () => { en.target.classList.add("is-empty"); img.remove(); });
-            img.src = pcImg(c.url);
-            en.target.replaceChildren(img);
-          })
-          .catch(() => { if (en.target.isConnected) en.target.classList.add("is-empty"); });
-      }), { rootMargin: "200px" });
+        const rid = en.target.dataset.pcCover;
+        if (!rid || !en.target.isConnected) return;
+        mountCover(en.target, rid, en.target.dataset.pcCoverUrl || "");
+      }), { rootMargin: "240px" });
       box.querySelectorAll("[data-pc-cover]").forEach(el => {
-        if (!el.querySelector("img")) activeIo.observe(el);
+        if (!el.querySelector("img") && !el.classList.contains("is-empty")) activeIo.observe(el);
       });
       box.onclick = async ev => {
         if (tabClick(ev)) return;
@@ -704,7 +727,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         return `
         <div class="pc-rel${x.trusted ? " trusted" : ""}${x.remake ? " remake" : ""}${dead ? " dead" : ""}">
           ${"cover" in x
-            ? `<span class="pc-cover${x.cover ? "" : " is-empty"}" data-pc-open="${i}" title="Подробнее">${x.cover ? `<img src="${esc(pcImg(x.cover))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>`
+            ? `<span class="pc-cover${x.cover ? "" : " is-empty"}"${x.cover ? ` data-pc-cover="${esc(x.id)}" data-pc-cover-url="${esc(x.cover)}"` : ""} data-pc-open="${i}" title="Подробнее"></span>`
             : `<span class="pc-cover" data-pc-cover="${esc(x.id)}" data-pc-open="${i}" title="Подробнее"></span>`}
           <span class="pc-rbody">
             <span class="pc-rflags"><span class="pc-badge">${esc(x.category_name)}</span>${x.trusted ? `<span class="pc-rflag ok" title="Раздачу выложил доверенный автор">доверенный</span>` : ""}${x.remake ? `<span class="pc-rflag bad" title="Перезалив чужой раздачи">перезалив</span>` : ""}${dead ? `<span class="pc-rflag bad" title="Сейчас никто не раздаёт, скачивание может не начаться">нет сидов</span>` : ""}</span>
@@ -731,7 +754,6 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     });
     box.querySelector("[data-pc-rcat]").addEventListener("change", e => { rs.category = e.target.value; rs.page = 1; showReleases(); });
     box.querySelector("[data-pc-rsort]").addEventListener("change", e => { rs.sort = e.target.value; rs.page = 1; showReleases(); });
-    box.querySelectorAll(".pc-cover > img").forEach(img => img.addEventListener("error", () => img.remove()));
     bindReleases(d);
   }
 
@@ -786,16 +808,15 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       </div>
     </div>`;
     box.querySelectorAll(".pc-gallery img").forEach(img => img.addEventListener("error", () => img.remove()));
-    cget(`/parser/access/release-cover/${encodeURIComponent(x.id)}`).then(c => {
-      if (my !== seq) return;
-      const slot = box.querySelector(".pc-dcover");
-      if (!c?.url || !slot) { slot?.remove(); return; }
+    const dcoverSlot = box.querySelector(".pc-dcover");
+    if (dcoverSlot) {
       const img = document.createElement("img");
-      img.alt = ""; img.referrerPolicy = "no-referrer";
-      img.addEventListener("error", () => slot.remove());
-      img.src = pcImg(c.url);
-      slot.replaceChildren(img);
-    }).catch(() => { if (my === seq) box.querySelector(".pc-dcover")?.remove(); });
+      img.alt = "";
+      img.decoding = "async";
+      img.addEventListener("error", () => dcoverSlot.remove());
+      img.src = releaseCoverSrc(x.id);
+      dcoverSlot.replaceChildren(img);
+    }
     const boxes = [...box.querySelectorAll("[data-pc-file]")];
     const all = box.querySelector("[data-pc-fall]");
     const get = box.querySelector("[data-pc-get]");
