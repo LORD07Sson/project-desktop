@@ -12,11 +12,14 @@ import coat from "./miya-b.webp?url";
 import coatN from "./miya-b-n.webp?url";
 import coatM from "./miya-b-m.webp?url";
 import pin from "./miya-pin.webp?url";
+import pinN from "./miya-pin-n.webp?url";
+import pinM from "./miya-pin-m.webp?url";
 import arm from "./miya-arm.webp?url";
+import armN from "./miya-arm-n.webp?url";
 import armM from "./miya-arm-m.webp?url";
 import face from "./miya-face.webp?url";
 
-export const miyabiFile = async season => dress(await castFile("miya", bin, { a: [suit, suitN, suitM], b: [coat, coatN, coatM], pin: [pin], arm: [arm, null, armM], face: [face] }), season);
+export const miyabiFile = async season => dress(await castFile("miya", bin, { a: [suit, suitN, suitM], b: [coat, coatN, coatM], pin: [pin, pinN, pinM], arm: [arm, armN, armM], face: [face] }), season);
 
 const STAND = [[-.1, .485, .16, .34, .62], [.112, .512, .16, .34, .62], [.388, .47, .13, .12, .8], [.384, .42, .1, .3, .42]];
 
@@ -77,7 +80,7 @@ export function miyabi(ctx, parent) {
   const ground = contact(parent, at, 1.48);
   const me = person(parent, ctx.cast.miyabi, {
     kind: "miyabi", at: [at.x, 0, at.z], size: 1.48, yaw: SOFA.yaw, side: 1, neonMix: .3, low: -.375, lit: [.84, .98], neck: [.98, .5],
-    look: { start: "idle", tone: [.5, .5, .7], ink: .0021, line: [.02, .022, .035], cheek: [.36, .505, .64, .505], parts: { face: { face: true }, a: { relief: .8 }, b: { relief: 1, weave: 300 }, w: { relief: 1 }, pin: {}, arm: {} } },
+    look: { start: "idle", tone: [.5, .5, .7], ink: .002, line: [.02, .022, .035], cheek: [.36, .505, .64, .505], parts: { face: { face: true }, a: { relief: .95 }, b: { relief: 1.05, weave: 300 }, w: { relief: 1.05, weave: 260 }, pin: { relief: .9 }, arm: { relief: 1.1 } } },
     box: { size: [.34, 1.16, .44], at: [0, .62, .1] }, eyes: [0, 1.42, .05], gaze: [.085, .05], ears: ["DEF-Ear_01.L", "DEF-Ear_01.R"], heartsUp: -.36,
     loud: .92, film: true, drape: [["DEF-HairP_01", "DEF-HairP_02"], ["DEF-HairB_01.L", "DEF-HairB_02.L"], ["DEF-HairB_01.R", "DEF-HairB_02.R"]], hand: ["z", "x", -1, 3.2], bust: ["DEF-Chest.L", "DEF-Chest.R", 1.1], view: [0, 1.5, .14], shade: [[.42, 1.02], [.16, .66]], mouth: { a: "Mouth_Aa1_Unagi", o: "Mouth_Oo_Unagi", u: "Mouth_Uu_Unagi", i: "Mouth_Ii_Unagi", e: "Mouth_Ee_Unagi" },
     emo: { smile: [["Mouth_↖oo_Unagi", 1.28], ["Mouth_oo↗_Unagi", 1.24], ["Mouth_←oo_Unagi", .64], ["Mouth_oo→_Unagi", .62], ["COR - Mouth Edit", .95], ["Mouth_Laugh1_Unagi", .22]], happyEyes: [["EB_Relax_Unagi", .85]], browUp: [["EB_Relax_Unagi", .7]], browRelax: [["EB_Relax_Unagi", 1]], browWorry: [["EB_困扰_Unagi", 1]], browAngry: [["EB_Angry_Unagi", 1], ["Eye_Angry_Unagi", .85]], squint: [["Eye_Close_Unagi", .32]], surprise: [["Eye_Open_L_Unagi", .7], ["Eye_Open_R_Unagi", .7]] },
