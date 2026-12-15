@@ -53,12 +53,14 @@ function wallTexture() {
   const bw = BRICK[0] * ux, bh = BRICK[1] * uy;
   for (let r = 0; r * bh < H; r++) for (let i = -1; i * bw < W; i++) {
     const px = (i + (r % 2) / 2) * bw, py = H - (r + 1) * bh;
-    x.fillStyle = rnd() > .5 ? `rgba(255,236,255,${rr(0, .07)})` : `rgba(0,0,0,${rr(0, .3)})`;
-    x.fillRect(px, py, bw, bh);
-    if (rnd() > .985) { x.fillStyle = "rgba(26,20,30,.85)"; x.fillRect(px, py, bw * rr(.4, 1), bh); }
-    x.fillStyle = "rgba(0,0,0,.5)";
-    x.fillRect(px, py, bw, 1.6);
-    x.fillRect(px, py, 1.6, bh);
+    x.fillStyle = rnd() > .5 ? `rgba(255,224,200,${rr(0, .09)})` : `rgba(8,4,14,${rr(.04, .34)})`;
+    x.fillRect(px + 2, py + 2, bw - 3, bh - 3);
+    if (rnd() > .975) { x.fillStyle = "rgba(38,24,28,.82)"; x.fillRect(px + 2, py + 2, bw * rr(.45, .95), bh - 3); }
+    x.fillStyle = "rgba(255,230,210,.08)";
+    x.fillRect(px + 2, py + 2, bw - 4, 2);
+    x.fillStyle = "rgba(0,0,0,.64)";
+    x.fillRect(px, py, bw, 2.2);
+    x.fillRect(px, py, 2.2, bh);
   }
   for (let i = 0; i < 60; i++) {
     const px = rnd() * W, g = x.createLinearGradient(0, 0, 0, rr(200, 700));
@@ -67,22 +69,30 @@ function wallTexture() {
     x.fillStyle = g;
     x.fillRect(px, 0, rr(6, 46), H);
   }
-  return tex(c);
+  const t = tex(c);
+  t.anisotropy = 16;
+  return t;
 }
 
 function brickBump() {
-  const [c, x] = canvas(512, 256), { rnd, rr } = dice(8);
-  x.fillStyle = "#1c1c1c";
-  x.fillRect(0, 0, 512, 256);
+  const [c, x] = canvas(1024, 512), { rnd, rr } = dice(8);
+  x.fillStyle = "#141414";
+  x.fillRect(0, 0, 1024, 512);
   for (let r = 0; r < 8; r++) for (let i = -1; i < 8; i++) {
-    const px = (i + (r % 2) / 2) * 64, v = Math.round(rr(150, 225));
+    const px = (i + (r % 2) / 2) * 128, py = 512 - (r + 1) * 64, v = Math.round(rr(145, 232));
     x.fillStyle = `rgb(${v},${v},${v})`;
     x.beginPath();
-    x.roundRect(px + 3, 256 - (r + 1) * 32 + 3, 58, 26, 4);
+    x.roundRect(px + 5, py + 5, 118, 54, 7);
     x.fill();
+    x.strokeStyle = `rgb(${Math.max(40, v - 55)},${Math.max(40, v - 55)},${Math.max(40, v - 55)})`;
+    x.lineWidth = 3;
+    x.stroke();
+    for (let k = 0; k < 10; k++) { x.fillStyle = `rgba(0,0,0,${rr(.05, .18)})`; x.fillRect(px + rr(8, 110), py + rr(8, 50), rr(4, 22), rr(2, 5)); }
   }
-  for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${rnd() > .5 ? "255,255,255" : "0,0,0"},${rr(.04, .2)})`; x.fillRect(rnd() * 512, rnd() * 256, rr(1, 5), rr(1, 4)); }
-  return tex(c, { data: true, repeat: [30 / (BRICK[0] * 8), 15 / (BRICK[1] * 8)] });
+  for (let i = 0; i < 7500; i++) { x.fillStyle = `rgba(${rnd() > .5 ? "255,255,255" : "0,0,0"},${rr(.04, .22)})`; x.fillRect(rnd() * 1024, rnd() * 512, rr(1, 6), rr(1, 4)); }
+  const b = tex(c, { data: true, repeat: [30 / (BRICK[0] * 8), 15 / (BRICK[1] * 8)] });
+  b.anisotropy = 16;
+  return b;
 }
 
 function rack(ctx, scene) {
@@ -115,8 +125,13 @@ function foam(ctx, scene) {
   const geo = new THREE.ConeGeometry(.25, .2, 4, 1, true);
   geo.rotateY(Math.PI / 4);
   geo.rotateX(Math.PI / 2);
-  const spots = [];
-  for (const [x0, y0, nx, ny] of [[9.05, .6, 9, 9], [-11.85, 5.9, 8, 10], [-11.85, .4, 8, 6], [9.05, 7.6, 9, 6]]) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) spots.push([x0 + i * .355, y0 + j * .355, (Math.floor(i / 3) + Math.floor(j / 3)) % 3]);
+  const spots = [], blocks = [[9.05, .6, 9, 9], [-11.85, 5.9, 8, 10], [-11.85, .4, 8, 6], [9.05, 7.6, 9, 6]];
+  const backMat = lit({ color: "#14101c", roughness: .9 });
+  for (const [x0, y0, nx, ny] of blocks) {
+    const bw = nx * .355 + .14, bh = ny * .355 + .14;
+    scene.add(mesh(new THREE.BoxGeometry(bw, bh, .04), backMat, x0 + (nx - 1) * .355 / 2, y0 + (ny - 1) * .355 / 2, -2.26));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) spots.push([x0 + i * .355, y0 + j * .355, (Math.floor(i / 3) + Math.floor(j / 3)) % 3]);
+  }
   const m = new THREE.InstancedMesh(geo, lit({ color: "#ffffff", roughness: .95 }), spots.length), o = new THREE.Object3D();
   spots.forEach(([x, y, k], i) => {
     o.position.set(x, y, -2.2);
@@ -178,7 +193,7 @@ export function buildRoom(ctx, scene, tvs) {
   part.sun = part.sun.map((k, i) => k * look.sun[i]);
   part.sky = part.sky.map((k, i) => k * look.sky[i]);
   part.air *= look.haze;
-  scene.add(mesh(new THREE.PlaneGeometry(30, 15), lit({ map: wallMap, bumpMap: brickBump(), bumpScale: 5, roughness: .86 }), 0, 5.6, -2.3));
+  scene.add(mesh(new THREE.PlaneGeometry(30, 15), lit({ map: wallMap, bumpMap: brickBump(), bumpScale: 6.5, roughness: .84 }), 0, 5.6, -2.3));
   const mirror = floor(ctx, scene), shelves = rack(ctx, scene);
   foam(ctx, scene);
   const books = spines(ctx, scene, [[2.4, 3.55, SHELF[2]], [-8.3, -7.15, SHELF[2]], [-8.35, -7.05, SHELF[1]], [3.6, 4.05, SHELF[1]]]);
@@ -202,6 +217,6 @@ export function buildRoom(ctx, scene, tvs) {
   };
   room.dress(tvs);
   room.season = dressSeason(ctx, scene, tvs);
-  const kitty = cat(ctx, scene), couch = sofa(ctx, scene, mirror.carpet), vac = vacuum(ctx, scene);
+  const kitty = cat(ctx, scene), couch = sofa(ctx, scene, mirror.carpet), vac = vacuum(ctx, scene, mirror);
   return Object.assign(room, { neon: neonSign(ctx, scene, part.word, part.sign), cat: kitty, miyabi: miyabi(ctx, scene), coin: coin(ctx, scene), vac, couch, deck: recorder(ctx, scene), led: board(ctx, scene), mic: microphone(ctx, scene), garland: garland(ctx, scene), weather: weather(ctx, scene), posters: () => posters(ctx, scene, tvs) });
 }

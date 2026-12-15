@@ -306,13 +306,13 @@ export function createToys(a) {
     },
   };
 
-  const VAC = { dock: "На зарядке", clean: "Убирает студию", leave: "Выезжает", home: "Едет на базу", pause: "Пауза" };
+  const VAC = { dock: "На зарядке", wash: "Моет швабру", clean: "Убирает и моет пол", spot: "Чистит пятно", leave: "Выезжает", home: "Едет на базу", pause: "Пауза" };
   const robot = {
     id: "vac", name: "Робот-пылесос", tip: "Пустое место тянет камеру, колёсико приближает",
     view: () => ({ c: V(room.vac.at.x, .42, room.vac.at.z), w: 3.2, h: 1.6, yaw: .05, pitch: .26 }), limit: [-.7, .7, -.12, .5],
     hits: () => room.vac.hits,
-    title: () => VAC[room.vac.mode], sub: () => `Убрано ${room.vac.state.area.toFixed(1).replace(".", ",")} м² за сеанс`,
-    controls: () => [{ t: "bar", label: "Заряд", get: () => room.vac.state.power }, { t: "acts", list: [[() => ["dock", "pause"].includes(room.vac.mode) ? "Пуск" : "Пауза", () => { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); }], ["На базу", () => { room.vac.home(); sfx("beep"); }], ["Сигнал", () => { room.vac.beep(); sfx("beep"); }]] }],
+    title: () => VAC[room.vac.mode], sub: () => `Убрано ${room.vac.state.area.toFixed(1).replace(".", ",")} м² · Вода ${Math.round(room.vac.state.water * 100)}% · Пыль ${room.vac.state.dustCount}`,
+    controls: () => [{ t: "bar", label: "Заряд", get: () => room.vac.state.power }, { t: "bar", label: "Вода", get: () => room.vac.state.water }, { t: "acts", list: [[() => ["dock", "pause"].includes(room.vac.mode) ? "Пуск" : "Пауза", () => { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); }], ["На базу", () => { room.vac.home(); sfx("beep"); }], ["Сигнал", () => { room.vac.beep(); sfx("beep"); }]] }],
     press() { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); return false; },
     close: () => null,
   };

@@ -65,18 +65,26 @@ function weave([base, trim, dark, gold, field, bead, light]) {
 }
 
 export function floor(ctx, scene) {
-  const { rug } = looks(ctx.season), [map, gloss] = planks(ctx.kit.wood), own = { tGloss: { value: gloss }, tMirror: { value: null }, uMirM: { value: new THREE.Matrix4() }, uShine: { value: 0 } };
+  const { rug } = looks(ctx.season), [map, gloss] = planks(ctx.kit.wood), [wetC, wetX] = canvas(256, 256);
+  wetX.fillStyle = "#000";
+  wetX.fillRect(0, 0, 256, 256);
+  const wetTex = tex(wetC, { data: true });
+  let dryT = 0;
+  const own = { tGloss: { value: gloss }, tMirror: { value: null }, tWet: { value: wetTex }, uMirM: { value: new THREE.Matrix4() }, uShine: { value: 0 } };
   const m = lit({ map, roughness: 1 }), base = m.onBeforeCompile;
   m.onBeforeCompile = s => {
     base(s);
     Object.assign(s.uniforms, own);
-    s.fragmentShader = s.fragmentShader.replace("void main() {", "uniform sampler2D tGloss,tMirror; uniform mat4 uMirM; uniform float uShine;\nvoid main() {")
+    s.fragmentShader = s.fragmentShader.replace("void main() {", "uniform sampler2D tGloss,tMirror,tWet; uniform mat4 uMirM; uniform float uShine;\nvoid main() {")
       .replace("#include <opaque_fragment>", `
+        vec2 wu=vec2((wp.x+2.4)/6.4,(wp.z-1.4)/4.4);
+        float wet=step(0.,wu.x)*step(wu.x,1.)*step(0.,wu.y)*step(wu.y,1.)*texture2D(tWet,clamp(wu,0.,1.)).r;
+        outgoingLight*=mix(1.,.86,wet*.72);
         if(uShine>0.){
-          vec4 q=uMirM*vec4(wp,1.); vec2 u=q.xy/q.w; float g=texture2D(tGloss,vMapUv).r, f=pow(1.-clamp(normalize(cameraPosition-wp).y,0.,1.),4.), l=mix(3.2,1.2,g); vec2 px=1./vec2(textureSize(tMirror,0)); vec3 r=vec3(0.); float sum=0.;
+          vec4 q=uMirM*vec4(wp,1.); vec2 u=q.xy/q.w; float g=texture2D(tGloss,vMapUv).r, gw=mix(g,min(1.,g+.34),wet), f=pow(1.-clamp(normalize(cameraPosition-wp).y,0.,1.),4.), l=mix(3.2,mix(1.2,.68,wet),gw); vec2 px=1./vec2(textureSize(tMirror,0)); vec3 r=vec3(0.); float sum=0.;
           u.x+=(g-.5)*.004;
           for(int i=-3;i<=3;i++){ float w=1.-abs(float(i))*.22; r+=textureLod(tMirror,clamp(u+vec2(float(i&1)*1.5-.75,float(i))*px*exp2(l)*.75,.002,.998),l).rgb*w; sum+=w; }
-          outgoingLight+=min(r/sum,vec3(2.4))*(.035+.52*f)*smoothstep(.0,.35,g)*uShine;
+          outgoingLight+=min(r/sum,vec3(2.4))*(.035+.52*f)*(1.+wet*.46)*smoothstep(.0,.35,gw)*uShine;
         }
         #include <opaque_fragment>`);
   };
@@ -109,6 +117,24 @@ export function floor(ctx, scene) {
   let n = 0;
   return {
     carpet, every: 1,
+    wet(x, z, rad = .34, k = .16) {
+      const u = (x + 2.4) / 6.4, v = (z - 1.4) / 4.4;
+      if (u < -.05 || u > 1.05 || v < -.05 || v > 1.05) return;
+      const cx = u * 256, cy = (1 - v) * 256, pr = rad / 6.4 * 256, gr = wetX.createRadialGradient(cx, cy, pr * .15, cx, cy, pr);
+      gr.addColorStop(0, `rgba(255,255,255,${k})`);
+      gr.addColorStop(.65, `rgba(255,255,255,${k * .55})`);
+      gr.addColorStop(1, "rgba(255,255,255,0)");
+      wetX.fillStyle = gr;
+      wetX.fillRect(cx - pr, cy - pr, pr * 2, pr * 2);
+      wetTex.needsUpdate = true;
+    },
+    dry(dt) {
+      if ((dryT += dt) < .35) return;
+      dryT = 0;
+      wetX.fillStyle = "rgba(0,0,0,0.016)";
+      wetX.fillRect(0, 0, 256, 256);
+      wetTex.needsUpdate = true;
+    },
     size(w, h) { target.setSize(Math.max(64, Math.round(w)), Math.max(64, Math.round(h))); },
     render(renderer, cam, lazy) {
       own.uShine.value = this.every ? 1 : 0;
@@ -123,6 +149,6 @@ export function floor(ctx, scene) {
       f.visible = true;
       own.uMirM.value.multiplyMatrices(r.material.uniforms.textureMatrix.value, back);
     },
-    dispose() { r.dispose?.(); target.dispose(); gloss.dispose(); r.geometry.dispose(); r.material.dispose(); },
+    dispose() { r.dispose?.(); target.dispose(); gloss.dispose(); wetTex.dispose(); r.geometry.dispose(); r.material.dispose(); },
   };
 }
