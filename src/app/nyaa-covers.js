@@ -367,8 +367,10 @@ export function shellHtml() {
           <button type="button" class="ny-ib wide" id="ny-refresh" title="Обновить список" aria-label="Обновить список">${ICONS.refresh}</button>
         </div>
         <section class="ny-filters" id="ny-filters" hidden></section>
-        <div class="ny-status" id="ny-status" data-open-sources title="Нажмите, чтобы открыть «Источники и зеркала»"></div>
-        <div class="ny-sel-all"><label><input type="checkbox" id="ny-all"> выбрать всё</label><button type="button" class="ny-link" id="ny-invert">инвертировать</button></div>
+        <div class="ny-subbar">
+          <div class="ny-sel-all"><label><input type="checkbox" id="ny-all"> выбрать всё</label><button type="button" class="ny-link" id="ny-invert">инвертировать</button></div>
+          <div class="ny-status" id="ny-status" data-open-sources title="Нажмите, чтобы открыть «Источники и зеркала»"></div>
+        </div>
         <div class="ny-list" id="ny-list"></div>
         <div class="ny-bar" id="ny-bar" hidden></div>
       </main>

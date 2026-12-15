@@ -965,6 +965,26 @@ export async function openReportDetail(publicId) {
         toast("Напоминание отправлено в Telegram.", "success");
       } catch (e) { toast(`Не удалось напомнить: ${e.message}`, "error"); b.disabled = false; }
     }));
+    sheet.querySelectorAll("[data-pipe-remind-all]").forEach(b => b.addEventListener("click", async () => {
+      let targets = [];
+      try { targets = JSON.parse(b.dataset.remindList || "[]"); } catch (_) { targets = []; }
+      if (!targets.length) return;
+      if (!await askConfirm(`Отправить напоминание в Telegram всем, кто ещё не сдал (${targets.length} чел.)?`, { yes: "Отправить" })) return;
+      b.disabled = true;
+      let ok = 0;
+      let failed = 0;
+      for (const item of targets) {
+        try {
+          await apiPost(`/report/${publicId}/remind`, { telegram_id: item.id, role: item.role });
+          ok += 1;
+          const rowBtn = sheet.querySelector(`[data-pipe-remind="${item.id}"]`);
+          if (rowBtn) { rowBtn.disabled = true; rowBtn.textContent = "напомнили ✓"; }
+        } catch (_) { failed += 1; }
+      }
+      if (ok) b.textContent = `Напомнили (${ok}) ✓`;
+      else b.disabled = false;
+      toast(failed ? `Отправлено: ${ok}, ошибок: ${failed}.` : `Напоминаний отправлено: ${ok}.`, failed ? "error" : "success");
+    }));
     const dueEls = sheet.querySelectorAll("[data-due-tid]");
     if (dueEls.length) {
       const paintDue = personal => dueEls.forEach(el => {

@@ -100,6 +100,7 @@ function parseDay(s) { const [y, m, d] = String(s).slice(0, 10).split("-").map(N
 let selected = startOfDay(new Date());
 let monthCursor = new Date(selected.getFullYear(), selected.getMonth(), 1);
 let showAllRows = false;
+let showOverdue = false;
 let keyListener = null;
 const ROWS_SHOWN = 12;
 const AIR_TOKENS = 2;
@@ -188,20 +189,30 @@ function headerHtml() {
     <div class="kcal" id="cal-body">${dialogSkeletonHtml(3)}</div>`;
 }
 
+function overdueReports(data, today) {
+  if (!getFilters().deadlines) return [];
+  return (data.deadlines || [])
+    .filter(r => r.status !== "cancelled" && r.status !== "completed" && dayDiff(parseDay(r.deadline), today) < 0)
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+}
+
 function ganttHtml(data) {
   const today = startOfDay(new Date());
   const days = Array.from({ length: RANGE_DAYS }, (_, i) => addDays(weekStart, i));
   const f = getFilters();
-  const rows = f.deadlines ? data.deadlines
-    .filter(r => r.status !== "cancelled" && r.deadline <= ymd(days[RANGE_DAYS - 1])
-      && (r.deadline >= ymd(days[0]) || (r.status !== "completed" && dayDiff(today, days[0]) >= 0 && dayDiff(today, days[0]) < RANGE_DAYS)))
+  const inCurrentWindow = dayDiff(today, days[0]) >= 0 && dayDiff(today, days[0]) < RANGE_DAYS;
+  const overdueAll = f.deadlines && inCurrentWindow ? overdueReports(data, today) : [];
+  const overdueIds = new Set(overdueAll.map(r => r.public_id));
+  const upcomingRows = f.deadlines ? data.deadlines
+    .filter(r => r.status !== "cancelled" && !overdueIds.has(r.public_id) && r.deadline >= ymd(days[0]) && r.deadline <= ymd(days[RANGE_DAYS - 1]))
     .sort((a, b) => a.deadline.localeCompare(b.deadline)) : [];
-  const urgent = new Set(rows.filter(r => r.status !== "completed" && [0, 1].includes(dayDiff(parseDay(r.deadline), today))).slice(0, 12));
-  const shown = showAllRows ? rows : [...urgent, ...rows.filter(r => !urgent.has(r))].slice(0, Math.max(ROWS_SHOWN, urgent.size))
+  const urgent = new Set(upcomingRows.filter(r => r.status !== "completed" && [0, 1].includes(dayDiff(parseDay(r.deadline), today))).slice(0, 12));
+  const shown = showAllRows ? upcomingRows : [...urgent, ...upcomingRows.filter(r => !urgent.has(r))].slice(0, Math.max(ROWS_SHOWN, urgent.size))
     .sort((a, b) => a.deadline.localeCompare(b.deadline));
   const undated = f.deadlines ? (showAllRows ? data.undated || [] : (data.undated || []).slice(0, Math.max(0, ROWS_SHOWN - shown.length))) : [];
-  const hidden = rows.length - shown.length + (f.deadlines ? (data.undated || []).length - undated.length : 0);
-  const head = days.map((d, i) => {
+  const hidden = upcomingRows.length - shown.length + (f.deadlines ? (data.undated || []).length - undated.length : 0);
+  const overdueOpen = overdueAll.length > 0 && (showOverdue || (!shown.length && !undated.length));
+  const head = days.map((d) => {
     const evs = dayEvents(d, data);
     return `<button type="button" class="kcal-dc${sameDay(d, today) ? " td" : ""}${sameDay(d, selected) ? " pick" : ""}${d.getDay() % 6 === 0 ? " we" : ""}" data-day="${ymd(d)}">
       <small>${WD_SHORT[d.getDay()]}</small><b>${d.getDate()}</b><i>${evs.slice(0, 3).map(e => `<span style="background:${e.color}"></span>`).join("")}</i></button>`;
@@ -213,13 +224,11 @@ function ganttHtml(data) {
     const st = Math.max(0, Math.min(created, end));
     const cut = created < 0;
     const left = dayDiff(parseDay(r.deadline), today);
-    const late = left < 0 && r.status !== "completed";
     const ep = epOf(r);
     const poster = r.poster_url ? mediaUrl("/img_proxy", { url: r.poster_url }) : "";
     return `<div class="kcal-r">
       <div class="kcal-who">${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}<div><b>${esc(seriesName(r))}</b><span>${esc(r.public_id)}${ep != null ? ` · EP ${pad2(ep)}` : ""}</span></div></div>
-      <button type="button" class="kcal-bar${cut ? " cut" : ""}${late ? " late" : left <= 1 ? " hot" : ""}" data-cal-report="${esc(r.public_id)}" style="--c:var(${late ? "--s-stop" : STATUS_COLOR_VAR[r.status] || "--s-draft"}); grid-column:${st + 2} / ${end + 3}" title="${esc(r.title)} · ${esc(stageOf(r))}${late ? ` · просрочено ${-left} дн.` : ""}"><span>${esc(stageOf(r))}</span><em></em>${late ? `<i class="kcal-late-lbl${end >= days.length - 3 ? " in" : ""}">просрочено на ${-left} ${daysWord(-left)}</i>`
-        : r.status !== "completed" && (left === 0 || left === 1) ? `<i class="kcal-late-lbl ${left === 0 ? "today" : "tmrw"}${end >= days.length - 3 ? " in" : ""}">${left === 0 ? "сдать сегодня" : "сдать завтра"}</i>` : ""}</button>
+      <button type="button" class="kcal-bar${cut ? " cut" : ""}${left <= 1 && r.status !== "completed" ? " hot" : ""}" data-cal-report="${esc(r.public_id)}" style="--c:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"}); grid-column:${st + 2} / ${end + 3}" title="${esc(r.title)} · ${esc(stageOf(r))}"><span>${esc(stageOf(r))}</span><em></em>${r.status !== "completed" && (left === 0 || left === 1) ? `<i class="kcal-late-lbl ${left === 0 ? "today" : "tmrw"}${end >= days.length - 3 ? " in" : ""}">${left === 0 ? "сдать сегодня" : "сдать завтра"}</i>` : ""}</button>
     </div>`;
   }).join("");
   const undatedBody = undated.map(r => {
@@ -235,6 +244,27 @@ function ganttHtml(data) {
       <button type="button" class="kcal-bar open${created < 0 ? " cut" : ""}" data-cal-report="${esc(r.public_id)}" style="--c:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"}); grid-column:${st + 2} / ${end + 3}" title="${esc(r.title)} — срок не задан"><span>${esc(stageOf(r))} · без срока</span></button>
     </div>`;
   }).join("");
+  const maxLate = overdueAll.length ? -dayDiff(parseDay(overdueAll[0].deadline), today) : 0;
+  const overdueBlock = overdueAll.length ? `
+    <div class="kcal-od" id="kcal-od">
+      <button type="button" class="kcal-od-bar" data-cal-overdue aria-expanded="${overdueOpen}">
+        <span class="kcal-od-dot"></span>
+        <b>Просрочено</b>
+        <span class="kcal-od-cnt">${overdueAll.length}</span>
+        <span class="kcal-od-sub">макс. ${maxLate} ${daysWord(maxLate)}</span>
+        <span class="kcal-od-act">${overdueOpen ? "Свернуть" : "Показать"}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span>
+      </button>
+      ${overdueOpen ? `<div class="kcal-od-grid">${overdueAll.map(r => {
+        const late = -dayDiff(parseDay(r.deadline), today);
+        const ep = epOf(r);
+        const poster = r.poster_url ? mediaUrl("/img_proxy", { url: r.poster_url }) : "";
+        return `<button type="button" class="kcal-od-it" data-cal-report="${esc(r.public_id)}" title="${esc(r.title)} · ${esc(stageOf(r))} · просрочено на ${late} ${daysWord(late)}">
+          ${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}
+          <span class="kcal-od-tx"><b>${esc(seriesName(r))}${ep != null ? ` <i>EP ${pad2(ep)}</i>` : ""}</b><small>${esc(r.public_id)} · ${esc(stageOf(r))}</small></span>
+          <span class="kcal-od-late">−${late} дн.</span>
+        </button>`;
+      }).join("")}</div>` : ""}
+    </div>` : "";
   const nowIdx = dayDiff(today, days[0]);
   const now = new Date();
   const frac = (now.getHours() + now.getMinutes() / 60) / 24;
@@ -244,18 +274,30 @@ function ganttHtml(data) {
       <div class="kcal-body">
         <div class="kcal-cols">${cols}</div>
         ${airLaneHtml(days, data)}
-        ${body + undatedBody || `<div class="kcal-quiet">${f.deadlines ? "В эти две недели сроков нет." : "Сроки скрыты фильтром."}</div>`}
+        ${body + undatedBody || (overdueAll.length ? "" : `<div class="kcal-quiet">${f.deadlines ? "В эти две недели сроков нет." : "Сроки скрыты фильтром."}</div>`)}
         ${nowIdx >= 0 && nowIdx < RANGE_DAYS ? `<div class="kcal-now" id="cal-now" style="left:calc(210px + (100% - 210px) * ${((nowIdx + frac) / RANGE_DAYS).toFixed(4)})"></div>` : ""}
       </div>
-      <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden}, показать все</button>` : showAllRows && rows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span>${f.episodes ? `<span><i class="kcal-air-k"></i>выход серии</span>` : ""}<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
+      ${overdueBlock}
+      <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden}, показать все</button>` : showAllRows && upcomingRows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span>${f.episodes ? `<span><i class="kcal-air-k"></i>выход серии</span>` : ""}<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
     </section>`;
+}
+
+function nextEventDay(from, data) {
+  for (let i = 1; i <= 30; i++) {
+    const d = addDays(from, i);
+    if (dayEvents(d, data).length) return d;
+  }
+  return null;
 }
 
 function agendaHtml(data) {
   const evs = dayEvents(selected, data);
-  const isToday = sameDay(selected, new Date());
-  const hot = evs.some(e => e.kind === "deadline" && dayDiff(parseDay(e.r.deadline), new Date()) <= 1);
+  const today = startOfDay(new Date());
+  const isToday = sameDay(selected, today);
+  const hot = evs.some(e => e.kind === "deadline" && dayDiff(parseDay(e.r.deadline), today) <= 1);
+  const overdueN = overdueReports(data, today).length;
   const word = n => (n === 1 ? "событие" : n >= 2 && n <= 4 ? "события" : "событий");
+  const nextD = evs.length ? null : nextEventDay(selected, data);
   const item = e => {
     if (e.kind === "episode") {
       const poster = e.poster ? mediaUrl("/img_proxy", { url: e.poster }) : "";
@@ -265,7 +307,7 @@ function agendaHtml(data) {
     }
     if (e.kind === "deadline") {
       const poster = e.r.poster_url ? mediaUrl("/img_proxy", { url: e.r.poster_url }) : "";
-      const n = dayDiff(parseDay(e.r.deadline), new Date());
+      const n = dayDiff(parseDay(e.r.deadline), today);
       return `<button type="button" class="kcal-ai" data-cal-report="${esc(e.r.public_id)}"><time>${e.time}</time><span class="kcal-ad" style="--c:${n <= 1 ? "var(--amber)" : e.color}"></span>
         <span class="kcal-ac${n <= 1 ? " hot" : ""}">${poster ? `<img src="${poster}" alt="" loading="lazy">` : ""}<span><b>${esc(seriesName(e.r))}${epOf(e.r) != null ? ` · ${epOf(e.r)}` : ""}</b><span>Срок · ${esc(stageOf(e.r).toLowerCase())} · ${dueWords(n)}</span></span></span></button>`;
     }
@@ -275,7 +317,8 @@ function agendaHtml(data) {
   return `
     <div class="kcal-agh"><b>${pad2(selected.getDate())}</b><div><span>${MONTHS_GEN[selected.getMonth()]}</span><small>${WD_LONG[selected.getDay()]}${isToday ? " · сегодня" : ""}</small></div>
       <em class="chip${hot ? " hot" : ""}">${evs.length ? `${evs.length} ${word(evs.length)}` : "свободно"}</em></div>
-    <div class="kcal-al">${evs.length ? evs.map(item).join("") : `<div class="kcal-empty">Свободный день, сроков и релизов нет</div>`}</div>`;
+    <div class="kcal-al">${evs.length ? evs.map(item).join("") : `<div class="kcal-empty"><span>Свободный день, сроков и релизов нет</span>${nextD ? `<button type="button" class="kcal-next-btn" data-day="${ymd(nextD)}">Ближайшее: ${nextD.getDate()} ${MONTHS_GEN[nextD.getMonth()]} →</button>` : ""}</div>`}</div>
+    ${isToday && overdueN ? `<button type="button" class="kcal-ag-od" data-cal-overdue-jump><span class="kcal-od-dot"></span><span>Просрочено серий: <b>${overdueN}</b></span><i>${showOverdue ? "свернуть" : "показать"}</i></button>` : ""}`;
 }
 
 function monthHtml(data) {
@@ -315,6 +358,13 @@ function wireBody(body) {
   }));
   body.querySelectorAll("[data-day]").forEach(b => b.addEventListener("click", () => pickDay(parseDay(b.dataset.day))));
   body.querySelector("[data-cal-more]")?.addEventListener("click", () => { showAllRows = !showAllRows; renderWeek(); });
+  body.querySelector("[data-cal-overdue]")?.addEventListener("click", () => { showOverdue = !showOverdue; renderWeek(); });
+  body.querySelector("[data-cal-overdue-jump]")?.addEventListener("click", () => {
+    showOverdue = !showOverdue;
+    renderWeek().then(() => {
+      if (showOverdue) document.querySelector("#kcal-od")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  });
   body.querySelectorAll("[data-mm-nav]").forEach(b => b.addEventListener("click", () => {
     monthCursor = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + Number(b.dataset.mmNav), 1);
     renderWeek();

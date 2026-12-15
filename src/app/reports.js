@@ -519,24 +519,61 @@ function sectionHeaderRow(sec) {
   if (sec.kind === "group") {
     const t = seriesParts(items[0]);
     const poster = posterSrc(items[0].poster_url);
+    const pct = Math.round(done / items.length * 100);
     lead = `<span class="ls-g-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span><b>${esc(t.name)}</b>`;
-    meta = [seriesCount(items.length), open ? `в работе ${open}` : "", done ? `готово ${done}` : "", late ? `<em>просрочено ${late}</em>` : ""];
-    bar = `<span class="ls-g-bar" title="Готово ${done} из ${items.length}"><i style="width:${Math.round(done / items.length * 100)}%"></i></span>`;
+    meta = [
+      `<span class="ls-g-stat">${seriesCount(items.length)}</span>`,
+      open ? `<span class="ls-g-stat">в работе ${open}</span>` : "",
+      late ? `<span class="ls-g-late">просрочено ${late}</span>` : "",
+    ];
+    bar = `<span class="ls-g-prog" title="Готово ${done} из ${items.length}"><span class="ls-g-ratio">${done}/${items.length}</span><span class="ls-g-bar"><i style="width:${pct}%"></i></span></span>`;
   } else {
     lead = `<b>Закрытые серии</b>`;
-    meta = [done ? `завершено ${done}` : "", cancelled ? `отменено ${cancelled}` : ""];
+    meta = [
+      done ? `<span class="ls-g-stat">завершено ${done}</span>` : "",
+      cancelled ? `<span class="ls-g-stat">отменено ${cancelled}</span>` : "",
+    ];
   }
   tr.innerHTML = `<td colspan="8"><button type="button" class="ls-g" aria-expanded="${!sec.folded}">
       <svg class="ls-g-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      ${lead}<span class="ls-g-meta">${meta.filter(Boolean).join(" · ")}</span>${bar}
+      ${lead}<span class="ls-g-meta">${meta.filter(Boolean).join("")}</span>${bar}
     </button></td>`;
   tr.querySelector(".ls-g").addEventListener("click", () => {
     sec.folded = !sec.folded;
     setFolded(sec.key, sec.folded);
     tr.querySelector(".ls-g").setAttribute("aria-expanded", String(!sec.folded));
     $all("#reports-body tr[data-group]").forEach(row => { if (row.dataset.group === sec.key) row.hidden = sec.folded; });
+    syncFoldAllButton();
   });
   return tr;
+}
+
+function hasActiveFilters() {
+  return Boolean(
+    $("#search-input").value.trim()
+    || $("#status-filter").value
+    || $("#priority-filter").value
+    || $("#assignee-filter").value
+    || $("#season-filter").value
+    || $("#title-filter").value
+    || state.quickFilter,
+  );
+}
+
+function syncFilterReset() {
+  const btn = $("#list-filters-reset");
+  if (btn) btn.hidden = !hasActiveFilters();
+}
+
+function syncFoldAllButton() {
+  const btn = $("#list-fold-all");
+  if (!btn) return;
+  const heads = $all("#reports-body tr.ls-group .ls-g");
+  btn.hidden = heads.length < 2;
+  if (btn.hidden) return;
+  const anyOpen = heads.some(b => b.getAttribute("aria-expanded") === "true");
+  btn.textContent = anyOpen ? "Свернуть все" : "Развернуть все";
+  btn.dataset.foldAction = anyOpen ? "collapse" : "expand";
 }
 
 const SERVER_QUICK = new Set(["mine", "overdue", "unassigned"]);
@@ -609,7 +646,11 @@ export function renderReports() {
   state.reports = sections.flatMap(sec => sec.items);
   const sectionOf = new Map(sections.flatMap(sec => sec.items.map(r => [r.public_id, sec])));
   const headAt = new Map(sections.filter(sec => sec.kind !== "plain").map(sec => [sec.items[0].public_id, sec]));
-  tbody.classList.toggle("grouped", sections.some(sec => sec.kind === "group"));
+  const isGrouped = sections.some(sec => sec.kind === "group");
+  tbody.classList.toggle("grouped", isGrouped);
+  const tableEl = $(".tab-panel[data-panel='list'] .content table");
+  if (tableEl) tableEl.classList.toggle("is-grouped", isGrouped);
+  syncFilterReset();
   const empty = $("#empty-state");
   empty.hidden = state.reports.length > 0;
   if (!empty.hidden) {
@@ -646,6 +687,7 @@ export function renderReports() {
       tr.hidden = sec.folded;
     }
     if (state.selected.has(r.public_id)) tr.classList.add("selected");
+    if (isClosed(r)) tr.classList.add("is-closed-row");
     tr.classList.add("row-in");
     tr.style.animationDelay = `${Math.min(i, 18) * 22}ms`;
     const dotClass = STATUS_DOT_CLASS[r.status] || "draft";
@@ -668,8 +710,8 @@ export function renderReports() {
       <td class="ls-prog" data-list-col="progress"><span class="kd-track"><i style="width:${progressPct(r)}%; background:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"})"></i></span><b class="ls-pct">${progressPct(r)}%</b></td>
       <td data-list-col="team">${assigneesHtml(r.assignees)}</td>
       <td class="row-actions" data-list-col="actions">
-        <button class="icon-btn" data-quick-assign title="Назначить">👤</button>
-        <button class="icon-btn" data-quick-status title="Сменить статус">✓</button>
+        <button class="icon-btn ls-act-btn" data-quick-assign title="Назначить" aria-label="Назначить"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c0-3.6 2.9-6 6.5-6 1.5 0 2.8.4 3.9 1.1M17 14v6M14 17h6"/></svg></button>
+        <button class="icon-btn ls-act-btn" data-quick-status title="Сменить статус" aria-label="Сменить статус"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
       </td>
     `;
     tr.querySelector(".row-check").addEventListener("click", e => {
@@ -741,6 +783,7 @@ export function renderReports() {
     tbody.appendChild(tr);
   });
   applyListView();
+  syncFoldAllButton();
   if (kbFocusId) {
     const again = keyboardRows().find(tr => tr.dataset.publicId === kbFocusId);
     if (again) again.classList.add("kb-focus"); else kbFocusId = null;
@@ -818,6 +861,27 @@ $("#list-group-toggle").addEventListener("click", () => {
   const view = loadListView();
   saveListView({ ...view, groupByTitle: !view.groupByTitle });
   renderReports();
+});
+$("#list-fold-all")?.addEventListener("click", () => {
+  const collapse = $("#list-fold-all").dataset.foldAction === "collapse";
+  $all("#reports-body tr.ls-group").forEach(tr => {
+    const key = tr.dataset.groupHead;
+    if (!key) return;
+    setFolded(key, collapse);
+    tr.querySelector(".ls-g")?.setAttribute("aria-expanded", String(!collapse));
+  });
+  $all("#reports-body tr[data-group]").forEach(row => { row.hidden = collapse; });
+  syncFoldAllButton();
+});
+$("#list-filters-reset")?.addEventListener("click", async () => {
+  $("#search-input").value = "";
+  $("#status-filter").value = "";
+  $("#priority-filter").value = "";
+  $("#assignee-filter").value = "";
+  $("#season-filter").value = "";
+  await fillTitleFilter("", "");
+  setQuickFilter(null);
+  loadReports();
 });
 renderPresetChips();
 document.addEventListener("keydown", e => {

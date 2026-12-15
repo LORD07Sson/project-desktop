@@ -181,16 +181,19 @@ export function tallyHtml(text, roster = null) {
     const bind = group && canBind ? ` role="button" tabindex="0" data-roster-bind="" data-roster-parts="${esc(parts.join("~~"))}" title="Нажмите, чтобы привязать кого-то из них"` : roster && roster.canBind ? ` role="button" tabindex="0" data-roster-bind="${esc(r.name)}" title="${who ? `${esc(who.name || "привязан")}. Нажмите, чтобы привязать к другому` : "Не узнали. Нажмите, чтобы привязать к человеку"}"` : (who ? ` title="${esc(who.name)}"` : "");
     const artId = who && who.id ? who.id : group ? (group.find(g => g.who && g.who.id && roster.art && roster.art.has(g.who.id)) || {}).who?.id : "";
     const arts = artId && roster && roster.art ? roster.art.get(String(artId)) || [] : [];
+    const pctRaw = Math.round(r.n / sum * 100);
+    const pctText = r.n > 0 && pctRaw === 0 ? "<1%" : `${pctRaw}%`;
     return `<div class="nt-tile${who ? "" : " unknown"}${group ? " group" : ""}${arts.length ? " art" : ""}"${bind}>${artSlidesHtml(arts.map(imgProxy))}
       ${avatars}${fan}
       <span class="nt-name" title="${esc(r.name)}">${esc(group ? parts.join(", ") : r.name)}</span>
       ${!group && who && who.id ? voiceSlotHtml(who.id, { mini: true }) : ""}
       <b>${r.n}</b>
-      <small>${Math.round(r.n / sum * 100)}%</small>
+      <small>${pctText}</small>
       <span class="nt-bar"><i style="width:${(r.n / max * 100).toFixed(1)}%"></i></span>
     </div>`;
   };
-  return `<div class="note-tally tiles">${rows.map(tile).join("")}<div class="nt-sum">всего ${sum}</div></div>`;
+  const partsWord = n => (n % 10 === 1 && n % 100 !== 11 ? "позиция" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "позиции" : "позиций");
+  return `<div class="note-tally tiles">${rows.map(tile).join("")}<div class="nt-sum"><span>Всего <b>${sum}</b></span><span class="nt-sum-sep">·</span><span>${rows.length} ${partsWord(rows.length)}</span></div></div>`;
 }
 
 export function bindChoices(people) {
@@ -280,18 +283,24 @@ export function pipelineAdvanceHtml(pipeline, assignable, canEdit = true, canAdv
   const shown = new Map((assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
   const nameOf = s => (s.telegram_id && shown.get(String(s.telegram_id))) || s.user_name || "";
   const waiting = curIdxs.filter(i => !pipeline[i].submitted_at);
-  const who = (waiting.length ? waiting : curIdxs).map(i => `<b>${esc(nameOf(pipeline[i]) || pipeline[i].role)}</b>`).join(", ");
+  const targetIdxs = waiting.length ? waiting : curIdxs;
+  const targetNames = targetIdxs.map(i => nameOf(pipeline[i]) || pipeline[i].role);
+  const who = targetNames.length > 3
+    ? `<b title="${esc(targetNames.join(", "))}">${targetNames.length} чел.</b>`
+    : targetNames.map(n => `<b>${esc(n)}</b>`).join(", ");
   const next = pipeline[lastCur + 1];
   const picker = canEdit
     ? `<select id="pipeline-next-user" class="field-input people-pick">${userOptionsHtml(assignable, next.telegram_id || null)}</select>`
     : next.telegram_id ? `<b>${esc(nameOf(next))}</b>` : "";
   const many = curIdxs.length > 1;
   const label = !waiting.length ? (many ? "Все сдали, передать дальше" : "Передать дальше")
-    : many ? `Передать дальше · сдали ${curIdxs.length - waiting.length} из ${curIdxs.length}` : "Передать дальше без отметки о сдаче";
+    : many ? `Передать дальше (${curIdxs.length - waiting.length}/${curIdxs.length})` : "Передать без отметки";
   return `<div class="rd-pass">
-      <span>${waiting.length ? `Ждём: ${who}.` : `Сдано: ${who}.`} Дальше — <b>${esc(next.role)}</b>${next.telegram_id ? "" : " (никто не выбран)"}:</span>
-      ${picker}
-      <button class="btn ${waiting.length ? "ghost" : "primary"}" id="btn-pipeline-advance" data-waiting="${waiting.length}">${esc(label)}</button>
+      <div class="rd-pass-info">${waiting.length ? `Ждём: ${who}` : `Сдано: ${who}`}${targetNames.length > 3 ? "" : "."} Дальше: <b>${esc(next.role)}</b>${next.telegram_id ? "" : " (никто не выбран)"}</div>
+      <div class="rd-pass-act">
+        ${picker}
+        <button class="btn ${waiting.length ? "ghost" : "primary"}" id="btn-pipeline-advance" data-waiting="${waiting.length}">${esc(label)}</button>
+      </div>
     </div>`;
 }
 
@@ -380,11 +389,17 @@ export function pipelineTimelineHtml(pipeline, parallel = false, canManage = fal
     const done = g.every(i => pipeline[i].done);
     const cur = g.some(i => pipeline[i].current);
     const marked = g.filter(i => pipeline[i].submitted_at).length;
+    const remindTargets = canManage
+      ? g.map(i => pipeline[i]).filter(s => s.current && !s.submitted_at && s.telegram_id && !s.mine)
+      : [];
+    const parHead = g.length > 1 ? `<div class="rd-tl-head">
+        <span class="rd-tl-par">одновременно${(cur || marked) && groups.length > 1 ? ` · сдали <b>${marked}/${g.length}</b><span class="rd-tl-bar"><i style="width:${Math.round(marked / g.length * 100)}%"></i></span>` : ""}</span>
+        ${remindTargets.length > 1 ? `<button type="button" class="rd-tl-remind-all" data-pipe-remind-all data-remind-list="${esc(JSON.stringify(remindTargets.map(s => ({ id: Number(s.telegram_id), role: s.role || "" }))))}">Напомнить всем (${remindTargets.length})</button>` : ""}
+      </div>` : "";
     return `
     <div class="rd-tl${done ? " done" : ""}${cur ? " cur" : ""}">
       <span class="rd-tl-dot">${done ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>` : gi + 1}</span>
-      <div class="rd-tl-ents${g.length > 1 ? " many" : ""}">${g.map(i => `<div class="rd-tl-ent${pipeline[i].submitted_at ? " sub" : ""}">${avatar(pipeline[i])}<div class="rd-tl-p">${who(pipeline[i])}</div><div class="rd-tl-t">${esc(pipeline[i].role)}</div>${pipelineEntryActs(pipeline[i], i, canManage)}</div>`).join("")}</div>
-      ${g.length > 1 ? `<div class="rd-tl-par">одновременно${(cur || marked) && groups.length > 1 ? ` · сдали ${marked} из ${g.length}<span class="rd-tl-bar"><i style="width:${Math.round(marked / g.length * 100)}%"></i></span>` : ""}</div>` : ""}
+      <div class="rd-tl-ents${g.length > 1 ? " many" : ""}">${parHead}${g.map(i => `<div class="rd-tl-ent${pipeline[i].submitted_at ? " sub" : ""}">${avatar(pipeline[i])}<div class="rd-tl-p">${who(pipeline[i])}</div><div class="rd-tl-t">${esc(pipeline[i].role)}</div>${pipelineEntryActs(pipeline[i], i, canManage)}</div>`).join("")}</div>
     </div>`;
   }).join("")}</div>`;
 }

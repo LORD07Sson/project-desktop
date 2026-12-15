@@ -31,22 +31,43 @@ const ICONS = {
   dot: '<circle cx="12" cy="12" r="3"/>',
 };
 
+const EMOJI_RE = /[\p{Extended_Pictographic}\uFE0F\u200D]+/gu;
+
+function stripIcons(s) {
+  return String(s || "").replace(EMOJI_RE, "").replace(/\s{2,}/g, " ").trim();
+}
+
+function collapsePipelineText(s) {
+  const clean = stripIcons(s);
+  const parts = clean.split(/\s*→\s*/).map(x => x.trim()).filter(Boolean);
+  if (parts.length < 3) return clean;
+  const out = [];
+  for (const p of parts) {
+    const last = out[out.length - 1];
+    if (last && last.k === p) last.n += 1;
+    else out.push({ k: p, n: 1 });
+  }
+  return out.map(x => (x.n > 1 ? `${x.k} ×${x.n}` : x.k)).join(" → ");
+}
+
 function parseAction(ev) {
-  const raw = String(ev.action || "").replace(/^(?:[\p{Extended_Pictographic}️‍]\s*)+/u, "").trim();
+  const raw = stripIcons(ev.action);
   const m = raw.match(/^(.*?)\s+\((десктоп|мини-апп|бот|desktop|mini-app|miniapp|bot|телеграм|telegram)\)\s*$/i);
   const text = m ? m[1] : raw;
   const source = m ? m[2] : "";
-  if (ev.kind === "admin") return { type: "admin", label: text.charAt(0).toLowerCase() + text.slice(1), source, color: "var(--s-stop)" };
+  if (ev.kind === "admin") return { type: "admin", label: text.charAt(0).toLowerCase() + text.slice(1), source, color: "var(--s-stop)", kindTag: "" };
   const t = text.toLowerCase();
-  const pick = (type, label, color) => ({ type, label, source, color });
+  const pick = (type, label, color, kindTag = "") => ({ type, label, source, color, kindTag });
+  const rawMatch = text.match(/^(добавлена|удалена)\s+равка\s*:\s*(.+)$/i);
+  if (rawMatch) return pick("file", `${rawMatch[1].toLowerCase()} равка`, "var(--s-review)", stripIcons(rawMatch[2]));
   if (t.includes("статус")) return pick("status", "смена статуса", "var(--fire)");
   if (t.includes("снят")) return pick("unassign", "снят исполнитель", "var(--ink-dim)");
   if (t.includes("назначен")) return pick("assign", "назначен исполнитель", "var(--s-review)");
   if (t.includes("создан")) return pick("create", "новый отчёт", "var(--s-done)");
   if (t.includes("просрочк")) return pick("overdue", "просрочка", "var(--s-stop)");
   if (t.includes("заметк")) return pick("note", "заметка", "var(--gold)");
-  if (t.includes("файл")) return pick("file", "файл", "var(--s-review)");
-  if (t.includes("пайплайн")) return pick("pipeline", "следующий этап", "var(--ember)");
+  if (t.includes("файл") || t.includes("равк")) return pick("file", "файл", "var(--s-review)");
+  if (t.includes("пайплайн")) return pick("pipeline", "пайплайн", "var(--ember)");
   if (t.includes("напоминан")) return pick("deadline", "напоминание о сроке", "var(--s-fix)");
   if (t.includes("дедлайн") || t.includes("срок")) return pick("deadline", "изменён срок", "var(--s-fix)");
   if (t.includes("изменён") || t.includes("изменен")) return pick("edit", "правка отчёта", "var(--ink-soft)");
@@ -120,11 +141,18 @@ function collapse(events) {
   return out;
 }
 
+function formatDetail(ev, a) {
+  if (!ev.detail) return "";
+  return a.type === "pipeline" ? collapsePipelineText(ev.detail) : stripIcons(ev.detail);
+}
+
 function resultHtml(item) {
   const { ev, a, chain } = item;
   if (chain) return chain.map(statusPill).join('<span class="fd-arrow">→</span>');
   if (a.type === "assign" || a.type === "unassign") return ev.detail ? personChip(ev.detail) : "";
-  if (ev.detail) return `<span class="fd-detail">${esc(ev.detail)}</span>`;
+  const text = formatDetail(ev, a);
+  const tag = a.kindTag ? `<span class="fd-kind-pill">${esc(a.kindTag)}</span>` : "";
+  if (tag || text) return `${tag}${text ? `<span class="fd-detail">${esc(text)}</span>` : ""}`;
   return "";
 }
 
@@ -133,9 +161,14 @@ function posterHtml(ev) {
   return src ? `<img class="fd-poster" src="${src}" alt="" loading="lazy">` : "";
 }
 
-function groupHtml(item) {
-  return `<div class="fd-group">${item.group.map(({ ev, a }) => `
-    <div class="fd-group-row"><span class="fd-group-dot" style="--c:${a.color}"></span><span class="fd-verb">${esc(a.label)}</span>${ev.detail ? `<span class="fd-detail">${esc(ev.detail)}</span>` : ""}<time>${hhmm(parseTs(ev.created_at))}</time></div>`).join("")}</div>`;
+function groupHtml(item, parentTime) {
+  return `<div class="fd-group">${item.group.map(({ ev, a }) => {
+    const subTime = hhmm(parseTs(ev.created_at));
+    const text = formatDetail(ev, a);
+    const tag = a.kindTag ? `<span class="fd-kind-pill">${esc(a.kindTag)}</span>` : "";
+    return `
+    <div class="fd-group-row"><span class="fd-group-dot" style="--c:${a.color}"></span><span class="fd-g-verb">${esc(a.label)}</span>${tag}${text ? `<span class="fd-detail">${esc(text)}</span>` : ""}${subTime !== parentTime ? `<time>${subTime}</time>` : ""}</div>`;
+  }).join("")}</div>`;
 }
 
 function actorIsDev(ev) {
@@ -176,7 +209,7 @@ function rowHtml(item, lastSeen) {
           ${ev.title ? `<span class="fd-title">${esc(ev.title)}</span>` : ""}
           ${a.source ? `<span class="fd-tag">${esc(a.source)}</span>` : ""}
         </div>
-        ${item.group ? groupHtml(item) : (result ? `<div class="fd-result">${result}</div>` : "")}
+        ${item.group ? groupHtml(item, hhmm(d)) : (result ? `<div class="fd-result">${result}</div>` : "")}
       </div>
       <time class="fd-time" title="${esc(relTime(ev.created_at))}">${isNew ? '<i class="fd-new-dot"></i>' : ""}${hhmm(d)}</time>
     </div>`;
@@ -249,15 +282,18 @@ function summaryHtml(events) {
   }
   const active = [...byActor.values()].sort((x, y) => y.n - x.n).slice(0, 6);
   const top = Math.max(1, ...active.map(x => x.n));
+  const stN = count(["status"]);
+  const asN = count(["assign", "unassign"]);
+  const fnN = count(["file", "note"]);
   return `
     <aside class="fd-side">
       <div class="bcell fd-side-card">
         <div class="fd-side-h">Сегодня</div>
         <div class="fd-today">
-          <div><b>${todays.length}</b><span>${plural(todays.length, "событие", "события", "событий")}</span></div>
-          <div><b>${count(["status"])}</b><span>смен статуса</span></div>
-          <div><b>${count(["assign", "unassign"])}</b><span>назначений</span></div>
-          <div><b>${count(["file", "note"])}</b><span>файлов и заметок</span></div>
+          <div class="${todays.length ? "" : "zero"}"><b>${todays.length}</b><span>${plural(todays.length, "событие", "события", "событий")}</span></div>
+          <div class="${stN ? "" : "zero"}"><b>${stN}</b><span>смен статуса</span></div>
+          <div class="${asN ? "" : "zero"}"><b>${asN}</b><span>назначений</span></div>
+          <div class="${fnN ? "" : "zero"}"><b>${fnN}</b><span>файлов и заметок</span></div>
         </div>
       </div>
       <div class="bcell fd-side-card">
@@ -295,6 +331,7 @@ function headerHtml(isOwner) {
     </div>
     <div class="chip-row fd-filters">
       ${FILTERS.filter(([k]) => k !== "admin" || isOwner).map(([k, l]) => `<button type="button" class="qchip${activeFilter === k ? " on" : ""}" data-fd-filter="${k}">${l}</button>`).join("")}
+      <button type="button" class="qchip fd-person-chip" id="fd-person-chip" hidden title="Сбросить фильтр по человеку"></button>
     </div>`;
 }
 
@@ -344,19 +381,33 @@ export async function loadFeed() {
       <div id="fd-side-slot">${summaryHtml(all)}</div>
     </div>`;
   const sel = root.querySelector("#fd-person");
+  const personChipBtn = root.querySelector("#fd-person-chip");
+  const syncPersonUi = () => {
+    sel.value = person;
+    root.querySelectorAll("[data-fd-person]").forEach(x => x.classList.toggle("on", x.dataset.fdPerson === person));
+    if (personChipBtn) {
+      personChipBtn.hidden = !person;
+      if (person) personChipBtn.innerHTML = `<span>${esc(person)}</span><i>×</i>`;
+    }
+  };
   const wirePeople = () => {
     sel.innerHTML = personOptions(all);
+    syncPersonUi();
     root.querySelectorAll("[data-fd-person]").forEach(b => b.addEventListener("click", () => {
       person = person === b.dataset.fdPerson ? "" : b.dataset.fdPerson;
-      sel.value = person;
-      root.querySelectorAll("[data-fd-person]").forEach(x => x.classList.toggle("on", x.dataset.fdPerson === person));
+      syncPersonUi();
       applyFilters(root);
     }));
   };
   wirePeople();
+  personChipBtn?.addEventListener("click", () => {
+    person = "";
+    syncPersonUi();
+    applyFilters(root);
+  });
   sel.addEventListener("change", () => {
     person = sel.value;
-    root.querySelectorAll("[data-fd-person]").forEach(x => x.classList.toggle("on", x.dataset.fdPerson === person));
+    syncPersonUi();
     applyFilters(root);
   });
   wire(root);
