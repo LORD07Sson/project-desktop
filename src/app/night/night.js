@@ -176,7 +176,7 @@ export async function mountNight(host, o) {
     rays.uRT.value = on ? 1 : 0;
     if (on) tracer.setSize(w * p * L.rt, h * p * L.rt, Math.floor(w * p), Math.floor(h * p));
     haze.enabled = on && L.fog > 0;
-    for (const l of [...tvs.map(v => v.light), neon.l, led.light, mic.light, torch, ...(room.season?.lights || [])]) l.visible = !on;
+    for (const l of [...tvs.map(v => v.light), neon.l, led.light, mic.light, torch, ...(room.season?.lights || []), ...(room.stuff?.lights || [])]) l.visible = !on;
     room.mirror.every = L.mirror;
     room.mirror.size(w * p * .5, h * p * .5);
     scene.environmentIntensity = on ? .035 : .16;
@@ -693,7 +693,7 @@ export async function mountNight(host, o) {
       v.dim += (back * (1 - dark * .5) - v.dim) * ease(7);
       if (on || shownMode !== modeNow) v.sink(on ? dt : 9, modeNow);
       v.hover += ((over ? 1 : 0) - v.hover) * ease(10);
-      v.led.visible = v.on > .5 || T % 2 < 1;
+      v.setLed(v.on, v.on > .5 || T % 2 < 1);
       v.u.uOn.value = v.on;
       v.u.uT.value = T % 1000;
       v.u.uDim.value = v.dim;
@@ -733,7 +733,7 @@ export async function mountNight(host, o) {
     room.garland?.tick(T);
     if (!id || id !== "game") room.season?.tick(T, still ? 0 : dt, { late: room.part.sign === "vecher" || room.part.sign === "noch", vac: vac.at, eye: cam.position });
     if (room.garland) room.garland.all.visible = id !== "cactus";
-    room.stuff.tick(T, dt, beat, rs);
+    room.stuff.tick(T, slowdown, beat, rs, dark);
     if (!id) books.pull = hov?.kind === "folder" ? hov.i : -1;
     books.tick(dt);
     if (cur < 0) { cat.tick(T, id === "cat" ? dt : slowdown, mx, my, hov?.kind === "cat", !id && now - act > 20000, id === "cat", o.sfx); led.tick(T); }
@@ -790,7 +790,7 @@ export async function mountNight(host, o) {
   function dropTV(v) {
     v.g.traverse(x => {
       x.geometry?.dispose();
-      if (x.material?.isShaderMaterial) x.material.dispose();
+      if (x.material?.isShaderMaterial || x.material?.userData?.own) x.material.dispose();
     });
     v.u.tA.value.dispose();
     v.u.tB.value.dispose();

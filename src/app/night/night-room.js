@@ -212,6 +212,7 @@ export function buildRoom(ctx, scene, tvs) {
   const room = { part, spots: look.spots, wallMap, mirror, books, season: null };
   room.dress = list => {
     if (room.stuff) {
+      room.stuff.dispose?.();
       scene.remove(room.stuff.g);
       room.stuff.g.traverse(o => { o.geometry?.dispose(); });
     }

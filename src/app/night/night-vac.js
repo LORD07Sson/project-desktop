@@ -313,7 +313,7 @@ export function vacuum(ctx, scene, mirror) {
       chemMat.uniforms.uActive.value = washAct * .85;
       dirtyMat.uniforms.uLevel.value = S.dirtyWater;
       dirtyMat.uniforms.uActive.value = washAct * .9;
-      bayLight.intensity = S.mode === "wash" ? .85 + .25 * Math.sin(T * 7) : .42;
+      bayLight.intensity = (S.mode === "wash" ? .85 + .25 * Math.sin(T * 7) : .42) * (1 - (o.dark || 0) * .75);
 
       const pulse = S.mode === "dock" ? .35 + .65 * (.5 + .5 * Math.sin(T * 1.6)) : S.mode === "wash" ? .5 + .5 * Math.sin(T * 5) : 1, red = S.beep > 0 && T % .3 < .15;
       if (red) ring.material.color.setRGB(1.6, .3, .2).multiplyScalar(1.3);

@@ -153,8 +153,8 @@ function spring(S, tvTop) {
   S.many("blossom", buds, S.all, ["#f3b6cb", "#e893b1", "#f7cfdd", "#e27d9f"]);
   const t3 = tvTop(3);
   if (t3) {
-    const nudgeBonsai = S.sway("bonsai", [t3[0] - .78, t3[1], t3[2] + .24], { ry: .24, s: 1.06 }, 1.1);
-    S.hot("bonsai", S.all, [t3[0] - .78, t3[1] + .3, t3[2] + .24, .56, .62, .42], sfx => { nudgeBonsai(); blow(t3[0] - .78, t3[1] + .48, t3[2] + .3, 18, .65); sfx("rustle"); });
+    const nudgeBonsai = S.sway("bonsai", [t3[0] - .78, t3[1], t3[2] + .34], { ry: .24, s: 1.12 }, 1.1);
+    S.hot("bonsai", S.all, [t3[0] - .78, t3[1] + .32, t3[2] + .34, .58, .66, .44], sfx => { nudgeBonsai(); blow(t3[0] - .78, t3[1] + .5, t3[2] + .38, 18, .65); sfx("rustle"); });
   }
   const teaG = S.live([6.96, TOP, .98], { ry: -.22, s: .96 }, "teapot");
   const teaSteam = S.puffs(teaG, [.16, .12, 0], { n: 6, color: "#e6f5ec", size: .24, rise: .45, spread: .08, alpha: .18 });
@@ -322,8 +322,8 @@ function summer(S, tvTop) {
   S.hot("shavedice", S.all, [6.94, TOP + .2, .98, .4, .44, .4], sfx => { nudgeIce(); sfx("bite"); });
   const t3 = tvTop(3);
   if (t3) {
-    const nudgeConch = S.sway("shellconch", [t3[0] - .78, t3[1], t3[2] + .26], { ry: .22, s: 1.08 }, 1.2);
-    S.hot("shellconch", S.all, [t3[0] - .78, t3[1] + .1, t3[2] + .26, .48, .24, .32], sfx => { nudgeConch(); sfx("whoosh"); });
+    const nudgeConch = S.sway("shellconch", [t3[0] - .78, t3[1], t3[2] + .44], { rx: .14, ry: .22, s: 1.24 }, 1.2);
+    S.hot("shellconch", S.all, [t3[0] - .78, t3[1] + .12, t3[2] + .44, .54, .28, .36], sfx => { nudgeConch(); sfx("whoosh"); });
   }
   return { name: "melon", s: 1, ry: -.2, snd: "bite", h: .5, w: .36 };
 }
@@ -391,10 +391,10 @@ function autumn(S, tvTop) {
   S.many("leaf", ROWS.flatMap(y => strand(y).filter((_, i) => i && i < 64 && i % 2 === 0).flatMap(p => [0, 1].map(k => ({ p: [p[0] + rr(-.06, .06), p[1] + rr(-.03, .02), p[2] + .02 + k * .015], d: [rr(-.45, .45), rr(-.5, .1), 1], spin: Math.PI + rr(-.8, .8), s: rr(.18, .28) })))), S.all, fire);
   const t3 = tvTop(3);
   if (t3) {
-    const nudgeAcorn = S.sway("acorns", [t3[0] - .78, t3[1], t3[2] + .24], { ry: .2, s: 1.1 }, 1.1);
-    S.hot("acorns", S.all, [t3[0] - .78, t3[1] + .08, t3[2] + .24, .44, .22, .44], sfx => { nudgeAcorn(); sfx("rustle"); });
+    const nudgeAcorn = S.sway("acorns", [t3[0] - .78, t3[1], t3[2] + .44], { rx: .16, ry: .2, s: 1.24 }, 1.1);
+    S.hot("acorns", S.all, [t3[0] - .78, t3[1] + .1, t3[2] + .44, .48, .24, .48], sfx => { nudgeAcorn(); sfx("rustle"); });
   }
-  const thG = S.live([5.42, TOP, 1], { ry: -.18, s: .94 }, "thermos");
+  const thG = S.live([5.36, TOP, 1.02], { ry: .52, s: .94 }, "thermos");
   const thSteam = S.puffs(thG, [.18, .12, .06], { n: 5, color: "#f2e4d6", size: .22, rise: .42, spread: .06, alpha: .18 });
   S.hot("thermos", thG, [.06, .26, 0, .42, .54, .32], sfx => { thSteam.boost = 1.7; sfx("sip"); });
   return null;
@@ -563,7 +563,7 @@ function halloween(S, tvTop) {
   });
   const t3 = tvTop(3);
   if (t3) {
-    const cb = S.live([t3[0] - .78, t3[1], t3[2] + .24], { ry: .16, s: 1.08 }, "crystalball");
+    const cb = S.live([t3[0] - .78, t3[1], t3[2] + .38], { ry: .16, s: 1.14 }, "crystalball");
     const auraOrb = S.skin("crystalball", k => k === "panel", "#c95aff", .9, .55);
     cb.add(auraOrb.m);
     const cbLight = S.bulb(cb, "#b84dff", 3.6, 3.2, [0, .32, .2]);
@@ -574,15 +574,15 @@ function halloween(S, tvTop) {
       auraOrb.u.uK.value = k;
       cbLight.intensity = 3.4 * k;
     });
-    S.hot("crystalball", cb, [0, .24, 0, .42, .48, .42], sfx => { surge = 1; sfx("boo"); });
+    S.hot("crystalball", cb, [0, .24, 0, .44, .52, .44], sfx => { surge = 1; sfx("boo"); });
   }
   const t9 = tvTop(9);
   if (t9) {
-    const cd = S.live([t9[0] - .68, t9[1], t9[2] + .24], { ry: .2, s: 1.02 }, "candelabra");
+    const cd = S.live([t9[0] - .68, t9[1], t9[2] + .42], { ry: .2, s: 1.06 }, "candelabra");
     const fls = [[-.18, .515, 0], [0, .588, 0], [.18, .515, 0]].map(p => S.flame(cd, p, .13));
     const cdLight = S.bulb(cd, "#ff9838", 3.4, 3.6, [0, .58, .22]);
     S.ticks.push(() => { cdLight.intensity = 3.2 * fls[1].k * fls[1].flick; });
-    S.hot("candelabra", cd, [0, .32, 0, .52, .68, .32], sfx => { const g = 1 - fls[0].goal; fls.forEach(f => { f.goal = g; }); sfx("lamp"); });
+    S.hot("candelabra", cd, [0, .32, 0, .54, .7, .34], sfx => { const g = 1 - fls[0].goal; fls.forEach(f => { f.goal = g; }); sfx("lamp"); });
   }
   return { jack: "jack_c", s: 1.15, ry: -.1, h: .3, w: .28 };
 }
@@ -593,26 +593,28 @@ function winter(S) {
   S.hot("snowman", S.all, [4.32, TOP + .34, .96, .48, .72, .4], sfx => { nudgeSnow(); sfx("jingle"); });
   S.solid(0, { x: 4.32, y: 6.52, z: .96, kind: 1, hx: .18, color: [.85, .88, .95] });
 
-  const sg = S.live([5.88, TOP, .98], { ry: -.08, s: 1.05 }, "snowglobe");
-  const dome = mesh(new THREE.SphereGeometry(.138, 28, 20), new THREE.MeshPhysicalMaterial({ color: "#d8f0ff", roughness: .06, metalness: .05, transparent: true, opacity: .32, depthWrite: false }), 0, .235, 0);
+  const sg = S.live([5.88, TOP, .98], { ry: -.08, s: 1.08 }, "snowglobe");
+  const dome = mesh(new THREE.SphereGeometry(.138, 28, 20), new THREE.MeshPhysicalMaterial({ color: "#d8f0ff", emissive: "#28587a", emissiveIntensity: .35, roughness: .06, metalness: .05, transparent: true, opacity: .36, depthWrite: false }), 0, .235, 0);
   dome.layers.set(1);
   sg.add(dome);
-  const flakes = Array.from({ length: 16 }, (_, i) => {
-    const f = mesh(new THREE.SphereGeometry(.0055, 6, 6), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }), 0, .24, 0);
-    f.layers.set(1);
-    sg.add(f);
-    return { f, a: i * 2.39996, r: .025 + (i % 5) * .018, ph: i * .61 };
-  });
+  const N = 16, fInst = new THREE.InstancedMesh(new THREE.SphereGeometry(.006, 6, 6), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }), N), fo = new THREE.Object3D();
+  fInst.layers.set(1);
+  fInst.frustumCulled = false;
+  sg.add(fInst);
+  const flakes = Array.from({ length: N }, (_, i) => ({ a: i * 2.39996, r: .025 + (i % 5) * .018, ph: i * .61 }));
   let swirl = 0;
   S.ticks.push((T, dt) => {
     swirl = Math.max(0, swirl - dt * .45);
     const sp = .65 + swirl * 3.8;
-    flakes.forEach(q => {
+    flakes.forEach((q, i) => {
       q.a += dt * sp;
       const y = .16 + ((q.ph - T * (.14 + swirl * .4)) % 1 + 1) % 1 * .165;
       const rad = q.r * Math.sin(Math.min(1, (y - .15) / .18) * Math.PI);
-      q.f.position.set(Math.cos(q.a) * rad, y, Math.sin(q.a) * rad);
+      fo.position.set(Math.cos(q.a) * rad, y, Math.sin(q.a) * rad);
+      fo.updateMatrix();
+      fInst.setMatrixAt(i, fo.matrix);
     });
+    fInst.instanceMatrix.needsUpdate = true;
   });
   S.hot("snowglobe", sg, [0, .2, 0, .36, .42, .36], sfx => { swirl = 1.4; sfx("jingle"); });
   S.solid(0, { x: 5.88, y: 6.38, z: .98, kind: 1, hx: .16, color: [.5, .35, .25] });

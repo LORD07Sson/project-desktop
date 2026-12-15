@@ -388,7 +388,8 @@ function plant({ kit }) {
 }
 
 export function clutter(ctx, tvs) {
-  const { mats, kit } = ctx, g = new THREE.Group(), prims = [], { rr, one } = dice(909);
+  const { mats, kit } = ctx, g = new THREE.Group(), prims = [], own = [], lights = [], { rr, one } = dice(909);
+  const track = x => { own.push(x); return x; };
   const add = (geo, mat, x, y, z, p = g) => { const m = mesh(geo, mat, x, y, z); p.add(m); return m; };
   const block = (x, y, z, hx, hy, hz, color, yaw = 0) => prims.push({ x, y, z, hx, hy, hz, yaw, color });
   const top = i => { const v = tvs.find(a => a.tile === i); return v && { x: v.g.position.x, y: v.g.position.y + v.H / 2 + .012, z: v.g.position.z, yaw: v.base, W: v.W }; };
@@ -418,7 +419,9 @@ export function clutter(ctx, tvs) {
     x.font = `700 54px ${PIXEL}`;
     x.textAlign = "center";
     x.fillText("12:00", 128, 80);
-    const led = mesh(new THREE.PlaneGeometry(.262, .092), new THREE.MeshBasicMaterial({ map: tex(c), color: new THREE.Color(1.45, 1.45, 1.45), toneMapped: false }), .22, .172, .486);
+    const vfdTex = track(tex(c));
+    const vfdMat = track(new THREE.MeshBasicMaterial({ map: vfdTex, color: new THREE.Color(1.45, 1.45, 1.45), toneMapped: false }));
+    const led = mesh(new THREE.PlaneGeometry(.262, .092), vfdMat, .22, .172, .486);
     led.userData.keep = true;
     k.add(led);
     clocks.push(led);
@@ -468,7 +471,7 @@ export function clutter(ctx, tvs) {
     }
     block(x, y + n * .0625, z, .3, n * .0625, .18, [.05, .045, .06]);
   };
-  const out = { g, prims, boom: null, cactus: null, console: null, pad: null, held: 0, lean: 0, mug: null };
+  const out = { g, prims, lights, boom: null, cactus: null, console: null, pad: null, held: 0, lean: 0, mug: null };
   const t1 = top(1), t2 = top(2), t4 = top(4), t5 = top(5), t6 = top(6), t8 = top(8), t10 = top(10), t11 = top(11);
   if (t2) vcr(t2, -.4);
   if (t5) tapes(t5.x + .15, vcr(t5, -.1), t5.z + .25, 3);
@@ -608,7 +611,8 @@ export function clutter(ctx, tvs) {
     cx.fillStyle = "rgba(242,236,224,.75)";
     cx.font = `700 18px ${PIXEL}`;
     cx.fillText(SEAS.slate[3], 192, 242);
-    const slate = mesh(new THREE.PlaneGeometry(.56, .38), lit({ map: tex(cc), roughness: .62 }), 0, .248, .0185);
+    const slateTex = track(tex(cc)), slateMat = track(lit({ map: slateTex, roughness: .62 }));
+    const slate = mesh(new THREE.PlaneGeometry(.56, .38), slateMat, 0, .248, .0185);
     slate.rotation.x = -.14;
     cl.add(slate);
     g.add(cl);
@@ -620,12 +624,13 @@ export function clutter(ctx, tvs) {
     dl.rotation.y = -2.55;
     dl.scale.setScalar(.96);
     dl.add(kit.make("lamp", { shell: [SEAS.lamp[0], .32], gold: ["#d4a046", .24, .82], steel: ["#bcb6c4", .28, .7] }));
-    const bulb = mesh(new THREE.SphereGeometry(.052, 16, 12), glow(SEAS.lamp[1], 2.4), .29, .65, 0);
+    const bulb = mesh(new THREE.SphereGeometry(.052, 16, 12), track(glow(SEAS.lamp[1], 2.4)), .29, .65, 0);
     bulb.userData.keep = true;
     dl.add(bulb);
     const dlLight = new THREE.PointLight(SEAS.lamp[2], 3.6, 3.4, 1.7);
     dlLight.position.set(.36, .58, .12);
     dl.add(dlLight);
+    lights.push(dlLight);
     g.add(dl);
     block(t8.x + .58, t8.y + .36, t8.z + .16, .22, .36, .18, [.14, .28, .26], -2.55);
   }
@@ -637,10 +642,9 @@ export function clutter(ctx, tvs) {
   mix.rotation.set(.22, .08, 0);
   mix.scale.setScalar(.9);
   mix.add(kit.make("mixer", { panel: ["#2e293a", .38], wood: ["#b57c4e", .4, 0, 1.3], accent: [SEAS.fig[2], .36] }));
-  const vuBars = [];
+  const vuBars = [], vuMats = [track(glow("#39ff88", 1.8)), track(glow("#ffb444", 1.8)), track(glow("#ff3b3b", 1.8))];
   for (let ch = 0; ch < 2; ch++) for (let k = 0; k < 6; k++) {
-    const col = k > 4 ? "#ff3b3b" : k > 3 ? "#ffb444" : "#39ff88";
-    const seg = mesh(new THREE.BoxGeometry(.028, .006, .016), glow(col, 1.8), .216 + ch * .048, .162 - k * .0026, -.045 - k * .022);
+    const seg = mesh(new THREE.BoxGeometry(.028, .006, .016), vuMats[k > 4 ? 2 : k > 3 ? 1 : 0], .216 + ch * .048, .162 - k * .0026, -.045 - k * .022);
     seg.rotation.x = .12;
     seg.userData.keep = true;
     mix.add(seg);
@@ -654,11 +658,12 @@ export function clutter(ctx, tvs) {
   lavaG.position.set(-4.18, 6.2, .96);
   lavaG.scale.setScalar(1.08);
   lavaG.add(kit.make("lava", { chrome: ["#e0dce8", .14, .88], gold: ["#d8a54a", .24, .84] }));
-  const lavaGlass = mesh(new THREE.CylinderGeometry(.074, .112, .41, 24), new THREE.MeshPhysicalMaterial({ color: SEAS.lava[0], emissive: SEAS.lava[1], emissiveIntensity: .65, roughness: .1, metalness: .05, transparent: true, opacity: .62, depthWrite: false }), 0, .445, 0);
+  const lavaGlass = mesh(new THREE.CylinderGeometry(.074, .112, .41, 24), track(new THREE.MeshPhysicalMaterial({ color: SEAS.lava[0], emissive: SEAS.lava[1], emissiveIntensity: .65, roughness: .1, metalness: .05, transparent: true, opacity: .62, depthWrite: false })), 0, .445, 0);
   lavaGlass.userData.keep = true;
   lavaG.add(lavaGlass);
+  const blobMats = [track(glow(SEAS.lava[3], 1.9)), track(glow(SEAS.lava[2], 1.9))];
   const blobs = Array.from({ length: 5 }, (_, i) => {
-    const b = mesh(new THREE.SphereGeometry(.028 + (i % 3) * .009, 14, 12), glow(i % 2 ? SEAS.lava[2] : SEAS.lava[3], 1.9), (i % 2 ? 1 : -1) * .022, .32 + i * .06, (i - 2) * .01);
+    const b = mesh(new THREE.SphereGeometry(.028 + (i % 3) * .009, 14, 12), blobMats[i % 2], (i % 2 ? 1 : -1) * .022, .32 + i * .06, (i - 2) * .01);
     b.userData.keep = true;
     lavaG.add(b);
     return { b, ph: i * 1.45, sp: .38 + i * .08, rx: (i % 2 ? 1 : -1) * (.016 + (i % 3) * .008) };
@@ -666,6 +671,7 @@ export function clutter(ctx, tvs) {
   const lavaLight = new THREE.PointLight(SEAS.lava[4], 2.5, 2.6, 1.8);
   lavaLight.position.set(0, .46, .24);
   lavaG.add(lavaLight);
+  lights.push(lavaLight);
   g.add(lavaG);
   block(-4.18, 6.62, .96, .13, .42, .13, [.45, .14, .36]);
 
@@ -676,11 +682,11 @@ export function clutter(ctx, tvs) {
   fig.scale.setScalar(1.06);
   fig.add(kit.make("figurine", { shell: [SEAS.fig[0], .36], panel: [SEAS.fig[1], .4], accent: [SEAS.fig[2], .36], gold: ["#e0aa3e", .24, .82] }));
   if (SEAS.fig[4] === "winter") {
-    const scf = mesh(new THREE.TorusGeometry(.055, .016, 10, 22), lit({ color: "#c92232", roughness: .75 }), 0, .245, 0);
+    const scf = mesh(new THREE.TorusGeometry(.055, .016, 10, 22), track(lit({ color: "#c92232", roughness: .75 })), 0, .245, 0);
     scf.rotation.x = Math.PI / 2;
     fig.add(scf);
   }
-  const [fc, fx] = canvas(128, 96), figTex = tex(fc);
+  const [fc, fx] = canvas(128, 96), figTex = track(tex(fc));
   const drawFace = shut => {
     fx.fillStyle = SEAS.fig[4] === "halloween" ? "#160902" : "#0b1a16";
     fx.fillRect(0, 0, 128, 96);
@@ -717,19 +723,20 @@ export function clutter(ctx, tvs) {
     figTex.needsUpdate = true;
   };
   drawFace(false);
-  const figScr = mesh(new THREE.PlaneGeometry(.206, .15), new THREE.MeshBasicMaterial({ map: figTex, color: new THREE.Color(1.3, 1.3, 1.3), toneMapped: false }), 0, .368, .098);
+  const figScr = mesh(new THREE.PlaneGeometry(.206, .15), track(new THREE.MeshBasicMaterial({ map: figTex, color: new THREE.Color(1.3, 1.3, 1.3), toneMapped: false })), 0, .368, .098);
   figScr.userData.keep = true;
   fig.add(figScr);
   g.add(fig);
   block(-.86, 6.48, .98, .16, .28, .14, [.55, .5, .42], .16);
 
+  const spLedMat = track(glow("#39ff88", 2.2));
   const speakers = [[-5.08, .34, .96, .14], [5.18, .34, .96, -.14]].map(([sx, sy, sz, ry]) => {
     const sp = new THREE.Group();
     sp.userData.keep = true;
     sp.position.set(sx, sy, sz);
     sp.rotation.y = ry;
     sp.add(kit.make("speaker", { panel: ["#23202c", .44], wood: ["#8f5d38", .42, 0, 1.4], paper: ["#f0ece2", .72] }));
-    const led = mesh(new THREE.CircleGeometry(.008, 12), glow("#39ff88", 2.2), -.13, .57, .197);
+    const led = mesh(new THREE.CircleGeometry(.008, 12), spLedMat, -.13, .57, .197);
     led.userData.keep = true;
     sp.add(led);
     g.add(sp);
@@ -776,8 +783,8 @@ export function clutter(ctx, tvs) {
   stG.addColorStop(1, "rgba(255,245,232,0)");
   stX.fillStyle = stG;
   stX.fillRect(0, 0, 64, 64);
-  const stMap = tex(stC), steam = Array.from({ length: 5 }, (_, i) => {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: stMap, transparent: true, opacity: .25, depthWrite: false, toneMapped: false }));
+  const stMap = track(tex(stC)), steam = Array.from({ length: 5 }, (_, i) => {
+    const s = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: stMap, transparent: true, opacity: .25, depthWrite: false, toneMapped: false })));
     s.userData.keep = true;
     s.layers.set(1);
     g.add(s);
@@ -786,7 +793,8 @@ export function clutter(ctx, tvs) {
   out.mug = { g: mug, t: 9, left: 4 };
   bake(g);
   let wasShut = false;
-  out.tick = (T, dt, beat, rs) => {
+  out.dispose = () => { own.forEach(x => x.dispose?.()); own.length = 0; };
+  out.tick = (T, dt, beat, rs, dark = 0) => {
     clocks.forEach(c => { c.visible = T % 1.2 < .75; });
     out.boom?.tick(dt, beat, rs);
     out.grab?.(dt, T);
@@ -794,28 +802,32 @@ export function clutter(ctx, tvs) {
     const m = out.mug, k = Math.max(0, Math.sin(Math.min(1, (m.t += dt) / .9) * Math.PI));
     mug.position.set(5.02, 6.2 + k * .3, 1.02 + k * .25);
     mug.rotation.set(k * .75, -.5, 0);
-    steam.forEach(p => {
-      const u = (T * .22 + p.ph) % 1;
-      p.s.position.set(5.02 + Math.sin(T * 1.4 + p.ph * 12) * .045 * u, 6.52 + u * .42, 1.02 + Math.cos(T * 1.1 + p.ph * 9) * .03 * u);
-      p.s.scale.setScalar(.12 + u * .2);
-      p.s.material.opacity = Math.sin(u * Math.PI) * .24 * (1 - k);
-    });
-    blobs.forEach(q => {
-      const y = .44 + Math.sin(T * q.sp + q.ph) * .145;
-      q.b.position.set(q.rx * Math.cos(T * .3 + q.ph), y, Math.sin(T * .4 + q.ph) * .02);
-      const s = 1 + Math.sin(T * .9 + q.ph) * .16;
-      q.b.scale.set(s, 1 / Math.sqrt(s), s);
-    });
-    const lvl = rs?.status === "playing" ? (.35 + beat * .65) : (.18 + .15 * Math.sin(T * 1.7));
-    vuBars.forEach(v => {
-      const th = (v.k + .5) / 6;
-      v.seg.visible = (lvl + (v.ch ? Math.sin(T * 7.3) * .08 : Math.cos(T * 5.9) * .08)) > th;
-    });
-    const shut = (T % 4.3) > 4.14;
-    if (shut !== wasShut) { wasShut = shut; drawFace(shut); }
-    fig.rotation.y = .16 + Math.sin(T * .85) * .08;
-    const thump = rs?.status === "playing" ? 1 + beat * .018 : 1;
-    speakers.forEach(sp => { sp.scale.set(thump, 1, thump); });
+    const dim = 1 - dark * .75;
+    lights.forEach((l, idx) => { l.intensity = (idx ? 2.5 : 3.6) * dim; });
+    if (dt > 0) {
+      steam.forEach(p => {
+        const u = (T * .22 + p.ph) % 1;
+        p.s.position.set(5.02 + Math.sin(T * 1.4 + p.ph * 12) * .045 * u, 6.52 + u * .42, 1.02 + Math.cos(T * 1.1 + p.ph * 9) * .03 * u);
+        p.s.scale.setScalar(.12 + u * .2);
+        p.s.material.opacity = Math.sin(u * Math.PI) * .24 * (1 - k);
+      });
+      blobs.forEach(q => {
+        const y = .44 + Math.sin(T * q.sp + q.ph) * .145;
+        q.b.position.set(q.rx * Math.cos(T * .3 + q.ph), y, Math.sin(T * .4 + q.ph) * .02);
+        const s = 1 + Math.sin(T * .9 + q.ph) * .16;
+        q.b.scale.set(s, 1 / Math.sqrt(s), s);
+      });
+      const lvl = rs?.status === "playing" ? (.35 + beat * .65) : (.18 + .15 * Math.sin(T * 1.7));
+      vuBars.forEach(v => {
+        const th = (v.k + .5) / 6;
+        v.seg.visible = (lvl + (v.ch ? Math.sin(T * 7.3) * .08 : Math.cos(T * 5.9) * .08)) > th;
+      });
+      const shut = (T % 4.3) > 4.14;
+      if (shut !== wasShut) { wasShut = shut; drawFace(shut); }
+      fig.rotation.y = .16 + Math.sin(T * .85) * .08;
+      const thump = rs?.status === "playing" ? 1 + beat * .018 : 1;
+      speakers.forEach(sp => { sp.scale.set(thump, 1, thump); });
+    }
   };
   return out;
 }
