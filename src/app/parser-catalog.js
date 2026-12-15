@@ -244,7 +244,7 @@ function cget(path, q) {
 function markQueued(btn, jobId, html) {
   if (!jobId) return;
   btn.dataset.idle ??= btn.innerHTML;
-  btn.dataset.jobId = jobId;
+  btn.dataset.pcJobId = jobId;
   btn.innerHTML = html;
 }
 const queuedReleases = new Map();
@@ -257,13 +257,13 @@ document.addEventListener("parser:jobs", ev => {
     const id = String(v);
     if (reset.has(id) || !present.has(id)) queuedReleases.delete(k);
   }
-  document.querySelectorAll("[data-job-id]").forEach(b => {
-    const id = String(b.dataset.jobId || "");
+  document.querySelectorAll("[data-pc-job-id]").forEach(b => {
+    const id = String(b.dataset.pcJobId || "");
     if (!id || (!reset.has(id) && present.has(id))) return;
     b.disabled = false;
     b.classList.remove("done");
     if (b.dataset.idle) b.innerHTML = b.dataset.idle;
-    delete b.dataset.jobId;
+    delete b.dataset.pcJobId;
   });
 });
 const warmedImgs = new Set();
@@ -710,7 +710,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
             <span class="pc-rflags"><span class="pc-badge">${esc(x.category_name)}</span>${x.trusted ? `<span class="pc-rflag ok" title="Раздачу выложил доверенный автор">доверенный</span>` : ""}${x.remake ? `<span class="pc-rflag bad" title="Перезалив чужой раздачи">перезалив</span>` : ""}${dead ? `<span class="pc-rflag bad" title="Сейчас никто не раздаёт, скачивание может не начаться">нет сидов</span>` : ""}</span>
             <b class="pc-ptitle pc-open" data-pc-open="${i}" title="${esc(x.title)}">${esc(x.title)}</b>
             <small class="pc-rstats"><span class="pc-rsize">${esc(x.size)}</span><span class="up">▲ ${x.seeders}</span><span class="down">▼ ${x.leechers}</span><span>⬇ ${fmtNum(x.downloads)}</span><span class="pc-rdate">${esc(fmtTs(x.published))}</span></small>
-            <span class="pc-ract"><button type="button" class="btn sm primary" data-pc-server="${i}"${job ? ` data-job-id="${esc(String(job))}" data-idle="Скачать" disabled` : ""} title="Сервер скачает раздачу сам, потом заберёте файл из «Очереди и загрузок»">${job ? "В очереди" : "Скачать"}</button><button type="button" class="btn sm" data-pc-magnet="${i}">В торрент-клиент</button><button type="button" class="btn sm" data-pc-copy="${i}">Magnet</button></span>
+            <span class="pc-ract"><button type="button" class="btn sm primary" data-pc-server="${i}"${job ? ` data-pc-job-id="${esc(String(job))}" data-idle="Скачать" disabled` : ""} title="Сервер скачает раздачу сам, потом заберёте файл из «Очереди и загрузок»">${job ? "В очереди" : "Скачать"}</button><button type="button" class="btn sm" data-pc-magnet="${i}">В торрент-клиент</button><button type="button" class="btn sm" data-pc-copy="${i}">Magnet</button></span>
           </span>
         </div>`;
       }).join("") || `<div class="pc-empty">Ничего не нашлось.</div>`}</div>

@@ -1073,9 +1073,13 @@ export async function loadParser() {
       delete box.dataset.restSig;
     }
     activeWrap.hidden = !active.length;
-    const existing = new Map([...activeWrap.querySelectorAll(":scope > .pr-act[data-job-id]")].map(el => [el.dataset.jobId, el]));
     const keepIds = new Set(active.map(j => String(j.id)));
-    for (const [id, el] of existing) if (!keepIds.has(id)) el.remove();
+    const existing = new Map();
+    for (const el of [...activeWrap.querySelectorAll(":scope > .pr-act")]) {
+      const id = el.dataset.jobId;
+      if (!id || !keepIds.has(id)) el.remove();
+      else existing.set(id, el);
+    }
     active.forEach((j, idx) => {
       const pct = Math.max(0, Math.min(100, Number(j.percent) || 0));
       const total = Number(j.total) || 0, got = Number(j.downloaded) || 0, speed = Number(j.speed) || 0;
@@ -1149,9 +1153,15 @@ export async function loadParser() {
     box.onclick = async ev => {
       const cancel = ev.target.closest("[data-job-cancel]");
       if (cancel) {
+        const jid = cancel.dataset.jobCancel;
         cancel.disabled = true;
-        await fetch(`${API_BASE}/parser/download/${cancel.dataset.jobCancel}/cancel`, { method: "POST", headers: clientHeaders() }).catch(() => {});
-        loadHistory();
+        cancel.textContent = "Отменяю…";
+        await fetch(`${API_BASE}/parser/download/${jid}/cancel`, { method: "POST", headers: clientHeaders() }).catch(() => {});
+        await loadHistory();
+        if (box.isConnected && box.querySelector(`.pr-act[data-job-id="${jid}"]`)) {
+          clearTimeout(historyTimer);
+          historyTimer = setTimeout(loadHistory, 600);
+        }
         return;
       }
       const remove = ev.target.closest("[data-job-remove]");
