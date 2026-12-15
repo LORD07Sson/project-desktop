@@ -23,6 +23,21 @@ export async function wearFile(url, pics) {
   return { meshes: shapes(file), pics: list, hang: file.head.hang || [] };
 }
 
+export async function clipFile(url) {
+  const raw = await fetch(url).then(r => { if (!r.ok) throw new Error(url); return r.arrayBuffer(); });
+  const { head, take } = open(raw), bones = head.bones;
+  return Object.fromEntries(head.clips.map(h => {
+    const N = h.n, fps = h.fps || head.fps, times = Float32Array.from({ length: N }, (_, i) => i / fps);
+    return [h.name, {
+      loop: h.loop, n: N, length: times[N - 1], fps,
+      q0: Float32Array.from(take(Int16Array, h.q0, bones * 4), x => x / 32767), p0: take(Float32Array, h.p0, bones * 3),
+      r: h.r, m: h.m, b: h.b, ms: h.ms, ku: h.ku.map(i => head.keys[i]),
+      q: take(Int16Array, h.q, h.r.length * 4 * N), p: take(Int16Array, h.p, h.m.length * 3 * N), sc: take(Int16Array, h.sc, h.b.length * 3 * N), k: take(Uint8Array, h.k, h.ku.length * N),
+      cam: h.cam === undefined ? null : take(Float32Array, h.cam, N * h.cw), cw: h.cw,
+    }];
+  }));
+}
+
 function open(raw) {
   const n = new DataView(raw).getUint32(0, true), head = JSON.parse(new window.TextDecoder().decode(new Uint8Array(raw, 4, n))), from = 4 + n;
   return { head, take: (T, at, k) => new T(raw.slice(from + at, from + at + k * T.BYTES_PER_ELEMENT)) };
@@ -255,7 +270,14 @@ export class Actor {
   shot(out) {
     const { c, t } = this.layers[this.layers.length - 1];
     if (!c.cam) return null;
-    const x = Math.max(0, Math.min(c.n - 1, t * c.fps)), i = Math.min(c.n - 2, Math.floor(x)), f = x - i, w = c.cw, at = [Math.max(0, i - 1), i, i + 1, Math.min(c.n - 1, i + 2)];
+    const x = Math.max(0, Math.min(c.n - 1, t * c.fps)), i = Math.min(c.n - 2, Math.floor(x)), f = x - i, w = c.cw;
+    const jump = Math.hypot(c.cam[(i + 1) * w] - c.cam[i * w], c.cam[(i + 1) * w + 1] - c.cam[i * w + 1], c.cam[(i + 1) * w + 2] - c.cam[i * w + 2]) > .55;
+    if (jump) {
+      const pick = f < .5 ? i : i + 1;
+      for (let k = 0; k < w; k++) out[k] = c.cam[pick * w + k];
+      return out;
+    }
+    const at = [Math.max(0, i - 1), i, i + 1, Math.min(c.n - 1, i + 2)];
     for (let k = 0; k < w; k++) {
       const [a, b, d, e] = at.map(j => c.cam[j * w + k]);
       out[k] = b + .5 * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a)));

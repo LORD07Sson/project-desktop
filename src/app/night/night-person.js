@@ -7,7 +7,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ramp = (t, a, b) => { const k = clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 const met = new Set();
 const wait = ([a, b]) => a + Math.random() * (b - a);
-const FILMED = ["hug", "notice", "dance"];
+const FILMED = ["hug", "notice", "dance", "giga"];
 
 export function person(parent, file, p) {
   const a = new Actor(file, p.look), { root, u } = a, hits = [], ghost = new THREE.MeshBasicMaterial({ visible: false }), puff = heart();

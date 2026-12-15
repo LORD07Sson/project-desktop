@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { castFile } from "./night-cast.js";
+import { castFile, clipFile } from "./night-cast.js";
 import { dress } from "./night-wear.js";
 import { person } from "./night-person.js";
 import { SOFA, onSofa } from "./night-sofa.js";
 import { canvas, tex } from "./night-kit.js";
 import bin from "./miya.bin?url";
+import gigaBin from "./miya-giga.bin?url";
 import suit from "./miya-a.webp?url";
 import suitN from "./miya-a-n.webp?url";
 import suitM from "./miya-a-m.webp?url";
@@ -20,6 +21,8 @@ import armM from "./miya-arm-m.webp?url";
 import face from "./miya-face.webp?url";
 
 export const miyabiFile = async season => dress(await castFile("miya", bin, { a: [suit, suitN, suitM], b: [coat, coatN, coatM], pin: [pin, pinN, pinM], arm: [arm, armN, armM], face: [face] }), season);
+let gigaLoad = null;
+export const gigaClip = () => (gigaLoad ||= clipFile(gigaBin).catch(e => { gigaLoad = null; throw e; }));
 
 const STAND = [[-.1, .485, .16, .34, .62], [.112, .512, .16, .34, .62], [.388, .47, .13, .12, .8], [.384, .42, .1, .3, .42]];
 
@@ -87,11 +90,11 @@ export function miyabi(ctx, parent) {
     balls: [["DEF-Head", [0, 1.46, 0], .15, INK], ["DEF-Spine04", [0, 1.17, .03], .15, COAT], ["COG", [0, .94, .02], .16, INK], ["DEF-Thigh02.L", [.02, .58, 0], .12, INK], ["DEF-Calf02.L", [.05, .26, 0], .07, INK], ["DEF-Calf02.R", [-.05, .26, 0], .07, INK], ["DEF-Scabbard", [.546, 1.865, .004], .03, INK], ["DEF-Scabbard", [.428, 1.894, .004], .028, INK]],
     coarse: [0, 1, 3], sleep: "", wake: "", happy: "", angry: "", shut: ["Eye_Close_Unagi", "EYE_Wink_L_Unagi", "EYE_Wink_R_Unagi"],
     plans: [], nightly: { clip: "yawn", first: [12, 25], every: [60, 130] },
-    hug: { time: [.7, 4.9, 18.35, 19.6] }, meet: .5, fond: [1.8, 14], rate: { dance: 1.2 }, shots: { dance: [0, 1, 10.1, 11.02] },
-    free: { idle: 1, notice: [.95, 1.6], keen: .9, calm: 0, slash: .05, bow: .1, listen: .15, stretch: 0, shy: .15, pat: 0, hug: 0, dance: 0, hello: .8, love: .4, welcome: .3, yawn: 0 },
-    eyesFree: { notice: [.85, 1], hug: 0, dance: 0, listen: .2, shy: .25, pat: 0, stretch: 0, love: .5, yawn: .3 },
+    hug: { time: [.7, 4.9, 18.35, 19.6] }, meet: .5, fond: [1.8, 14], rate: { dance: 1.2 }, shots: { dance: [0, 1, 10.1, 11.02], giga: [0, .55, 162.4, 163.5] },
+    free: { idle: 1, notice: [.95, 1.6], keen: .9, calm: 0, slash: .05, bow: .1, listen: .15, stretch: 0, shy: .15, pat: 0, hug: 0, dance: 0, giga: 0, hello: .8, love: .4, welcome: .3, yawn: 0 },
+    eyesFree: { notice: [.85, 1], hug: 0, dance: 0, giga: 0, listen: .2, shy: .25, pat: 0, stretch: 0, love: .5, yawn: .3 },
     earsBy: {}, nervous: { hug: 1.8, calm: .4, shy: 2 },
-    blush: { hug: 1, shy: 1, love: 1, pat: .25, hello: .15, welcome: .25 },
+    blush: { hug: 1, shy: 1, love: 1, giga: .22, pat: .25, hello: .15, welcome: .25 },
     sounds: {
       slash: [[.5, "cloth"], [2.1, "click"], [2.57, "shing"], [6, "sheath"], [8.8, "cloth"]], hug: [[5.5, "cloth"], [8.8, "cloth"], [11, "pulse"], [12.2, "pulse"], [13.4, "pulse"], [14.6, "pulse"], [17.8, "cloth"]],
       dance: [[.75, "cloth"], [9.3, "cloth"]], bow: [[.5, "cloth"]], pat: [[1.2, "cloth"]], listen: [[.3, "click"]], hello: [[.4, "cloth"]], love: [[.6, "cloth"], [2, "pulse"], [3, "pulse"]], welcome: [[.5, "cloth"]], stretch: [[.5, "cloth"], [1.5, "yawn"]], yawn: [[.9, "cloth"], [3.6, "cloth"]],

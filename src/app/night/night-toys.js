@@ -3,7 +3,8 @@ import { canvas, tex, picture, shortName } from "./night-kit.js";
 import { createGame, GW, GH } from "./night-game.js";
 import { NEON_COLORS } from "./night-sign.js";
 import { SOFA } from "./night-sofa.js";
-import { tune } from "./night-tune.js";
+import { tune, starTune } from "./night-tune.js";
+import { gigaClip } from "./night-miyabi.js";
 import { toast } from "../api.js";
 import { DETENT, SWEEP } from "./night-tv.js";
 
@@ -383,7 +384,76 @@ export function createToys(a) {
     },
   };
 
-  const all = { deck, boom, panel, console: play, cat: pet, miyabi: fox, coin, vac: robot, cactus, folder: folders, neon, tree };
+  const starSong = starTune();
+  const star = {
+    id: "star", name: "", tip: "", quiet: true,
+    ready: () => !!room.season?.tree && !!room.miyabi,
+    clock: -1, danced: false, radio: false, loading: false,
+    view: () => ({ c: room.miyabi.at, w: 2.6, h: 1.5, yaw: SOFA.yaw - .04, pitch: .08 }), limit: [-.6, .6, -.12, .4],
+    hits: () => room.season?.tree?.starHits || [],
+    title: () => "", sub: () => "", controls: () => [],
+    menu() {
+      const pick = document.createElement("input");
+      pick.type = "file";
+      pick.accept = "audio/*,video/*";
+      pick.addEventListener("change", async () => {
+        if (!pick.files[0]) return;
+        star.rest();
+        const ok = await starSong.take(pick.files[0]);
+        toast(ok ? `Трек: ${starSong.name}` : "Файл не читается, выбери другой", ok ? undefined : "error");
+        if (ok && toy === star) star.start();
+      });
+      star.picker = pick;
+      pick.click();
+    },
+    async enter() {
+      star.clock = -1;
+      star.danced = false;
+      if (a.still()) return;
+      await starSong.ready;
+      if (!starSong.has && toy === star) star.menu();
+      await star.start();
+    },
+    async start() {
+      if (star.loading || a.still()) return;
+      star.loading = true;
+      try {
+        if (!room.miyabi.can("giga")) Object.assign(room.miyabi.actor.file.clips, await gigaClip());
+      } catch (_) {
+        star.loading = false;
+        return;
+      }
+      star.loading = false;
+      if (toy !== star) return;
+      if (rs()?.on) { radio.toggle(); star.radio = true; }
+      star.clock = 0;
+      star.danced = true;
+      room.miyabi.act("giga");
+      starSong.play(rs()?.volume ?? .6);
+    },
+    press() { return false; },
+    tick(T, dt) {
+      if (star.clock < 0 || !star.danced) return;
+      star.clock += dt;
+      const heard = starSong.time;
+      if (heard !== null && heard > 0) star.clock += (heard - star.clock) * (Math.abs(heard - star.clock) > .25 ? 1 : .08);
+      if (room.miyabi.mood === "giga") room.miyabi.actor.follow(star.clock, .15);
+      else star.rest();
+    },
+    rest() {
+      star.clock = -1;
+      star.danced = false;
+      starSong.stop(.5);
+      if (star.radio) { star.radio = false; if (!rs().on) radio.toggle(); }
+    },
+    leave() {
+      star.rest();
+      if (room.miyabi.mood === "giga") room.miyabi.act("idle");
+    },
+    close: () => room.miyabi.close(),
+  };
+
+  const all = { deck, boom, panel, console: play, cat: pet, miyabi: fox, coin, star, vac: robot, cactus, folder: folders, neon, tree };
 
   const html = (c, i) => c.t === "range" ? `<label class="tg"><span>${c.label}</span><b></b><input type="range" min="0" max="1" step="0.01" data-c="${i}"></label>`
     : c.t === "bar" ? `<div class="tg"><span>${c.label}</span><b></b><i class="tb" data-c="${i}"></i></div>`
@@ -467,7 +537,7 @@ export function createToys(a) {
     get on() { return !!toy; },
     get id() { return toy?.id || null; },
     get over() { return over?.id || null; },
-    beat: dt => song.beat(dt),
+    beat: dt => song.beat(dt) ?? starSong.beat(dt),
     can: kind => !!all[kind] && (all[kind].ready?.() ?? true),
     open(kind, at) {
       const next = all[kind];
@@ -541,6 +611,7 @@ export function createToys(a) {
     out() { over = null; },
     menu(ray) {
       if (room.coin && (!toy || toy === coin) && ray.intersectObjects(coin.hits(), true).length) coin.menu();
+      else if (room.season?.tree?.starHits && (!toy || toy === star) && (toy === star || ray.intersectObjects(room.season.tree.starHits, true).length)) star.menu();
     },
     up(ray) {
       if (!grab) return;
@@ -574,6 +645,6 @@ export function createToys(a) {
       toy.tick?.(T, dt);
       if (toy && now - syncAt > 110) { syncAt = now; sync(); }
     },
-    dispose() { toy?.leave?.(); toy = null; song.dispose(); ring.dispose(); film.dispose(); },
+    dispose() { toy?.leave?.(); toy = null; song.dispose(); starSong.dispose(); ring.dispose(); film.dispose(); },
   };
 }
