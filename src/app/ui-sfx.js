@@ -209,6 +209,29 @@ const SYNTH = {
     [2093, 3322, 4186].forEach((f, i) => tone(ac, { type: "sine", f0: f, t: i * 0.018, dur: 0.34 - i * 0.07, gain: 0.02 * v }));
     tone(ac, { type: "sine", f0: 2093, t: 0.13, dur: 0.3, gain: 0.014 * v });
   },
+  chirp(ac, v) {
+    [[0, 3100, 4300], [0.09, 4200, 3300], [0.24, 3300, 4600], [0.32, 4500, 3500], [0.4, 3500, 4700]].forEach(([t, f0, f1]) => tone(ac, { type: "sine", f0, f1, t, dur: 0.075, gain: 0.035 * v, attack: 0.012 }));
+  },
+  furin(ac, v) {
+    [[2637, 1.5, 0.045], [5274, 0.9, 0.02], [7040, 0.5, 0.01]].forEach(([f, dur, g]) => { tone(ac, { type: "sine", f0: f, dur, gain: g * v, attack: 0.002 }); tone(ac, { type: "sine", f0: f * 1.004, t: 0.22, dur: dur * 0.8, gain: g * 0.6 * v, attack: 0.002 }); });
+  },
+  bubble(ac, v) {
+    [0, 0.09, 0.15, 0.27, 0.34, 0.47, 0.6].forEach((t, i) => tone(ac, { type: "sine", f0: 190 + (i * 97) % 230, f1: 520 + (i * 61) % 300, t, dur: 0.08, gain: 0.075 * v, attack: 0.01 }));
+  },
+  rustle(ac, v) {
+    [0, 0.07, 0.13, 0.22, 0.31].forEach((t, i) => burst(ac, { filter: "highpass", freq: 2400 + (i * 730) % 1900, q: 0.5, t, dur: 0.1, gain: 0.05 * v * (1 - i * 0.13) }));
+  },
+  teeth(ac, v) {
+    [0, 0.2, 0.41, 0.61, 0.83].forEach((t, i) => { burst(ac, { filter: "bandpass", freq: 2100 + (i % 2) * 500, q: 5, t, dur: 0.03, gain: 0.16 * v }); tone(ac, { type: "triangle", f0: 640, f1: 380, t, dur: 0.04, gain: 0.05 * v }); });
+  },
+  boo(ac, v) {
+    tone(ac, { type: "triangle", f0: 330, f1: 520, dur: 0.45, gain: 0.04 * v, attack: 0.12 });
+    tone(ac, { type: "triangle", f0: 520, f1: 250, t: 0.4, dur: 0.8, gain: 0.045 * v, attack: 0.05 });
+  },
+  bite(ac, v) {
+    burst(ac, { filter: "highpass", freq: 3400, freqEnd: 1500, q: 0.8, dur: 0.07, gain: 0.11 * v });
+    [0.16, 0.3, 0.44].forEach(t => burst(ac, { filter: "bandpass", freq: 1500, q: 1.2, t, dur: 0.05, gain: 0.05 * v }));
+  },
   snarl(ac, v) {
     burst(ac, { filter: "highpass", freq: 2600, freqEnd: 5200, q: 0.6, dur: 0.6, gain: 0.07 * v });
     tone(ac, { type: "sawtooth", f0: 190, f1: 120, dur: 0.4, gain: 0.016 * v, attack: 0.05 });

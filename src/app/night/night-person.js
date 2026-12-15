@@ -40,7 +40,7 @@ export function person(parent, file, p) {
   const atBase = () => a.name === S.base;
 
   const me = {
-    actor: a, root, hits, zone, go, state: S, u, front, label: p.label, prims: balls.map(b => b.prim), coarse: p.coarse.map(i => balls[i].prim), spot, voice,
+    actor: a, root, hits, zone, go, state: S, u, front, prims: balls.map(b => b.prim), coarse: p.coarse.map(i => balls[i].prim), spot, voice,
     get at() { return target.set(...p.view).applyAxisAngle(THREE.Object3D.DEFAULT_UP, spot.yaw).add(root.position).clone(); },
     get lift() { return S.lift; },
     get mood() { return S.asleep ? p.sleep : S.upset > .4 && p.angry ? p.angry : S.joy > .15 && p.happy ? "joy" : a.name; },
@@ -147,7 +147,7 @@ export function person(parent, file, p) {
       a.tick(dt, () => {
         const br = Math.sin(T * 1.72 + p.size) * .65 + Math.sin(T * .63 + p.size * 2) * .35;
         const sway = Math.sin(T * .47 + p.size) * .009;
-        if (atBase() && !o.still) {
+        if (atBase() && !o.still && !p.film) {
           a.turn("DEF-Spine03", br * .011, sway * .6, sway);
           a.turn("DEF-Spine04", br * .014, 0, sway * .5);
           a.turn("DEF-Shoulder.L", 0, 0, br * .012);
@@ -157,8 +157,10 @@ export function person(parent, file, p) {
         for (const v in mouth) { const mv = mouth[v] * p.loud; if (mv > mouthPeak) mouthPeak = mv; }
         const talkNod = mouthPeak * .055 * Math.sin(T * 7.5 + p.size);
         const talkTilt = mouthPeak * .035 * Math.cos(T * 4.2);
+        if (p.drape) a.hold(p.drape);
         a.turn("DEF-Neck", S.pitch * .35 + beat - br * .008 + talkNod * .4, S.yaw * .38, tilt * .4 + talkTilt * .4);
         a.turn("DEF-Head", S.pitch * .65 + beat - br * .006 + talkNod * .6, S.yaw * .62, tilt * .6 + talkTilt * .6);
+        if (p.drape) a.pin();
         front.updateWorldMatrix(true, false);
         const e = front.matrixWorld.elements, scale = Math.hypot(e[0], e[1], e[2]) || p.size, hx = Math.atan2(e[8], e[10]) - root.rotation.y, hz = Math.asin(clamp(e[1] / scale, -1, 1));
         if (!S.last) S.last = [hx, hz];

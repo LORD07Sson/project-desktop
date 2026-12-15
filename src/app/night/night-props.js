@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { canvas, tex, lit, mesh, glow, bake, dice, tagRough, shortName, DISPLAY, PIXEL } from "./night-kit.js";
+import { looks } from "./night-looks.js";
 
 const ICONS = {
   prev: x => { x.fillRect(-11, -9, 4, 18); x.beginPath(); x.moveTo(11, -10); x.lineTo(-6, 0); x.lineTo(11, 10); x.fill(); },
@@ -72,7 +73,7 @@ export function recorder(ctx, parent) {
   g.traverse(o => { o.userData.pick = { kind: "deck" }; });
   parent.add(g);
   return {
-    g, hits: [...keys.map(k => k.k), ...dials, ...reels], push(i) { keys[i].down = 1; }, label: [7.8, 3.5, 1.3], prims: [{ x: 7.9, y: 4.2, z: .95, hx: .68, hy: .78, hz: .25, yaw: -.16, color: [.3, .27, .28] }],
+    g, hits: [...keys.map(k => k.k), ...dials, ...reels], push(i) { keys[i].down = 1; }, prims: [{ x: 7.9, y: 4.2, z: .95, hx: .68, hy: .78, hz: .25, yaw: -.16, color: [.3, .27, .28] }],
     tick(T, dt, beat, live, rs) {
       const held = [0, rs?.on ? .6 : 0, 0, 0, rs?.rain > .02 ? .6 : 0], e = 1 - Math.exp(-dt * 13);
       keys.forEach((q, i) => { q.down += (held[i] - q.down) * e; q.k.position.z = .264 - q.down * .022; });
@@ -106,7 +107,7 @@ export function board(ctx, parent) {
   const grid = x.createPattern(m, "repeat"), p2 = n => String(n).padStart(2, "0");
   let at = -1, tw = 0, text = "СЛЕДИМ ЗА ЭФИРОМ   ///   ";
   return {
-    g, map: t, light, label: [-8.35, 7.15, 1.7], prims: [{ x: -8.35, y: 7.82, z: 1.55, kind: 2, hx: 1.22, hy: .46, hz: .1, yaw: .22, color: [.02, .02, .02] }],
+    g, map: t, light, prims: [{ x: -8.35, y: 7.82, z: 1.55, kind: 2, hx: 1.22, hy: .46, hz: .1, yaw: .22, color: [.02, .02, .02] }],
     say(s) { text = `${s}   ///   `; tw = 0; },
     tick(T) {
       const f = Math.floor(T * 24);
@@ -499,16 +500,18 @@ export function clutter(ctx, tvs) {
 
 const BULB_VS = "varying vec3 vN,vV,vC;void main(){vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vV=normalize(-p.xyz);vC=instanceColor;gl_Position=projectionMatrix*p;}";
 const BULB_FS = "varying vec3 vN,vV,vC;void main(){vec3 n=normalize(vN);float f=clamp(dot(n,normalize(vV)),0.,1.),k=max(vC.r,max(vC.g,vC.b));vec3 c=vC*(.35+.75*f*f)+vec3(min(k,1.6)*.32)*pow(f,5.)+vec3(.5)*smoothstep(.93,.985,dot(n,normalize(vec3(-.4,.6,.7))))+vC*.35*pow(1.-f,2.);gl_FragColor=vec4(c,1.);}";
+export const ROWS = [6.14, 3.36];
+export const strand = y => Array.from({ length: 65 }, (_, i) => [-8.6 + i * .26875, y - Math.abs(Math.sin(i / 64 * Math.PI * 8)) * .2, 1.36]);
 export function garland(ctx, parent) {
-  if (ctx.season !== "winter") return null;
+  const colors = looks(ctx.season).bulbs;
+  if (!colors) return null;
   const MODES = ["бегущие огни", "горит вся", "мерцает", "погашена"];
   let mode = stored("project_night_garland", 0) % 4;
-  const pts = [], wires = new THREE.Group(), colors = ["#ff3b3b", "#ffb444", "#39ff88", "#4aa8ff", "#ff6ad5"];
-  for (const [y, z] of [[6.14, 1.36], [3.36, 1.36]]) {
-    const c = [];
-    for (let i = 0; i <= 64; i++) c.push([-8.6 + i * .26875, y - Math.abs(Math.sin(i / 64 * Math.PI * 8)) * .2, z]);
+  const pts = [], wires = new THREE.Group();
+  for (const y of ROWS) {
+    const c = strand(y);
     wires.add(tube(c, .009, ctx.mats.rubber, 200));
-    for (let i = 1; i < 64; i += 2) pts.push([...c[i], colors[(i >> 1) % 5]]);
+    for (let i = 1; i < 64; i += 2) pts.push([...c[i], colors[(i >> 1) % colors.length]]);
   }
   bake(wires);
   const m = new THREE.InstancedMesh(new THREE.SphereGeometry(.04, 24, 18).scale(1, 1.22, 1), new THREE.ShaderMaterial({ vertexShader: BULB_VS, fragmentShader: BULB_FS, toneMapped: false }), pts.length), o = new THREE.Object3D(), base = pts.map(p => new THREE.Color(p[3])), k = new THREE.Color();

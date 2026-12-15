@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { rays } from "./night-kit.js";
 
-const MAX_P = 64;
-const MAX_L = 24;
+const MAX_P = 80;
+const MAX_L = 28;
 const QUAD_VS = "out vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}";
 
 const GBUF_VS = `

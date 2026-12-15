@@ -9,6 +9,8 @@ import { neonSign } from "./night-sign.js";
 import { miyabi } from "./night-miyabi.js";
 import { sofa } from "./night-sofa.js";
 import { vacuum } from "./night-vac.js";
+import { dressSeason } from "./night-season.js";
+import { looks } from "./night-looks.js";
 
 const BRICK = [.5, .18];
 
@@ -152,7 +154,7 @@ function posters(ctx, scene, tvs) {
 }
 
 function weather(ctx, scene) {
-  const { rr } = dice(55), look = { winter: ["#e9f2ff", .03, 420, .05], spring: ["#ffb7d5", .075, 90, .34], autumn: ["#cdbcff", .028, 420, .02], summer: ["#e8ff8a", .05, 70, 0] }[ctx.season] || ["#cdbcff", .028, 420, .02];
+  const { rr } = dice(55), look = { winter: ["#e9f2ff", .03, 420, .05], spring: ["#ffe3ee", .026, 260, .03], summer: ["#ffe9b8", .024, 300, .02], autumn: ["#ffd9ae", .028, 420, .02], halloween: ["#b79cff", .03, 420, .03] }[ctx.season] || ["#cdbcff", .028, 420, .02];
   const n = look[2], p = new Float32Array(n * 3), sp = new Float32Array(n);
   for (let i = 0; i < n; i++) { p.set([rr(-11, 11), rr(0, 10), rr(1, 11)], i * 3); sp[i] = rr(.5, 1.5); }
   const geo = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(p, 3));
@@ -160,34 +162,26 @@ function weather(ctx, scene) {
   [[0, 1], [.45, .75], [1, 0]].forEach(([at, v]) => soft.addColorStop(at, `rgba(255,255,255,${v})`));
   x.fillStyle = soft;
   x.fillRect(0, 0, 32, 32);
-  const dust = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex(c), color: look[0], size: look[1], transparent: true, opacity: ctx.season === "spring" ? .8 : .5, blending: ctx.season === "spring" ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false }));
+  const dust = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex(c), color: look[0], size: look[1], transparent: true, opacity: .5, blending: THREE.AdditiveBlending, depthWrite: false }));
   dust.layers.set(1);
   scene.add(dust);
-  if (ctx.season === "autumn" || ctx.season === "spring") {
-    const N = 70, s = new THREE.Shape(), o = new THREE.Object3D();
-    if (ctx.season === "autumn") for (let i = 0; i < 10; i++) { const r = i % 2 ? .05 : .13, a = i * Math.PI / 5; s[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r); }
-    else s.ellipse(0, 0, .07, .045, 0, 7);
-    const m = new THREE.InstancedMesh(new THREE.ShapeGeometry(s), lit({ roughness: .8, side: THREE.DoubleSide }), N), pal = ctx.season === "autumn" ? ["#d9641e", "#c98a1c", "#a8321c"] : ["#ffb7d5", "#ff9cc4", "#ffd9e8"];
-    for (let i = 0; i < N; i++) { o.position.set(rr(-8, 8), .02 + i * .0002, rr(1.6, 7)); o.rotation.set(-Math.PI / 2 + rr(-.15, .15), 0, rr(0, 6)); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, new THREE.Color(pal[i % 3])); }
-    m.userData.rough = .8;
-    m.onBeforeRender = tagRough;
-    scene.add(m);
-  }
   return { tick(T, dt) {
     dust.rotation.y = Math.sin(T * .05) * .08;
-    if (!look[3]) { dust.position.y = Math.sin(T * .3) * .3; return; }
     for (let i = 0; i < n; i++) { p[i * 3 + 1] -= dt * look[3] * sp[i]; p[i * 3] += Math.sin(T + i) * dt * look[3] * .4; if (p[i * 3 + 1] < 0) p[i * 3 + 1] = 10; }
     geo.attributes.position.needsUpdate = true;
   } };
 }
 
 export function buildRoom(ctx, scene, tvs) {
-  const part = dayPart(), wallMap = wallTexture();
+  const look = looks(ctx.season), part = dayPart(), wallMap = wallTexture();
+  part.sun = part.sun.map((k, i) => k * look.sun[i]);
+  part.sky = part.sky.map((k, i) => k * look.sky[i]);
+  part.air *= look.haze;
   scene.add(mesh(new THREE.PlaneGeometry(30, 15), lit({ map: wallMap, bumpMap: brickBump(), bumpScale: 5, roughness: .86 }), 0, 5.6, -2.3));
   const mirror = floor(ctx, scene), shelves = rack(ctx, scene);
   foam(ctx, scene);
   const books = spines(ctx, scene, [[2.4, 3.55, SHELF[2]], [-8.3, -7.15, SHELF[2]], [-8.35, -7.05, SHELF[1]], [3.6, 4.05, SHELF[1]]]);
-  const room = { part, wallMap, mirror, books };
+  const room = { part, spots: look.spots, wallMap, mirror, books, season: null };
   room.dress = list => {
     if (room.stuff) {
       scene.remove(room.stuff.g);
@@ -203,8 +197,10 @@ export function buildRoom(ctx, scene, tvs) {
     scene.add(stuff.g);
     room.stuff = stuff;
     room.fixed = [...shelves, ...books.prims, ...stuff.prims];
+    room.season?.settle(list);
   };
   room.dress(tvs);
+  room.season = dressSeason(ctx, scene, tvs);
   const kitty = cat(ctx, scene), couch = sofa(ctx, scene, mirror.carpet), vac = vacuum(ctx, scene);
   return Object.assign(room, { neon: neonSign(ctx, scene, part.word, part.sign), cat: kitty, miyabi: miyabi(ctx, scene), vac, couch, deck: recorder(ctx, scene), led: board(ctx, scene), mic: microphone(ctx, scene), garland: garland(ctx, scene), weather: weather(ctx, scene), posters: () => posters(ctx, scene, tvs) });
 }

@@ -3487,12 +3487,14 @@ td.row-actions { white-space: nowrap; opacity: 1; transition: none; }
 @keyframes sg-glow { 0%, 100% { opacity: 1; } 50% { opacity: .8; } }
 .sg-face { fill: #fff1a8; filter: drop-shadow(0 0 1.2px #ffd04d) drop-shadow(0 0 3px #ff9a1f); }
 :root[data-season="halloween"] .sg-wire { stroke: #0d0d0d; stroke-width: 1.1; }
-.season-hat { display: none; position: absolute; left: 2px; top: -12px; width: 28px; height: 24px; pointer-events: none; transform: rotate(-6deg); transform-origin: 45% 85%;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); z-index: 2; }
+.season-hat { display: none; position: absolute; left: -10px; top: -9px; width: 48px; height: 40px; pointer-events: none; z-index: 2;
+  background: image-set(url("./assets/season-hats.webp") 1x, url("./assets/season-hats@2x.webp") 2x) 0 0 / 240px 40px no-repeat; }
 :root[data-season] .titlebar-left { position: relative; }
-:root[data-season="winter"] .season-hat.santa, :root[data-season="halloween"] .season-hat.witch, :root[data-season="autumn"] .season-hat.beanie,
-:root[data-season="spring"] .season-hat.crown, :root[data-season="summer"] .season-hat.straw { display: block; }
-:root[data-season="spring"] .season-hat.crown { transform: none; }
+:root[data-season] .season-hat { display: block; }
+:root[data-season="spring"] .season-hat { background-position-x: -48px; }
+:root[data-season="summer"] .season-hat { background-position-x: -96px; }
+:root[data-season="autumn"] .season-hat { background-position-x: -144px; }
+:root[data-season="halloween"] .season-hat { background-position-x: -192px; }
 .sf-frosted { position: relative; overflow: visible !important; }
 .sf-frosted::after {
   content: "";

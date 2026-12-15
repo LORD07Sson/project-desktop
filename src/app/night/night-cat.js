@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { lit, mesh, bake, dice, canvas, tex } from "./night-kit.js";
+import { catHat } from "./night-season.js";
 
 const SIZE = 56;
 const CELLS = 11;
@@ -131,6 +132,8 @@ export function cat(ctx, parent) {
     hat.scale.setScalar(1.06);
     face.add(hat);
   }
+  const topper = catHat(ctx);
+  if (topper) face.add(topper);
   bake(face);
   head.add(face);
   grow(kit.geometry("fur_head"), "head", head);
@@ -169,7 +172,7 @@ export function cat(ctx, parent) {
   const v = new THREE.Vector3();
   let blink = 3, wide = 0, lid = 1, joy = 0, purrAt = 0, loveAt = 0, upset = 0, lean = 0, held = null, strokes = +(window.localStorage.getItem(PETS) || 0), path = 0;
   return {
-    root, rim, hits, label: [CX - .23, 6.12, 1.2], at: new THREE.Vector3(CX, 6.92, .95),
+    root, rim, hits, at: new THREE.Vector3(CX, 6.92, .95),
     rimColor(rgb, power) { shared.uRim.value.setRGB(rgb[0] * .2 + .22, rgb[1] * .2 + .14, rgb[2] * .2 + .28).multiplyScalar(Math.max(.35, power)); },
     prims: [{ x: CX, y: 6.52, z: .86, kind: 1, hx: .37, color: [.05, .04, .06] }, { x: CX - .02, y: 7.26, z: .93, kind: 1, hx: .28, color: [.05, .04, .06] }],
     get joy() { return joy; },

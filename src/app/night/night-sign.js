@@ -101,7 +101,7 @@ export function neonSign(ctx, scene, word, name) {
   }
   paint();
   return {
-    g, l, map, hits, rgb, look, label: [4.95, 6.75, .6], at: new THREE.Vector3(4.95, 7.56, .3),
+    g, l, map, hits, rgb, look, at: new THREE.Vector3(4.95, 7.56, .3),
     get power() { return power; },
     set(key, value) {
       look[key] = value;

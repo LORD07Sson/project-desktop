@@ -590,39 +590,10 @@ function watchHangers() {
   for (const sel of HANG_IN) { const el = document.querySelector(sel); if (el) hangObs.observe(el); }
 }
 
-const CROWN = [[6, 24.2, "#ffc4d6"], [13, 22.4, "#ffffff"], [20, 21.8, "#ff9fbf"], [27, 22.4, "#ffffff"], [34, 24.2, "#ffc4d6"]].map(([x, y, c]) =>
-  [0, 72, 144, 216, 288].map(a => `<ellipse cx="${x}" cy="${y - 2.6}" rx="2" ry="2.8" fill="${c}" stroke="#e98fae" stroke-width=".4" transform="rotate(${a} ${x} ${y})"/>`).join("")
-  + `<circle cx="${x}" cy="${y}" r="1.4" fill="#ffd54d"/>`).join("");
 function putHat() {
   const logo = document.querySelector(".titlebar-left .brand-logo");
   if (!logo || logo.parentElement.querySelector(".season-hat")) return;
-  logo.insertAdjacentHTML("afterend", `<svg class="season-hat santa" viewBox="0 0 40 34" aria-hidden="true">
-    <defs><linearGradient id="sh-red" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3a3a"/><stop offset="1" stop-color="#a30d16"/></linearGradient>
-    <linearGradient id="sh-fur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9dee6"/></linearGradient></defs>
-    <path d="M5 25 C7 12 16 4 26 5 C33 6 37 11 36 17 C33 13 29 12 27 14 C25 17 30 22 32 25 Z" fill="url(#sh-red)"/>
-    <rect x="2" y="22.5" width="32" height="8.5" rx="4.2" fill="url(#sh-fur)"/>
-    <circle cx="36" cy="17.5" r="4.6" fill="url(#sh-fur)"/></svg>
-    <svg class="season-hat witch" viewBox="0 0 40 34" aria-hidden="true">
-    <defs><linearGradient id="wh-cone" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b5cff"/><stop offset="1" stop-color="#4a1f8a"/></linearGradient></defs>
-    <path d="M10 27 C13 19 17 11 20 5 C21.5 1.5 26 0 30 3 C27 3 25.5 5 25.5 8.5 L29.5 27 Z" fill="url(#wh-cone)" stroke="#c9a3ff" stroke-width=".7"/>
-    <path d="M11.3 23 L29 23 L29.6 27 L10.5 27 Z" fill="#ff7a1a"/><rect x="18.2" y="22.6" width="4.2" height="4.6" rx=".6" fill="none" stroke="#ffd34d" stroke-width="1.1"/>
-    <ellipse cx="20" cy="28" rx="19" ry="4.2" fill="#5a2aa0" stroke="#c9a3ff" stroke-width=".7"/></svg>
-    <svg class="season-hat beanie" viewBox="0 0 40 34" aria-hidden="true">
-    <defs><linearGradient id="bn-knit" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0a040"/><stop offset="1" stop-color="#b5531a"/></linearGradient></defs>
-    <path d="M5 26 C5 13 12 7 20 7 C28 7 35 13 35 26 Z" fill="url(#bn-knit)"/>
-    <path d="M9 17 C14 15.5 26 15.5 31 17" stroke="#fff3df" stroke-width="2" fill="none" opacity=".85"/>
-    <rect x="3.5" y="22" width="33" height="8.5" rx="3.2" fill="#8a3d14"/>
-    <path d="M8 22.5v7.5M12 22.5v7.5M16 22.5v7.5M20 22.5v7.5M24 22.5v7.5M28 22.5v7.5M32 22.5v7.5" stroke="#6e2e0e" stroke-width="1.1"/>
-    <circle cx="20" cy="6" r="5" fill="#f6e7cf"/><circle cx="18.5" cy="4.8" r="1.6" fill="#fff" opacity=".7"/></svg>
-    <svg class="season-hat crown" viewBox="0 0 40 34" aria-hidden="true">
-    <path d="M3 25 Q20 19 37 25" stroke="#5f9e4c" stroke-width="1.6" fill="none"/>
-    ${CROWN}
-    <ellipse cx="9.5" cy="25.6" rx="2.4" ry="1.1" fill="#6fbf5a" transform="rotate(20 9.5 25.6)"/><ellipse cx="30.5" cy="25.6" rx="2.4" ry="1.1" fill="#6fbf5a" transform="rotate(-20 30.5 25.6)"/></svg>
-    <svg class="season-hat straw" viewBox="0 0 40 34" aria-hidden="true">
-    <ellipse cx="20" cy="27" rx="19" ry="4.6" fill="#e2bd6b" stroke="#b8913f" stroke-width=".6"/>
-    <path d="M10 27 C10 16 14 11 20 11 C26 11 30 16 30 27 Z" fill="#f0d48f" stroke="#b8913f" stroke-width=".6"/>
-    <path d="M10.6 21.5 L29.4 21.5 L29.8 25.5 L10.2 25.5 Z" fill="#e04848"/>
-    <path d="M13 15 L27 15 M11.5 18.5 L28.5 18.5" stroke="#c9a352" stroke-width=".5" opacity=".7"/></svg>`);
+  logo.insertAdjacentHTML("afterend", `<i class="season-hat" aria-hidden="true"></i>`);
 }
 
 function resize() {

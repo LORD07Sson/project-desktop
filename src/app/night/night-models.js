@@ -6,6 +6,16 @@ import shadeProps from "./shade-props.webp?url";
 import shadeRoom from "./shade-room.webp?url";
 import woodDark from "./wood-dark.webp?url";
 import woodLight from "./wood-light.webp?url";
+import springBin from "./season-spring.bin?url";
+import summerBin from "./season-summer.bin?url";
+import autumnBin from "./season-autumn.bin?url";
+import halloweenBin from "./season-halloween.bin?url";
+import springShade from "./season-spring.webp?url";
+import summerShade from "./season-summer.webp?url";
+import autumnShade from "./season-autumn.webp?url";
+import halloweenShade from "./season-halloween.webp?url";
+
+const SEASONS = { spring: [springBin, springShade], summer: [summerBin, summerShade], autumn: [autumnBin, autumnShade], halloween: [halloweenBin, halloweenShade] };
 
 const SLOTS = ["shell", "panel", "black", "rubber", "chrome", "steel", "button", "accent", "grille", "gold", "wood", "paper"];
 const BASE = {
@@ -66,9 +76,11 @@ const picture = async src => {
   return i;
 };
 
+const download = url => fetch(url).then(r => { if (!r.ok) throw new Error("models"); return r.arrayBuffer(); });
+
 let stock = null;
-async function load() {
-  const [raw, ...pics] = await Promise.all([fetch(bin).then(r => { if (!r.ok) throw new Error("models"); return r.arrayBuffer(); }), ...[shadeTv, shadeProps, woodDark, woodLight, shadeRoom].map(picture)]);
+const packs = new Map();
+function unpack(raw) {
   const n = new DataView(raw).getUint32(0, true), head = JSON.parse(new window.TextDecoder().decode(new Uint8Array(raw, 4, n))), from = 4 + n;
   const parts = {};
   for (const [name, h] of Object.entries(head)) {
@@ -85,9 +97,17 @@ async function load() {
       uv[i * 2] = uvs[0][i] / 65535;
       uv[i * 2 + 1] = uvs[1][i] / 65535;
     }
-    parts[name] = { p, q, uv, index, slot, coat, meta: h.meta };
+    parts[name] = { p, q, uv, index, slot, coat, meta: h.meta, paint: h.paint };
   }
-  return { parts, pics, grit: grit() };
+  return parts;
+}
+async function load() {
+  const [raw, ...pics] = await Promise.all([download(bin), ...[shadeTv, shadeProps, woodDark, woodLight, shadeRoom].map(picture)]);
+  return { parts: unpack(raw), pics, grit: grit() };
+}
+async function loadSeason(name) {
+  const [raw, shade] = await Promise.all([download(SEASONS[name][0]), picture(SEASONS[name][1])]);
+  return { parts: unpack(raw), shade };
 }
 
 const paints = new Map();
@@ -100,9 +120,10 @@ const tone = v => {
   return paints.get(key);
 };
 
-export async function modelKit() {
+export async function modelKit(season) {
   stock ||= load().catch(e => { stock = null; throw e; });
-  const { parts, pics, grit: dirt } = await stock;
+  if (SEASONS[season] && !packs.has(season)) packs.set(season, loadSeason(season).catch(() => { packs.delete(season); return null; }));
+  const [{ parts: own, pics, grit: dirt }, pack] = await Promise.all([stock, packs.get(season)]), parts = { ...own, ...pack?.parts };
   const tex = (img, color, wrap) => {
     const t = new THREE.Texture(img);
     if (color) t.colorSpace = THREE.SRGBColorSpace;
@@ -127,9 +148,9 @@ export async function modelKit() {
     m.addEventListener("dispose", () => shade.dispose());
     return m;
   };
-  const tv = skin(pics[0]), props = skin(pics[1]), room = skin(pics[4]), ROOM = ["sofa", "vacuum", "dock", "sidebrush"];
+  const tv = skin(pics[0]), props = skin(pics[1]), room = skin(pics[4]), extra = pack ? skin(pack.shade) : null, ROOM = ["sofa", "vacuum", "dock", "sidebrush"];
   const geometry = (name, paint, scale = 1) => {
-    const s = parts[name], n = s.slot.length, color = new Float32Array(n * 3), rmw = new Float32Array(n * 3), set = SLOTS.map(k => tone(paint?.[k] || BASE[k]));
+    const s = parts[name], n = s.slot.length, color = new Float32Array(n * 3), rmw = new Float32Array(n * 3), set = SLOTS.map(k => tone(paint?.[k] || s.paint?.[k] || BASE[k]));
     for (let i = 0; i < n; i++) {
       const c = set[s.slot[i]];
       color.set(c.slice(0, 3), i * 3);
@@ -145,9 +166,15 @@ export async function modelKit() {
     g.setIndex(new THREE.BufferAttribute(s.index.slice(), 1));
     return g;
   };
+  const only = (geo, name, keep) => {
+    const { slot, index } = parts[name], out = [];
+    for (let i = 0; i < index.length; i += 3) if (keep(SLOTS[slot[index[i]]])) out.push(index[i], index[i + 1], index[i + 2]);
+    geo.setIndex(out);
+    return geo;
+  };
   return {
-    geometry, tv, props, wood: pics[2], meta: name => parts[name].meta,
-    make: (name, paint, x = 0, y = 0, z = 0, scale = 1) => mesh(geometry(name, paint, scale), name.startsWith("tv_") ? tv : ROOM.includes(name) ? room : props, x, y, z),
-    dispose() { Object.values(shared).forEach(u => u.value.dispose()); tv.dispose(); props.dispose(); room.dispose(); },
+    geometry, only, tv, props, season: extra, wood: pics[2], meta: name => parts[name].meta,
+    make: (name, paint, x = 0, y = 0, z = 0, scale = 1) => mesh(geometry(name, paint, scale), pack?.parts[name] ? extra : name.startsWith("tv_") ? tv : ROOM.includes(name) ? room : props, x, y, z),
+    dispose() { Object.values(shared).forEach(u => u.value.dispose()); tv.dispose(); props.dispose(); room.dispose(); extra?.dispose(); },
   };
 }

@@ -18,6 +18,9 @@ const SKIN = {
   teal: { shell: ["#2b5560", .36] }, mustard: { shell: ["#bd7d2c", .4] }, violet: { shell: ["#4a3a78", .36] },
   wood0: { wood: ["#e8c8a4", .34, 0, 2.2] }, wood1: { wood: ["#ffffff", .34, 0, 1.1] }, wood2: { wood: ["#e0a468", .34, 0, 2.6] },
 };
+export const DETENT = Math.PI / 6;
+export const SWEEP = 4.7;
+const DIAL = v => (.5 - v) * SWEEP;
 const LED = { none: "#9c94b4", zero: "#ffb444", mid: "#ff3b3b", ok: "#39ff88" };
 
 export function tintOf(img) {
@@ -150,8 +153,6 @@ export async function buildTV(ctx, t, i, tile) {
     h.children[0].userData.part = { id: "tknob", i: n };
     h.position.set(kx * W, ky * W, kz * W);
     if (big) put(new THREE.PlaneGeometry(W * .1, W * .1), mats.dial, kx * W, ky * W, kz * W + .003);
-    h.userData.r = -((i % 12) / 12) * Math.PI * 2;
-    h.rotation.z = h.userData.r;
     g.add(h);
     return h;
   });
@@ -219,6 +220,10 @@ export async function buildTV(ctx, t, i, tile) {
   g.traverse(o => { if (o.isMesh) o.userData.pick = { kind: "tv", i }; });
   board.userData.pick = { kind: "panel" };
   const v = { t, i, tile, g, scr, u, light, tint, W, H, Z, zs: sz + W * .012, sW, sH, sx, sy, row, knobs, keys, board, sink, side, off: false, press: k => { if (k < down.length) down[k] = 1; }, sign, led, status, base: g.rotation.y, hover: 0, dim: 1, on: 0, art: img, two: a !== b, albedo: ALBEDO[look] };
+  v.turn = 0;
+  v.aim = () => { const { x, w } = picture.value, b = DIAL((x - .4) / 1.2); knobs[0].userData.r = side ? -(i + v.turn) * DETENT : b; knobs[1].userData.r = side ? b : DIAL(w); };
+  v.aim();
+  knobs.forEach(k => { k.rotation.z = k.userData.r; });
   v.paint = note => { drawOsd(ox, v, note); u.tO.value.needsUpdate = true; };
   v.sync = () => {
     const now = v.t;

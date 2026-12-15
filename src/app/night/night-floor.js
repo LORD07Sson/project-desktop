@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { canvas, tex, lit, mesh, dice, rays } from "./night-kit.js";
+import { looks } from "./night-looks.js";
 
 const TILE = 5.12;
 const PX = 2048;
@@ -46,17 +47,17 @@ function planks(wood) {
   return [tex(c, { repeat: [1, 1] }), tex(d, { data: true, repeat: [1, 1] })];
 }
 
-function weave() {
+function weave([base, trim, dark, gold, field, bead, light]) {
   const W = 1024, H = 640, [c, x] = canvas(W, H), { rnd, rr } = dice(19), box = (i, col) => { x.fillStyle = col; x.fillRect(i, i, W - i * 2, H - i * 2); };
-  box(0, "#2a1838");
-  box(16, "#c9622a");
-  box(26, "#241433");
-  box(70, "#d9a83c");
-  box(78, "#3a1f52");
+  box(0, base);
+  box(16, trim);
+  box(26, dark);
+  box(70, gold);
+  box(78, field);
   const gem = (a, b, r, col) => { x.fillStyle = col; x.beginPath(); x.moveTo(a, b - r); x.lineTo(a + r * 1.15, b); x.lineTo(a, b + r); x.lineTo(a - r * 1.15, b); x.fill(); };
-  for (let i = 0; i < 22; i++) for (const b of [48, H - 48]) { gem(52 + i * 43.8, b, 15, i % 2 ? "#c9622a" : "#7d45c9"); gem(52 + i * 43.8, b, 6, "#e9d9b2"); }
-  for (let i = 1; i < 13; i++) for (const a of [48, W - 48]) { gem(a, 48 + i * 41.9, 14, i % 2 ? "#7d45c9" : "#c9622a"); gem(a, 48 + i * 41.9, 6, "#e9d9b2"); }
-  for (const [a, r] of [[W / 2, 208], [W / 2 - 290, 122], [W / 2 + 290, 122]]) [["#c9622a", 1], ["#241433", .9], ["#7d45c9", .76], ["#e0b04a", .52], ["#241433", .44], ["#c9622a", .26], ["#e9d9b2", .1]].forEach(([col, k]) => gem(a, H / 2, r * k, col));
+  for (let i = 0; i < 22; i++) for (const b of [48, H - 48]) { gem(52 + i * 43.8, b, 15, i % 2 ? trim : bead); gem(52 + i * 43.8, b, 6, light); }
+  for (let i = 1; i < 13; i++) for (const a of [48, W - 48]) { gem(a, 48 + i * 41.9, 14, i % 2 ? bead : trim); gem(a, 48 + i * 41.9, 6, light); }
+  for (const [a, r] of [[W / 2, 208], [W / 2 - 290, 122], [W / 2 + 290, 122]]) [[trim, 1], [dark, .9], [bead, .76], [gold, .52], [dark, .44], [trim, .26], [light, .1]].forEach(([col, k]) => gem(a, H / 2, r * k, col));
   for (let i = 0; i < W * H / 26; i++) { x.fillStyle = `rgba(${rnd() > .5 ? "255,236,214" : "10,4,16"},${rr(.03, .16)})`; x.fillRect(Math.floor(rnd() * W), Math.floor(rnd() * H), rr(2, 6), 1); }
   x.fillStyle = "rgba(0,0,0,.07)";
   for (let j = 0; j < H; j += 3) x.fillRect(0, j, W, 1);
@@ -64,7 +65,7 @@ function weave() {
 }
 
 export function floor(ctx, scene) {
-  const [map, gloss] = planks(ctx.kit.wood), own = { tGloss: { value: gloss }, tMirror: { value: null }, uMirM: { value: new THREE.Matrix4() }, uShine: { value: 0 } };
+  const { rug } = looks(ctx.season), [map, gloss] = planks(ctx.kit.wood), own = { tGloss: { value: gloss }, tMirror: { value: null }, uMirM: { value: new THREE.Matrix4() }, uShine: { value: 0 } };
   const m = lit({ map, roughness: 1 }), base = m.onBeforeCompile;
   m.onBeforeCompile = s => {
     base(s);
@@ -96,7 +97,7 @@ export function floor(ctx, scene) {
   back.copy(r.matrixWorld).invert();
   own.tMirror.value = target.texture;
 
-  const carpet = new THREE.Group(), pile = mesh(new RoundedBoxGeometry(4.5, .034, 2.8, 2, .014), lit({ color: "#2a1838", roughness: 1 }), 0, .013, 0), top = mesh(new THREE.PlaneGeometry(4.46, 2.76), lit({ map: weave(), roughness: 1 }), 0, .0315, 0);
+  const carpet = new THREE.Group(), pile = mesh(new RoundedBoxGeometry(4.5, .034, 2.8, 2, .014), lit({ color: rug[0], roughness: 1 }), 0, .013, 0), top = mesh(new THREE.PlaneGeometry(4.46, 2.76), lit({ map: weave(rug), roughness: 1 }), 0, .0315, 0);
   top.rotation.x = -Math.PI / 2;
   const fringe = new THREE.InstancedMesh(new THREE.CylinderGeometry(.006, .003, .13, 5), lit({ color: "#d8c7a0", roughness: 1 }), 148), o = new THREE.Object3D(), { rr } = dice(5);
   for (let i = 0; i < 148; i++) { const s = i < 74 ? -1 : 1; o.position.set(s * 2.31, .008, -1.36 + (i % 74) * .0372); o.rotation.set(rr(-.2, .2), rr(-.25, .25), Math.PI / 2 + rr(-.04, .04)); o.updateMatrix(); fringe.setMatrixAt(i, o.matrix); }

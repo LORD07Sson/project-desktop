@@ -39,6 +39,8 @@
   .big strong {font:400 112px/.86 PdDela;letter-spacing:-.04em;text-shadow:0 0 44px #000}
   .big strong i {font-style:normal;font-size:48px;color:#d7ff3e;letter-spacing:0}
   .big em {font-style:normal;font-weight:800;font-size:16px;margin-top:10px;text-shadow:0 2px 12px #000}
+  .big em.on {max-width:min(560px,30vw);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:1.15;margin:8px 0 -1px;color:#d7ff3e}
+  .big em b {font:400 17px/1.15 PdDela;margin-right:10px;color:#f6f2ff}
   .dock {position:absolute;right:76px;bottom:18px;display:grid;justify-items:end;gap:8px}
   .keys {display:flex;justify-content:flex-end;filter:drop-shadow(0 12px 24px #000a)}
   .keys button {display:flex;align-items:center;gap:11px;height:62px;padding:0 28px 0 22px;margin-left:-14px;clip-path:polygon(16px 0,100% 0,calc(100% - 16px) 100%,0 100%);background:rgba(21,17,29,.92);text-align:left;transition:background .15s,color .15s,transform .2s cubic-bezier(.2,1.5,.4,1);animation:night-slam .45s cubic-bezier(.2,1.4,.4,1) backwards}
@@ -60,9 +62,6 @@
   .find input::placeholder {color:#9b92b0;opacity:1}
   .found {font-weight:800;font-size:14px;white-space:nowrap;color:#d7ff3e}
   .found.none {color:#ff6b7d}
-  .lab {position:absolute;left:0;top:0;width:max-content;max-width:600px;pointer-events:none;z-index:3;background:var(--t);color:#0b0810;padding:11px 18px 12px;clip-path:polygon(0 8%,99% 0,100% 90%,1% 100%);font-weight:800;font-size:17px;line-height:1.2;display:flex;gap:16px;align-items:center}
-  .lab[hidden] {display:none}
-  .lab span {font:400 22px/1 PdDela;white-space:nowrap}
   .focus .ch {position:absolute;left:18px;top:-34px;font:400 430px/1 PdDela;letter-spacing:-.07em;color:transparent;-webkit-text-stroke:2px color-mix(in srgb,var(--t) 42%,transparent);opacity:.55;animation:night-chin .6s cubic-bezier(.2,.9,.2,1) backwards}
   .back {position:absolute;left:38px;top:26px;height:42px;padding:0 24px 0 18px;background:#f6f2ff;color:#0b0810;font-weight:800;font-size:15px;clip-path:polygon(0 0,100% 0,94% 100%,0 100%);transition:transform .2s}
   .back:hover {transform:translateX(-6px)}

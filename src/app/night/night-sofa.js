@@ -1,12 +1,13 @@
 import * as THREE from "three";
+import { looks } from "./night-looks.js";
 
 export const SOFA = { x: -1.65, z: 4.95, yaw: 1.24 };
 
 export const onSofa = (x, z) => ({ x: SOFA.x + Math.cos(SOFA.yaw) * x + Math.sin(SOFA.yaw) * z, z: SOFA.z - Math.sin(SOFA.yaw) * x + Math.cos(SOFA.yaw) * z });
 
 export function sofa(ctx, scene, carpet) {
-  const g = new THREE.Group();
-  g.add(ctx.kit.make("sofa", { shell: ["#7c3a1c", .42], accent: ["#c9622a", .46], paper: ["#d9a032", .86], button: ["#1f5f62", .95], gold: ["#c99a4a", .3, .8], wood: ["#c79a78", .4, 0, 1] }));
+  const g = new THREE.Group(), look = looks(ctx.season);
+  g.add(ctx.kit.make("sofa", { shell: ["#7c3a1c", .42], accent: ["#c9622a", .46], paper: [look.pillow, .86], button: [look.throw, .95], gold: ["#c99a4a", .3, .8], wood: ["#c79a78", .4, 0, 1] }));
   g.position.set(SOFA.x, 0, SOFA.z);
   g.rotation.y = SOFA.yaw;
   scene.add(g);

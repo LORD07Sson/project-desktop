@@ -26,7 +26,7 @@ export function neko(ctx, parent, cat, vac) {
     kind: "neko", at: [HOME.x, HOME.y, HOME.z], size: 1.94, yaw: HOME.yaw, side: 1, neonMix: .58, low: -.652, lit: [.82, .96], neck: [.95, .42],
     look: { start: "idle", tone: [.56, .47, .66], ink: .0021, line: [.045, .022, .04], cheek: [.36, .505, .64, .505], parts: { face: { face: true }, body: { relief: 1.15, weave: 330 }, hair: { relief: .8 } } },
     box: { size: [.42, 1.02, .5], at: [0, .24, .1] }, eyes: [0, 1.17, .05], gaze: [.085, .05], ears: ["DEF-Ear.L", "DEF-Ear.R"], heartsUp: -.66,
-    loud: .88, hand: ["x", "x", -1, .75], bust: ["DEF-Breast.L", "DEF-Breast.R", .9], jaw: .09, label: [0, 0, 0], view: [.05, .9, .11], shade: [[.36, .86], [.1, .6]], mouth: { a: "Mouth_Aa1", o: "Mouth_Oo1", u: "Mouth_Uu3", i: "Mouth_Ii2", e: "Mouth_Ee3" },
+    loud: .88, hand: ["x", "x", -1, .75], bust: ["DEF-Breast.L", "DEF-Breast.R", .9], jaw: .09, view: [.05, .9, .11], shade: [[.36, .86], [.1, .6]], mouth: { a: "Mouth_Aa1", o: "Mouth_Oo1", u: "Mouth_Uu3", i: "Mouth_Ii2", e: "Mouth_Ee3" },
     emo: { smile: [["Mouth_Laugh", .85]], happyEyes: [["Eye_下眼睑↑", .9], ["Eye_Relax", .55]], browUp: [["EB_L↑", .85], ["EB_R↑", .85]], browRelax: [["EB_Relax", 1]], browWorry: [["EB_困扰", 1]], browAngry: [["EB_Angry", 1], ["EB_皱", .85], ["Eye_Angry", .85]], squint: [["Eye_半闭", .85]], surprise: [["Eye_Open_L", .75], ["Eye_Open_R", .75]] },
     balls: [["DEF-Head", [0, 1.2, 0], .155, DARK], ["DEF-Spine04", [0, .93, .01], .125, SKIN], ["DEF-Spine01", [0, .74, 0], .12, SKIN], ["DEF-Thigh02.L", [.02, .5, 0], .095, DARK], ["DEF-Calf01.L", [.06, .26, 0], .07, SKIN], ["DEF-Calf01.R", [-.06, .26, 0], .07, SKIN]],
     coarse: [0, 1], sleep: "nap", wake: "yawn", happy: "joy", angry: "hiss", shut: ["Eye_Close", "EYE_Wink_L", "EYE_Wink_R"],
@@ -132,9 +132,6 @@ export function neko(ctx, parent, cat, vac) {
     tick(T, dt, o);
     const r = trip.on === "ride" ? Math.max(-.12, Math.min(.12, -vac.state.turn * .05)) : 0;
     me.root.rotation.z += (r - me.root.rotation.z) * (1 - Math.exp(-dt * 6));
-    me.label[0] = me.root.position.x;
-    me.label[1] = me.root.position.y - .1;
-    me.label[2] = me.root.position.z + .96;
   };
   return me;
 }

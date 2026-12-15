@@ -41,6 +41,7 @@ const PER_WALL = SLOTS.length;
 const STRIP = 2.2;
 const KEYS_AT = { deck: 3.2, boom: 3.2, panel: 4, cat: 2.6, miyabi: 2.2, vac: 5, cactus: 6, folders: 1 };
 const POWER = { spot: 34, near: .8, neon: 2.2, tv: 9, sun: 1.5 };
+const FLOOR = [[-4.4, 8.6, 11.4, -6.1, .8, [44, 39, 34], 2.7], [5.4, 9, 12.4, 6.5, 1.5, [52, 45, 38], 1.8]];
 const SPOTS = [[-6.5, 10.6, 6.2, -4.6, 4.2, [52, 40, 92]], [.4, 10.8, 6.6, .2, 4.4, [92, 76, 58]], [7, 10.4, 6, 5, 4, [88, 48, 34]]];
 
 function spot(x, y, z, ax, ay, c, power = 14, az = 0) {
@@ -62,10 +63,10 @@ export async function mountNight(host, o) {
   const root = document.createElement("div");
   root.className = "air";
   root.tabIndex = -1;
-  root.innerHTML = `<canvas class="gl"></canvas><div class="scrim"></div><div class="hud"></div><div class="say" hidden></div><div class="lab" hidden></div><div class="warm"><b>Прогреваем лампы</b><i></i></div>`;
+  root.innerHTML = `<canvas class="gl"></canvas><div class="scrim"></div><div class="hud"></div><div class="say" hidden></div><div class="warm"><b>Прогреваем лампы</b><i></i></div>`;
   host.replaceChildren(root);
   await loadFonts();
-  const q = s => root.querySelector(s), cv = q(".gl"), hud = q(".hud"), lab = q(".lab"), speech = q(".say");
+  const q = s => root.querySelector(s), cv = q(".gl"), hud = q(".hud"), speech = q(".say");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const isStill = () => document.documentElement.dataset.motion === "off" || reduced.matches;
   let still = isStill();
@@ -86,7 +87,7 @@ export async function mountNight(host, o) {
   cam.layers.enable(1);
   cam.layers.enable(3);
 
-  const season = document.documentElement.dataset.season || "", [kit, fox] = await Promise.all([modelKit(), miyabiFile()]), ctx = { mats: materials(), season, kit, cast: { miyabi: fox } };
+  const season = document.documentElement.dataset.season || "", [kit, fox] = await Promise.all([modelKit(season), miyabiFile(season)]), ctx = { mats: materials(), season, kit, cast: { miyabi: fox } };
   let titles = o.titles(), wall = 0;
   const walls = () => Math.max(1, Math.ceil(titles.length / PER_WALL));
   let tvs = await Promise.all(titles.slice(0, PER_WALL).map((t, k) => buildTV(ctx, t, k, k)));
@@ -132,8 +133,8 @@ export async function mountNight(host, o) {
   const fin = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uG: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") } }, vertexShader: FLAT_VS, fragmentShader: FINAL_FS });
   composer.addPass(fin);
 
-  const pos = new THREE.Vector3(0, 4.6, 24), look = new THREE.Vector3(0, 4.5, 0), tp = new THREE.Vector3(), tl = new THREE.Vector3(), vA = new THREE.Vector3();
-  let cur = -1, hov = null, filter = null, query = "", mx = 0, my = 0, px = 0, py = 0, glitch = still ? 0 : 1, zoomAt = 0, act = window.performance.now(), tele = null, teleAt = 0, tapes = [], ptr = null, peek = 0, swap = null, night = false, dark = 0, tipOff = 0, skip = false, shownMode = -1, seek = false;
+  const pos = new THREE.Vector3(0, 4.6, 24), look = new THREE.Vector3(0, 4.5, 0), tp = new THREE.Vector3(), tl = new THREE.Vector3();
+  let cur = -1, hov = null, filter = null, query = "", motto = "", mx = 0, my = 0, px = 0, py = 0, glitch = still ? 0 : 1, zoomAt = 0, act = window.performance.now(), tele = null, teleAt = 0, tapes = [], ptr = null, peek = 0, swap = null, night = false, dark = 0, skip = false, shownMode = -1, seek = false;
   const aim = new THREE.Vector3(0, 4, 1), aimed = new THREE.Vector3(0, 4, 1);
   let wantRays = stored(localStorage, RAYS_KEY) !== "0", good = 0, hold = 12000, raised = 0;
   const best = /intel|uhd|iris|swiftshader|basic render|llvmpipe/i.test(gpu) ? 2 : 0;
@@ -174,7 +175,7 @@ export async function mountNight(host, o) {
     rays.uRT.value = on ? 1 : 0;
     if (on) tracer.setSize(w * p * L.rt, h * p * L.rt, Math.floor(w * p), Math.floor(h * p));
     haze.enabled = on && L.fog > 0;
-    for (const l of [...tvs.map(v => v.light), neon.l, led.light, mic.light, torch]) l.visible = !on;
+    for (const l of [...tvs.map(v => v.light), neon.l, led.light, mic.light, torch, ...(room.season?.lights || [])]) l.visible = !on;
     room.mirror.every = L.mirror;
     room.mirror.size(w * p * .5, h * p * .5);
     scene.environmentIntensity = on ? .035 : .16;
@@ -214,11 +215,19 @@ export async function mountNight(host, o) {
     touch();
   }
 
+  const caption = t => {
+    const el = q(".big em");
+    if (!el) return;
+    el.classList.toggle("on", !!t);
+    if (t) el.innerHTML = `<b>${t.total ? `${t.done} из ${t.total}` : `За ${t.likes}`}</b>${esc(t.name)}`;
+    else el.textContent = motto;
+  };
+
   function drawWall() {
     const total = titles.reduce((a, t) => a + t.total, 0), done = titles.reduce((a, t) => a + t.done, 0), seasons = o.seasons(), n = walls();
     hud.className = "hud wall";
     hud.innerHTML = `<div class="big"><div class="sls">${seasons.slice(0, 8).map(s => seasons.length > 1 ? `<button type="button" class="sl" data-s="${s.id}" aria-pressed="${s.on}">${esc(s.name)}</button>` : `<span class="sl">${esc(s.name)}</span>`).join("")}</div>
-      ${total ? `<strong>${done}<i>/${total}</i></strong><em>${episodesWord(total)} озвучено. Чем больше, тем чище сигнал</em>` : `<strong>${titles.length}</strong><em>тайтлов ждут голосов и команду</em>`}</div>
+      ${total ? `<strong>${done}<i>/${total}</i></strong><em></em>` : `<strong>${titles.length}</strong><em></em>`}</div>
       <div class="dock"><div class="dk">${tracer ? `<button type="button" class="ray" aria-pressed="${tracing()}" title="Свет, тени и отражения считаются лучами">Лучи<b>${tracing() ? "вкл" : "выкл"}</b></button>` : ""}
       ${n > 1 ? `<button type="button" class="ray" data-wall>Стена<b>${wall + 1} из ${n}</b></button>` : ""}
       <label class="find">${FIND}<input type="text" spellcheck="false" autocomplete="off" maxlength="40" placeholder="Найти канал: название или номер" aria-label="Найти канал"><span class="found" aria-live="polite"></span></label></div>
@@ -237,6 +246,8 @@ export async function mountNight(host, o) {
       size();
       drawWall();
     });
+    motto = total ? `${episodesWord(total)} озвучено. Чем больше, тем чище сигнал` : "тайтлов ждут голосов и команду";
+    caption();
     const inp = q(".find input");
     inp.value = query;
     inp.addEventListener("input", () => { query = inp.value.trim(); say(); });
@@ -334,7 +345,7 @@ export async function mountNight(host, o) {
     v.off = false;
     zoomAt = window.performance.now() / 1000;
     if (!still) v.u.uKick.value = 1;
-    v.knobs[0].userData.r -= Math.PI * 2;
+    v.knobs[0].rotation.z += Math.PI * 2;
     fin.uniforms.uTint.value.copy(v.tint);
     drawTapes(epsOf(v));
     drawFocus();
@@ -384,15 +395,6 @@ export async function mountNight(host, o) {
     const k = tvs.findIndex(v => v.i === i);
     if (k >= 0) go(k);
   }
-  function tip(text, color = "#d7ff3e", ms = 0) {
-    const now = window.performance.now();
-    if (!ms && now < tipOff) return;
-    tipOff = ms ? now + ms : 0;
-    lab.hidden = !text;
-    if (!text) return;
-    lab.style.setProperty("--t", color);
-    if (lab.textContent !== text) lab.innerHTML = `<b>${esc(text)}</b>`;
-  }
   function setNight(on) {
     night = on;
     o.sfx("lamp");
@@ -401,7 +403,7 @@ export async function mountNight(host, o) {
   }
   const luck = () => { setTimeout(() => { if (cur < 0 && root.isConnected) go(Math.floor(Math.random() * tvs.length)); }, still ? 0 : 520); };
   const toys = createToys({
-    root, hud, cam, scene, room, sfx: o.sfx, radio: o.radio, tvs: () => tvs, cur: () => cur, titles: () => titles, night: () => night, setNight, openTitle, pickRandom: luck, tip, touch,
+    root, hud, cam, scene, room, sfx: o.sfx, radio: o.radio, tvs: () => tvs, cur: () => cur, titles: () => titles, night: () => night, setNight, openTitle, pickRandom: luck, touch,
     close: leaveToy, channel: d => { go(cur + d); near("panel"); }, flash: () => { if (!still) glitch = .5; },
   });
   size();
@@ -429,25 +431,9 @@ export async function mountNight(host, o) {
     if (h?.kind === hov?.kind && h?.i === hov?.i) return;
     hov = h;
     cv.style.cursor = h ? "pointer" : "";
-    lab.hidden = !h;
     touch();
-    if (!h) return;
-    const tint = i => `#${tvs[i].tint.getHexString()}`, put = (c, a, b) => { lab.style.setProperty("--t", c); lab.innerHTML = `<b>${esc(a)}</b>${b ? `<span>${esc(b)}</span>` : ""}`; };
-    if (h.kind === "tv") { const t = tvs[h.i].t; tvs[h.i].knobs[0].userData.r -= Math.PI / 6; put(tint(h.i), t.name, t.total ? `${t.done} из ${t.total}` : `За ${t.likes}`); }
-    else if (h.kind === "cat") put("#d7ff3e", "Погладить кота");
-    else if (h.kind === "miyabi") put("#57c7d4", "Мияби", "смотрит эфир");
-    else if (h.kind === "vac") put("#d7ff3e", "Робот-пылесос", vac.mode === "dock" ? "заряжается" : "убирает студию");
-    else if (h.kind === "deck") put("#ff9a6b", "Магнитофон", "радио студии");
-    else if (h.kind === "boom") put("#ff9a6b", "Бумбокс", "поймать станцию");
-    else if (h.kind === "panel") put(tint(cur), "Покрутить ручки");
-    else if (h.kind === "console") put("#d7ff3e", "Поиграть", "«Помехи»");
-    else if (h.kind === "cactus") put("#7dffa8", "Рассмотреть кактус");
-    else if (h.kind === "folder") { const t = titles[h.i]; put("#d7ff3e", t ? t.name : "Папки тайтлов", t?.total ? `${t.done} из ${t.total}` : ""); }
-    else if (h.kind === "garland") put("#ffb444", "Гирлянда", room.garland.mode);
-    else if (h.kind === "mug") put("#ffb444", room.stuff.mug.left ? "Глотнуть чаю" : "Чай кончился");
-    else if (h.kind === "neon") put("#ffb444", "Вывеска", "цвет и свет");
-    else if (h.kind === "next") { const t = soon(); put("#ffb444", t ? `${shortName(t)}: ${t.nextN} серия выйдет ${whenText(t.next)}` : "Новых серий пока не видно"); }
-    else { const e = tapes[h.i].ep; put(tint(cur), `${e.n} серия`, e.ok ? "готова" : "ждёт"); }
+    if (h?.kind === "tv") tvs[h.i].knobs[0].rotation.z += Math.PI / 5;
+    caption(h?.kind === "tv" ? tvs[h.i].t : h?.kind === "folder" ? titles[h.i] : null);
   }
 
   root.addEventListener("pointermove", e => {
@@ -456,11 +442,11 @@ export async function mountNight(host, o) {
     my = (e.clientY - r.top) / r.height - .5;
     touch();
     ptr = e.target === cv ? { clientX: e.clientX, clientY: e.clientY } : null;
-    if (toys.on) { if (ptr) cv.style.cursor = toys.move(shoot(e), e, mx); else tip(null); }
+    if (toys.on) { if (ptr) cv.style.cursor = toys.move(shoot(e), e, mx); else toys.out(); }
     else if (!ptr) setHover(null);
     else seek = true;
   });
-  root.addEventListener("pointerleave", () => { ptr = null; if (toys.on) tip(null); else setHover(null); });
+  root.addEventListener("pointerleave", () => { ptr = null; if (!toys.on) setHover(null); });
   cv.addEventListener("pointerdown", e => {
     skip = toys.on;
     if (!toys.on || e.button) return;
@@ -478,15 +464,15 @@ export async function mountNight(host, o) {
     if (!h) return;
     if (h.kind === "tv") go(h.i);
     else if (h.kind === "tape") openText(1);
-    else if (h.kind === "garland") { room.garland.next(); o.sfx("lamp"); hov = null; setHover(h); }
+    else if (h.kind === "garland") { room.garland.next(); o.sfx("lamp"); touch(); }
+    else if (h.kind === "season") { room.season.click(h.i, o.sfx); touch(); }
     else if (h.kind === "mug") {
       const m = room.stuff.mug;
       if (m.t < 1) return;
       m.t = 0;
       o.sfx(m.left ? "sip" : "page");
       m.left = m.left ? m.left - 1 : 4;
-      hov = null;
-      setHover(h);
+      touch();
     }
     else if (h.kind === "next") { const i = tvs.findIndex(v => v.t === soon()); if (i >= 0) go(i); }
     else {
@@ -600,11 +586,13 @@ export async function mountNight(host, o) {
       lamps.push({ p: { x: p.x + v.sx * s * c + zf * n, y: p.y + v.sy * s, z: p.z - v.sx * s * n + zf * c }, u: { x: v.sW * .47 * s * c, y: 0, z: -v.sW * .47 * s * n }, v: { x: 0, y: v.sH * .46 * s, z: 0 }, c: [k, k, k], tile: v.tile });
     });
     const open = cur < 0 || tvs[cur].g.position.y > 2.6 || Math.abs(tvs[cur].g.position.x - SOFA.x) > 4.6;
+    if (room.season) room.season.front.visible = cur < 0 || tvs[cur].g.position.y > 2.6;
     if (lounge[0].visible !== open) { lounge.forEach(g => { g.visible = open; }); if (!still) glitch = Math.max(glitch, .9); }
     const fine = ["miyabi", "vac"].includes(toys.id), pack = (...list) => { const from = prims.length; list.forEach(p => prims.push(...p)); packs.push([from, prims.length]); }, girl = p => fine ? p.prims : p.coarse;
     prims.push(...deck.prims, ...led.prims, ...room.fixed);
     if (mic.mic.visible) prims.push(...mic.prims);
     if (open) prims.push(...vac.prims);
+    if (room.season) { prims.push(...room.season.prims); lamps.push(...room.season.lamps); }
     packs.length = 0;
     pack(cat.prims);
     if (open) pack(girl(miyabi), girl(room.couch));
@@ -615,7 +603,7 @@ export async function mountNight(host, o) {
     lamps.push({ p: { x: lp.x + Math.sin(la) * .13, y: lp.y, z: lp.z + Math.cos(la) * .13 }, u: { x: 1.2 * Math.cos(la), y: 0, z: -1.2 * Math.sin(la) }, v: { x: 0, y: .4, z: 0 }, c: [.75 * far, .28 * far, .07 * far] });
     const air = tvs.find(v => v.sign?.visible);
     if (air) { const p = air.g.position, z = p.z + air.sign.position.z + .11; lamps.push({ p: { x: p.x + .1, y: p.y + air.sign.position.y, z }, u: { x: .68, y: 0, z: 0 }, v: { x: 0, y: .16, z: 0 }, c: [4.5, .5, .7] }); }
-    for (const [x, y, z, ax, ay, c] of SPOTS) lamps.push(spot(x, y, z, ax, ay, c.map(k => k * POWER.spot * (toys.id === "folders" ? .22 : cur >= 0 || toys.on ? POWER.near : 1) * (1 - dark))));
+    for (const [n, [x, y, z, ax, ay, c, az]] of (room.season ? [...SPOTS, ...FLOOR] : SPOTS).entries()) lamps.push(spot(x, y, z, ax, ay, c.map((k, i) => k * room.spots[Math.min(n, 3)][i] * POWER.spot * (toys.id === "folders" ? .22 : cur >= 0 || toys.on ? POWER.near : 1) * (1 - dark)), 14, az));
     if (dark > .01) lamps.push(spot(pos.x + .7, pos.y - .5, pos.z, aimed.x, aimed.y, [24000 * dark, 21000 * dark, 16000 * dark], 190, aimed.z));
     if (cosy > .01) lamps.push({ p: { x: SOFA.x + 4.2, y: 4.4, z: SOFA.z + 2.6 }, u: { x: .62, y: 0, z: -1 }, v: { x: -.5, y: .8, z: -.3 }, c: [9.5, 6.9, 5].map(k => k * cosy * (1 - dark)), both: true });
     const u = tracer.u, d = room.part, fill = (cur >= 0 || toys.on ? 2 : 1) * (1 - dark * .93);
@@ -635,7 +623,7 @@ export async function mountNight(host, o) {
   }
 
   const order = k => (k * 5) % PER_WALL;
-  const stale = () => dayPart().word !== room.part.word;
+  const stale = () => dayPart().word !== room.part.word || (document.documentElement.dataset.season || "") !== season;
   let clockAt = 0, last = window.performance.now(), prev = last, raf = 0, beat = 0, stop = false, slow = 0, born = 0, traced = 0;
   function frame(now) {
     if (stop) return;
@@ -689,7 +677,6 @@ export async function mountNight(host, o) {
     cam.rotateZ((tp.x - pos.x) * .012);
     const rs = o.radio?.state() || null, id = toys.id, wide = cur < 0 && !id, slowdown = still ? 0 : dt;
     toys.tick(T, dt, now);
-    if (tipOff && now > tipOff) { tipOff = 0; tip(null); }
     const modeNow = picture.value.z;
     tvs.forEach((v, i) => {
       const on = i === cur, over = hov?.kind === "tv" && hov.i === i, live = !v.leave && (cur >= 0 || fits(v)), ready = now - born > 500 + order(i) * 110, goal = live && !v.off && (ready || still) ? 1 : 0, back = id === "game" ? (v.tile === 6 ? 1 : .08) : id && id !== "panel" ? .42 : cur >= 0 && !on ? .1 : 1;
@@ -709,7 +696,8 @@ export async function mountNight(host, o) {
       v.light.intensity = (v.status === "zero" ? 2.2 + (still ? 1 : Math.random() * 2) : 4.2 + beat * 2.4) * v.dim * v.on * (1 + v.hover * .6);
       v.g.rotation.y = v.base * (on ? .2 : 1) + v.hover * px * .25;
       v.g.scale.setScalar(1 + v.hover * .045);
-      v.knobs.forEach(k => { k.rotation.z += (k.userData.r - k.rotation.z) * ease(9); });
+      v.aim();
+      v.knobs.forEach(k => { k.rotation.z += (k.userData.r - k.rotation.z) * ease(on && id === "panel" ? 34 : 9); });
       if (!on) v.u.uMix.value = Math.min(1.2, v.u.uMix.value + dt * 2);
     });
     shownMode = modeNow;
@@ -737,6 +725,7 @@ export async function mountNight(host, o) {
     mic.mic.position.y = 2.25 + Math.sin(T * .9) * .025;
     room.weather.tick(T, still ? 0 : dt);
     room.garland?.tick(T);
+    if (!id || id !== "game") room.season?.tick(T, still ? 0 : dt, { late: room.part.sign === "vecher" || room.part.sign === "noch", vac: vac.at });
     if (room.garland) room.garland.all.visible = id !== "cactus";
     room.stuff.tick(T, dt, beat, rs);
     if (!id) books.pull = hov?.kind === "folder" ? hov.i : -1;
@@ -783,24 +772,6 @@ export async function mountNight(host, o) {
     if (!tele && (cur < 0 || tvs[cur].row === 0)) room.mirror.render(renderer, cam, !id && cur < 0 && dt < .009);
     composer.render(dt);
     if (ptr && !tele && !id && now - peek > (seek ? 16 : 140)) { peek = now; seek = false; if (cur < 0 || now - zoomAt * 1000 > 900) setHover(pick(ptr)); }
-    if (hov || (id && !lab.hidden)) placeLabel();
-  }
-
-  const LABELS = { cat, miyabi, vac, deck, neon, next: led };
-  function placeLabel() {
-    if (toys.on) {
-      if (!ptr) { tip(null); return; }
-      const r = root.getBoundingClientRect(), half = lab.offsetWidth / 2 + 12;
-      lab.style.transform = `translate(${Math.max(half, Math.min(r.width - half, ptr.clientX - r.left))}px,${Math.max(20, ptr.clientY - r.top - 64)}px) translate(-50%,-30%) rotate(-2.5deg)`;
-      return;
-    }
-    if (hov.kind === "tv") { const v = tvs[hov.i]; vA.set(v.g.position.x, v.g.position.y - v.H / 2, v.g.position.z + v.W * .33); }
-    else if (hov.kind === "tape") tapes[hov.i].g.getWorldPosition(vA);
-    else if (hov.kind in LABELS) vA.set(...LABELS[hov.kind].label);
-    else vA.copy(hov.at);
-    vA.project(cam);
-    const w = root.clientWidth, half = lab.offsetWidth / 2 + 12, x = Math.max(half, Math.min(w - half, (vA.x * .5 + .5) * w)), y = (-vA.y * .5 + .5) * root.clientHeight - (hov.kind === "tape" ? 130 : hov.kind in LABELS || hov.kind === "tv" ? 0 : 70);
-    lab.style.transform = `translate(${x}px,${y}px) translate(-50%,-30%) rotate(-2.5deg)`;
   }
 
   const mo = new MutationObserver(() => { still = isStill(); root.classList.toggle("still", still); touch(); });
@@ -874,7 +845,7 @@ export async function mountNight(host, o) {
           v.paint(vote === 1 ? ["ГОЛОС ЗА", "#12a150"] : vote === -1 ? ["ГОЛОС ПРОТИВ", "#c8142e"] : ["ГОЛОС СНЯТ", "#3a3448"]);
           v.note = window.performance.now() + 1500;
           if (!still) { v.u.uKick.value = .6; glitch = Math.max(glitch, .4); }
-          v.knobs.forEach(k => { k.userData.r -= .9; });
+          v.knobs.forEach(k => { k.rotation.z += .9; });
         }
       });
       board();

@@ -7,10 +7,13 @@ const AREA = { left: -1.9, right: 3.4, near: 5.3, far: 1.85 };
 const R = .5;
 const DECK = .2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let clear = [];
+export const keepClear = list => { clear = list; };
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 function blocked(x, z) {
   if (x < AREA.left || x > AREA.right || z < AREA.far || z > AREA.near) return true;
+  if (clear.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + R)) return true;
   const dx = x - SOFA.x, dz = z - SOFA.z, c = Math.cos(SOFA.yaw), s = Math.sin(SOFA.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c;
   if (Math.abs(lx) < 1.12 + R && lz > -.62 - R && lz < (Math.abs(lx - .36) < .95 ? 1.2 : .56) + R) return true;
   return Math.abs(x - DOCK.x) < .34 + R && z < DOCK.z + .2 + R;
@@ -61,7 +64,7 @@ export function vacuum(ctx, scene) {
   const steer = (a, dt, rate) => { const d = wrap(a - S.h), m = clamp(d, -rate * dt, rate * dt); S.h += m; S.turn += (m / Math.max(dt, .001) - S.turn) * (1 - Math.exp(-dt * 8)); return Math.abs(d); };
 
   return {
-    g, hits: [hit], prims, state: S, deck: DECK, label: [0, 0, 0],
+    g, hits: [hit], prims, state: S, deck: DECK,
     get at() { return p; },
     get mode() { return S.mode; },
     get moving() { return S.v > .05; },
@@ -110,9 +113,6 @@ export function vacuum(ctx, scene) {
       bar.material.color.copy(ring.material.color).multiplyScalar(.8);
       led.material.color.setRGB(.84, 1, .24).multiplyScalar(S.mode === "dock" ? 1.4 * pulse : .5);
       Object.assign(prims[0], { x: p.x, z: p.z, yaw: Math.asin(Math.sin(S.h)) });
-      this.label[0] = p.x;
-      this.label[1] = 1.15;
-      this.label[2] = p.z;
     },
     dispose() { ghost.dispose(); },
   };

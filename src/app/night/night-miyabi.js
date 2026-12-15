@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { castFile } from "./night-cast.js";
+import { dress } from "./night-wear.js";
 import { person } from "./night-person.js";
 import { SOFA, onSofa } from "./night-sofa.js";
+import { canvas, tex } from "./night-kit.js";
 import bin from "./miya.bin?url";
 import suit from "./miya-a.webp?url";
 import suitN from "./miya-a-n.webp?url";
@@ -14,7 +16,28 @@ import arm from "./miya-arm.webp?url";
 import armM from "./miya-arm-m.webp?url";
 import face from "./miya-face.webp?url";
 
-export const miyabiFile = () => castFile("miya", bin, { a: [suit, suitN, suitM], b: [coat, coatN, coatM], pin: [pin], arm: [arm, null, armM], face: [face] });
+export const miyabiFile = async season => dress(await castFile("miya", bin, { a: [suit, suitN, suitM], b: [coat, coatN, coatM], pin: [pin], arm: [arm, null, armM], face: [face] }), season);
+
+const STAND = [[-.1, .485, .16, .34, .62], [.112, .512, .16, .34, .62], [.388, .47, .13, .12, .8], [.384, .42, .1, .3, .42]];
+
+function contact(parent, at, size) {
+  const [c, x] = canvas(64, 64), g = x.createRadialGradient(32, 32, 2, 32, 32, 31), all = new THREE.Group();
+  [[0, 1], [.35, .72], [.7, .22], [1, 0]].forEach(([k, v]) => g.addColorStop(k, `rgba(0,0,0,${v})`));
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  const map = tex(c), flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  STAND.forEach(([px, pz, w, d, k]) => {
+    const m = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map, transparent: true, opacity: k, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.position.set(px, .0335 / size, pz);
+    m.scale.set(w, 1, d);
+    all.add(m);
+  });
+  all.position.set(at.x, 0, at.z);
+  all.rotation.y = SOFA.yaw;
+  all.scale.setScalar(size);
+  parent.add(all);
+  return () => { parent.remove(all); all.children.forEach(m => m.material.dispose()); flat.dispose(); map.dispose(); };
+}
 
 const N = 26;
 const TRAIL_VS = "attribute float aAge; attribute float aSide; varying float vAge,vSide; void main(){ vAge=aAge; vSide=aSide; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }";
@@ -37,13 +60,14 @@ export function miyabi(ctx, parent) {
   const spin = new THREE.Matrix4(), flip = new THREE.Matrix4();
   const at = onSofa(.36, .04), show = { i: -1, next: 0, seen: new THREE.Vector3(), tint: new THREE.Color(), glow: new THREE.Color() };
   const COAT = [.05, .12, .14], INK = [.02, .02, .03];
+  const ground = contact(parent, at, 1.48);
   const me = person(parent, ctx.cast.miyabi, {
     kind: "miyabi", at: [at.x, 0, at.z], size: 1.48, yaw: SOFA.yaw, side: 1, neonMix: .3, low: -.375, lit: [.84, .98], neck: [.98, .5],
-    look: { start: "idle", tone: [.5, .5, .7], ink: .0021, line: [.02, .022, .035], cheek: [.36, .505, .64, .505], parts: { face: { face: true }, a: { relief: .8 }, b: { relief: 1, weave: 300 }, pin: {}, arm: {} } },
+    look: { start: "idle", tone: [.5, .5, .7], ink: .0021, line: [.02, .022, .035], cheek: [.36, .505, .64, .505], parts: { face: { face: true }, a: { relief: .8 }, b: { relief: 1, weave: 300 }, w: { relief: 1 }, pin: {}, arm: {} } },
     box: { size: [.34, 1.16, .44], at: [0, .62, .1] }, eyes: [0, 1.42, .05], gaze: [.085, .05], ears: ["DEF-Ear_01.L", "DEF-Ear_01.R"], heartsUp: -.36,
-    loud: .92, hand: ["z", "x", -1, 1.45], bust: ["DEF-Chest.L", "DEF-Chest.R", 1.1], label: [at.x, 1.9, at.z + .7], view: [0, 1.5, .14], shade: [[.42, 1.02], [.16, .66]], mouth: { a: "Mouth_Aa1_Unagi", o: "Mouth_Oo_Unagi", u: "Mouth_Uu_Unagi", i: "Mouth_Ii_Unagi", e: "Mouth_Ee_Unagi" },
+    loud: .92, film: true, drape: [["DEF-HairP_01", "DEF-HairP_02"], ["DEF-HairB_01.L", "DEF-HairB_02.L"], ["DEF-HairB_01.R", "DEF-HairB_02.R"]], hand: ["z", "x", -1, 3.2], bust: ["DEF-Chest.L", "DEF-Chest.R", 1.1], view: [0, 1.5, .14], shade: [[.42, 1.02], [.16, .66]], mouth: { a: "Mouth_Aa1_Unagi", o: "Mouth_Oo_Unagi", u: "Mouth_Uu_Unagi", i: "Mouth_Ii_Unagi", e: "Mouth_Ee_Unagi" },
     emo: { smile: [["Mouth_Laugh1_Unagi", .8]], happyEyes: [["EB_Relax_Unagi", .85]], browUp: [["EB_Relax_Unagi", .7]], browRelax: [["EB_Relax_Unagi", 1]], browWorry: [["EB_困扰_Unagi", 1]], browAngry: [["EB_Angry_Unagi", 1], ["Eye_Angry_Unagi", .85]], squint: [["Eye_Close_Unagi", .32]], surprise: [["Eye_Open_L_Unagi", .7], ["Eye_Open_R_Unagi", .7]] },
-    balls: [["DEF-Head", [0, 1.46, 0], .15, INK], ["DEF-Spine04", [0, 1.17, .03], .15, COAT], ["COG", [0, .94, .02], .16, INK], ["DEF-Thigh02.L", [.02, .58, 0], .12, INK], ["DEF-Calf02.L", [.05, .26, 0], .07, INK], ["DEF-Calf02.R", [-.05, .26, 0], .07, INK]],
+    balls: [["DEF-Head", [0, 1.46, 0], .15, INK], ["DEF-Spine04", [0, 1.17, .03], .15, COAT], ["COG", [0, .94, .02], .16, INK], ["DEF-Thigh02.L", [.02, .58, 0], .12, INK], ["DEF-Calf02.L", [.05, .26, 0], .07, INK], ["DEF-Calf02.R", [-.05, .26, 0], .07, INK], ["DEF-Scabbard", [.546, 1.865, .004], .03, INK], ["DEF-Scabbard", [.428, 1.894, .004], .028, INK]],
     coarse: [0, 1, 3], sleep: "", wake: "", happy: "", angry: "", shut: ["Eye_Close_Unagi", "EYE_Wink_L_Unagi", "EYE_Wink_R_Unagi"],
     plans: [], nightly: { clip: "yawn", first: [12, 25], every: [60, 130] },
     hug: { eye: [0, 1.46, 1.28], look: [0, 1.445, .78], time: [2.2, 4.3, 10.7, 12.2], turn: -.66, spin: [1.7, 4.1, 11, 13.2] },
@@ -70,9 +94,9 @@ export function miyabi(ctx, parent) {
       one.state.joy = Math.min(1, one.state.joy + way);
       return true;
     },
-    hair(a, x, z, T) {
-      a.turn("DEF-HairP_01", 0, x * .3, z * .4);
-      for (const s of ["L", "R"]) { a.turn(`DEF-HairB_01.${s}`, Math.sin(T * 1.1) * .01, x * .3, z * .45); a.turn(`DEF-HairB_03.${s}`, Math.sin(T * 1.1 - .8) * .02, x * .3, z * .6); }
+    hair(a, x, z) {
+      for (const n of ["L", "R"]) a.turn(`DEF-HairB_04.${n}`, 0, x * .12, z * .2);
+      a.turn("DEF-HairP_04", 0, x * .12, z * .2);
       a.turn("DEF-Tie01", 0, 0, z * .3);
     },
     live(one, T, dt, o) {
@@ -86,9 +110,6 @@ export function miyabi(ctx, parent) {
         }
       }
       const a = one.actor, cut = a.name === "slash" && a.time > 2.51 && a.time < 3.05, b = a.bone("DEF-Katana"), inv = a.file.inverse[a.by["DEF-Katana"]];
-      if (a.name === "idle" && !o.still) {
-        a.turn("Root_Tailless", Math.sin(T * 1.4) * .035, Math.sin(T * .85) * .06, Math.cos(T * 1.1) * .03);
-      }
       if (a.name === "love" && one.state.talkMix < .2) {
         a.extra.Mouth_Laugh1_Unagi = Math.max(a.extra.Mouth_Laugh1_Unagi || 0, .42);
         a.extra.EB_Relax_Unagi = Math.max(a.extra.EB_Relax_Unagi || 0, .85);
@@ -120,7 +141,7 @@ export function miyabi(ctx, parent) {
       }
       line.attributes.position.needsUpdate = line.attributes.aAge.needsUpdate = true;
     },
-    dispose() { line.dispose(); trail.material.dispose(); },
+    dispose() { line.dispose(); trail.material.dispose(); ground(); },
   });
   me.zone("DEF-Head", "head", new THREE.SphereGeometry(.15, 14, 10), 0, .09, 0);
   me.zone("DEF-Katana", "blade", new THREE.CylinderGeometry(.045, .045, .5, 8), 0, .02, 0);

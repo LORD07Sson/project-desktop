@@ -3,6 +3,7 @@ import { canvas, tex, picture, shortName } from "./night-kit.js";
 import { createGame, GW, GH } from "./night-game.js";
 import { NEON_COLORS } from "./night-sign.js";
 import { SOFA } from "./night-sofa.js";
+import { DETENT, SWEEP } from "./night-tv.js";
 
 const SEEN = "project_night_seen";
 const PICTURE = "project_night_picture";
@@ -22,15 +23,16 @@ export function loadPicture() {
 
 export function createToys(a) {
   const { hud, cam, room, sfx, radio } = a;
-  let toy = null, yaw = 0, pitch = 0, zoom = 1, sy = 0, sp = 0, sz = 1, grab = null, moved = 0, syncAt = 0, last = null, mx = 0;
+  let toy = null, yaw = 0, pitch = 0, zoom = 1, sy = 0, sp = 0, sz = 1, grab = null, moved = 0, syncAt = 0, last = null, mx = 0, over = null;
   const seen = new Set(read(SEEN, []));
   const savePicture = () => write(PICTURE, { bright: picture.value.x, color: picture.value.y, mode: picture.value.z, noise: picture.value.w });
   const world = (o, x, y, z) => { o.updateWorldMatrix(true, false); return o.localToWorld(V(x, y, z)); };
   const rs = () => radio?.state() || null;
+  const level = k => ({ get: () => rs()[k], set: v => radio.setLevel(k, v) });
   const radioLine = s => s.status === "idle" ? "Тишина. Нажми «Играть»" : s.text;
 
   const deck = {
-    id: "deck", name: "Магнитофон", tip: "Клавиши нажимаются, ручки крутятся мышью",
+    id: "deck", name: "Магнитофон", tip: "Клавиши нажимаются. Ручку крути мышью по кругу или колёсиком",
     view: () => ({ c: V(7.9, 4.2, 1.1), w: 3.5, h: 1.76, yaw: -.1, pitch: .03 }), limit: [-.55, .4, -.12, .4],
     hits: () => room.deck.hits,
     title: () => radio ? radio.stations[rs().index].name : "Радио недоступно",
@@ -52,9 +54,8 @@ export function createToys(a) {
       else if (i === 3) { if (s.on) radio.toggle(); }
       else radio.setLevel("rain", s.rain > .02 ? 0 : .5);
     },
-    say: p => p.id === "key" ? ["Назад", "Играть или стоп", "Вперёд", "Стоп", "Дождь"][p.i] : p.id === "knob" ? [`Громкость ${Math.round(rs()?.volume * 100)}%`, `Треск винила ${Math.round(rs()?.crackle * 100)}%`][p.i] : "Катушки: играть или стоп",
     press(h, p) { if (p.id === "key") deck.key(p.i); else if (p.id === "reel") deck.key(1); else return true; return false; },
-    drag(dx, dy, p) { if (radio && p.id === "knob") { const k = p.i ? "crackle" : "volume"; radio.setLevel(k, rs()[k] + (dx - dy) * .004); } },
+    dial: p => radio && p.id === "knob" ? level(p.i ? "crackle" : "volume") : null,
   };
 
   const boom = {
@@ -69,7 +70,6 @@ export function createToys(a) {
       { t: "chips", tall: true, list: radio.stations.map(s => s.name), get: () => rs().index, set: i => { radio.pick(i); sfx("clack"); } },
       { t: "range", label: "Громкость", get: () => rs().volume, set: v => radio.setLevel("volume", v) },
     ] : [],
-    say: p => p.id === "key" ? ["Включить или выключить", "Станция назад", "Станция вперёд", "Дождь", "Треск винила", "Случайная станция"][p.i] : p.id === "knob" ? [`Громкость ${Math.round(rs()?.volume * 100)}%`, `Дождь ${Math.round(rs()?.rain * 100)}%`][p.i] : p.id === "tune" ? radio?.stations[boom.near()].name : "",
     press(h, p) {
       const b = room.stuff.boom, s = rs();
       if (p.id === "tune") { b.hand = true; boom.slide(h); return true; }
@@ -85,44 +85,59 @@ export function createToys(a) {
       if (h) b.tune = clamp((b.g.worldToLocal(h.point.clone()).x + .38) / .76, .02, .98);
       if (Math.abs(b.tune - was) > .004) { sfx("hiss"); b.static = 1; }
     },
-    drag(dx, dy, p, h) { if (p.id === "tune") boom.slide(h); else if (radio && p.id === "knob") { const k = p.i ? "rain" : "volume"; radio.setLevel(k, rs()[k] + (dx - dy) * .004); } },
+    dial: p => radio && p.id === "knob" ? level(p.i ? "rain" : "volume") : null,
+    drag(dx, dy, p, h) { if (p.id === "tune") boom.slide(h); },
     drop(p) { if (p?.id !== "tune") return; const b = room.stuff.boom, i = boom.near(); b.hand = false; if (!radio) return; if (i !== rs().index || !rs().on) radio.pick(i); sfx("clack"); },
     leave() { if (room.stuff.boom) room.stuff.boom.hand = false; },
   };
 
+  const bright = { get: () => (picture.value.x - .4) / 1.2, set: v => { picture.value.x = .4 + v * 1.2; savePicture(); } };
+  const noise = { get: () => picture.value.w, set: v => { picture.value.w = v; savePicture(); } };
+  const channel = {
+    free: DETENT, get: () => panel.tv().turn,
+    set(v) {
+      const tv = panel.tv(), n = Math.round(v);
+      tv.turn = v;
+      if (n === panel.step) return;
+      panel.step = n;
+      sfx("clack");
+      tv.u.uKick.value = .45;
+      tv.paint(n % a.tvs().length ? [`КАНАЛ ${panel.next().i + 1}`, "#2b2440"] : null);
+    },
+  };
   const panel = {
-    id: "panel", name: "Ручки телевизора", tip: "Настройка общая для всех каналов",
+    id: "panel", name: "Ручки телевизора", tip: "Крути ручку мышью по кругу или колёсиком. Настройка общая для всех каналов",
+    step: 0, wait: 0,
     tv: () => a.tvs()[a.cur()],
+    next: () => { const l = a.tvs(), n = l.length; return l[((a.cur() + panel.step) % n + n) % n]; },
     view() { const v = panel.tv(), W = v.W; return v.side ? { c: world(v.g, v.sx + v.sW / 2 + W * .05, W * .05, W * .33), w: W * .98, h: W * .5, yaw: 0, pitch: .02 } : { c: world(v.g, W * .2, -W * .25, W * .33), w: W * .92, h: W * .44, yaw: 0, pitch: .05 }; },
     limit: [-.5, .5, -.15, .5],
     hits: () => [...panel.tv().knobs, panel.tv().keys],
-    title: () => shortName(panel.tv().t),
-    sub: () => panel.tv().off ? "Телевизор выключен" : `Режим: ${MODES[picture.value.z]}`,
+    title: () => shortName(panel.next().t),
+    sub: () => panel.tv().off ? "Телевизор выключен" : panel.step ? `Канал ${panel.next().i + 1}` : `Режим: ${MODES[picture.value.z]}`,
     controls: () => [
       { t: "chips", list: MODES, get: () => picture.value.z, set: i => panel.mode(i) },
-      { t: "range", label: "Яркость", get: () => (picture.value.x - .4) / 1.2, set: v => { picture.value.x = .4 + v * 1.2; savePicture(); } },
+      { t: "range", label: "Яркость", ...bright },
       { t: "range", label: "Насыщенность", get: () => picture.value.y / 2, set: v => { picture.value.y = v * 2; savePicture(); } },
-      { t: "range", label: "Помехи", get: () => picture.value.w, set: v => { picture.value.w = v; savePicture(); } },
+      { t: "range", label: "Помехи", ...noise },
       { t: "acts", list: [[() => panel.tv().off ? "Включить" : "Выключить", () => panel.power()], ["Как было", () => { picture.value.set(1, 1, 0, 1); savePicture(); sfx("lamp"); }]] },
     ],
     mode(i) { picture.value.z = i; panel.tv().u.uKick.value = .7; panel.tv().press(i); savePicture(); sfx("clack"); },
     power() { const v = panel.tv(); v.off = !v.off; v.press(4); sfx(v.off ? "lamp" : "tune"); },
-    what: i => panel.tv().side ? ["channel", "bright"][i] : ["bright", "noise"][i],
-    say: p => p.id === "tkey" ? (p.i === 4 ? "Питание" : MODES[p.i]) : { channel: "Переключить канал", bright: `Яркость ${Math.round((picture.value.x - .4) / 1.2 * 100)}%`, noise: `Помехи ${Math.round(picture.value.w * 100)}%` }[panel.what(p.i)],
-    press(h, p) { if (p.id !== "tkey") { panel.turn = 0; return true; } if (p.i === 4) panel.power(); else panel.mode(p.i); return false; },
-    drag(dx, dy, p) {
-      const k = (dx - dy) * .006, w = panel.what(p.i);
-      if (w === "bright") picture.value.x = clamp(picture.value.x + k, .4, 1.6);
-      else if (w === "noise") picture.value.w = clamp(picture.value.w + k, 0, 1);
-      else {
-        panel.turn += dx - dy;
-        panel.tv().knobs[0].userData.r -= (dx - dy) * .012;
-        if (Math.abs(panel.turn) > 70) { const d = Math.sign(panel.turn); grab = null; a.channel(d); }
-        return;
-      }
-      savePicture();
+    dial: p => p.id !== "tknob" ? null : panel.tv().side ? [channel, bright][p.i] : [bright, noise][p.i],
+    press(h, p) { if (p.id !== "tkey") return true; if (p.i === 4) panel.power(); else panel.mode(p.i); return false; },
+    settle() {
+      const tv = panel.tv(), n = panel.step % a.tvs().length;
+      panel.step = panel.wait = 0;
+      tv.turn = 0;
+      if (!n) return;
+      tv.paint();
+      a.channel(n);
     },
-    tick() { const v = panel.tv(); v.knobs.forEach((k, i) => { const w = panel.what(i); if (w === "bright") k.userData.r = (1 - picture.value.x) * 3.6; else if (w === "noise") k.userData.r = (.5 - picture.value.w) * 4.6; }); },
+    drop() { panel.settle(); },
+    rolled() { if (panel.step) panel.wait = .65; },
+    tick(T, dt) { if (panel.wait > 0 && (panel.wait -= dt) <= 0) panel.settle(); },
+    leave() { const tv = panel.tv(); if (panel.step) tv?.paint(); if (tv) tv.turn = 0; panel.step = panel.wait = 0; },
   };
 
   const gc = document.createElement("canvas"), film = new THREE.DataTexture(new Uint8Array(GW * GH * 4), GW, GH);
@@ -194,7 +209,6 @@ export function createToys(a) {
     title: () => { const c = room.cat; return c.upset > .35 ? "Хвост не трогать!" : c.joy > .75 ? "Растаял" : c.joy > .3 ? "Мурчит" : c.joy > .06 ? "Присматривается" : "Ждёт, когда погладят"; },
     sub: () => room.cat.strokes ? `Поглажен ${room.cat.strokes} ${[2, 3, 4].includes(room.cat.strokes % 10) && ![12, 13, 14].includes(room.cat.strokes % 100) ? "раза" : "раз"}` : "Ещё ни разу не гладили",
     controls: () => [{ t: "bar", label: "Мурчание", get: () => room.cat.joy }, { t: "acts", list: [["Пусть выберет тайтл", () => { room.cat.poke(); sfx("meow"); a.pickRandom(); }]] }],
-    say: () => "",
     press(h) { room.cat.touch(h); return true; },
     move(h, down) {
       if (!h) { room.cat.release(); last = null; return; }
@@ -217,7 +231,6 @@ export function createToys(a) {
     drag() { },
     leave() { room[who].release(); last = null; },
     close: () => room[who].close(),
-    say: () => "",
     soft: true,
   });
   const FOX = { idle: "Смотрит эфир", yawn: "Зевает" };
@@ -238,7 +251,6 @@ export function createToys(a) {
     hits: () => room.vac.hits,
     title: () => VAC[room.vac.mode], sub: () => `Убрано ${room.vac.state.area.toFixed(1).replace(".", ",")} м² за сеанс`,
     controls: () => [{ t: "bar", label: "Заряд", get: () => room.vac.state.power }, { t: "acts", list: [[() => ["dock", "pause"].includes(room.vac.mode) ? "Пуск" : "Пауза", () => { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); }], ["На базу", () => { room.vac.home(); sfx("beep"); }], ["Сигнал", () => { room.vac.beep(); sfx("beep"); }]] }],
-    say: () => "Нажми: пуск или пауза",
     press() { if (room.vac.mode === "dock") room.vac.start(); else room.vac.pause(); sfx("beep"); return false; },
     close: () => null,
   };
@@ -248,16 +260,15 @@ export function createToys(a) {
     ready: () => !!room.stuff.cactus,
     view: () => ({ c: world(room.stuff.cactus.g, 0, .43, 0), w: 1.85, h: .96, yaw: 0, pitch: .07 }), limit: [-.4, .4, -.14, .06],
     hits: () => room.stuff.cactus.hits,
-    title: () => { const c = room.stuff.cactus; return c.wet < .12 ? "Хочет пить" : c.open > 1 ? `Цветёт: ${c.open} ${c.open < 5 ? "цветка" : "цветков"}` : "Цветёт"; },
+    title: () => { const c = room.stuff.cactus; return window.performance.now() < (cactus.ouch || 0) ? "Ай! Колется" : c.wet < .12 ? "Хочет пить" : c.open > 1 ? `Цветёт: ${c.open} ${c.open < 5 ? "цветка" : "цветков"}` : "Цветёт"; },
     sub: () => { const h = room.stuff.cactus.hours; return h === null ? "Ещё ни разу не поливали" : h < 1 ? "Только что полит" : h < 24 ? "Полит сегодня" : `Полит ${Math.floor(h / 24)} дн. назад`; },
     controls: () => [{ t: "bar", label: "Влага", get: () => room.stuff.cactus.wet }, { t: "acts", list: [["Полить", () => { if (room.stuff.cactus.water()) sfx("water"); }]] }],
-    say: () => "",
     press() { moved = 0; return true; },
     drag(dx, dy) { room.stuff.cactus.spin += dx * .009; pitch = clamp(pitch + dy * .004, -.14, .06); },
     drop(p, h) {
       if (moved > 6 || !h) return;
       const c = room.stuff.cactus;
-      if (c.g.worldToLocal(h.point.clone()).y > .25) { c.shake(); sfx("prick"); a.flash(); a.tip("Ай! Колется", "#ff8aa0", 900); } else sfx("drum");
+      if (c.g.worldToLocal(h.point.clone()).y > .25) { c.shake(); sfx("prick"); a.flash(); cactus.ouch = window.performance.now() + 1400; } else sfx("drum");
     },
   };
 
@@ -272,7 +283,6 @@ export function createToys(a) {
     label: i => a.titles()[i] ? a.titles()[i].name : "Пустая папка",
     controls: () => [{ t: "chips", tall: true, list: folders.mine().filter(b => a.titles()[b.i]).map(b => shortName(a.titles()[b.i])), get: () => folders.mine().filter(b => a.titles()[b.i]).findIndex(b => b.i === room.books.pull), set: i => folders.open(folders.mine().filter(b => a.titles()[b.i])[i].i) }],
     open(i) { room.books.pull = i; sfx("page"); if (a.titles()[i]) a.openTitle(i); },
-    say: p => folders.label(p.k),
     move(h) { const k = h ? h.instanceId : -1; if (k !== room.books.pull && (k < 0 || room.books.items[k].group === folders.group)) { room.books.pull = k; if (k >= 0) sfx("page"); } },
     press(h) { folders.open(h.instanceId); return false; },
     leave() { room.books.pull = -1; },
@@ -289,7 +299,6 @@ export function createToys(a) {
       { t: "acts", list: [["Мигание", () => { room.neon.set("blink", !room.neon.look.blink); sfx("lamp"); }, () => room.neon.look.blink], [() => a.night() ? "Включить свет" : "Погасить свет", () => a.setNight(!a.night())]] },
     ],
     paint(k, c) { room.neon.set(k, c); sfx("lamp"); },
-    say: () => "Сменить цвет",
     press(h, p) { const k = p.i ? "b" : "a", i = NEON_COLORS.indexOf(room.neon.look[k]); neon.paint(k, NEON_COLORS[(i + 1) % NEON_COLORS.length]); return false; },
   };
 
@@ -331,7 +340,7 @@ export function createToys(a) {
       const c = panelOf[+el.dataset.c], k = el.dataset.k;
       if (c.t === "range" || c.t === "bar") {
         const v = c.get();
-        if (c.t === "range" && el !== document.activeElement) el.value = v;
+        if (c.t === "range" && Math.abs(el.value - v) > .006) el.value = v;
         el.style.setProperty("--v", `${Math.round(v * 100)}%`);
         put(el.parentElement.querySelector("b"), `${Math.round(v * 100)}%`);
       } else if (c.t === "acts") {
@@ -362,8 +371,15 @@ export function createToys(a) {
   });
 
   const part = h => {
-    for (let o = h?.object; o; o = o.parent) if (o.userData.part) return { ...o.userData.part, ...(h.instanceId !== undefined ? { i: h.instanceId, k: h.instanceId } : {}) };
+    for (let o = h?.object; o; o = o.parent) if (o.userData.part) return { ...o.userData.part, o, ...(h.instanceId !== undefined ? { i: h.instanceId, k: h.instanceId } : {}) };
     return null;
+  };
+  const dialOf = p => p && toy?.dial?.(p) || null, axis = V(0, 0, 0);
+  const bearing = (o, e) => {
+    const r = a.root.getBoundingClientRect();
+    o.getWorldPosition(axis).project(cam);
+    const x = e.clientX - r.left - (axis.x + 1) / 2 * r.width, y = e.clientY - r.top - (1 - axis.y) / 2 * r.height;
+    return Math.hypot(x, y) < 7 ? null : Math.atan2(y, x);
   };
 
   return {
@@ -378,7 +394,7 @@ export function createToys(a) {
       toy = next;
       yaw = pitch = 0;
       zoom = 1;
-      grab = null;
+      grab = over = null;
       last = null;
       if (!seen.has(kind)) { seen.add(kind); write(SEEN, [...seen]); }
       toy.enter?.();
@@ -392,7 +408,6 @@ export function createToys(a) {
       grab = null;
       was.leave?.();
       a.root.classList.remove("hug");
-      a.tip(null);
     },
     aim(tp, tl, px, py, ease) {
       const s = toy.view();
@@ -410,7 +425,8 @@ export function createToys(a) {
       const h = ray.intersectObjects(toy.hits(), true)[0] || null, p = part(h);
       moved = 0;
       if (h && toy.press && !toy.press(h, p)) { grab = null; return; }
-      grab = { x: e.clientX, y: e.clientY, p: h ? p : null };
+      const dial = dialOf(p);
+      grab = { x: e.clientX, y: e.clientY, p: h ? p : null, dial, at: dial && bearing(p.o, e), v: dial?.get() };
     },
     move(ray, e, x) {
       mx = x;
@@ -420,22 +436,39 @@ export function createToys(a) {
         grab.x = e.clientX;
         grab.y = e.clientY;
         moved += Math.abs(dx) + Math.abs(dy);
-        if (grab.p) toy.drag?.(dx, dy, grab.p, h);
+        if (grab.dial) {
+          const to = bearing(grab.p.o, e);
+          if (to !== null && grab.at !== null) {
+            const by = Math.atan2(Math.sin(to - grab.at), Math.cos(to - grab.at)) / (grab.dial.free || SWEEP);
+            grab.v = grab.dial.free ? grab.v + by : clamp(grab.v + by, 0, 1);
+            grab.dial.set(grab.v);
+          }
+          if (to !== null) grab.at = to;
+        } else if (grab.p) toy.drag?.(dx, dy, grab.p, h);
         else { yaw = clamp(yaw - dx * .004, toy.limit[0], toy.limit[1]); pitch = clamp(pitch + dy * .003, toy.limit[2], toy.limit[3]); }
       }
       if (!toy) return "";
       toy.move?.(h, !!grab);
-      const s = grab?.p || (!grab && p);
-      a.tip(s && toy.say ? toy.say(s) : null, "#d7ff3e");
-      return grab ? "grabbing" : !h ? (toy.bare ? "none" : "grab") : toy === pet || toy.soft ? "grab" : toy.bare ? "none" : "pointer";
+      over = grab ? null : p;
+      return grab ? "grabbing" : dialOf(p) ? "grab" : !h ? (toy.bare ? "none" : "grab") : toy === pet || toy.soft ? "grab" : toy.bare ? "none" : "pointer";
     },
+    out() { over = null; },
     up(ray) {
       if (!grab) return;
       const p = grab.p;
       grab = null;
       toy?.drop?.(p, p ? ray.intersectObjects(toy.hits(), true)[0] || null : null);
     },
-    wheel(dy) { if (!toy.bare) zoom = clamp(zoom * (dy > 0 ? .88 : 1.14), .75, 2.1); },
+    wheel(dy) {
+      const d = !grab && dialOf(over);
+      if (d) {
+        const by = dy > 0 ? -1 : 1;
+        d.set(d.free ? Math.round(d.get()) + by : clamp(d.get() + by * .05, 0, 1));
+        toy.rolled?.();
+        return;
+      }
+      if (!toy.bare) zoom = clamp(zoom * (dy > 0 ? .88 : 1.14), .75, 2.1);
+    },
     key: (e, down) => !!toy?.key?.(e, down),
     tick(T, dt, now) {
       const wall = !toy && a.cur() < 0 && !a.night();

@@ -17,11 +17,19 @@ export function castFile(name, url, pics) {
   return stock.get(name);
 }
 
-function unpack(raw) {
+export async function wearFile(url, pics) {
+  const [raw, list] = await Promise.all([fetch(url).then(r => { if (!r.ok) throw new Error(url); return r.arrayBuffer(); }), Promise.all(pics.map(picture))]);
+  return { meshes: shapes(open(raw)), pics: list };
+}
+
+function open(raw) {
   const n = new DataView(raw).getUint32(0, true), head = JSON.parse(new window.TextDecoder().decode(new Uint8Array(raw, 4, n))), from = 4 + n;
-  const take = (T, at, k) => new T(raw.slice(from + at, from + at + k * T.BYTES_PER_ELEMENT));
+  return { head, take: (T, at, k) => new T(raw.slice(from + at, from + at + k * T.BYTES_PER_ELEMENT)) };
+}
+
+function shapes({ head, take }) {
   const weave = (a, v, k, f) => { const o = new Float32Array(v * k); for (let c = 0; c < k; c++) for (let i = 0; i < v; i++) o[i * k + c] = f(a[c * v + i], c); return o; };
-  const meshes = head.meshes.map(h => {
+  return head.meshes.map(h => {
     const g = new THREE.BufferGeometry(), set = (name, a, k, norm) => g.setAttribute(name, new THREE.BufferAttribute(a, k, norm)), v = h.v;
     const bytes = (at, k) => { const a = take(Uint8Array, at, v * k), o = new Uint8Array(v * k); for (let c = 0; c < k; c++) for (let i = 0; i < v; i++) o[i * k + c] = a[c * v + i]; return o; };
     set("position", weave(take(Int16Array, h.p, v * 3), v, 3, (x, c) => x / 32767 * h.s + h.c[c]), 3);
@@ -39,6 +47,10 @@ function unpack(raw) {
     }
     return { g, groups: h.groups, keys: h.keys || [] };
   });
+}
+
+function unpack(raw) {
+  const file = open(raw), { head, take } = file, meshes = shapes(file);
   const rest = take(Float32Array, head.rest, head.bones.length * 12), inverse = head.bones.map((_, i) => {
     const r = rest.subarray(i * 12, i * 12 + 12);
     return new THREE.Matrix4().set(...r, 0, 0, 0, 1).invert();
@@ -312,6 +324,33 @@ export class Actor {
 
   bone(name) { return this.bones[this.by[name]]; }
 
+  hold(pairs) {
+    const inv = M1.copy(this.root.matrixWorld).invert();
+    this.held = pairs.map(([top, next], i) => {
+      const b = this.bone(next), h = this.held?.[i] || { top: this.bone(top), next: b, at: new THREE.Vector3(), q: new THREE.Quaternion() };
+      b.updateWorldMatrix(true, false);
+      M2.multiplyMatrices(inv, b.matrixWorld);
+      h.at.setFromMatrixPosition(M2);
+      h.q.setFromRotationMatrix(M3.extractRotation(M2));
+      return h;
+    });
+  }
+
+  pin() {
+    const turn = Q1.setFromRotationMatrix(M1.extractRotation(this.root.matrixWorld));
+    for (const h of this.held) {
+      h.next.updateWorldMatrix(true, false);
+      const from = V1.setFromMatrixPosition(h.top.matrixWorld), now = V2.setFromMatrixPosition(h.next.matrixWorld).sub(from).normalize();
+      const to = V4.copy(h.at).applyMatrix4(this.root.matrixWorld), want = V3.copy(to).sub(from).normalize();
+      const up = Q2.setFromRotationMatrix(M2.extractRotation(h.top.parent.matrixWorld)).invert(), swing = Q3.setFromUnitVectors(now, want);
+      const world = Q4.setFromRotationMatrix(M2.extractRotation(h.top.matrixWorld)).premultiply(swing);
+      h.top.quaternion.copy(up).multiply(world);
+      h.next.quaternion.copy(world).invert().multiply(turn).multiply(h.q);
+      h.top.updateWorldMatrix(false, false);
+      h.next.position.copy(to).applyMatrix4(M3.copy(h.top.matrixWorld).invert());
+    }
+  }
+
   local(name, x, y, z) {
     const b = this.bone(name);
     if (!b) return;
@@ -338,7 +377,7 @@ export class Actor {
     this.skeleton.dispose();
   }
 }
-const Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), M1 = new THREE.Matrix4(), M2 = new THREE.Matrix4(), E1 = new THREE.Euler();
+const Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), Q4 = new THREE.Quaternion(), M1 = new THREE.Matrix4(), M2 = new THREE.Matrix4(), M3 = new THREE.Matrix4(), E1 = new THREE.Euler(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(), V4 = new THREE.Vector3();
 
 export class Spring {
   constructor(stiff = 160, damp = 12) { this.k = stiff; this.c = damp; this.x = 0; this.v = 0; this.to = 0; }
