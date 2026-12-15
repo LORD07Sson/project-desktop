@@ -7851,6 +7851,9 @@ tr.ls-closed .ls-g b { font-size: var(--fs-xs); font-weight: 750; letter-spacing
 .pc-wrap {
   gap: 12px;
 }
+.pc-body {
+  display: contents;
+}
 .pc-top {
   padding: 14px 18px 13px;
   gap: 10px;

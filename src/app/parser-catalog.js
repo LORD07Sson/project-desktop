@@ -518,6 +518,9 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   };
   const putView = (key, el, data) => {
     if (!el) return;
+    const prevKey = el.dataset.pcVkey;
+    if (prevKey && prevKey !== key && viewCache.get(prevKey)?.el === el) viewCache.delete(prevKey);
+    el.dataset.pcVkey = key;
     viewCache.delete(key);
     viewCache.set(key, { el, data, t: Date.now() });
     if (viewCache.size > VIEW_CACHE_MAX) viewCache.delete(viewCache.keys().next().value);
@@ -555,12 +558,22 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     const i = s.indexOf("/");
     return i < 0 ? [s, ""] : [s.slice(0, i), s.slice(i + 1)];
   };
-  const captureSearchFocus = input => (document.activeElement === input
-    ? { start: input.selectionStart ?? input.value.length, end: input.selectionEnd ?? input.value.length } : null);
-  const restoreSearchFocus = (input, snap) => {
-    if (!input || !snap) return;
-    input.focus();
-    try { input.setSelectionRange(snap.start, snap.end); } catch (_) { }
+  const wireSearch = (input, getWrap, onFire, delay = 400) => {
+    if (!input) return;
+    const run = () => {
+      if (!getWrap()?.isConnected) return;
+      onFire(input.value.trim());
+    };
+    input.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(run, delay);
+    });
+    input.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      clearTimeout(searchTimer);
+      run();
+    });
   };
   box.onpointerover = ev => {
     const el = ev.target.closest("[data-pc-post],[data-pc-author]");
@@ -600,12 +613,13 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     return true;
   }
 
-  async function showReleases(focusSnap = null) {
+  async function showReleases() {
     stopView();
     const my = ++seq;
     keys = null;
     const reqQ = { q: rs.q, category: rs.category, sort: rs.sort, page: rs.page };
     const vkey = `releases:${rs.q}:${rs.category}:${rs.sort}:${rs.page}`;
+    const shellId = "releases";
     const mountCover = (slot, rid, directUrl = "") => {
       if (!slot || !slot.isConnected) return;
       const img = document.createElement("img");
@@ -685,7 +699,8 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         }
       };
     };
-    const cached = !focusSnap ? getView(vkey) : null;
+    const sameShell = box.firstElementChild?.dataset.pcShell === shellId && !!box.firstElementChild.querySelector("[data-pc-body]");
+    const cached = !sameShell ? getView(vkey) : null;
     if (cached) {
       box.replaceChildren(cached.el);
       const rcat = cached.el.querySelector("[data-pc-rcat]");
@@ -693,33 +708,54 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       const rsort = cached.el.querySelector("[data-pc-rsort]");
       if (rsort) rsort.value = rs.sort;
       const rsearch = cached.el.querySelector(".pc-search");
-      if (rsearch) rsearch.value = rs.q;
+      if (rsearch && document.activeElement !== rsearch) rsearch.value = rs.q;
       bindReleases(cached.data);
       return;
     }
+    let wrap = sameShell ? box.firstElementChild : null;
+    if (!wrap) {
+      box.innerHTML = `<div class="pc-wrap" data-pc-shell="${shellId}">${tabs("releases")}
+        <div class="pc-bar">
+          <input type="search" class="pc-search" placeholder="Название, студия, RJ-код" value="${esc(rs.q)}" spellcheck="false">
+          <select class="pc-select" data-pc-rcat></select>
+          <select class="pc-select" data-pc-rsort></select>
+        </div>
+        <div class="pc-body" data-pc-body></div>
+      </div>`;
+      wrap = box.firstElementChild;
+      wireSearch(wrap.querySelector(".pc-search"), () => wrap, val => { rs.q = val; rs.page = 1; showReleases(); }, 400);
+      wrap.querySelector("[data-pc-rcat]").addEventListener("change", e => { rs.category = e.target.value; rs.page = 1; showReleases(); });
+      wrap.querySelector("[data-pc-rsort]").addEventListener("change", e => { rs.sort = e.target.value; rs.page = 1; showReleases(); });
+    }
+    const bodyEl = wrap.querySelector("[data-pc-body]");
     let d = cpeek("/parser/access/releases", reqQ);
     if (!d) {
-      box.innerHTML = `<div class="pc-wrap">${tabs("releases")}${skel("pc-rels", 8)}</div>`;
+      bodyEl.innerHTML = skel("pc-rels", 8);
       box.onclick = ev => { tabClick(ev); };
       try {
         d = await cget("/parser/access/releases", reqQ);
       } catch (e) {
-        if (my === seq) box.innerHTML = `<div class="pc-wrap">${tabs("releases")}<div class="pc-empty">Раздачи недоступны: ${esc(e.message || e)}</div></div>`;
+        if (my === seq) bodyEl.innerHTML = `<div class="pc-empty">Раздачи недоступны: ${esc(e.message || e)}</div>`;
         return;
       }
       if (my !== seq) return;
     }
     prefetch("/parser/access/releases", { q: rs.q, category: rs.category, sort: rs.sort, page: rs.page + 1 });
+    const rcat = wrap.querySelector("[data-pc-rcat]");
+    if (rcat && !rcat.options.length && (d.categories || []).length) {
+      rcat.innerHTML = d.categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+    }
+    if (rcat) rcat.value = rs.category;
+    const rsort = wrap.querySelector("[data-pc-rsort]");
+    if (rsort && !rsort.options.length && (d.sorts || []).length) {
+      rsort.innerHTML = d.sorts.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+    }
+    if (rsort) rsort.value = rs.sort;
     const fmtTs = t => (t ? new Date(t * 1000).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
     const nav = `<div class="pc-pager"><button type="button" class="pc-page" data-pc-rpage="${rs.page - 1}"${rs.page === 1 ? " disabled" : ""}>‹ Назад</button>
       <span class="pc-page on">${rs.page}</span><button type="button" class="pc-page" data-pc-rpage="${rs.page + 1}"${d.has_next ? "" : " disabled"}>Вперёд ›</button></div>`;
     const rCount = (d.items || []).length;
-    box.innerHTML = `<div class="pc-wrap">${tabs("releases")}
-      <div class="pc-bar">
-        <input type="search" class="pc-search" placeholder="Название, студия, RJ-код" value="${esc(rs.q)}" spellcheck="false">
-        <select class="pc-select" data-pc-rcat>${(d.categories || []).map(c => `<option value="${esc(c.id)}"${c.id === rs.category ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
-        <select class="pc-select" data-pc-rsort>${(d.sorts || []).map(c => `<option value="${esc(c.id)}"${c.id === rs.sort ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
-      </div>
+    bodyEl.innerHTML = `
       <div class="pc-subbar"><span class="pc-count">Страница ${rs.page}${rCount ? ` · на странице ${rCount}` : ""}</span>${nav}</div>
       <div class="pc-rels">${(d.items || []).map((x, i) => {
         const dead = isDead(x);
@@ -737,23 +773,8 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
           </span>
         </div>`;
       }).join("") || `<div class="pc-empty">Ничего не нашлось.</div>`}</div>
-      ${nav}
-    </div>`;
-    const wrap = box.firstElementChild;
+      ${nav}`;
     putView(vkey, wrap, d);
-    const search = box.querySelector(".pc-search");
-    restoreSearchFocus(search, focusSnap);
-    search.addEventListener("input", () => {
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => {
-        if (!wrap?.isConnected) return;
-        rs.q = search.value.trim();
-        rs.page = 1;
-        showReleases(captureSearchFocus(search));
-      }, 450);
-    });
-    box.querySelector("[data-pc-rcat]").addEventListener("change", e => { rs.category = e.target.value; rs.page = 1; showReleases(); });
-    box.querySelector("[data-pc-rsort]").addEventListener("change", e => { rs.sort = e.target.value; rs.page = 1; showReleases(); });
     bindReleases(d);
   }
 
@@ -1146,7 +1167,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     try { return `${site}|${localStorage.getItem(FAV_KEY) || ""}|${localStorage.getItem(RECENT_KEY) || ""}`; } catch (_) { return site; }
   };
 
-  async function showFeed(focusSnap = null) {
+  async function showFeed() {
     stopView();
     const my = ++seq;
     keys = null;
@@ -1181,53 +1202,85 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       };
     };
     const vkey = `feed:${site}:${fs.mode}:${fs.q}:${fs.tag}:${fs.period}:${fs.page}`;
-    const cached = !focusSnap && !flipNext ? getView(vkey) : null;
+    const shellId = `feed:${site}:${fs.mode}:${fs.mode === "tag" ? fs.tag : ""}`;
+    const sameShell = !flipNext && box.firstElementChild?.dataset.pcShell === shellId && !!box.firstElementChild.querySelector("[data-pc-body]");
+    const cached = !sameShell && !flipNext ? getView(vkey) : null;
     if (cached) {
       box.replaceChildren(cached.el);
       const per = cached.el.querySelector("[data-pc-period]");
       if (per) per.value = fs.period;
       const fsearch = cached.el.querySelector(".pc-search:not([data-pc-tagq])");
-      if (fsearch) fsearch.value = fs.q;
+      if (fsearch && document.activeElement !== fsearch) fsearch.value = fs.q;
       syncSeen(cached.el);
       applyMediaFilter(cached.el);
       upgradeProxied(cached.el);
       bindFeedClick();
       return;
     }
-    const head = (extra, sub = "") => `<div class="pc-wrap">${tabs("posts")}
-      <div class="pc-bar">
-        <span class="pc-seg">${MODES.filter(([m]) => m === "search" || can(m)).map(([m, n]) => `<button type="button" class="pc-seg-b${(fs.mode === m || (m === "tags" && fs.mode === "tag")) ? " on" : ""}" data-pc-mode="${m}">${n}</button>`).join("")}</span>
-        ${sub}
-        ${fs.mode !== "tags" ? `<button type="button" class="btn sm${fs.mediaOnly ? " on" : ""}" data-pc-media-only title="Показать на этой странице только посты с файлами для загрузки">С файлами</button>` : ""}
-        ${can("random") ? `<button type="button" class="btn sm" data-pc-random="post">${DICE}Случайный</button>` : ""}
-      </div>${extra}`;
+    let wrap = sameShell ? box.firstElementChild : null;
+    if (!wrap) {
+      const sub = fs.mode === "tags"
+        ? `<input type="search" class="pc-search" data-pc-tagq placeholder="Найти тег…" spellcheck="false">`
+        : fs.mode === "popular"
+          ? `<select class="pc-select" data-pc-period></select><span class="pc-count" data-pc-range></span>`
+          : fs.mode === "tag"
+            ? `<span class="pc-count">Тег: <b>${esc(fs.tag)}</b></span>`
+            : `<input type="search" class="pc-search" placeholder="Текст в названии или описании" value="${esc(fs.q)}" spellcheck="false">`;
+      box.innerHTML = `<div class="pc-wrap" data-pc-shell="${esc(shellId)}">${tabs("posts")}
+        <div class="pc-bar">
+          <span class="pc-seg">${MODES.filter(([m]) => m === "search" || can(m)).map(([m, n]) => `<button type="button" class="pc-seg-b${(fs.mode === m || (m === "tags" && fs.mode === "tag")) ? " on" : ""}" data-pc-mode="${m}">${n}</button>`).join("")}</span>
+          ${sub}
+          ${fs.mode !== "tags" ? `<button type="button" class="btn sm${fs.mediaOnly ? " on" : ""}" data-pc-media-only title="Показать на этой странице только посты с файлами для загрузки">С файлами</button>` : ""}
+          ${can("random") ? `<button type="button" class="btn sm" data-pc-random="post">${DICE}Случайный</button>` : ""}
+        </div>
+        <div class="pc-body" data-pc-body></div>
+      </div>`;
+      wrap = box.firstElementChild;
+      wireSearch(wrap.querySelector(".pc-search:not([data-pc-tagq])"), () => wrap, val => { fs.q = val; fs.page = 1; showFeed(); }, 400);
+      const tagq = wrap.querySelector("[data-pc-tagq]");
+      tagq?.addEventListener("input", () => {
+        const q = tagq.value.trim().toLowerCase();
+        let shown = 0;
+        wrap.querySelectorAll("[data-pc-tag]").forEach(b => { const on = !q || b.dataset.pcTag.toLowerCase().includes(q); b.hidden = !on; shown += on; });
+        const none = wrap.querySelector("[data-pc-tagnone]");
+        if (none) none.hidden = shown > 0;
+      });
+      wrap.querySelector("[data-pc-period]")?.addEventListener("change", e => { fs.period = e.target.value; fs.page = 1; showFeed(); });
+    }
+    const bodyEl = wrap.querySelector("[data-pc-body]");
     const reqPath = fs.mode === "tags" ? "/parser/access/tags" : "/parser/access/posts";
     const reqQ = fs.mode === "tags" ? { site } : { mode: fs.mode, q: fs.q, tag: fs.tag, period: fs.period, page: fs.page, site };
     let d = cpeek(reqPath, reqQ);
     if (!d) {
-      box.innerHTML = head(`${skel(fs.mode === "tags" ? "pc-tags" : "pc-posts", 12)}</div>`);
-      box.onclick = ev => { tabClick(ev); };
+      bodyEl.innerHTML = skel(fs.mode === "tags" ? "pc-tags" : "pc-posts", 12);
+      bindFeedClick();
       try {
         d = await cget(reqPath, reqQ);
       } catch (e) {
-        if (my === seq) box.innerHTML = head(`<div class="pc-empty">Посты недоступны: ${esc(e.message || e)}</div></div>`);
+        if (my === seq) bodyEl.innerHTML = `<div class="pc-empty">Посты недоступны: ${esc(e.message || e)}</div>`;
         return;
       }
       if (my !== seq) return;
     }
     if (fs.mode !== "tags") prefetch("/parser/access/posts", { mode: fs.mode, q: fs.q, tag: fs.tag, period: fs.period, page: fs.page + 1, site });
     flipNext = false;
-    let body, sub = "";
     if (fs.mode === "tags") {
-      sub = (d.items || []).length ? `<input type="search" class="pc-search" data-pc-tagq placeholder="Найти тег среди ${fmtNum(d.items.length)}" spellcheck="false">` : "";
-      body = `<div class="pc-tags">${(d.items || []).map(t => `<button type="button" class="pc-tagb" data-pc-tag="${esc(t.tag)}">${esc(t.tag)} <small>${fmtNum(t.count)}</small></button>`).join("") || `<div class="pc-empty">Тегов нет.</div>`}</div><div class="pc-empty" data-pc-tagnone hidden>Такого тега нет.</div>`;
+      const tagq = wrap.querySelector("[data-pc-tagq]");
+      if (tagq && (d.items || []).length) tagq.placeholder = `Найти тег среди ${fmtNum(d.items.length)}`;
+      bodyEl.innerHTML = `<div class="pc-tags">${(d.items || []).map(t => `<button type="button" class="pc-tagb" data-pc-tag="${esc(t.tag)}">${esc(t.tag)} <small>${fmtNum(t.count)}</small></button>`).join("") || `<div class="pc-empty">Тегов нет.</div>`}</div><div class="pc-empty" data-pc-tagnone hidden>Такого тега нет.</div>`;
+      if (tagq && !sameShell) tagq.focus();
     } else {
-      sub = fs.mode === "popular"
-        ? `<select class="pc-select" data-pc-period>${(d.periods || []).map(x => `<option value="${esc(x.id)}"${x.id === fs.period ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select><span class="pc-count">${esc(d.range || "")}</span>`
-        : fs.mode === "tag" ? `<span class="pc-count">Тег: <b>${esc(fs.tag)}</b></span>`
-          : `<input type="search" class="pc-search" placeholder="Текст в названии или описании" value="${esc(fs.q)}" spellcheck="false">`;
+      if (fs.mode === "popular") {
+        const per = wrap.querySelector("[data-pc-period]");
+        if (per && !per.options.length && (d.periods || []).length) {
+          per.innerHTML = d.periods.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+        }
+        if (per) per.value = fs.period;
+        const rng = wrap.querySelector("[data-pc-range]");
+        if (rng) rng.textContent = d.range || "";
+      }
       const pgHtml = pager(d.page, d.pages, "data-pc-fpage");
-      body = `<div class="pc-subbar"><span class="pc-count">${d.approx ? `Страница ${d.page}` : `Постов: ${fmtNum(d.total)}${d.pages > 1 ? ` · стр. ${d.page} из ${fmtNum(d.pages)}` : ""}`}</span>${pgHtml}</div>
+      bodyEl.innerHTML = `<div class="pc-subbar"><span class="pc-count">${d.approx ? `Страница ${d.page}` : `Постов: ${fmtNum(d.total)}${d.pages > 1 ? ` · стр. ${d.page} из ${fmtNum(d.pages)}` : ""}`}</span>${pgHtml}</div>
         <div class="pc-posts">${(d.items || []).map(p => `
           <button type="button" class="pc-post${p.media ? " has-media" : ""}${seenPosts.has(p.url) ? " seen" : ""}" data-pc-post="${esc(p.url)}" title="${esc(p.title)}">
             <span class="pc-thumb${p.thumb ? "" : " is-empty"}">${p.thumb ? `<img src="${esc(pcImg(p.thumb))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
@@ -1241,30 +1294,8 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
         <div class="pc-empty" data-pc-medianone hidden>На этой странице нет постов с файлами для загрузки.</div>
         ${pgHtml}`;
     }
-    box.innerHTML = head(body + "</div>", sub);
-    const wrap = box.firstElementChild;
     putView(vkey, wrap, d);
-    applyMediaFilter(box);
-    const search = box.querySelector(".pc-search:not([data-pc-tagq])");
-    restoreSearchFocus(search, focusSnap);
-    search?.addEventListener("input", () => {
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => {
-        if (!wrap?.isConnected) return;
-        fs.q = search.value.trim();
-        fs.page = 1;
-        showFeed(captureSearchFocus(search));
-      }, 450);
-    });
-    const tagq = box.querySelector("[data-pc-tagq]");
-    tagq?.addEventListener("input", () => {
-      const q = tagq.value.trim().toLowerCase();
-      let shown = 0;
-      box.querySelectorAll("[data-pc-tag]").forEach(b => { const on = !q || b.dataset.pcTag.toLowerCase().includes(q); b.hidden = !on; shown += on; });
-      box.querySelector("[data-pc-tagnone]").hidden = shown > 0;
-    });
-    tagq?.focus();
-    box.querySelector("[data-pc-period]")?.addEventListener("change", e => { fs.period = e.target.value; fs.page = 1; showFeed(); });
+    applyMediaFilter(wrap);
     bindFeedClick();
   }
 
@@ -1279,7 +1310,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     return shelfRow(`★ Избранное · ${favs.length}`, favs, " fav") + shelfRow("Недавние", recent);
   }
 
-  async function showAuthors(focusSnap = null) {
+  async function showAuthors() {
     stopView();
     const my = ++seq;
     keys = null;
@@ -1296,7 +1327,9 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       };
     };
     const vkey = `authors:${site}:${st.q}:${st.service}:${st.sort}:${st.order}:${st.imported ? 1 : 0}:${st.page}`;
-    const cached = !focusSnap && !flipNext ? getView(vkey) : null;
+    const shellId = `authors:${site}`;
+    const sameShell = !flipNext && box.firstElementChild?.dataset.pcShell === shellId && !!box.firstElementChild.querySelector("[data-pc-body]");
+    const cached = !sameShell && !flipNext ? getView(vkey) : null;
     if (cached) {
       box.replaceChildren(cached.el);
       const svc = cached.el.querySelector("[data-pc-service]");
@@ -1304,7 +1337,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       const srt = cached.el.querySelector("[data-pc-sort]");
       if (srt) srt.value = st.sort;
       const asearch = cached.el.querySelector(".pc-search");
-      if (asearch) asearch.value = st.q;
+      if (asearch && document.activeElement !== asearch) asearch.value = st.q;
       const shelvesEl = cached.el.querySelector("[data-pc-shelves]");
       const sig = shelfSig();
       if (shelvesEl && cached.el.dataset.shelfSig !== sig) {
@@ -1330,15 +1363,43 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       bindAuthorsClick();
       return;
     }
+    const ord = effectiveOrder();
+    let wrap = sameShell ? box.firstElementChild : null;
+    if (!wrap) {
+      const initServices = [["", "Все сервисы"], ...st.services.map(s => [s.id, s.count ? `${s.name} (${fmtNum(s.count)})` : s.name])];
+      box.innerHTML = `<div class="pc-wrap" data-pc-shell="${esc(shellId)}">${tabs("authors")}
+        <div class="pc-bar">
+          <input type="search" class="pc-search" placeholder="Имя автора или id" value="${esc(st.q)}" spellcheck="false">
+          <select class="pc-select" data-pc-service>${initServices.map(([v, n]) => `<option value="${esc(v)}"${v === st.service ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+          <select class="pc-select" data-pc-sort>${SORTS.map(([v, n]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${n}</option>`).join("")}</select>
+          <button type="button" class="btn sm" data-pc-order title="${ord === "asc" ? "По возрастанию. Нажми, чтобы перевернуть" : "По убыванию. Нажми, чтобы перевернуть"}">${ord === "asc" ? "↑" : "↓"}</button>
+          <button type="button" class="btn sm${st.imported ? " on" : ""}" data-pc-imported title="Показать только авторов с импортированными постами">С постами</button>
+          ${can("random") ? `<button type="button" class="btn sm" data-pc-random="author">${DICE}Случайный</button>` : ""}
+        </div>
+        <div class="pc-body" data-pc-body></div>
+      </div>`;
+      wrap = box.firstElementChild;
+      wireSearch(wrap.querySelector(".pc-search"), () => wrap, val => { st.q = val; st.page = 1; showAuthors(); }, 350);
+      wrap.querySelector("[data-pc-service]").addEventListener("change", e => { st.service = e.target.value; st.page = 1; showAuthors(); });
+      wrap.querySelector("[data-pc-sort]").addEventListener("change", e => { st.sort = e.target.value; st.order = ""; st.page = 1; showAuthors(); });
+    } else {
+      const ordBtn = wrap.querySelector("[data-pc-order]");
+      if (ordBtn) {
+        ordBtn.textContent = ord === "asc" ? "↑" : "↓";
+        ordBtn.title = ord === "asc" ? "По возрастанию. Нажми, чтобы перевернуть" : "По убыванию. Нажми, чтобы перевернуть";
+      }
+      wrap.querySelector("[data-pc-imported]")?.classList.toggle("on", !!st.imported);
+    }
+    const bodyEl = wrap.querySelector("[data-pc-body]");
     const reqQ = { q: st.q, service: st.service, sort: st.sort, order: st.order, imported: st.imported ? "1" : "", page: st.page, site };
     let d = cpeek("/parser/access/catalog", reqQ);
     if (!d) {
-      box.innerHTML = `<div class="pc-wrap">${tabs("authors")}${skel("pc-grid", 12)}</div>`;
-      box.onclick = ev => { tabClick(ev); };
+      bodyEl.innerHTML = skel("pc-grid", 12);
+      bindAuthorsClick();
       try {
         d = await cget("/parser/access/catalog", reqQ);
       } catch (e) {
-        if (my === seq) box.innerHTML = `<div class="pc-wrap">${tabs("authors")}<div class="pc-empty">Каталог недоступен: ${esc(e.message || e)}</div></div>`;
+        if (my === seq) bodyEl.innerHTML = `<div class="pc-empty">Каталог недоступен: ${esc(e.message || e)}</div>`;
         return;
       }
       if (my !== seq) return;
@@ -1346,9 +1407,13 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     if (st.page < (d.pages || 1)) prefetch("/parser/access/catalog", { ...reqQ, page: st.page + 1 });
     flipNext = false;
     st.services = d.services || st.services;
-    const services = [["", "Все сервисы"], ...st.services.map(s => [s.id, s.count ? `${s.name} (${fmtNum(s.count)})` : s.name])];
+    const svcEl = wrap.querySelector("[data-pc-service]");
+    if (svcEl && svcEl.options.length <= 1 && st.services.length) {
+      const services = [["", "Все сервисы"], ...st.services.map(s => [s.id, s.count ? `${s.name} (${fmtNum(s.count)})` : s.name])];
+      svcEl.innerHTML = services.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join("");
+    }
+    if (svcEl) svcEl.value = st.service;
     const hasShelf = !st.q && !st.service && !st.imported && st.page === 1;
-    const ord = effectiveOrder();
     const authorCardDate = a => {
       const tip = [
         a.updated ? `Обновлено: ${fmtDateTime(a.updated)}` : "",
@@ -1359,15 +1424,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
       const noImp = a.ever_imported === false ? `<span class="pc-upd">· без импорта</span>` : "";
       return `${txt ? `<span class="pc-upd" title="${esc(tip)}">${txt}</span>` : ""}${noImp}`;
     };
-    box.innerHTML = `<div class="pc-wrap">${tabs("authors")}
-      <div class="pc-bar">
-        <input type="search" class="pc-search" placeholder="Имя автора или id" value="${esc(st.q)}" spellcheck="false">
-        <select class="pc-select" data-pc-service>${services.map(([v, n]) => `<option value="${esc(v)}"${v === st.service ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
-        <select class="pc-select" data-pc-sort>${SORTS.map(([v, n]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${n}</option>`).join("")}</select>
-        <button type="button" class="btn sm" data-pc-order title="${ord === "asc" ? "По возрастанию. Нажми, чтобы перевернуть" : "По убыванию. Нажми, чтобы перевернуть"}">${ord === "asc" ? "↑" : "↓"}</button>
-        <button type="button" class="btn sm${st.imported ? " on" : ""}" data-pc-imported title="Показать только авторов с импортированными постами">С постами</button>
-        ${can("random") ? `<button type="button" class="btn sm" data-pc-random="author">${DICE}Случайный</button>` : ""}
-      </div>
+    bodyEl.innerHTML = `
       ${hasShelf ? `<div style="display:contents" data-pc-shelves>${shelfHtml()}</div>` : ""}
       <div class="pc-subbar"><span class="pc-count">Авторов: ${fmtNum(d.total)}${d.pages > 1 ? ` · стр. ${d.page} из ${fmtNum(d.pages)}` : ""}</span>${pager(d.page, d.pages, "data-pc-page")}</div>
       <div class="pc-grid">${(d.items || []).map(a => `
@@ -1378,27 +1435,10 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
           <span class="pc-meta"><span class="pc-badge" data-svc="${esc(a.service)}">${esc(a.service_name)}</span>
             <b class="pc-name">${esc(a.name)}</b><small>♥ ${fmtNum(a.favorited)}${authorCardDate(a)}</small></span>
         </button>`).join("") || `<div class="pc-empty">Никого не нашлось.</div>`}</div>
-      ${pager(d.page, d.pages, "data-pc-page")}
-    </div>`;
-    const wrap = box.firstElementChild;
-    if (wrap) {
-      if (hasShelf) wrap.dataset.shelfSig = shelfSig();
-      putView(vkey, wrap, d);
-    }
-    const search = box.querySelector(".pc-search");
-    restoreSearchFocus(search, focusSnap);
-    search.addEventListener("input", () => {
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => {
-        if (!wrap?.isConnected) return;
-        st.q = search.value.trim();
-        st.page = 1;
-        showAuthors(captureSearchFocus(search));
-      }, 350);
-    });
-    box.querySelector("[data-pc-service]").addEventListener("change", e => { st.service = e.target.value; st.page = 1; showAuthors(); });
-    box.querySelector("[data-pc-sort]").addEventListener("change", e => { st.sort = e.target.value; st.order = ""; st.page = 1; showAuthors(); });
-    box.querySelectorAll(".pc-chipa img").forEach(img => img.addEventListener("error", () => img.replaceWith(document.createElement("i")), { once: true }));
+      ${pager(d.page, d.pages, "data-pc-page")}`;
+    if (hasShelf) wrap.dataset.shelfSig = shelfSig();
+    putView(vkey, wrap, d);
+    bodyEl.querySelectorAll(".pc-chipa img").forEach(img => img.addEventListener("error", () => img.replaceWith(document.createElement("i")), { once: true }));
     bindAuthorsClick();
   }
 
