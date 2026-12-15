@@ -67,7 +67,7 @@ function testCard(name) {
   return c;
 }
 
-let aoTex = null;
+let aoTex = null, haloTex = null;
 function aoMap() {
   if (aoTex) return aoTex;
   const [c, x] = canvas(128, 128), g = x.createRadialGradient(64, 64, 18, 64, 64, 62);
@@ -78,6 +78,80 @@ function aoMap() {
   x.fillRect(0, 0, 128, 128);
   aoTex = tex(c);
   return aoTex;
+}
+function haloMap() {
+  if (haloTex) return haloTex;
+  const [c, x] = canvas(64, 64), g = x.createRadialGradient(32, 32, 1, 32, 32, 31);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(.35, "rgba(255,255,255,.45)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  haloTex = tex(c);
+  return haloTex;
+}
+
+function tvTrinkets(season, tile, W, H, zf, rr, one) {
+  const tr = new THREE.Group();
+  if (!season) return tr;
+  const sx = (tile % 2 ? 1 : -1) * W * .34, ty = H / 2 + .004, tz = zf - .24;
+  const std = (col, r = .6, m = 0) => new THREE.MeshStandardMaterial({ color: col, roughness: r, metalness: m });
+  if (season === "winter") {
+    const snow = std("#eef4ff", .82);
+    for (let k = 0; k < 3; k++) {
+      const puff = mesh(new THREE.SphereGeometry(rr(.06, .11), 10, 8), snow, sx + (k - 1) * .12, ty + .018, tz + rr(-.03, .03));
+      puff.scale.set(1.6, .34, 1.1);
+      tr.add(puff);
+    }
+    if (tile % 2 === 0) {
+      const col = one(["#e03038", "#f0b43c", "#3aa8ff"]);
+      const orb = mesh(new THREE.SphereGeometry(.058, 14, 10), std(col, .18, .75), sx, ty + .056, tz + .02);
+      const cap = mesh(new THREE.CylinderGeometry(.016, .018, .022, 10), std("#e8c060", .25, .85), sx, ty + .115, tz + .02);
+      tr.add(orb, cap);
+      const pine = std("#1e5432", .75);
+      for (let k = 0; k < 4; k++) { const b = mesh(new THREE.ConeGeometry(.024, .11, 5), pine, sx + (k - 1.5) * .045, ty + .022, tz - .03); b.rotation.set(1.2, k * .7, .4); tr.add(b); }
+    }
+  } else if (season === "spring") {
+    const pMat = std(one(["#ffb7cf", "#ff94b8", "#ffe4ec"]), .65), cMat = std("#f5c238", .5);
+    for (let f = 0; f < 2; f++) {
+      const fx = sx + (f ? .14 : -.04), fz = tz + (f ? -.04 : .03);
+      for (let k = 0; k < 5; k++) {
+        const a = k * Math.PI * 2 / 5, pet = mesh(new THREE.SphereGeometry(.032, 8, 6), pMat, fx + Math.cos(a) * .034, ty + .016, fz + Math.sin(a) * .034);
+        pet.scale.set(1, .28, 1.25);
+        pet.rotation.y = -a;
+        tr.add(pet);
+      }
+      tr.add(mesh(new THREE.SphereGeometry(.018, 8, 6), cMat, fx, ty + .022, fz));
+    }
+  } else if (season === "summer") {
+    const glass = new THREE.MeshPhysicalMaterial({ color: one(["#6cd8ff", "#ff8aa0", "#a6ffd8"]), transparent: true, opacity: .68, roughness: .12 });
+    const bell = mesh(new THREE.SphereGeometry(.055, 14, 10, 0, Math.PI * 2, 0, Math.PI * .68), glass, sx, ty + .06, tz + .04);
+    const slip = mesh(new THREE.BoxGeometry(.028, .085, .003), std("#fff4e0", .7), sx, ty - .02, tz + .045);
+    slip.rotation.z = rr(-.15, .15);
+    tr.add(bell, slip);
+  } else if (season === "autumn") {
+    for (let k = 0; k < 3; k++) {
+      const lf = mesh(new THREE.CylinderGeometry(.055, .048, .006, 5), std(one(["#d84824", "#e89828", "#b53624"]), .65), sx + (k - 1) * .11, ty + .006, tz + rr(-.04, .04));
+      lf.rotation.y = rr(0, 6);
+      tr.add(lf);
+    }
+    if (tile % 3 === 0) {
+      tr.add(mesh(new THREE.CylinderGeometry(.042, .046, .09, 12), std("#e8dcc4", .55), sx - .04, ty + .045, tz));
+      const fl = mesh(new THREE.SphereGeometry(.018, 8, 8), glow("#ffb840", 2.2), sx - .04, ty + .108, tz);
+      fl.scale.set(.7, 1.5, .7);
+      fl.layers.set(1);
+      tr.add(fl);
+    }
+  } else if (season === "halloween") {
+    const pk = mesh(new THREE.SphereGeometry(.068, 12, 10), std("#e86212", .52), sx, ty + .056, tz);
+    pk.scale.set(1.18, .84, 1.12);
+    const stem = mesh(new THREE.CylinderGeometry(.01, .016, .036, 6), std("#3d6828", .7), sx, ty + .115, tz);
+    const eye1 = mesh(new THREE.SphereGeometry(.012, 6, 6), glow("#ffd84a", 2.4), sx - .024, ty + .064, tz + .064);
+    const eye2 = mesh(new THREE.SphereGeometry(.012, 6, 6), glow("#ffd84a", 2.4), sx + .024, ty + .064, tz + .064);
+    [eye1, eye2].forEach(e => e.layers.set(1));
+    tr.add(pk, stem, eye1, eye2);
+  }
+  return tr;
 }
 
 export function drawOsd(x, v, note) {
@@ -177,11 +251,24 @@ export async function buildTV(ctx, t, i, tile) {
   board.position.set(side ? W * .4185 : 0, side ? 0 : -W * .293, W * .34);
   board.layers.set(1);
   g.add(keys, board);
-  const led = mesh(new THREE.SphereGeometry(.0068 * W, 16, 12), glow(LED[status], 1.5), ...form.led.map(a => a * W));
+  const led = mesh(new THREE.SphereGeometry(.0075 * W, 16, 12), glow(LED[status], 1.7), ...form.led.map(a => a * W));
+  led.layers.set(1);
+  const ledHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloMap(), color: LED[status], transparent: true, opacity: .45, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  ledHalo.position.set(...form.led.map(a => a * W));
+  ledHalo.scale.setScalar(.055 * W);
+  ledHalo.layers.set(1);
+  const pilotLamps = (form.lamps || []).map((pos, k) => {
+    const col = k === 0 ? "#ffb444" : k === 1 ? "#39ffb0" : LED[status];
+    const m = mesh(k === 2 ? new THREE.BoxGeometry(.055 * W, .012 * W, .01 * W) : new THREE.SphereGeometry(.0058 * W, 12, 10), glow(col, k === 2 ? (status === "ok" ? 2.1 : .55) : 1.35), ...pos.map(a => a * W));
+    m.layers.set(1);
+    g.add(m);
+    return m;
+  });
   const [bx, by, , bh, bz] = form.plate;
   put(new THREE.PlaneGeometry(bh * W * 3.7, bh * W * .92), mats.plate(brand, "#d8cdb8"), bx * W, by * W, bz * W + .002);
   if (row === 2) hull.add(kit.make("antenna", null, 0, H / 2 - .004, -.1));
   if (look === "violet" || look === "teal" || tile === 6) hull.add(kit.make("handle", null, 0, H / 2 - .002, .12, W));
+  if (![2, 5, 6, 10, 11].includes(tile) || tile % 2 === 1) g.add(tvTrinkets(ctx.season, tile, W, H, zf, rr, one));
   const deco = mats.stickers;
   for (let k = 0; k < 1 + tile % 3; k++) {
     const s = put(new THREE.PlaneGeometry(.34, .34), one(deco), x < 0 ? W / 2 + .004 : -W / 2 - .004, rr(-H * .34, -H * .12), rr(-Z * .02, Z * .24));
@@ -211,7 +298,7 @@ export async function buildTV(ctx, t, i, tile) {
   const ao = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.14, Z * 1.24), new THREE.MeshBasicMaterial({ map: aoMap(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
   ao.rotation.x = -Math.PI / 2;
   ao.position.set(0, -H / 2 - .024, .02);
-  g.add(body, hull, scr, led, ao);
+  g.add(body, hull, scr, led, ledHalo, ao);
   const light = new THREE.PointLight(tint, 5, 6.5, 1.8);
   light.position.set(sx, sy, zf + 1);
   g.add(light);
@@ -229,7 +316,9 @@ export async function buildTV(ctx, t, i, tile) {
     const now = v.t;
     v.status = statusOf(now);
     u.uSig.value = v.status === "none" ? .93 : now.total ? now.done / now.total : 0;
-    led.material.color.set(LED[v.status]).multiplyScalar(1.5);
+    led.material.color.set(LED[v.status]).multiplyScalar(1.7);
+    ledHalo.material.color.set(LED[v.status]);
+    if (pilotLamps[2]) pilotLamps[2].material.color.set(v.status === "ok" ? "#ff3044" : LED[v.status]).multiplyScalar(v.status === "ok" ? 2.2 : .65);
     v.paint();
   };
   v.sync();
