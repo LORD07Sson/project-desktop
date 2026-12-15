@@ -39,7 +39,7 @@ const LEVELS = [
 ];
 const PER_WALL = SLOTS.length;
 const STRIP = 2.2;
-const KEYS_AT = { deck: 3.2, boom: 3.2, panel: 4, cat: 2.6, miyabi: 2.2, coin: 2.2, star: 2.2, vac: 5, cactus: 6, folders: 1 };
+const KEYS_AT = { deck: 3.2, boom: 3.2, panel: 4, cat: 2.6, miyabi: 2.2, coin: 2.2, vac: 5, cactus: 6, folders: 1 };
 const POWER = { spot: 34, near: .8, neon: 2.2, tv: 9, sun: 1.5 };
 const FLOOR = [[-4.4, 8.6, 11.4, -6.1, .8, [44, 39, 34], 2.7], [5.4, 9, 12.4, 6.5, 1.5, [52, 45, 38], 1.8]];
 const SPOTS = [[-6.5, 10.6, 6.2, -4.6, 4.2, [52, 40, 92]], [.4, 10.8, 6.6, .2, 4.4, [92, 76, 58]], [7, 10.4, 6, 5, 4, [88, 48, 34]]];
@@ -431,7 +431,7 @@ export async function mountNight(host, o) {
   function setHover(h) {
     if (h?.kind === hov?.kind && h?.i === hov?.i) return;
     hov = h;
-    cv.style.cursor = h && h.kind !== "star" ? "pointer" : "";
+    cv.style.cursor = h ? "pointer" : "";
     touch();
     if (h?.kind === "tv") tvs[h.i].knobs[0].rotation.z += Math.PI / 5;
     caption(h?.kind === "tv" ? tvs[h.i].t : h?.kind === "folder" ? titles[h.i] : null);
@@ -590,7 +590,7 @@ export async function mountNight(host, o) {
     const open = cur < 0 || tvs[cur].g.position.y > 2.6 || Math.abs(tvs[cur].g.position.x - SOFA.x) > 4.6;
     if (room.season) room.season.front.visible = cur < 0 || tvs[cur].g.position.y > 2.6;
     if (lounge[0].visible !== open) { lounge.forEach(g => { g.visible = open; }); if (!still) glitch = Math.max(glitch, .9); }
-    const fine = ["miyabi", "coin", "star", "vac"].includes(toys.id), pack = (...list) => { const from = prims.length; list.forEach(p => prims.push(...p)); packs.push([from, prims.length]); }, girl = p => fine ? p.prims : p.coarse;
+    const fine = ["miyabi", "coin", "vac"].includes(toys.id), pack = (...list) => { const from = prims.length; list.forEach(p => prims.push(...p)); packs.push([from, prims.length]); }, girl = p => fine ? p.prims : p.coarse;
     prims.push(...deck.prims, ...led.prims, ...room.fixed);
     if (mic.mic.visible) prims.push(...mic.prims);
     if (open) prims.push(...vac.prims);
@@ -740,11 +740,11 @@ export async function mountNight(host, o) {
     if (cur < 0) {
       tvs.forEach((v, i) => { const s = screens[i] ||= { tint: v.tint }; s.x = v.g.position.x + v.sx; s.y = v.g.position.y + v.sy; s.z = v.g.position.z + v.zs; s.tint = v.tint; s.live = v.on > .5 && v.status !== "zero"; });
       screens.length = tvs.length;
-      cosy += ((id === "miyabi" || id === "coin" || id === "star" ? 1 : id === "vac" ? .4 : 0) - cosy) * (1 - Math.exp(-dt * 3));
-      const own = ["miyabi", "coin", "star", "vac"].includes(id), step2 = own ? dt : slowdown, air = { mx, my, cam, still, beat: mu === null ? 0 : beat, dark, torch, power: neon.power, neon: neon.rgb, sun: room.part.sun, part: room.part.sign, late: room.part.sign === "vecher" || room.part.sign === "noch", quiet: !!id && !own, sfx: o.sfx, renderer, screens, pick: hov?.kind === "tv" ? hov.i : -1, strike };
+      cosy += ((id === "miyabi" || id === "coin" ? 1 : id === "vac" ? .4 : 0) - cosy) * (1 - Math.exp(-dt * 3));
+      const own = ["miyabi", "coin", "vac"].includes(id), step2 = own ? dt : slowdown, air = { mx, my, cam, still, beat: mu === null ? 0 : beat, dark, torch, power: neon.power, neon: neon.rgb, sun: room.part.sun, part: room.part.sign, late: room.part.sign === "vecher" || room.part.sign === "noch", quiet: !!id && !own, sfx: o.sfx, renderer, screens, pick: hov?.kind === "tv" ? hov.i : -1, strike };
       coin.tick(T, step2, { over: hov?.kind === "coin" || toys.over === "coin", near: toys.id === "coin", still, cam });
       vac.tick(T, step2, { ...air, close: id === "vac" });
-      miyabi.tick(T, step2, { ...air, close: id === "miyabi" || id === "coin" || id === "star", calm: id === "coin" || id === "star", look: coin.flying ? coin.body.position : null, greet: false, over: hov?.kind === "miyabi", sleepy: !id && now - act > 45000 });
+      miyabi.tick(T, step2, { ...air, close: id === "miyabi" || id === "coin", calm: id === "coin", look: coin.flying ? coin.body.position : null, greet: false, over: hov?.kind === "miyabi", sleepy: !id && now - act > 45000 });
       const line = miyabi.line || "";
       if (line !== said) { said = line; speech.hidden = !line; if (line) speech.innerHTML = `<i>Мияби</i><b>${esc(line)}</b>`; }
     }

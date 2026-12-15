@@ -167,14 +167,8 @@ export function tree(S) {
   S.solid(true, { x: X, y: .25, z: Z, hx: .27, hy: .23, hz: .27, color: [.4, .22, .09] });
   for (const h of [.98, 1.62, 2.28, 2.92]) S.solid(true, { x: X, y: h * K, z: Z, kind: 1, hx: girth(h, top) * K * .6, color: [.02, .06, .03] });
 
-  const starHit = new THREE.Mesh(new THREE.SphereGeometry(.32, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
-  starHit.position.set(0, top + .24, 0);
-  starHit.layers.set(1);
-  starHit.userData.pick = { kind: "star" };
-  g.add(starHit);
-
-  const hit = new THREE.Mesh(new THREE.ConeGeometry(1.02, top - LOW, 14, 1, true), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
-  hit.position.y = (top + LOW) / 2;
+  const hit = new THREE.Mesh(new THREE.ConeGeometry(1.02, top - LOW + .55, 14, 1, true), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+  hit.position.y = (top + LOW + .35) / 2;
   hit.layers.set(1);
   hit.userData.pick = { kind: "tree" };
   g.add(hit);
@@ -211,7 +205,7 @@ export function tree(S) {
     hang(shake * .3, t);
   });
   return {
-    at: V(X, 2.02 * K, Z), hits: [...boxes, starHit, hit], starHits: [starHit],
+    at: V(X, 2.02 * K, Z), hits: [...boxes, hit],
     next() { mode = (mode + 1) % 4; keep(KEY, mode); },
     touch() { shake = 1; },
   };

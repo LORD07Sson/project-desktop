@@ -23,21 +23,6 @@ export async function wearFile(url, pics) {
   return { meshes: shapes(file), pics: list, hang: file.head.hang || [] };
 }
 
-export async function clipFile(url) {
-  const raw = await fetch(url).then(r => { if (!r.ok) throw new Error(url); return r.arrayBuffer(); });
-  const { head, take } = open(raw), bones = head.bones;
-  return Object.fromEntries(head.clips.map(h => {
-    const N = h.n, fps = h.fps || head.fps, times = Float32Array.from({ length: N }, (_, i) => i / fps);
-    return [h.name, {
-      loop: h.loop, n: N, length: times[N - 1], fps,
-      q0: Float32Array.from(take(Int16Array, h.q0, bones * 4), x => x / 32767), p0: take(Float32Array, h.p0, bones * 3),
-      r: h.r, m: h.m, b: h.b, ms: h.ms, ku: h.ku.map(i => head.keys[i]),
-      q: take(Int16Array, h.q, h.r.length * 4 * N), p: take(Int16Array, h.p, h.m.length * 3 * N), sc: take(Int16Array, h.sc, h.b.length * 3 * N), k: take(Uint8Array, h.k, h.ku.length * N),
-      cam: h.cam === undefined ? null : take(Float32Array, h.cam, N * h.cw), cw: h.cw,
-    }];
-  }));
-}
-
 function open(raw) {
   const n = new DataView(raw).getUint32(0, true), head = JSON.parse(new window.TextDecoder().decode(new Uint8Array(raw, 4, n))), from = 4 + n;
   return { head, take: (T, at, k) => new T(raw.slice(from + at, from + at + k * T.BYTES_PER_ELEMENT)) };
@@ -133,24 +118,20 @@ void main(){
   c+=tb*vec3(1.,.42,.28)*uLit*sss*mix(.09,.19,uFace);
   c+=tb*uFill*(.35+.65*smoothstep(-.2,.9,tn.y*.4+tn.z*.6));
   float ny=dot(reflect(-tv,tn),vec3(0.,1.,0.)), nx=dot(reflect(-tv,tn),vec3(1.,0.,0.));
-  vec3 steel=tb*uLit*(.54+1.06*smoothstep(-.1,.75,ny)+.96*smoothstep(.64,.71,ny)*smoothstep(.94,.8,ny))*mix(.64,1.,cel)+(uGlowL*smoothstep(.18,.8,-nx)+uGlowR*smoothstep(.18,.8,nx))*(.18+tb*.58);
-  c=mix(c,steel*mix(1.,.58,deep),tm*.86);
-  c+=tb*uLit*smoothstep(.54,.98,half_)*(1.-deep)*cloth*cel*.16;
+  vec3 steel=tb*uLit*(.52+1.02*smoothstep(-.1,.75,ny)+.9*smoothstep(.62,.7,ny)*smoothstep(.95,.8,ny))*mix(.62,1.,cel)+(uGlowL*smoothstep(.2,.8,-nx)+uGlowR*smoothstep(.2,.8,nx))*(.16+tb*.55);
+  c=mix(c,steel*mix(1.,.6,deep),tm*.84);
+  c+=tb*uLit*smoothstep(.55,.98,half_)*(1.-deep)*cloth*cel*.14;
   float edge=1.-clamp(dot(tn,tv),0.,1.), left=smoothstep(.04,.72,-tn.x), right=smoothstep(.04,.72,tn.x), band=smoothstep(.44,.74,edge)*(1.-uFace*.55);
-  c+=cloth*pow(edge,2.1)*(uLit*.16+uFill*.36)*(1.-deep*.48);
-  c+=(tb*.82+.075)*(uGlowL*left+uGlowR*right)*band;
-  c+=hair*pow(edge,2.8)*(uLit*.12+(uGlowL*left+uGlowR*right)*.28)*(1.-deep*.4);
+  c+=cloth*pow(edge,2.2)*(uLit*.13+uFill*.32)*(1.-deep*.5);
+  c+=(tb*.8+.07)*(uGlowL*left+uGlowR*right)*band;
   float hl=dot(tn,normalize(key+tv));
-  float strand=.78+.14*sin(vUv.x*260.+vUv.y*38.)+.08*sin(vUv.x*520.-vUv.y*19.);
-  float ring=smoothstep(.47,.57,hl)*smoothstep(.76,.62,hl)*1.15+smoothstep(.58,.74,hl)*.42;
-  c+=tMat.g*(hair>.5?ring*strand:smoothstep(.86,.93,hl)*.52)*uLit*mix(.48,1.,cel)*.82;
-  c+=hair*tMat.g*smoothstep(.34,.74,hl)*strand*(uGlowL*left+uGlowR*right)*.38;
-  c+=tm*(pow(max(hl,0.),36.)*.68+pow(edge,3.)*.22)*uLit*mix(.42,1.,cel);
+  float strand=.82+.18*sin(vUv.x*240.+vUv.y*36.);
+  c+=tMat.g*(hair>.5?smoothstep(.48,.58,hl)*strand:smoothstep(.86,.93,hl)*.5)*uLit*mix(.45,1.,cel)*.76;
+  c+=hair*tMat.g*smoothstep(.34,.72,hl)*strand*(uGlowL*left+uGlowR*right)*.34;
+  c+=tm*pow(max(hl,0.),28.)*.55*uLit*mix(.4,1.,cel);
   float iris=uFace*(1.-wet)*smoothstep(.12,.28,tb.r-max(tb.g,tb.b))*smoothstep(.16,.38,tb.r);
-  float glint=smoothstep(.955,.99,hl);
-  c+=tb*vec3(1.12,.22,.28)*iris*(.28+.24*pow(edge,1.4)+smoothstep(.25,.75,-tn.y)*.2);
-  c+=iris*glint*uLit*.42;
-  c+=wet*(smoothstep(.94,.985,hl)*.32+smoothstep(.78,.92,hl)*.08)*uLit;
+  c+=tb*vec3(1.05,.24,.28)*iris*(.22+.18*pow(edge,1.5));
+  c+=wet*(smoothstep(.94,.985,hl)*.26+smoothstep(.78,.92,hl)*.06)*uLit;
   if(uFace>.5&&uBlush>0.){ vec2 b1=(vUv-uCheek.xy)/vec2(.066,.04), b2=(vUv-uCheek.zw)/vec2(.066,.04); float b=exp(-dot(b1,b1))+exp(-dot(b2,b2)), ln=smoothstep(.62,.8,sin((vUv.x+vUv.y*.42)*420.))*smoothstep(.35,.7,b); c=mix(c,vec3(.95,.3,.3)*uLit,clamp(b*.4*uBlush+ln*.28*uBlush,0.,.75)*step(wet,.1)); }
   vec3 tl=uTorchP-vW; float td=length(tl); tl/=td; c+=tb*uTorchC*smoothstep(.965,.99,dot(-tl,uTorchD))*(.18+.82*smoothstep(-.05,.1,dot(wn,tl)));
   c+=(tb+.06)*uFlash*(.35+band);
@@ -270,14 +251,7 @@ export class Actor {
   shot(out) {
     const { c, t } = this.layers[this.layers.length - 1];
     if (!c.cam) return null;
-    const x = Math.max(0, Math.min(c.n - 1, t * c.fps)), i = Math.min(c.n - 2, Math.floor(x)), f = x - i, w = c.cw;
-    const jump = Math.hypot(c.cam[(i + 1) * w] - c.cam[i * w], c.cam[(i + 1) * w + 1] - c.cam[i * w + 1], c.cam[(i + 1) * w + 2] - c.cam[i * w + 2]) > .55;
-    if (jump) {
-      const pick = f < .5 ? i : i + 1;
-      for (let k = 0; k < w; k++) out[k] = c.cam[pick * w + k];
-      return out;
-    }
-    const at = [Math.max(0, i - 1), i, i + 1, Math.min(c.n - 1, i + 2)];
+    const x = Math.max(0, Math.min(c.n - 1, t * c.fps)), i = Math.min(c.n - 2, Math.floor(x)), f = x - i, w = c.cw, at = [Math.max(0, i - 1), i, i + 1, Math.min(c.n - 1, i + 2)];
     for (let k = 0; k < w; k++) {
       const [a, b, d, e] = at.map(j => c.cam[j * w + k]);
       out[k] = b + .5 * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a)));
