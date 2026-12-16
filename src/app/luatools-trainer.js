@@ -384,7 +384,9 @@ export async function renderTrainerTab(body, appId) {
             <span class="lt-tr-stat-k">Защита памяти</span>
             ${info.anticheat
               ? `<span class="lt-tr-stat-v is-warn">⚠ ${esc(info.anticheat)}</span><span class="lt-tr-stat-sub">Доступ ограничен</span>`
-              : '<span class="lt-tr-stat-v is-ok">✓ Античита нет</span><span class="lt-tr-stat-sub">Память открыта для чтения и записи</span>'}
+              : activeProc
+                ? '<span class="lt-tr-stat-v is-ok">✓ Античита нет</span><span class="lt-tr-stat-sub">Память открыта для чтения и записи</span>'
+                : '<span class="lt-tr-stat-v">Ожидание</span><span class="lt-tr-stat-sub">Запустите игру или выберите процесс</span>'}
           </div>
           <div class="lt-tr-stat">
             <span class="lt-tr-stat-k">Целевой процесс</span>
@@ -460,7 +462,7 @@ export async function renderTrainerTab(body, appId) {
       </details>
 
       <details class="lt-panel lt-tr-details u-mt12" id="lt-tr-manual-details" ${(st.hasScan || st.manualOpen) ? "open" : ""}>
-        <summary>Ручной сканнер памяти</summary>
+        <summary>Ручной сканер памяти</summary>
         <div class="lt-tr-details-body">
           <div class="lt-row-gap">
             <select class="lt-select" id="lt-tr-type" ${ready ? "" : "disabled"}>
@@ -510,10 +512,19 @@ export async function renderTrainerTab(body, appId) {
       st.smartTracking = false; st.smartHits = []; st.smartTruncated = false;
       if (oldPid && oldPid !== st.pid) {
         await invoke("lt_trainer_freeze_clear", { pid: oldPid }).catch(() => {});
+        await invoke("lt_trainer_watch_stop").catch(() => {});
+        st.watchSnap = null;
         st.watched = [];
       }
       await invoke("lt_trainer_smart_track_stop").catch(() => {});
       draw();
+    });
+    const manualValInp = body.querySelector("#lt-tr-val");
+    manualValInp?.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        (st.hasScan ? body.querySelector('[data-tr-next="exact"]') : body.querySelector("#lt-tr-first"))?.click();
+      }
     });
     body.querySelector("#lt-smart-label")?.addEventListener("input", e => { st.smartLabel = e.target.value; });
     const smartValInput = body.querySelector("#lt-smart-val");

@@ -1883,11 +1883,16 @@ fn main() {
     }
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.show();
                 let _ = win.unminimize();
                 let _ = win.set_focus();
+            }
+            if let Some(pos) = args.iter().position(|a| a == "--lua") {
+                if let Some(path) = args.get(pos + 1) {
+                    let _ = app.emit("lt-open-lua-file", path.clone());
+                }
             }
         }))
         .plugin(
@@ -2262,6 +2267,7 @@ fn main() {
                         handle.exit(0);
                     } else {
                         api.prevent_close();
+                        let _ = trainer::lt_trainer_watch_stop();
                         let _ = win_clone.hide();
                     }
                 }

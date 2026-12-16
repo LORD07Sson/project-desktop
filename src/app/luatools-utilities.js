@@ -24,7 +24,8 @@ export function catalogizeUtilities(el) {
   }
 }
 
-export async function renderUtilities(el, { ltConfig, gameName, cachedDownload }) {
+export async function renderUtilities(el, opts = {}) {
+  const { ltConfig = {}, gameName = id => String(id), cachedDownload } = opts;
   el.innerHTML = `<h3 class="lt-utils-title">Утилиты</h3>
     <div class="lt-tools-grid">
       <div class="lt-tool-card"><h3>🎮 DLC Генератор</h3><p class="lt-muted">Генерация DLC-записей</p>
@@ -58,7 +59,7 @@ export async function renderUtilities(el, { ltConfig, gameName, cachedDownload }
         <p class="lt-muted" style="font-size:.7rem;margin-top:4px">Авторизуйтесь на сайте → DevTools (F12) → Console → <code>localStorage.getItem('kernelua_token')</code></p>
       </div>
       <div class="lt-tool-card"><h3>🌐 DNS-over-HTTPS</h3><p class="lt-muted">Обход блокировок через 1.1.1.1</p>
-        <div class="lt-tool-form"><input type="text" class="lt-input" id="lt-doh-host" value="lua.tools"><button class="lt-btn" id="lt-doh-resolve">Resolve</button></div>
+        <div class="lt-tool-form"><input type="text" class="lt-input" id="lt-doh-host" value="lua.tools"><button class="lt-btn" id="lt-doh-resolve">Проверить</button></div>
         <div id="lt-doh-result"></div>
       </div>
       <div class="lt-tool-card"><h3>🔓 Steamless</h3><p class="lt-muted">Снятие SteamStub DRM с exe</p>
@@ -84,7 +85,7 @@ export async function renderUtilities(el, { ltConfig, gameName, cachedDownload }
     </div>`;
   catalogizeUtilities(el);
 
-  el.querySelector("#lt-dlc-gen").addEventListener("click", async () => {
+  el.querySelector("#lt-dlc-gen").addEventListener("click", e => withBusy(e.currentTarget, async () => {
     const appId = el.querySelector("#lt-dlc-appid").value.trim();
     const aid = parseInt(appId, 10);
     const r = el.querySelector("#lt-dlc-result");
@@ -94,11 +95,11 @@ export async function renderUtilities(el, { ltConfig, gameName, cachedDownload }
       const url = ltDlcGenerateUrl(appId, appId, "");
       const filePath = await cachedDownload(`dlc:${aid}`, url, `${gameName(aid)} · DLC`);
       await invoke("lt_install_file", { path: filePath, appId: aid, autoUpdate: false });
-      r.innerHTML = '<span class="lt-ok">✅ DLC установлены</span>';
-    } catch (e) { r.innerHTML = `<span class="lt-error">${esc(errMsg(e))}</span>`; }
-  });
+      r.innerHTML = '<span class="lt-ok">DLC установлены</span>';
+    } catch (err) { r.innerHTML = `<span class="lt-error">${esc(errMsg(err))}</span>`; }
+  }));
 
-  el.querySelector("#lt-var-list").addEventListener("click", async () => {
+  el.querySelector("#lt-var-list").addEventListener("click", e => withBusy(e.currentTarget, async () => {
     const rawId = el.querySelector("#lt-var-appid").value.trim(); if (!rawId) return;
     const aid = parseInt(rawId, 10); if (!Number.isFinite(aid)) return;
     const r = el.querySelector("#lt-var-result");
@@ -123,8 +124,8 @@ export async function renderUtilities(el, { ltConfig, gameName, cachedDownload }
         }));
         r.appendChild(row);
       }
-    } catch (e) { r.innerHTML = `<span class="lt-error">${esc(errMsg(e))}</span>`; }
-  });
+    } catch (err) { r.innerHTML = `<span class="lt-error">${esc(errMsg(err))}</span>`; }
+  }));
 
   if (ltIsLoggedIn()) {
     const usage = await ltUsage();
@@ -138,10 +139,10 @@ export async function renderUtilities(el, { ltConfig, gameName, cachedDownload }
     e.innerHTML = info.installed ? `<span class="lt-ok">Установлен</span> · <span class="lt-muted">${esc(info.exe_path || '')}</span>` : '<span class="lt-warn">Не установлен</span>';
     if (info.latest_tag) e.innerHTML += ` · Последняя: <strong>${esc(info.latest_tag)}</strong>`;
   }).catch(e => { const r = el.querySelector("#lt-ddm-info"); if (r) r.innerHTML = `<span class="lt-error">${esc(errMsg(e))}</span>`; });
-  el.querySelector("#lt-ddm-install")?.addEventListener("click", async () => {
-    try { toast("Скачиваю DepotDownloaderMod…", "info"); const path = await invoke("lt_depot_downloader_install"); toast("Установлено: " + path, "ok"); renderUtilities(el); }
-    catch (e) { toast(errMsg(e), "error"); }
-  });
+  el.querySelector("#lt-ddm-install")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    try { toast("Скачиваю DepotDownloaderMod…", "info"); const path = await invoke("lt_depot_downloader_install"); toast("Установлено: " + path, "ok"); renderUtilities(el, opts); }
+    catch (err) { toast(errMsg(err), "error"); }
+  }));
   el.querySelector("#lt-ddm-run")?.addEventListener("click", async () => {
     const appId = el.querySelector("#lt-ddm-appid").value.trim();
     const depot = el.querySelector("#lt-ddm-depot").value.trim();

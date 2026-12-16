@@ -554,16 +554,18 @@ fn freeze_worker() {
                                             let prev = f32::from_le_bytes([item.bytes[0], item.bytes[1], item.bytes[2], item.bytes[3]]);
                                             let now = f32::from_le_bytes([cur[0], cur[1], cur[2], cur[3]]);
                                             let diff = now - prev;
-                                            if prev.is_finite() && now.is_finite() && diff > 0.0 && diff <= 100_000.0 {
-                                                Some((prev + diff * mult as f32).to_le_bytes().to_vec())
+                                            let next = prev + diff * mult as f32;
+                                            if prev.is_finite() && now.is_finite() && next.is_finite() && diff > 0.0 && diff <= 100_000.0 {
+                                                Some(next.to_le_bytes().to_vec())
                                             } else { None }
                                         }
                                         ValType::F64 => {
                                             let prev = f64::from_le_bytes([item.bytes[0], item.bytes[1], item.bytes[2], item.bytes[3], item.bytes[4], item.bytes[5], item.bytes[6], item.bytes[7]]);
                                             let now = f64::from_le_bytes([cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7]]);
                                             let diff = now - prev;
-                                            if prev.is_finite() && now.is_finite() && diff > 0.0 && diff <= 100_000.0 {
-                                                Some((prev + diff * mult as f64).to_le_bytes().to_vec())
+                                            let next = prev + diff * mult as f64;
+                                            if prev.is_finite() && now.is_finite() && next.is_finite() && diff > 0.0 && diff <= 100_000.0 {
+                                                Some(next.to_le_bytes().to_vec())
                                             } else { None }
                                         }
                                     };
@@ -774,9 +776,12 @@ fn detect_save_dirs(root: &Path) -> Vec<String> {
         root.join("Saved").join("SaveGames"),
         root.join("game").join("saves"),
         root.join("saves"),
+        root.join("save"),
+        root.join("www").join("save"),
     ];
     let local_app = std::env::var("LOCALAPPDATA").ok();
     let roaming_app = std::env::var("APPDATA").ok();
+    let user_prof = std::env::var("USERPROFILE").ok();
     if let Some(ref proj) = ue_project {
         candidates.push(root.join(proj).join("Saved").join("SaveGames"));
         if let Some(ref local) = local_app {
@@ -792,6 +797,11 @@ fn detect_save_dirs(root: &Path) -> Vec<String> {
         }
         if let Some(ref roaming) = roaming_app {
             candidates.push(PathBuf::from(roaming).join(folder_name));
+            candidates.push(PathBuf::from(roaming).join("Godot").join("app_userdata").join(folder_name));
+        }
+        if let Some(ref prof) = user_prof {
+            candidates.push(PathBuf::from(prof).join("AppData").join("LocalLow").join(folder_name));
+            candidates.push(PathBuf::from(prof).join("Documents").join("My Games").join(folder_name));
         }
     }
     for c in candidates {
@@ -847,7 +857,10 @@ pub fn lt_trainer_analyze(app_id: u64) -> TrainerAnalysis {
                 || name_low.contains("vuplex")
                 || name_low.contains("cef")
                 || !name_low.ends_with(".exe");
-            let in_root = norm_root.as_deref().map(|r| !exe_low.is_empty() && exe_low.starts_with(r)).unwrap_or(false);
+            let in_root = norm_root.as_deref().map(|r| {
+                let prefix = format!("{}\\", r.trim_end_matches('\\'));
+                !exe_low.is_empty() && exe_low.starts_with(&prefix)
+            }).unwrap_or(false);
             let by_name = exe.is_empty() && root_exes.contains(&name_low);
             let is_game = !is_helper && (in_root || by_name);
             if is_game {
@@ -864,17 +877,17 @@ pub fn lt_trainer_analyze(app_id: u64) -> TrainerAnalysis {
         (!shipping, std::cmp::Reverse(sz))
     });
     others.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    others.truncate(80);
+    others.truncate(200);
 
     let game_process = matched.first().map(|p| ProcEntry {
         pid: p.pid, name: p.name.clone(), exe: p.exe.clone(), matched_game: true,
     });
     #[cfg(windows)]
     let anticheat = if anticheat.is_none() {
-        let blocked = matched.iter().any(|gp| match winmem::ProcHandle::open(gp.pid) {
+        let blocked = game_process.as_ref().map(|gp| match winmem::ProcHandle::open(gp.pid) {
             Ok(proc) => proc.is_alive() && !proc.can_read_memory(),
             Err(_) => true,
-        });
+        }).unwrap_or(false);
         if blocked {
             Some("Защита памяти (античит / права процесса)".into())
         } else {
@@ -1636,7 +1649,7 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
     let Ok(rt) = watch_runtime().lock() else {
         return WatchSnapshot { running: false, pid: 0, ticks: 0, tracked: 0, candidates: vec![] };
     };
-    let active_addrs: Vec<u64> = rt.candidates.iter()
+    let mut active_addrs: Vec<u64> = rt.candidates.iter()
         .filter(|(_, c)| {
             if c.noisy || c.stable_ticks < 2 { return false; }
             if rt.ticks.saturating_sub(c.last_change_tick) > 90 { return false; }
@@ -1648,6 +1661,7 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
         })
         .map(|(&a, _)| a)
         .collect();
+    active_addrs.sort_unstable();
     let mut grouped: HashMap<(u8, [u8; 8], [u8; 8], u32), Vec<u64>> = HashMap::new();
     for &addr in &active_addrs {
         let Some(c) = rt.candidates.get(&addr) else { continue };
@@ -1660,9 +1674,9 @@ pub fn lt_trainer_watch_status() -> WatchSnapshot {
         let mut best: Option<(u8, u32, u32, WatchedCandidate)> = None;
         for &addr in &addrs {
             let Some(c) = rt.candidates.get(&addr) else { continue };
-            let neighbors = active_addrs.iter()
-                .filter(|&&other| other != addr && other.abs_diff(addr) <= 0x200)
-                .count() as u32;
+            let lo = active_addrs.partition_point(|&x| x < addr.saturating_sub(0x200));
+            let hi = active_addrs.partition_point(|&x| x <= addr.saturating_add(0x200));
+            let neighbors = hi.saturating_sub(lo).saturating_sub(1) as u32;
             let (_cat, delta, confidence, score) = classify_candidate(c, neighbors, rt.ticks, mirrors);
             if score < 40 { continue; }
             let vt_str = match c.val_type { ValType::I32 => "i32", ValType::F32 => "f32", ValType::F64 => "f64", ValType::I64 => "i64" };

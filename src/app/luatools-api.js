@@ -207,13 +207,15 @@ async function ltApi(method, path) {
 export async function ltUsage() {
   try {
     await ltEnsureFresh().catch(() => {});
+    const token = ltSession()?.access_token;
+    if (!token) return null;
     const todayUtc = new Date().toISOString().split("T")[0] + "T00:00:00Z";
     const url = `${cfg("supabase_url")}/rest/v1/user_downloads?select=appid&downloaded_at=gte.${encodeURIComponent(todayUtc)}`;
     const res = await ltFetch(url, {
       method: "HEAD",
       headers: {
         apikey: cfg("supabase_anon_key"),
-        Authorization: `Bearer ${ltSession()?.access_token}`,
+        Authorization: `Bearer ${token}`,
         Prefer: "count=exact",
       },
     });
@@ -322,6 +324,7 @@ export async function ltDepotInfo(appId) {
     return { depots, buildid: pub.buildid || "", updated: Number(pub.timeupdated) || 0 };
   })().catch(() => null);
   _depotInfoCache.set(appId, p);
+  p.then(v => { if (!v && _depotInfoCache.get(appId) === p) _depotInfoCache.delete(appId); });
   return p;
 }
 

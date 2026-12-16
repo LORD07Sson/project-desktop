@@ -260,6 +260,10 @@ fn own_dirs_in(av: Option<PathBuf>) -> Vec<PathBuf> {
     if let Some(d) = av {
         dirs.push(d);
     }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        dirs.push(PathBuf::from(&local).join("project-desktop"));
+    }
+    dirs.push(std::env::temp_dir().join("luatools_dl"));
     dirs
 }
 

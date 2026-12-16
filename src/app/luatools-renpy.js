@@ -78,10 +78,10 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         ? `<span class="lt-err">${esc(tl.error)}</span>`
         : isUnity
           ? (tl.enabled
-            ? `<span class="lt-ok">Translate включён${tl.translated > 0 ? ` · ${tl.translated.toLocaleString("ru-RU")} строк в словаре` : " · переводит на лету при запуске игры"}</span>`
-            : "Не установлен")
+            ? `<span class="lt-ok">Перевод включён${tl.translated > 0 ? ` · ${tl.translated.toLocaleString("ru-RU")} строк в словаре` : " · переводит на лету при запуске игры"}</span>`
+            : (tl.translated > 0 || tl.total > 0 ? `<span class="lt-muted">Перевод выключен${tl.translated > 0 ? ` · ${tl.translated.toLocaleString("ru-RU")} строк` : ""}</span>` : "Не установлен"))
           : tl.total > 0
-            ? `<span class="${tl.enabled ? "lt-ok" : "lt-muted"}">${tl.enabled ? "Translate включён" : "Translate выключен"} · ${tl.translated.toLocaleString("ru-RU")} из ${tl.total.toLocaleString("ru-RU")} строк (${pct}%)</span>`
+            ? `<span class="${tl.enabled && tl.translated > 0 ? "lt-ok" : "lt-muted"}">${tl.enabled ? "Перевод включён" : "Перевод выключен"} · ${tl.translated.toLocaleString("ru-RU")} из ${tl.total.toLocaleString("ru-RU")} строк (${pct}%)</span>`
             : "Словарь ещё не создан";
     const metaParts = [];
     if (tl.running && tl.speed > 0.1) metaParts.push(`${Math.round(tl.speed)} строк/с`);
@@ -89,7 +89,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
     if (tl.cached > 0 && tl.running) metaParts.push(`из кэша: ${tl.cached.toLocaleString("ru-RU")}`);
     if (tl.failed > 0) metaParts.push(`ошибок: ${tl.failed}`);
     const startLabel = isUnity
-      ? (tl.enabled ? "Обновить и отполировать" : "Установить Translate (EN → RU)")
+      ? (tl.enabled ? "Обновить и отполировать" : "Установить перевод (EN → RU)")
       : (tl.total > 0 && (tl.translated < tl.total || tl.phase !== "done") ? "Продолжить перевод" : tl.total > 0 ? "Перевести заново" : "Перевести (EN → RU)");
     const descHtml = isUnity
       ? "Ставит BepInEx + XUnity.AutoTranslator в папку игры, переводит интерфейс и диалоги на лету (EN → RU) с кириллическим шрифтом и пост-обработкой словаря."
@@ -102,10 +102,10 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         ? `<span>Патч-пак подхватывается движком автоматически при запуске игры</span>`
         : `<span><kbd>F9</kbd> переключить перевод · <kbd>Shift+F9</kbd> обновить словарь</span>`;
     const isActive = tl.enabled && (isUnity || tl.translated > 0);
-    const canToggle = !tl.running && (tl.total > 0 || (isUnity && tl.enabled));
+    const canToggle = !tl.running && (tl.total > 0 || tl.translated > 0 || (isUnity && tl.enabled));
     box.innerHTML = `<div class="lt-mcard${isActive ? " is-active" : ""}">
       <div class="lt-mcard-main">
-        <div class="lt-mcard-title"><strong>Translate (EN → RU)</strong>${tl.engine_label ? `<span class="lt-badge2">${esc(tl.engine_label)}</span>` : ""}${isActive ? '<span class="lt-badge2 is-ok">RU</span>' : ""}</div>
+        <div class="lt-mcard-title"><strong>Перевод (EN → RU)</strong>${tl.engine_label ? `<span class="lt-badge2">${esc(tl.engine_label)}</span>` : ""}${isActive ? '<span class="lt-badge2 is-ok">RU</span>' : ""}</div>
         <p class="lt-mcard-desc">${descHtml}</p>
         <div class="lt-hint-keys">${hintHtml}</div>
         <div class="lt-mcard-status">${statusLine}</div>
@@ -194,7 +194,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
       } catch (err) { toast(errMsg(err), "error"); }
     }));
     box.querySelector("#lt-tl-clear")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
-      if (!await confirmAction("Удалить файлы перевода этой игры и её строки из общего кэша?")) return;
+      if (!await confirmAction("Удалить файлы перевода этой игры? Общая память переводов останется нетронутой.")) return;
       try {
         await invoke("lt_renpy_tl_clear", { appId });
         tl = await invoke("lt_renpy_tl_state", { appId });
@@ -222,15 +222,28 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
       drawTl();
       if (editOpen) box.querySelector("#lt-tl-search-q")?.focus();
     });
+    const renderEditList = () => {
+      const listEl = box.querySelector("#lt-tl-edit-list");
+      if (!listEl) return;
+      listEl.innerHTML = editHits.length ? editHits.map((h, idx) => `<div style="display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03)">
+        <div class="lt-muted" style="font-size:12px;word-break:break-word">${esc(h.orig)}</div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input type="text" class="lt-input u-flex1" data-tl-edit-in="${idx}" value="${esc(h.tr)}">
+          <button type="button" class="lt-btn lt-btn-sm lt-btn-accent" data-tl-edit-save="${idx}">OK</button>
+        </div>
+      </div>`).join("") : `<div class="lt-muted" style="font-size:12px">${editQuery ? "Ничего не найдено" : "Введите кусок английской или русской фразы для правки"}</div>`;
+      listEl.querySelectorAll("[data-tl-edit-save]").forEach(btn => btn.addEventListener("click", () => saveEditRow(Number(btn.dataset.tlEditSave), btn)));
+      listEl.querySelectorAll("[data-tl-edit-in]").forEach(inp => inp.addEventListener("keydown", e => {
+        if (e.key === "Enter") saveEditRow(Number(inp.dataset.tlEditIn), listEl.querySelector(`[data-tl-edit-save="${inp.dataset.tlEditIn}"]`));
+      }));
+    };
     const searchInp = box.querySelector("#lt-tl-search-q");
     searchInp?.addEventListener("input", () => {
       editQuery = searchInp.value;
       if (editTimer) clearTimeout(editTimer);
       editTimer = setTimeout(async () => {
         await runSearch(editQuery);
-        drawTl();
-        const inp = box.querySelector("#lt-tl-search-q");
-        if (inp) { inp.focus(); inp.setSelectionRange(editQuery.length, editQuery.length); }
+        renderEditList();
       }, 180);
     });
     const saveEditRow = async (idx, btn) => {
@@ -243,7 +256,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         try {
           await invoke("lt_renpy_tl_edit", { appId, orig: hit.orig, newTr: val });
           hit.tr = val;
-          toast(eng === "renpy" ? "Сохранено, в игре подхватится на лету (или Shift+F9)" : "Сохранено в игре и общей базе", "ok");
+          toast(eng === "renpy" ? "Сохранено, в игре подхватится на лету (или Shift+F9)" : "Сохранено в переводе игры", "ok");
         } catch (err) { toast(errMsg(err), "error"); }
       });
     };
@@ -319,11 +332,12 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
     }));
   };
   drawTl();
+  if (box._pdTlListener) renpyTlListeners.delete(box._pdTlListener);
   let lastDraw = 0;
   const onProgress = (_key, nextState) => {
     if (!box.isConnected) { renpyTlListeners.delete(onProgress); return; }
     const now = Date.now();
-    if (!nextState.running || now - lastDraw > 200) {
+    if (!nextState.running || now - lastDraw > 250) {
       lastDraw = now;
       invoke("lt_renpy_tl_state", { appId }).then(fresh => {
         if (!box.isConnected) return;
@@ -334,6 +348,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
       }).catch(() => { });
     }
   };
+  box._pdTlListener = onProgress;
   renpyTlListeners.add(onProgress);
 }
 

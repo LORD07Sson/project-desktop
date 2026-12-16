@@ -1,6 +1,7 @@
 
 import { apiGet, apiPost, toast } from "./api.js";
 import { esc } from "./utils.js";
+import { confirmAction, withBusy } from "./luatools-ui.js";
 
 const mb = n => (!n ? "0 КБ" : n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
 const when = ts => {
@@ -29,7 +30,7 @@ export async function mountLuaCache(root) {
           ${stat(d.stats.entries, "файлов в кэше")}${stat(mb(d.stats.bytes), "объём")}${stat(d.stats.hits, "загрузок из кэша")}
         </div>
         <div class="ar-card">
-          <div class="ar-card-head"><h4>Кэш LuaTools в Telegram</h4>
+          <div class="ar-card-head"><h4>Кэш LuaProject в Telegram</h4>
             <label class="ar-switch"><input type="checkbox" id="lc-enabled" ${d.enabled ? "checked" : ""}><i></i></label></div>
           <p class="ar-hint u-m0">Тема в группе: <b>«${esc(d.topic_name)}»</b>.${effective ? "" : ' <span class="u-err">Группа не выбрана, кэш не пополняется.</span>'}</p>
           <label class="ar-label" for="lc-target">Группа</label>
@@ -57,15 +58,22 @@ export async function mountLuaCache(root) {
                 ${i.fresh ? `<button class="btn" data-lc-expire="${esc(i.key)}" title="Следующая загрузка пойдёт с lua.tools">Устарел</button>` : ""}
                 <button class="btn danger" data-lc-del="${esc(i.key)}">Удалить</button>
               </div>
-            </div>`).join("")}</div>` : '<p class="ar-hint">Пока пусто: файлы появятся после первых загрузок в LuaTools.</p>'}
+            </div>`).join("")}</div>` : '<p class="ar-hint">Пока пусто: файлы появятся после первых загрузок в LuaProject.</p>'}
         </div>
       </div>`;
     root.querySelector("#lc-enabled").addEventListener("change", e => save({ enabled: e.target.checked }));
     root.querySelector("#lc-target").addEventListener("change", e => save({ target: e.target.value }));
-    root.querySelector("#lc-ttl-save").addEventListener("click", () => save({ ttl_days: Number(root.querySelector("#lc-ttl").value) }));
-    root.querySelector("#lc-refresh").addEventListener("click", load);
-    root.querySelectorAll("[data-lc-del]").forEach(b => b.addEventListener("click", () => save({ delete: b.dataset.lcDel }, true)));
-    root.querySelectorAll("[data-lc-expire]").forEach(b => b.addEventListener("click", () => save({ expire: b.dataset.lcExpire }, true)));
+    root.querySelector("#lc-ttl-save").addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      const n = Math.round(Number(root.querySelector("#lc-ttl").value));
+      if (!Number.isFinite(n) || n < 1 || n > 365) { toast("Укажите срок от 1 до 365 дней", "warn"); return; }
+      await save({ ttl_days: n });
+    }));
+    root.querySelector("#lc-refresh").addEventListener("click", e => withBusy(e.currentTarget, load));
+    root.querySelectorAll("[data-lc-del]").forEach(b => b.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+      if (!await confirmAction(`Удалить запись «${b.dataset.lcDel}» из кэша?`)) return;
+      await save({ delete: b.dataset.lcDel }, true);
+    })));
+    root.querySelectorAll("[data-lc-expire]").forEach(b => b.addEventListener("click", e => withBusy(e.currentTarget, () => save({ expire: b.dataset.lcExpire }, true))));
   };
   await load();
 }

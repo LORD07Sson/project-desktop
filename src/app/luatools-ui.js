@@ -49,7 +49,11 @@ export async function confirmAction(msg) {
     };
     const onKey = e => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
-      else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(true); }
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        done(!document.activeElement?.classList.contains("lt-confirm-no"));
+      }
     };
     document.addEventListener("keydown", onKey, true);
     overlay.addEventListener("click", e => { if (e.target === overlay) done(false); });
@@ -61,17 +65,32 @@ export async function confirmAction(msg) {
 
 export function promptName(title, value = "") {
   return new Promise(resolve => {
-  const ov = document.createElement("div");
-  ov.className = "lt-confirm-overlay";
-  ov.innerHTML = `<div class="lt-confirm-box"><p>${esc(title)}</p><input type="text" class="lt-input u-w100p" value="${esc(value)}"><div class="lt-confirm-actions"><button class="lt-btn lt-btn-primary">OK</button><button class="lt-btn">Отмена</button></div></div>`;
-  document.body.appendChild(ov);
-  const inp = ov.querySelector("input"); inp.focus(); inp.select();
-  const done = v => { ov.remove(); resolve(v); };
-  const [ok, cancel] = ov.querySelectorAll("button");
-  ok.addEventListener("click", () => done(inp.value.trim() || null));
-  cancel.addEventListener("click", () => done(null));
-  inp.addEventListener("keydown", e => { if (e.key === "Enter") done(inp.value.trim() || null); if (e.key === "Escape") done(null); });
-});
+    const ov = document.createElement("div");
+    ov.className = "lt-confirm-overlay";
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.innerHTML = `<div class="lt-confirm-box"><p>${esc(title)}</p><input type="text" class="lt-input u-w100p" value="${esc(value)}"><div class="lt-confirm-actions"><button class="lt-btn lt-btn-primary">OK</button><button class="lt-btn">Отмена</button></div></div>`;
+    document.body.appendChild(ov);
+    const prevFocus = document.activeElement;
+    const inp = ov.querySelector("input");
+    inp.focus();
+    inp.select();
+    const done = v => {
+      document.removeEventListener("keydown", onKey, true);
+      ov.remove();
+      try { prevFocus?.focus?.(); } catch { }
+      resolve(v);
+    };
+    const onKey = e => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); }
+    };
+    document.addEventListener("keydown", onKey, true);
+    ov.addEventListener("click", e => { if (e.target === ov) done(null); });
+    const [ok, cancel] = ov.querySelectorAll("button");
+    ok.addEventListener("click", () => done(inp.value.trim() || null));
+    cancel.addEventListener("click", () => done(null));
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") done(inp.value.trim() || null); });
+  });
 }
 
 export const HOME_ICONS = {

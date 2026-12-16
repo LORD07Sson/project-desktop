@@ -1,6 +1,6 @@
 
 import { invoke, listen, openExternal, pickInputFiles, pickInputFile, pickOutputFile, pickOutputDir, revealInFolder } from "./tauri.js";
-import { $ } from "./utils.js";
+import { $, plural } from "./utils.js";
 import { toast, clientHeaders, apiGet } from "./api.js";
 import {
   ltSearchSteam, ltFeatured, ltCheckSources, ltGameDetails,
@@ -222,14 +222,17 @@ async function loadGameNames() {
 
 
 export function openDetailFromDeepLink(appId, kind) {
+  if (kind === "fix") { openFixDetail(appId); return; }
   if (kind === "game" || kind === "install") openDetail(appId);
 }
 
 export async function loadLuatools() {
   const body = $("#luatools-body");
   if (!body) return;
-  if (!loaded) {
+  if (!body.querySelector(".lt-shell")) {
     body.innerHTML = shell();
+  }
+  if (!loaded) {
     attachGlobal(body);
     loaded = true;
   }
@@ -347,6 +350,18 @@ function attachImageFallback(body) {
 function attachGlobal(body) {
   attachDropZone(body);
   attachImageFallback(body);
+  let dlRenderTimer = null;
+  const scheduleDownloadsRender = () => {
+    if (currentPage !== "downloads" || dlRenderTimer) return;
+    dlRenderTimer = setTimeout(() => {
+      dlRenderTimer = null;
+      if (currentPage === "downloads") renderPage("downloads");
+    }, 250);
+  };
+  listen("lt-open-lua-file", ev => {
+    const p = typeof ev.payload === "string" ? ev.payload : "";
+    if (p) installPaths([p], body);
+  });
   listen("lt-store-add", ev => handleStoreAdd(Number(ev.payload)));
   listen("lt-download-progress", ev => {
     const { url, percent, downloaded, total, speed } = ev.payload || {};
@@ -356,7 +371,7 @@ function attachGlobal(body) {
       if (downloaded != null) active.downloaded = downloaded;
       if (total != null) active.total = total;
       if (speed != null) active.speed = speed;
-      if (currentPage === "downloads") renderPage("downloads");
+      scheduleDownloadsRender();
     }
   });
   listen("lt-ddm-progress", ev => {
@@ -365,7 +380,7 @@ function attachGlobal(body) {
     if (active) {
       active.progress = percent ?? active.progress;
       active.sub = `Депо ${depot_id} (${index}/${total})`;
-      if (currentPage === "downloads") renderPage("downloads");
+      scheduleDownloadsRender();
     }
   });
   listen("renpy-tl-progress", ev => {
@@ -481,7 +496,7 @@ async function refreshAll(body) {
     if (currentPage === "home") {
       const box = body.querySelector("#lt-home-drift");
       if (box && driftedLaunch.length) {
-        box.innerHTML = `${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} игр (восстановить)</span>`;
+        box.innerHTML = `${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} ${plural(driftedLaunch.length, "игры", "игр", "игр")} (восстановить)</span>`;
         box.hidden = false;
       }
     }
@@ -535,7 +550,7 @@ function renderOnboarding(el) {
         ${steamInfo?.path ? '✅' : '❌'} Steam ${steamInfo?.path ? 'обнаружен' : 'не найден'}
       </div>
       <div class="lt-onboard-step ${pluginStatus?.installed ? 'lt-ok' : 'lt-warn'}">
-        ${pluginStatus?.installed ? '✅' : '⚠'} Плагин ${pluginStatus?.installed ? `(${pluginStatus.mode})` : 'не установлен'}
+        ${pluginStatus?.installed ? '✅' : '⚠'} Плагин ${pluginStatus?.installed ? `(${esc(pluginStatus.mode)})` : 'не установлен'}
       </div>
     </div>
     ${!pluginStatus?.installed ? '<p>Перейдите в раздел <strong>Режим</strong>, чтобы установить плагин автоматически.</p>' : ''}
@@ -610,7 +625,15 @@ async function renderBuilds(el) {
         <button class="lt-btn lt-btn-sm" id="lt-builds-next" ${page >= totalPages - 1 ? "disabled" : ""}>Далее →</button>
       </div>` : ""}`;
 
-    el.querySelector("#lt-builds-search")?.addEventListener("input", e => { filter = e.target.value.trim(); page = 0; render(); });
+    const bSearch = el.querySelector("#lt-builds-search");
+    bSearch?.addEventListener("input", e => {
+      const pos = e.target.selectionStart ?? e.target.value.length;
+      filter = e.target.value;
+      page = 0;
+      render();
+      const next = el.querySelector("#lt-builds-search");
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    });
     el.querySelector("#lt-builds-prev")?.addEventListener("click", () => { page--; render(); });
     el.querySelector("#lt-builds-next")?.addEventListener("click", () => { page++; render(); });
   };
@@ -634,7 +657,7 @@ async function renderHome(el) {
       </button>
       <div class="lt-hs-card lt-hs-link" data-page="${ps?.installed ? "plugin" : "mode"}" role="button" tabindex="0" title="${ps?.installed ? "Открыть «Плагин»" : "Открыть «Режим»"}">
         <span class="lt-hs-label">Статус плагина</span>
-        <span class="lt-hs-status ${ps?.installed ? "is-ok" : ""}">${ps?.installed ? `Установлено${ver}` : "Не установлено"}</span>
+        <span class="lt-hs-status ${ps?.installed ? "is-ok" : ""}">${ps?.installed ? `Установлен${ver}` : "Не установлен"}</span>
         ${ps?.installed ? `<span class="lt-hs-go">Плагин ${UI_ICONS.chevR}</span>` : '<button class="lt-btn lt-hs-btn" data-page="mode">Установить</button>'}
       </div>
     </div>
@@ -649,7 +672,7 @@ async function renderHome(el) {
       ${ps?.mode ? `<button class="lt-hi-row lt-hi-link" data-page="mode">${HOME_ICONS.mode}<span>Режим · ${esc(ps.mode)}${modeUpdate() ? ` · <span class="lt-warn">доступно обновление ${esc(modeUpdate().latest)}</span>` : ""}</span><span class="lt-hi-chev">${UI_ICONS.chevR}</span></button>` : ""}
       ${steamInfo?.running && !ps?.installed ? `<div class="lt-hi-row lt-hi-warn">${HOME_ICONS.warn}<span>Steam запущен, установка плагина его перезапустит</span></div>` : ""}
       <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-outdated" data-page="manage" hidden></button>
-      <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-drift" ${driftedLaunch.length ? "" : "hidden"}>${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} игр (восстановить)</span></button>
+      <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-drift" ${driftedLaunch.length ? "" : "hidden"}>${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} ${plural(driftedLaunch.length, "игры", "игр", "игр")} (восстановить)</span></button>
       ${ltIsLoggedIn() ? "" : `<div class="lt-hi-row">${HOME_ICONS.user}<span class="lt-muted">Вход в lua.tools не выполнен, без него недоступен основной источник</span><button class="lt-btn lt-btn-sm lt-hi-action" id="lt-login-btn">Войти</button></div>`}
     </div>
     <div class="lt-drop-zone lt-hd" id="lt-drop-home">
@@ -844,7 +867,7 @@ function bindBrowse(el) {
 
 function renderAdd(el) {
   el.innerHTML = `<div class="lt-narrow">
-    <h2 class="lt-page-title lt-title-tight">Погнали за Lua™!</h2>
+    <h2 class="lt-page-title lt-title-tight">Добавить игру</h2>
     <p class="lt-page-sub">Введите App ID, вставьте ссылку Steam или выполните поиск по названию игры</p>
     <label class="lt-search">${UI_ICONS.search}<input type="text" id="lt-search" placeholder="Введите App ID или найдите игры…" autocomplete="off"></label>
     <div id="lt-results" class="lt-add-results" hidden></div>
@@ -1131,7 +1154,7 @@ async function renderTools(el) {
     toolsState.page = Math.min(toolsState.page, pages - 1);
     const slice = list.slice(toolsState.page * toolsState.perPage, (toolsState.page + 1) * toolsState.perPage);
     el.querySelector("#lt-tl-list").innerHTML = slice.map(i => `<button class="lt-tl-item ${i.app_id === toolsState.appId ? "is-active" : ""}" data-tl-app="${i.app_id}">
-        <img data-lt-img="${i.app_id}" src="${steamHeader(i.app_id)}" alt="" loading="lazy">
+        <img data-lt-img="${i.app_id}" src="${esc(steamHeader(i.app_id))}" alt="" loading="lazy">
         <span><span class="lt-tl-name">${esc(gameName(i.app_id))}</span><span class="lt-tl-sub">${i.app_id}</span></span>
       </button>`).join("") || '<div class="lt-empty">Ничего не нашлось</div>';
     el.querySelectorAll("[data-tl-app]").forEach(b => b.addEventListener("click", () => {
@@ -2059,9 +2082,9 @@ async function renderLibrary(el) {
       <div class="lt-builds-bar">
         <h3 class="lt-strip-title">Игры вне Steam</h3>
         <button class="lt-btn lt-btn-sm" id="lt-manual-add" title="Выберите папку игры на Ren'Py, Unity или Unreal Engine">Добавить папку…</button>
-        <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-manual-tm-clear" title="Удалить глобальную память переводов (renpy_tl_memory.json)">Очистить кэш RU</button>
+        <button class="lt-btn lt-btn-sm lt-btn-ghost lt-btn-dangertext" id="lt-manual-tm-clear" title="Удалить глобальную память переводов (renpy_tl_memory.json)">Очистить кэш RU</button>
       </div>
-      <p class="lt-muted">Translate (EN → RU) для игр на Ren'Py, Unity и Unreal Engine из архивов, itch.io и других мест. Для Ren'Py также доступны подсказки к выборам.</p>
+      <p class="lt-muted">Автоперевод (EN → RU) для игр на Ren'Py, Unity и Unreal Engine из архивов, itch.io и других мест. Для Ren'Py также доступны подсказки к выборам.</p>
       ${manual.length ? `<div class="lt-dl-block">${manual.map((m, i) => {
         const tl = manualTl.get(m.path);
         const isRenpy = !m.engine || m.engine === "renpy";
@@ -2072,11 +2095,11 @@ async function renderLibrary(el) {
           : tl?.error
             ? tl.error
             : isUnity && tl?.enabled
-              ? (tl.translated ? `Translate вкл · ${tl.translated} строк` : "Translate вкл")
+              ? (tl.translated ? `перевод вкл · ${tl.translated} строк` : "перевод вкл")
               : tl?.total
                 ? `перевод ${tl.translated}/${tl.total} (${pct}%)${tl.enabled ? "" : " · выкл"}`
                 : "";
-        const tlCls = tl?.running ? "lt-warn" : tl?.error ? "lt-err" : tl?.enabled ? "lt-ok" : "";
+        const tlCls = tl?.running ? "lt-warn" : tl?.error ? "lt-err" : (tl?.enabled && (isUnity || tl.translated > 0)) ? "lt-ok" : "";
         const engText = isRenpy ? (m.version ? `Ren'Py ${m.version}` : "Ren'Py") : (m.engine_label || m.engine || "");
         const hintsText = isRenpy ? ` · ${m.enabled ? '<span class="lt-ok">подсказки вкл</span>' : "подсказки выкл"}` : "";
         const startText = isUnity
@@ -2137,11 +2160,11 @@ async function renderLibrary(el) {
         if (act === "remove") {
           if (!await confirmAction(`Убрать «${m.name}» из списка? Файлы перевода и подсказок из игры удалятся.`)) return;
           await invoke("lt_renpy_manual_remove", { path: m.path });
-          toast("Папка и моды удалены", "ok");
+          toast("Игра убрана из списка, файлы модов удалены", "ok");
         } else if (act === "tl-clear") {
-          if (!await confirmAction(`Удалить перевод «${m.name}» и её строки из общего кэша?`)) return;
+          if (!await confirmAction(`Удалить файлы перевода «${m.name}»? Общая память переводов сохранится.`)) return;
           await invoke("lt_renpy_tl_clear", { path: m.path });
-          toast("Перевод игры и её кэш удалены", "ok");
+          toast("Файлы перевода игры удалены", "ok");
         } else if (act === "tl-start") {
           const cur = manualTl.get(m.path);
           const reextract = Boolean(cur?.total && cur.translated >= cur.total);
@@ -2178,7 +2201,8 @@ async function renderLibrary(el) {
   };
   renpyTlListeners.add(onManualTl);
   const draw = () => {
-    const q = filter.toLowerCase();
+    if (currentPage !== "library") return;
+    const q = filter.trim().toLowerCase();
     const list = games.filter(g => (!onlyLua || g.has_lua) && (!q || String(g.app_id).includes(q) || String(g.name).toLowerCase().includes(q)));
     const total = games.reduce((s, g) => s + (g.size_on_disk || 0), 0);
     const renpyGames = games.filter(g => g.renpy);
@@ -2212,8 +2236,13 @@ async function renderLibrary(el) {
       ${manualHtml()}`;
     bindManual();
     const search = el.querySelector("#lt-lib-search");
-    search.addEventListener("input", e => { filter = e.target.value.trim(); draw(); el.querySelector("#lt-lib-search")?.focus(); });
-    search.setSelectionRange(filter.length, filter.length);
+    search.addEventListener("input", e => {
+      const pos = e.target.selectionStart ?? e.target.value.length;
+      filter = e.target.value;
+      draw();
+      const next = el.querySelector("#lt-lib-search");
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    });
     el.querySelector("#lt-lib-lua").addEventListener("change", e => { onlyLua = e.target.checked; draw(); });
     el.querySelector("#lt-lib-renpy")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
@@ -2423,7 +2452,7 @@ async function renderSettings(el) {
       <div class="lt-row-gap">
         <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-backup-export">Сохранить бэкап…</button>
         <button class="lt-btn lt-btn-sm" id="lt-backup-import">Восстановить из бэкапа…</button>
-        <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-reset-onboard">Сбросить onboarding</button>
+        <button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-reset-onboard">Показать обучение заново</button>
       </div>
     </div>
 
@@ -2494,7 +2523,9 @@ async function renderSettings(el) {
     const v = el.querySelector("#lt-cfg-apibase").value.trim();
     try {
       await invoke("lt_config_set", { key: "api_base", value: v || null });
-      if (v) ltSetApiConfig({ api_base: v }); else ltSetApiConfig(null);
+      ltConfig.api_base = v || null;
+      if (v) ltSetApiConfig({ api_base: v, manifest_backend_url: ltConfig.manifest_backend_url });
+      else ltSetApiConfig(ltConfig.manifest_backend_url ? { manifest_backend_url: ltConfig.manifest_backend_url } : null);
       toast("API-сервер обновлён", "ok");
     } catch (e) { toast(String(e), "error"); }
   });
@@ -2504,7 +2535,7 @@ async function renderSettings(el) {
       const dest = await pickOutputFile(`luaproject-backup-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.zip`, [{ name: "Zip", extensions: ["zip"] }]);
       if (!dest) return;
       const r = await invoke("lt_backup_export", { dest });
-      toast(`Бэкап сохранён: ${r.lua_count} lua, ${r.manifest_count} манифестов`, "ok");
+      toast(`Бэкап сохранён: ${r.lua_count} lua, ${r.manifest_count} ${plural(r.manifest_count, "манифест", "манифеста", "манифестов")}`, "ok");
       invoke("reveal_in_folder", { path: r.path }).catch(() => {});
     } catch (err) { toast(errMsg(err), "error"); }
   }));
@@ -2515,11 +2546,13 @@ async function renderSettings(el) {
       if (!await confirmAction("Установить все lua и манифесты из бэкапа? Совпадающие lua будут заменены (старые версии останутся в истории).")) return;
       const r = await invoke("lt_install_file", { path, appId: 0, autoUpdate: false });
       outdatedCache.clear();
-      toast(`Восстановлено${r.manifest_count ? `: ${r.manifest_count} манифестов` : ""}${r.failed?.length ? ` · ошибок: ${r.failed.length}` : ""}. Перезапустите Steam.`, r.failed?.length ? "warn" : "ok");
+      toast(`Восстановлено${r.manifest_count ? `: ${r.manifest_count} ${plural(r.manifest_count, "манифест", "манифеста", "манифестов")}` : ""}${r.failed?.length ? ` · ошибок: ${r.failed.length}` : ""}. Перезапустите Steam.`, r.failed?.length ? "warn" : "ok");
       installedList = await invoke("lt_list_installed");
+      syncNavBadges();
+      scanOutdated();
     } catch (err) { toast(errMsg(err), "error"); }
   }));
-  el.querySelector("#lt-reset-onboard")?.addEventListener("click", () => { try { localStorage.removeItem("lt_onboarded"); } catch {} toast("Onboarding сброшен", "ok"); });
+  el.querySelector("#lt-reset-onboard")?.addEventListener("click", () => { try { localStorage.removeItem("lt_onboarded"); } catch {} toast("Обучение сброшено", "ok"); });
   el.querySelector("#lt-cef-check")?.addEventListener("click", async () => {
     const out = el.querySelector("#lt-cef-out"); out.textContent = "Подключаюсь…";
     try {
@@ -2582,7 +2615,7 @@ async function runDiagnostics(box, appId, lua) {
   const have = new Set(manifests.map(m => m.name));
   const pins = Object.entries(lua.activePins || {});
   const missing = pins.filter(([depot, gid]) => !have.has(`${depot}_${gid}.manifest`)).map(([d]) => d);
-  const baseOn = lua.entries.some(e => e.id === (lua.baseAppId || appId));
+  const baseOn = lua.entries.some(e => e.id === appId);
   const outdated = await outdatedDepots(appId);
   const rows = [
     [!!steam?.path, "Steam найден", steam?.path ? esc(steam.path) : "Steam не найден. Установите его"],
@@ -2714,8 +2747,8 @@ async function openDetail(appId) {
         ${vaultHistory.length ? `<div class="lt-section"><h4>История версий (${vaultHistory.length})</h4>
           <div class="lt-vault-list">${vaultHistory.slice(0, 10).map(v => `<div class="lt-vault-row">
             <div class="lt-vault-meta">
-              <code>${v.hash.slice(0, 12)}…</code>
-              <span class="lt-muted">${fmtDate(v.timestamp)} · ${v.source} · ${v.depot_count}d ${v.dlc_count}dlc${v.is_pinned ? ' 📌' : ''}</span>
+              <code>${esc(v.hash.slice(0, 12))}…</code>
+              <span class="lt-muted">${fmtDate(v.timestamp)} · ${esc(v.source)} · ${v.depot_count} депо, ${v.dlc_count} DLC${v.is_pinned ? ' 📌' : ''}</span>
             </div>
             <button class="lt-btn lt-btn-sm lt-vault-restore-btn" data-vault-hash="${esc(v.hash)}">Восстановить</button>
           </div>`).join("")}
@@ -2933,11 +2966,12 @@ async function doAltDownload(appId, alt, gameName) {
   queueStatus(item, "downloading", 0);
   try {
     let zipPath = null;
-    try { zipPath = await invoke("lt_cache_get", { key: `man:${appId}:*`, headers: clientHeaders(), destDir: await getTmpDir() }); }
-    catch { }
-    if (zipPath) toast("Взято из кэша студии", "info");
-    else if (alt === "server") throw new Error("На сервере этой игры нет");
-    else {
+    if (alt === "server") {
+      try { zipPath = await invoke("lt_cache_get", { key: `man:${appId}:*`, headers: clientHeaders(), destDir: await getTmpDir() }); }
+      catch { }
+      if (zipPath) toast("Взято из кэша студии", "info");
+      else throw new Error("На сервере этой игры нет");
+    } else {
       if (alt === "hubcap") zipPath = await invoke("lt_hubcap_fetch", { appId, apiKey: ltConfig.hubcap_key });
       else if (alt === "kernelua") zipPath = await invoke("lt_kernelua_fetch", { appId, token: ltConfig.kernelua_token });
       else throw new Error("Неизвестный источник");

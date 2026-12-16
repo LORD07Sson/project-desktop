@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
 static STEAM_PATH_CACHE: std::sync::Mutex<Option<(std::time::Instant, Option<String>)>> = std::sync::Mutex::new(None);
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn steam_path_from_registry() -> Option<String> {
     if let Ok(g) = STEAM_PATH_CACHE.lock() {
@@ -59,8 +60,11 @@ fn steam_path_from_registry_uncached() -> Option<String> {
                 )
             };
             unsafe { let _ = RegCloseKey(key); }
-            if read.is_ok() && kind == REG_SZ {
-                let len = (size as usize / 2).saturating_sub(1);
+            if read.is_ok() && (kind == REG_SZ || kind == REG_EXPAND_SZ) {
+                let mut len = (size as usize / 2).min(buf.len());
+                while len > 0 && buf[len - 1] == 0 {
+                    len -= 1;
+                }
                 let raw = String::from_utf16_lossy(&buf[..len]);
                 let normalized = raw.trim().replace('/', "\\");
                 let exe = PathBuf::from(&normalized).join("steam.exe");
@@ -251,7 +255,7 @@ fn apply_kept_pins(new_lua: &str, old_lua: &str) -> String {
     for line in old_lua.lines() {
         let t = line.trim_start();
         if t.starts_with("--") { continue; }
-        let low = t.to_lowercase();
+        let low = t.to_ascii_lowercase();
         let Some(pos) = low.find("setmanifestid(") else { continue };
         let args = &t[pos + "setmanifestid(".len()..];
         if let Some(depot) = args.split(',').next().and_then(|d| d.trim().parse::<u64>().ok()) {
@@ -262,7 +266,7 @@ fn apply_kept_pins(new_lua: &str, old_lua: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     let mut lines: Vec<String> = new_lua.lines().map(|line| {
         let t = line.trim_start().trim_start_matches('-').trim_start();
-        let low = t.to_lowercase();
+        let low = t.to_ascii_lowercase();
         if let Some(pos) = low.find("setmanifestid(") {
             let args = &t[pos + "setmanifestid(".len()..];
             if let Some(depot) = args.split(',').next().and_then(|d| d.trim().parse::<u64>().ok()) {
@@ -1321,6 +1325,9 @@ pub fn lt_vault_history(app_id: u64) -> Result<Vec<VaultEntry>, String> {
 
 #[tauri::command]
 pub fn lt_vault_restore(app_id: u64, hash: String) -> Result<(), String> {
+    if hash.is_empty() || hash.len() > 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Некорректный хэш версии".into());
+    }
     let steam = steam_path_from_registry().ok_or("Steam не найден")?;
     let src = vault_dir(&steam, app_id).join(format!("{hash}.lua"));
     if !src.exists() { return Err("Файл версии не найден в хранилище".into()); }
@@ -1571,20 +1578,24 @@ async fn install_lumacore(client: &reqwest::Client, steam: &str) -> Result<Strin
     let applist = steam_pb.join("AppList");
     if applist.is_dir() { let _ = std::fs::remove_dir_all(&applist); }
 
-    let json: serde_json::Value = client.get("https://api.github.com/repos/KoriaPolis/LumaCore/releases/latest")
-        .header("User-Agent", "project-desktop").send().await.map_err(|e| e.to_string())?
-        .json().await.map_err(|e| e.to_string())?;
+    let resp = client.get("https://api.github.com/repos/KoriaPolis/LumaCore/releases/latest")
+        .header("User-Agent", "project-desktop").send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("GitHub HTTP {}", resp.status().as_u16()));
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     let assets = json["assets"].as_array().ok_or("Нет assets")?;
     let tag = json["tag_name"].as_str().unwrap_or("unknown");
 
     let mut installed_files: Vec<String> = Vec::new();
     for asset in assets {
-        let name = asset["name"].as_str().unwrap_or("");
-        if !name.to_lowercase().ends_with(".dll") { continue; }
+        let raw_name = asset["name"].as_str().unwrap_or("");
+        let Some(fname) = Path::new(raw_name).file_name().and_then(|n| n.to_str()) else { continue };
+        if fname != raw_name || fname.contains("..") || !fname.to_ascii_lowercase().ends_with(".dll") { continue; }
         let dl_url = asset["browser_download_url"].as_str().ok_or("Нет URL")?;
         let bytes = gh_download(client, dl_url).await?;
-        let dest = steam_pb.join(name);
-        std::fs::write(&dest, &bytes).map_err(|e| format!("{name}: {e}"))?;
+        let dest = steam_pb.join(fname);
+        std::fs::write(&dest, &bytes).map_err(|e| format!("{fname}: {e}"))?;
         installed_files.push(dest.to_string_lossy().into_owned());
     }
     if installed_files.is_empty() { return Err("В релизе не найдено DLL-файлов".into()); }
@@ -2000,11 +2011,20 @@ pub async fn lt_applist_mirror() -> Result<String, String> {
         let r = client.get("https://api.steampowered.com/ISteamApps/GetAppList/v2/")
             .header("User-Agent", "project-desktop").send().await
             .map_err(|e| e.to_string())?;
-        text = r.text().await.ok();
+        if r.status().is_success() {
+            text = r.text().await.ok();
+        }
     }
     let out = text.ok_or("Не удалось загрузить applist")?;
+    if serde_json::from_str::<serde_json::Value>(&out).is_err() {
+        return Err("Сервер вернул некорректный JSON для applist".into());
+    }
     let _ = std::fs::create_dir_all(&cache_dir);
-    let _ = std::fs::write(&cache_file, &out);
+    let tmp = cache_file.with_extension("json.tmp");
+    if std::fs::write(&tmp, &out).is_ok() {
+        let _ = std::fs::remove_file(&cache_file);
+        let _ = std::fs::rename(&tmp, &cache_file);
+    }
     Ok(out)
 }
 
@@ -2196,7 +2216,7 @@ fn manifest_pins(lua: &str) -> Vec<(u64, String)> {
     let mut out = vec![];
     for line in lua.lines() {
         let t = line.trim_start().trim_start_matches('-').trim_start();
-        let low = t.to_lowercase();
+        let low = t.to_ascii_lowercase();
         let Some(pos) = low.find("setmanifestid(") else { continue };
         let args = &t[pos + "setmanifestid(".len()..];
         let mut parts = args.split(',');
@@ -2284,33 +2304,33 @@ fn depot_key_from_lua(lua: &str, depot_id: u64) -> Option<String> {
     None
 }
 
-#[tauri::command]
-pub fn lt_launch_game(app_id: u64, args: String) -> Result<(), String> {
-    let url = if args.is_empty() {
-        format!("steam://rungameid/{app_id}")
-    } else {
-        format!("steam://run/{app_id}//{}/", args.replace(' ', "%20"))
-    };
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("cmd").args(["/C", "start", "", &url])
-            .creation_flags(0x0800_0000)
-            .spawn().map_err(|e| e.to_string())?;
+fn encode_steam_args(args: &str) -> String {
+    let mut out = String::with_capacity(args.len() * 2);
+    for b in args.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.' | b'~' | b'+' | b'=') {
+            out.push(*b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
     }
-    Ok(())
+    out
 }
 
 #[tauri::command]
-pub fn lt_open_in_steam(app_id: u64) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("cmd").args(["/C", "start", "", &format!("steam://store/{app_id}")])
-            .creation_flags(0x0800_0000)
-            .spawn().map_err(|e| e.to_string())?;
-    }
-    Ok(())
+pub fn lt_launch_game(app: tauri::AppHandle, app_id: u64, args: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = if args.is_empty() {
+        format!("steam://rungameid/{app_id}")
+    } else {
+        format!("steam://run/{app_id}//{}/", encode_steam_args(&args))
+    };
+    app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn lt_open_in_steam(app: tauri::AppHandle, app_id: u64) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(&format!("steam://store/{app_id}"), None::<&str>).map_err(|e| e.to_string())
 }
 
 fn steamless_dir() -> PathBuf {
@@ -2737,6 +2757,7 @@ fn config_path() -> PathBuf {
 
 #[tauri::command]
 pub fn lt_config_get() -> serde_json::Value {
+    let _g = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::read_to_string(config_path()).ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or(serde_json::json!({}))
@@ -2744,16 +2765,26 @@ pub fn lt_config_get() -> serde_json::Value {
 
 #[tauri::command]
 pub fn lt_config_set(key: String, value: serde_json::Value) -> Result<(), String> {
-    let mut cfg = lt_config_get();
+    let _g = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let p = config_path();
+    let mut cfg = std::fs::read_to_string(&p).ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .unwrap_or(serde_json::json!({}));
     if let Some(obj) = cfg.as_object_mut() { obj.insert(key.clone(), value); }
     else {
         let mut m = serde_json::Map::new();
         m.insert(key.clone(), value);
         cfg = serde_json::Value::Object(m);
     }
-    let p = config_path();
     if let Some(parent) = p.parent() { let _ = std::fs::create_dir_all(parent); }
-    std::fs::write(&p, serde_json::to_string_pretty(&cfg).unwrap_or_default()).map_err(|e| e.to_string())
+    let tmp = p.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&cfg).unwrap_or_default()).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&p);
+    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+    if key == "steam_path_override" {
+        if let Ok(mut sc) = STEAM_PATH_CACHE.lock() { *sc = None; }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -2904,7 +2935,15 @@ pub async fn lt_http(
     if !lt_http_allowed(&parsed) {
         return Err(format!("Хост не разрешён: {}", parsed.host_str().unwrap_or("?")));
     }
-    let client = lt_client_builder().timeout(std::time::Duration::from_secs(30))
+    let client = lt_client_builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 || !lt_http_allowed(attempt.url()) {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
         .build().map_err(|e| e.to_string())?;
     let m = reqwest::Method::from_bytes(method.as_deref().unwrap_or("GET").to_uppercase().as_bytes())
         .map_err(|e| e.to_string())?;
@@ -3241,7 +3280,10 @@ fn write_app_value(path: &Path, app_id: u64, key: &str, value: &str) -> Result<(
             format!("{}\n{}\t\"{}\"\t\t\"{}\"{}", &text[..at], indent, key, value, &text[at..])
         }
     };
-    let _ = std::fs::copy(path, path.with_extension("vdf.ltbak"));
+    let bak = path.with_extension("vdf.ltbak");
+    if !bak.exists() {
+        let _ = std::fs::copy(path, &bak);
+    }
     let tmp = path.with_extension("vdf.lttmp");
     std::fs::write(&tmp, new_text).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
@@ -3621,13 +3663,22 @@ pub fn lt_steam_update_blocked() -> bool {
 pub fn lt_steam_update_set_blocked(blocked: bool) -> Result<(), String> {
     let steam = steam_path_from_registry().ok_or("Steam не найден")?;
     let cfg_path = PathBuf::from(&steam).join("steam.cfg");
+    let existing = std::fs::read_to_string(&cfg_path).unwrap_or_default();
+    let mut lines: Vec<String> = existing
+        .lines()
+        .filter(|l| !l.trim().to_ascii_lowercase().starts_with("bootstrapperinhibitall"))
+        .map(|l| l.to_string())
+        .collect();
     if blocked {
-        std::fs::write(&cfg_path, "BootStrapperInhibitAll=enable\n").map_err(|e| e.to_string())
-    } else if cfg_path.exists() {
-        std::fs::remove_file(&cfg_path).map_err(|e| e.to_string())
-    } else {
-        Ok(())
+        lines.push("BootStrapperInhibitAll=enable".to_string());
     }
+    if lines.iter().all(|l| l.trim().is_empty()) {
+        if cfg_path.exists() {
+            std::fs::remove_file(&cfg_path).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    std::fs::write(&cfg_path, lines.join("\n") + "\n").map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -4550,6 +4601,14 @@ pub async fn lt_depot_downloader_start(
             if let Ok(mut g) = DDM_PIDS.lock() {
                 g.get_or_insert_with(std::collections::HashMap::new).insert(app_id, pid);
             }
+            let err_handle = child.stderr.take().map(|stderr| {
+                std::thread::spawn(move || {
+                    let mut s = String::new();
+                    let mut r = std::io::BufReader::new(stderr);
+                    let _ = r.read_to_string(&mut s);
+                    s
+                })
+            });
             let mut out_buf = String::new();
             if let Some(stdout) = child.stdout.take() {
                 let reader = std::io::BufReader::new(stdout);
@@ -4566,12 +4625,19 @@ pub async fn lt_depot_downloader_start(
                 }
             }
             let status = child.wait().map_err(|e| e.to_string())?;
+            let err_buf = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
             if let Ok(mut g) = DDM_PIDS.lock() {
                 if let Some(m) = g.as_mut() { m.remove(&app_id); }
             }
             let was_cancelled = DDM_CANCELS.lock().ok().and_then(|g| g.as_ref().map(|s| s.contains(&app_id))).unwrap_or(false);
             if was_cancelled { return Err("Отменено".into()); }
-            if !status.success() { return Err(out_buf); }
+            if !status.success() {
+                if !err_buf.trim().is_empty() {
+                    if !out_buf.is_empty() { out_buf.push('\n'); }
+                    out_buf.push_str(err_buf.trim());
+                }
+                return Err(out_buf);
+            }
             Ok(out_buf)
         }).await.map_err(|e| e.to_string())??;
         log_all.push_str(&res);

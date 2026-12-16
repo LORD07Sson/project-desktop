@@ -1,11 +1,11 @@
 
-const ADD_APPID_RE = /addappid\s*\(\s*(\d+)\s*(?:,\s*\d+\s*(?:,\s*"([^"]*)")?)?\s*\)[ \t]*(?:--[ \t]*(.*?)[ \t]*)?$/i;
-const SET_MANIFEST_RE = /setManifestid\s*\(\s*(\d+)\s*,\s*"(\d+)"\s*(?:,\s*(\d+))?/i;
-const ADD_TOKEN_RE = /addtoken\s*\(\s*(\d+)\s*,\s*"([^"]*)"\s*\)/i;
-const SET_APP_TICKET_RE = /setappticket\s*\(\s*(\d+)\s*,\s*"([^"]*)"\s*\)/i;
-const SET_ETICKET_RE = /seteticket\s*\(\s*(\d+)\s*,\s*"([^"]*)"\s*\)/i;
-const SET_STAT_RE = /setstat\s*\(\s*(\d+)\s*,\s*"([^"]*)"\s*\)/i;
-const SET_CDKEY_RE = /setlegacycdkey\s*\(\s*(\d+)\s*,\s*"([^"]*)"\s*\)/i;
+const ADD_APPID_RE = /addappid\s*\(\s*(\d+)\s*(?:,\s*\d+\s*(?:,\s*["']([^"']*)["'])?)?\s*\)\s*;?[ \t]*(?:--[ \t]*(.*?)[ \t]*)?$/i;
+const SET_MANIFEST_RE = /setManifestid\s*\(\s*(\d+)\s*,\s*["']?(\d+)["']?\s*(?:,\s*(\d+))?/i;
+const ADD_TOKEN_RE = /addtoken\s*\(\s*(\d+)\s*,\s*["']([^"']*)["']\s*\)/i;
+const SET_APP_TICKET_RE = /setappticket\s*\(\s*(\d+)\s*,\s*["']([^"']*)["']\s*\)/i;
+const SET_ETICKET_RE = /seteticket\s*\(\s*(\d+)\s*,\s*["']([^"']*)["']\s*\)/i;
+const SET_STAT_RE = /setstat\s*\(\s*(\d+)\s*,\s*["']([^"']*)["']\s*\)/i;
+const SET_CDKEY_RE = /setlegacycdkey\s*\(\s*(\d+)\s*,\s*["']([^"']*)["']\s*\)/i;
 const COMMENT_TAIL_RE = /\s*\(\d+\)\s*\S*\s*$/;
 
 function cleanComment(raw) {
@@ -42,8 +42,17 @@ export function parseLua(text, appIdFromName) {
   const disabledKeyById = new Map();
   const extras = [];
 
-  for (const rawLine of text.split("\n")) {
+  let inBlockComment = false;
+  for (const rawLine of text.replace(/^\uFEFF/, "").split("\n")) {
     const line = rawLine.trim();
+    if (inBlockComment) {
+      if (/\]=*\]/.test(line)) inBlockComment = false;
+      continue;
+    }
+    if (/^--\[=*\[/.test(line)) {
+      if (!/\]=*\]/.test(line.replace(/^--\[=*\[/, ""))) inBlockComment = true;
+      continue;
+    }
     const commented = line.startsWith("--");
 
     const pin = SET_MANIFEST_RE.exec(line);
@@ -137,7 +146,9 @@ export function diffLua(oldLua, newLua) {
     if (!prev) continue;
     const oldMf = prev.manifestId || prev.commentedManifestId || "";
     const newMf = e.manifestId || e.commentedManifestId || "";
-    if (oldMf !== newMf) changed.push({ id: e.id, comment: e.comment || prev.comment, oldMf, newMf });
+    const pinChanged = Boolean(prev.manifestId) !== Boolean(e.manifestId);
+    const keyChanged = (prev.key || "") !== (e.key || "");
+    if (oldMf !== newMf || pinChanged || keyChanged) changed.push({ id: e.id, comment: e.comment || prev.comment, oldMf, newMf });
   }
   return {
     added: newLua.entries.filter(e => !oldById.has(e.id)),
@@ -159,12 +170,12 @@ export function setDepotEnabled(lua, depotId, enabled) {
 
 export function setDepotManifest(lua, depotId, gid) {
   if (!/^\d+$/.test(String(gid))) throw new Error("Некорректный ID манифеста");
-  const re = new RegExp(`^(\\s*)(setManifestid\\s*\\(\\s*${depotId}\\s*,\\s*)(["'])\\d+\\3(\\s*,\\s*\\d+)?`, "i");
+  const re = new RegExp(`^(\\s*(?:--\\s*)?)(setManifestid\\s*\\(\\s*${depotId}\\s*,\\s*)(["'])\\d+\\3(\\s*,\\s*\\d+)?`, "i");
   let hit = false;
   const out = lua.split("\n").map(line => {
     if (hit || !re.test(line)) return line;
     hit = true;
-    return line.replace(re, (_, ind, head, q) => `${ind}${head}${q}${gid}${q}`);
+    return line.replace(re, (_, ind, head, q, sizeArg = "") => `${ind}${head}${q}${gid}${q}${sizeArg}`);
   }).join("\n");
   if (!hit) throw new Error(`Строка setManifestid для депо ${depotId} не найдена`);
   return out;
