@@ -19,10 +19,21 @@ const canUpload = () => can("a365.upload");
 
 const fmtSize = n => (n ? `${(n / 1048576).toFixed(0)} МБ` : "");
 const normTitle = t => String(t || "").trim().toLowerCase().replace(/\s+/g, " ");
+const normLoose = t => String(t || "").toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const epNum = v => { const n = Number(v); return Number.isFinite(n) ? String(n) : String(v ?? ""); };
 let posterByTitle = new Map();
-const posterOf = it => it.poster || posterByTitle.get(normTitle(it.title)) || posterByTitle.get(normTitle(it.series_title)) || "";
+const posterOf = it => it.poster || posterByTitle.get(normTitle(it.title)) || posterByTitle.get(normLoose(it.title)) || posterByTitle.get(normTitle(it.series_title)) || posterByTitle.get(normLoose(it.series_title)) || "";
 const stamp = v => (typeof v === "number" ? v * (v < 1e12 ? 1000 : 1) : Date.parse(v) || 0);
 const matches = (...texts) => !query || texts.some(t => String(t || "").toLowerCase().includes(query));
+const A3_IC = {
+  refresh: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  link: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+  edit: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  upload: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+  film: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg>`,
+  sub: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 13h4m2 0h4M7 16h10"/></svg>`,
+};
 
 function pillHtml(it) {
   const k = kindOf(it);
@@ -58,7 +69,7 @@ function detailHtml(it) {
   if (it.stage === "queued") return `<div class="a3-note">${esc(it.text || "Ждёт своей очереди, перед заливкой проверки пройдут ещё раз")}</div>${replacing}`;
   const c = it.check;
   if (k === "elsewhere" && it.twin) return `<div class="a3-note">Эта серия уже залита из «Архива», второй раз не зальётся.</div>${it.twin.url ? link(it.twin.url) : ""}`;
-  if (k === "elsewhere") return `<div class="a3-note">Наша озвучка этой серии уже есть на 365, второй раз не зальётся.</div>${link(c.dup)}`;
+  if (k === "elsewhere") return `<div class="a3-note">Наша озвучка этой серии уже есть на 365, второй раз не зальётся.</div>${c && c.dup ? link(c.dup) : ""}`;
   if (it.stage === "failed") return `<div class="a3-note bad">${esc(it.error || "")}</div>${it.hint ? `<div class="a3-note">${esc(it.hint)}</div>` : ""}`;
   if (!c) return `<div class="a3-note">${it.unbound ? "Привяжите тайтл к аниме на 365, тогда можно проверить." : "Сезон и дубли ещё не проверялись."}</div>`;
   if (!c.ok) return `<div class="a3-note bad">${esc(String(c.error || "").replace("выберите его в десктопе («Архив» → «Привязать»)", "нажмите «Привязать»"))}</div><div class="a3-note">проверено ${esc(relTime(c.at))}</div>`;
@@ -121,6 +132,7 @@ function finalRowHtml(it) {
 
 function finalsHtml(d) {
   const all = d.items || [];
+  if (finalsFilter === "newer" && !all.some(it => kindOf(it) === "newer")) finalsFilter = "todo";
   const items = all.filter(it => matches(it.title, it.public_id, it.series_title, it.file));
   const count = k => items.filter(it => kindOf(it) === k).length;
   const todo = it => !isOn365(it) && kindOf(it) !== "queue";
@@ -135,7 +147,7 @@ function finalsHtml(d) {
   return `
     <div class="a3-tools">
       <span class="a3-scope" title="Вкладки считают только финалы из программы; общий счётчик сверху учитывает ещё и архив">Финалы</span>${filtersHtml([["todo", "Не залито", items.filter(todo).length], ["queue", "Очередь", count("queue")],
-        ...(count("newer") ? [["newer", "Новая версия", count("newer")]] : []),
+        ...(count("newer") || finalsFilter === "newer" ? [["newer", "Новая версия", count("newer")]] : []),
         ["done", "На 365", items.filter(isOn365).length], ["all", "Все", items.length]], finalsFilter, "a3-ff")}
       <span class="u-flex1"></span>
       <button type="button" class="btn ghost sm" data-a3-checkall>Проверить всё</button>
@@ -151,6 +163,7 @@ function finalsHtml(d) {
 function archiveHtml(d) {
   const a = d.archive || { items: [] };
   const items = a.items || [];
+  if (archFilter === "newer" && !items.some(it => kindOf(it) === "newer")) archFilter = "missing";
   const missing = it => !isOn365(it) && kindOf(it) !== "queue" && kindOf(it) !== "unbound";
   const pick = { missing, on: isOn365, queue: it => kindOf(it) === "queue", newer: it => kindOf(it) === "newer",
     unbound: it => kindOf(it) === "unbound", all: () => true }[archFilter] || missing;
@@ -217,28 +230,31 @@ function cardHtml(list) {
   const progress = list.length ? Math.round(on * 100 / list.length) : 0;
   const open = list.find(it => it.key === openEp);
   const sorted = list.slice().sort((x, y) => Number(x.episode) - Number(y.episode));
+  const cardCls = `a3-tcard${unbound ? " unbound" : ""}${ready.length ? " has-ready" : ""}${progress === 100 && !newer && !bad ? " complete" : ""}${newer ? " has-newer" : ""}${bad ? " has-bad" : ""}`;
   return `
-    <div class="a3-tcard${unbound ? " unbound" : ""}${progress === 100 && !newer ? " complete" : ""}${newer ? " has-newer" : ""}">
-      <div class="a3-tposter">${withPoster.poster ? `<img src="${esc(withPoster.poster)}" alt="" loading="lazy">` : `<span>${esc(name.slice(0, 1).toUpperCase())}</span>`}</div>
-      <div class="a3-tbody">
-        <div class="a3-thead">
-          <div class="a3-tname" title="${esc(name)}">${esc(name)}</div>
-          ${first.bound ? "" : bindBtn}
+    <div class="${cardCls}">
+      <div class="a3-tcard-top">
+        <div class="a3-tposter">${withPoster.poster ? `<img src="${esc(withPoster.poster)}" alt="" loading="lazy">` : `<span>${esc(name.slice(0, 1).toUpperCase())}</span>`}</div>
+        <div class="a3-tbody">
+          <div class="a3-thead">
+            <div class="a3-tname" title="${esc(name)}">${esc(name)}</div>
+            ${first.bound ? "" : bindBtn}
+          </div>
+          <div class="a3-tmeta">${meta.map(m => `<span class="a3-mi">${m}</span>`).join("")}</div>
+          <div class="a3-tstat">
+            <div class="a3-tprog" title="${progress}% на 365"><i style="width:${progress}%"></i></div>
+            <b>${on}</b><span>из ${list.length} на 365</span>
+            ${upAll}
+            ${count("queue") ? `<span class="a3-tag run">${count("queue")} в очереди</span>` : ""}
+            ${newer ? `<span class="a3-tag warn">${newer} новая версия</span>` : ""}
+            ${bad ? `<span class="a3-tag bad">${bad} с проблемой</span>` : ""}
+          </div>
         </div>
-        <div class="a3-tmeta">${meta.map(m => `<span class="a3-mi">${m}</span>`).join("")}</div>
-        <div class="a3-tstat">
-          <div class="a3-tprog" title="${progress}% на 365"><i style="width:${progress}%"></i></div>
-          <b>${on}</b><span>из ${list.length} на 365</span>
-          ${upAll}
-          ${count("queue") ? `<span class="a3-tag run">${count("queue")} в очереди</span>` : ""}
-          ${newer ? `<span class="a3-tag warn">${newer} новая версия</span>` : ""}
-          ${bad ? `<span class="a3-tag bad">${bad} с проблемой</span>` : ""}
-        </div>
-        <div class="a3-chips">${sorted.map(it => {
-          const [tone, mark] = CHIP[kindOf(it)] || ["", ""];
-          return `<button type="button" class="a3-chip ${tone}${it.key === openEp ? " on" : ""}" data-a3-chip="${esc(it.key)}" title="Серия ${esc(String(it.episode))}: ${esc(chipTitle(it))}">${esc(String(it.episode))}${mark ? `<i>${mark}</i>` : ""}</button>`;
-        }).join("")}</div>
       </div>
+      <div class="a3-chips">${sorted.map(it => {
+        const [tone, mark] = CHIP[kindOf(it)] || ["", ""];
+        return `<button type="button" class="a3-chip ${tone}${it.key === openEp ? " on" : ""}" data-a3-chip="${esc(it.key)}" title="Серия ${esc(String(it.episode))}: ${esc(chipTitle(it))}"><b>${esc(String(it.episode))}</b>${mark ? `<i>${mark}</i>` : ""}</button>`;
+      }).join("")}</div>
       ${open ? `<div class="a3-tdetail">${rowHtml({ ...open, label: `«${name}», серия ${open.episode}` }, `Серия ${esc(String(open.episode))}`,
         `${esc(open.file || "")}${open.size ? ` · ${fmtSize(open.size)}` : ""}`)}</div>` : ""}
     </div>`;
@@ -253,7 +269,7 @@ function toolsHtml(a, items, missing) {
     <div class="a3-tools">
       ${filtersHtml([["missing", "Нет на 365", items.filter(missing).length], ["on", "На 365", items.filter(isOn365).length],
         ["queue", "Очередь", items.filter(it => kindOf(it) === "queue").length],
-        ...(items.some(it => kindOf(it) === "newer") ? [["newer", "Новая версия", items.filter(it => kindOf(it) === "newer").length]] : []),
+        ...(items.some(it => kindOf(it) === "newer") || archFilter === "newer" ? [["newer", "Новая версия", items.filter(it => kindOf(it) === "newer").length]] : []),
         ["unbound", "Не привязано", items.filter(it => kindOf(it) === "unbound").length],
         ["all", "Все", items.length]], archFilter, "a3-af")}
       <span class="u-flex1"></span>
@@ -286,32 +302,44 @@ function manualHtml() {
   const epsHtml = eps.length ? `<div class="a3-eps">${eps.map(e => {
     const tone = e.voice.length ? "ok" : "";
     return `<button type="button" class="a3-ep ${tone}" data-a3-ep="${esc(String(e.number))}" data-a3-eptype="${esc(e.type)}" title="${esc(e.label || "")}: переводов на 365 — ${e.total}${e.voice.length ? ", наша озвучка есть" : ""}${e.sub.length ? ", наши субтитры есть" : ""}">${esc(String(e.number))}${e.type !== "tv" ? ` ${esc(e.type)}` : ""}${e.voice.length ? " ✓" : ""}</button>`;
-  }).join("")}</div><div class="a3-note">✓ — наша озвучка этой серии уже есть на 365. Нажмите на серию, чтобы выбрать её.</div>` : "";
+  }).join("")}</div><div class="a3-note">✓ — наша озвучка этой серии уже есть на 365. Нажмите на серию, чтобы подставить номер.</div>` : "";
   const c = manual.check;
   return `
     <div class="a3-manual">
-      <label class="field-label">Аниме на 365</label>
-      ${s ? seriesCardHtml(s, `<button type="button" class="btn ghost sm" data-a3-mclear>Другое</button>`) + epsHtml
-        : `<input class="field-input" id="a3-msearch" placeholder="Поиск по названию (рус., ромадзи или англ.)" autocomplete="off"><div id="a3-mresults" class="a3-results"></div>`}
-      <div class="a3-grid">
-        <div><label class="field-label">Номер серии</label><input class="field-input" id="a3-mnum" type="number" min="0" step="0.5" placeholder="Если это фильм — 1"></div>
-        <div><label class="field-label">Тип серии</label><select class="field-input" id="a3-meptype">${["tv", "ova", "ona", "movie", "special"].map(t => `<option value="${t}">${{ tv: "TV", ova: "OVA", ona: "ONA", movie: "Фильм", special: "Спешл" }[t]}</option>`).join("")}</select></div>
-        <div><label class="field-label">Тип перевода</label><select class="field-input" id="a3-mtype"><option value="voiceRu">Озвучка</option><option value="subRu">Русские субтитры</option></select></div>
-        <div><label class="field-label">Авторы</label><input class="field-input" id="a3-mauthors" value="${esc((last && last.account && last.account.authors) || "")}"></div>
+      <div class="a3-mcol">
+        <div class="a3-mhead"><span class="a3-mstep">1</span><div><b>Аниме и серия</b><span>Найдите тайтл на 365 и выберите параметры перевода</span></div></div>
+        <label class="field-label">Аниме на 365</label>
+        ${s ? seriesCardHtml(s, `<button type="button" class="btn ghost sm" data-a3-mclear>Другое</button>`) + epsHtml
+          : `<input class="field-input" id="a3-msearch" placeholder="Поиск по названию (рус., ромадзи или англ.)" autocomplete="off"><div id="a3-mresults" class="a3-results"></div>`}
+        <div class="a3-grid">
+          <div><label class="field-label">Номер серии</label><input class="field-input" id="a3-mnum" type="number" min="0" step="0.5" placeholder="Если фильм — 1"></div>
+          <div><label class="field-label">Тип серии</label><select class="field-input" id="a3-meptype">${["tv", "ova", "ona", "movie", "special"].map(t => `<option value="${t}">${{ tv: "TV", ova: "OVA", ona: "ONA", movie: "Фильм", special: "Спешл" }[t]}</option>`).join("")}</select></div>
+          <div><label class="field-label">Тип перевода</label><select class="field-input" id="a3-mtype"><option value="voiceRu">Озвучка</option><option value="subRu">Русские субтитры</option></select></div>
+          <div><label class="field-label">Авторы</label><input class="field-input" id="a3-mauthors" value="${esc((last && last.account && last.account.authors) || "")}"></div>
+        </div>
+        <div class="a3-note">Формат «Авторы» как на сайте: Команда (Участник &amp; Участник), например AniPlus (GreenWay &amp; YellowCup).</div>
+        <label class="a3-check"><input type="checkbox" id="a3-mauthor" checked> Я участник команды авторов этого перевода</label>
       </div>
-      <div class="a3-note">Формат «Авторы», как на сайте: Команда (Участник &amp; Участник), например AniPlus (GreenWay &amp; YellowCup). Без команды: Участник &amp; Участник.</div>
-      <label class="a3-check"><input type="checkbox" id="a3-mauthor" checked> Я участник команды авторов этого перевода</label>
-      <div class="a3-grid">
-        <div><label class="field-label">Видео</label><input class="field-input" id="a3-mvideo" type="file" accept="video/*,.mkv,.mp4,.webm,.avi,.mov,.ts"></div>
-        <div><label class="field-label">Надписи / субтитры (если есть)</label><input class="field-input" id="a3-msub" type="file" accept=".ass,.ssa,.srt,.vtt"></div>
+      <div class="a3-mcol a3-mcol-side">
+        <div class="a3-mhead"><span class="a3-mstep">2</span><div><b>Файлы и отправка</b><span>Загрузка идёт напрямую на сервер Anime 365</span></div></div>
+        <label class="a3-drop" for="a3-mvideo">
+          <span class="a3-drop-ic">${A3_IC.film}</span>
+          <span class="a3-drop-body"><b>Видеофайл *</b><span class="a3-drop-name" id="a3-mvideo-name">Нажмите, чтобы выбрать .mp4, .mkv, .webm</span></span>
+          <input class="a3-drop-in" id="a3-mvideo" type="file" accept="video/*,.mkv,.mp4,.webm,.avi,.mov,.ts">
+        </label>
+        <label class="a3-drop" for="a3-msub">
+          <span class="a3-drop-ic">${A3_IC.sub}</span>
+          <span class="a3-drop-body"><b>Надписи / субтитры</b><span class="a3-drop-name" id="a3-msub-name">Необязательно · .ass, .ssa, .srt, .vtt</span></span>
+          <input class="a3-drop-in" id="a3-msub" type="file" accept=".ass,.ssa,.srt,.vtt">
+        </label>
+        <div class="a3-note">Советуем H264 и mp4, субтитры в ass. По возможности загружайте видео и субтитры отдельно, без хардсаба.</div>
+        ${c && c.ok && c.endpoints ? `<div class="a3-mchan-wrap"><label class="field-label">Сервер загрузки</label><select class="field-input" id="a3-mchan">${c.endpoints.map((p, i) => `<option value="${i}">${esc(p.label || p.id)}${p.recommended ? " (рекомендуется)" : ""}</option>`).join("")}</select></div>` : ""}
+        <div class="a3-macts">
+          <button type="button" class="btn ghost" data-a3-mcheck ${manual.busy ? "disabled" : ""}>Проверить</button>
+          <button type="button" class="btn primary" data-a3-msend ${manual.busy || !(c && c.ok) ? "disabled" : ""}>Загрузить и добавить</button>
+        </div>
+        <div id="a3-mstatus" class="a3-mstatus">${c ? (c.ok ? `<div class="a3-note ok">Проверки пройдены: нашей озвучки этой серии на 365 нет. Сезон аниме: ${esc(c.series.season || "?")}, ${c.series.season_number}-й по названию, проверьте, что это нужный.</div>` : `<div class="a3-note bad">${esc(c.error)}</div>`) : ""}</div>
       </div>
-      <div class="a3-note">Советуем H264 и mp4. Субтитры лучше ass. Загружайте отдельно видео и субтитры, а не хардсаб (по возможности).</div>
-      <div class="a3-tools u-mt12">
-        <button type="button" class="btn ghost" data-a3-mcheck ${manual.busy ? "disabled" : ""}>Проверить</button>
-        <button type="button" class="btn primary" data-a3-msend ${manual.busy || !(c && c.ok) ? "disabled" : ""}>Загрузить и добавить перевод</button>
-        ${c && c.ok && c.endpoints ? `<select class="field-input a3-chan" id="a3-mchan">${c.endpoints.map((p, i) => `<option value="${i}">${esc(p.label || p.id)}${p.recommended ? " (рекомендуется)" : ""}</option>`).join("")}</select>` : ""}
-      </div>
-      <div id="a3-mstatus" class="a3-mstatus">${c ? (c.ok ? `<div class="a3-note">✅ Проверки пройдены: этой серии в нашей подписи на 365 нет. Сезон аниме: ${esc(c.series.season || "?")}, ${c.series.season_number}-й по названию, убедитесь, что это нужный.</div>` : `<div class="a3-note bad">${esc(c.error)}</div>`) : ""}</div>
     </div>`;
 }
 
@@ -362,6 +390,23 @@ function manualForm(root) {
   };
 }
 
+function syncDropLabel(root, inputId, labelId, placeholder) {
+  const el = root.querySelector(inputId);
+  const lbl = root.querySelector(labelId);
+  const f = el?.files?.[0];
+  if (!lbl) return;
+  lbl.textContent = f ? `${f.name}${f.size ? ` · ${fmtSize(f.size)}` : ""}` : placeholder;
+  lbl.closest(".a3-drop")?.classList.toggle("has-file", !!f);
+}
+
+function syncEpHighlight(root) {
+  const num = root.querySelector("#a3-mnum")?.value.trim();
+  const type = root.querySelector("#a3-meptype")?.value;
+  root.querySelectorAll("[data-a3-ep]").forEach(b => {
+    b.classList.toggle("on", !!num && b.dataset.a3Ep === num && (!type || b.dataset.a3Eptype === type));
+  });
+}
+
 function keepForm(root, fn) {
   const ids = ["#a3-mnum", "#a3-meptype", "#a3-mtype", "#a3-mauthors"];
   const saved = ids.map(id => root.querySelector(id)?.value);
@@ -371,6 +416,9 @@ function keepForm(root, fn) {
   ids.forEach((id, i) => { const el = root.querySelector(id); if (el && saved[i] != null) el.value = saved[i]; });
   const cb = root.querySelector("#a3-mauthor"); if (cb && author != null) cb.checked = author;
   ["#a3-mvideo", "#a3-msub"].forEach((id, i) => { const el = root.querySelector(id); if (el && files[i]?.length) el.files = files[i]; });
+  syncDropLabel(root, "#a3-mvideo", "#a3-mvideo-name", "Нажмите, чтобы выбрать .mp4, .mkv, .webm");
+  syncDropLabel(root, "#a3-msub", "#a3-msub-name", "Необязательно · .ass, .ssa, .srt, .vtt");
+  syncEpHighlight(root);
 }
 
 async function manualSend(root) {
@@ -387,8 +435,11 @@ async function manualSend(root) {
   root.querySelectorAll("[data-a3-mcheck],[data-a3-msend]").forEach(b => { b.disabled = true; });
   try {
     const point = c.endpoints[f.chan] || c.endpoints[0];
-    const bar = (what, done, total) => show(`<div class="a3-note">${what}: ${Math.floor(done * 100 / total)}% (${fmtSize(done) || "0 МБ"} из ${fmtSize(total)})</div>
-      <div class="a3-bar"><i style="width:${Math.floor(done * 100 / total)}%"></i></div>`);
+    const bar = (what, done, total) => {
+      const pct = total > 0 ? Math.min(100, Math.floor(done * 100 / total)) : 0;
+      show(`<div class="a3-note">${what}: ${pct}% (${fmtSize(done) || "0 МБ"} из ${fmtSize(total) || "0 МБ"})</div>
+      <div class="a3-bar"><i style="width:${pct}%"></i></div>`);
+    };
     const vid = await tusUpload(f.video, point, (d, t) => bar("Видео", d, t));
     let sub = null;
     if (f.sub) sub = await tusUpload(f.sub, point, (d, t) => bar("Субтитры", d, t));
@@ -443,16 +494,26 @@ function searchSeries(input, results, onPick) {
 
 function openBind(root, tag, season, name) {
   const overlay = openSheet(`
-    <h3 style="margin:0 0 4px;">Привязать «${esc(name)}», ${esc(season)}-й сезон</h3>
-    <div class="a3-note u-mb10">Выберите аниме на 365 именно этого сезона: по нему проверки сверят номер сезона, и туда лягут серии.</div>
-    <input class="field-input" id="a3-bsearch" placeholder="Название на 365" value="${esc(name)}" autocomplete="off">
-    <div id="a3-bresults" class="a3-results" style="max-height:52vh;"></div>
-    <div class="sheet-actions"><button type="button" class="btn ghost" data-close>Отмена</button></div>`, "wide");
-  overlay.querySelector("[data-close]").addEventListener("click", () => dismissSheet(overlay));
+    <div class="ta-head">
+      <div class="ta-head-main">
+        <span class="ta-head-ic">${A3_IC.link}</span>
+        <div class="ta-head-txt"><h2>Привязать тайтл к Anime 365</h2><p>«${esc(name)}» · ${esc(season)}-й сезон</p></div>
+      </div>
+      <button type="button" class="ta-close" data-close aria-label="Закрыть">${A3_IC.close}</button>
+    </div>
+    <div class="ta-body">
+      <div class="a3-note u-mb10">Выберите аниме на 365 именно этого сезона: по нему проверки сверят сезон, и туда лягут серии.</div>
+      <input class="field-input" id="a3-bsearch" placeholder="Название на 365" value="${esc(name)}" autocomplete="off">
+      <div id="a3-bresults" class="a3-results a3-bresults"></div>
+    </div>
+    <div class="ta-foot"><span></span><button type="button" class="btn ghost" data-close>Отмена</button></div>`, "wide");
+  overlay.classList.add("ta-overlay");
+  overlay.querySelector(".sheet")?.classList.add("ta-sheet", "a3-sheet");
+  overlay.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dismissSheet(overlay)));
   const input = overlay.querySelector("#a3-bsearch");
   searchSeries(input, overlay.querySelector("#a3-bresults"), async s => {
     if (s.season_number !== Number(season)) {
-      const sure = await askConfirm(`У «${s.title}» по названию ${s.season_number}-й сезон, а в архиве — ${season}-й. Проверки такую привязку не пропустят. Всё равно привязать?`, { yes: "Привязать" });
+      const sure = await askConfirm(`У «${s.title}» по названию ${s.season_number}-й сезон, а в архиве ${season}-й. Проверки такую привязку не пропустят. Всё равно привязать?`, { yes: "Привязать" });
       if (!sure) return;
     }
     try {
@@ -473,12 +534,13 @@ const segHtml = (list, current) =>
 
 function heroHtml(every) {
   const s = summarize(every);
+  const pct = s.total ? Math.round(s.onSite * 100 / s.total) : 0;
   const readyKeys = every.filter(it => kindOf(it) === "ready").map(it => it.key);
   const bar = s.segments.map(g => `<i class="${g.key}" style="flex-grow:${g.count}" title="${esc(g.label)}: ${g.count}"></i>`).join("");
   const legend = s.segments.map(g => `<button type="button" class="a3-leg" data-a3-jump="${g.key}" title="Показать: ${esc(g.label).toLowerCase()}"><i class="${g.key}"></i>${esc(g.label)} <b>${g.count}</b></button>`).join("");
   return `
     <section class="a3-hero">
-      <div class="a3-big"><b>${s.onSite}</b><span>из ${s.total} серий на 365 · всего, вместе с архивом</span></div>
+      <div class="a3-big"><b>${s.onSite}</b><span>из ${s.total} серий на 365 · ${pct}%</span></div>
       <div class="a3-meterwrap">
         <div class="a3-meter" role="img" aria-label="${s.segments.map(g => `${esc(g.label)}: ${g.count}`).join(", ")}">${bar}</div>
         <div class="a3-mlegend">${legend}</div>
@@ -560,7 +622,7 @@ function paint(root) {
         <div class="a3-status">
           <div class="a3-acc ${acc.ok ? "ok" : "bad"}"><i></i><div>
             <b>${acc.ok ? esc(acc.name || "") : "Нет входа на 365"}</b>
-            <span>${acc.ok ? `подпись «${esc(acc.authors || "")}» <button type="button" class="link-btn" data-a3-authors="${esc(acc.authors || "")}" title="Сменить подпись озвучки на 365">изменить</button> · заливает бот` : `<span class="a3-bad">${esc(acc.error || "аккаунт не принят")}</span>`}</span>
+            <span>${acc.ok ? `подпись «${esc(acc.authors || "")}»${canUpload() ? ` <button type="button" class="link-btn" data-a3-authors="${esc(acc.authors || "")}" title="Сменить подпись озвучки на 365">изменить</button>` : ""} · заливает бот` : `<span class="a3-bad">${esc(acc.error || "аккаунт не принят")}</span>`}</span>
           </div></div>
           <div class="a3-fact" title="Самый быстрый адрес загрузки 365 по последнему замеру"><b>${esc(speed)}</b><span>скорость</span></div>
           <div class="a3-fact" title="После «Залить» серия ждёт, можно передумать"><b>${d.grace ? `${d.grace} с` : "сразу"}</b><span>${d.grace ? "на отмену" : "старт заливки"}</span></div>
@@ -571,7 +633,10 @@ function paint(root) {
       ${recentHtml(every)}
       <div class="a3-nav">
         ${segHtml(tabs, view)}
-        ${view === "manual" ? "" : searchHtml()}
+        <div class="a3-nav-right">
+          ${view === "manual" ? "" : searchHtml()}
+          <button type="button" class="btn ghost sm a3-ref" data-a3-refresh title="Обновить данные с сервера">${A3_IC.refresh}<span>Обновить</span></button>
+        </div>
       </div>
       <div class="a3-body">${view === "finals" ? finalsHtml(d) : view === "archive" ? archiveHtml(d) : manualHtml()}</div>
     </div>`;
@@ -595,16 +660,37 @@ function paint(root) {
   }
 }
 
-const twinKey = it => `${String(it.title || "").toLowerCase()}|${it.episode}`;
 function linkTwins(d) {
   posterByTitle = new Map();
   for (const it of [...((d.archive || {}).items || []), ...(d.items || [])]) {
     if (!it.poster) continue;
-    for (const t of [it.title, it.series_title]) if (t && !posterByTitle.has(normTitle(t))) posterByTitle.set(normTitle(t), it.poster);
+    for (const t of [it.title, it.series_title]) {
+      if (!t) continue;
+      for (const k of [normTitle(t), normLoose(t)]) if (k && !posterByTitle.has(k)) posterByTitle.set(k, it.poster);
+    }
   }
-  const arch = new Map(((d.archive || {}).items || []).map(it => [twinKey(it), it]));
+  const archBySeries = new Map();
+  const archByTitle = new Map();
+  const put = (map, key, item) => {
+    if (!key) return;
+    const prev = map.get(key);
+    if (!prev || (!isOn365(prev) && isOn365(item))) map.set(key, item);
+  };
+  for (const it of (d.archive || {}).items || []) {
+    const ep = epNum(it.episode);
+    if (it.series_id != null) put(archBySeries, `${it.series_id}|${ep}`, it);
+    for (const t of [it.title, it.series_title]) {
+      const k = normLoose(t);
+      if (k) put(archByTitle, `${k}|${ep}`, it);
+    }
+  }
   for (const it of d.items || []) {
-    const twin = arch.get(twinKey(it));
+    it.twin = null;
+    const ep = epNum(it.episode);
+    const twin = (it.series_id != null ? archBySeries.get(`${it.series_id}|${ep}`) : null)
+      || archByTitle.get(`${normLoose(it.title)}|${ep}`)
+      || (it.series_title ? archByTitle.get(`${normLoose(it.series_title)}|${ep}`) : null)
+      || null;
     it.inArchive = !!twin;
     it.twin = twin && !isOn365(it) && isOn365(twin) ? twin : null;
   }
@@ -629,19 +715,44 @@ async function refresh(root) {
 }
 
 function editAuthors(root, current) {
-  const sheet = openSheet(`<h3>Подпись на Anime 365</h3>
-    <p class="kk-dim">Так бот подписывает новые серии и по ней ищет дубли нашей озвучки.</p>
-    <input class="field-input" id="a3-authors-in" maxlength="120" value="${esc(current || "")}">
-    <div class="sheet-actions"><button type="button" class="btn" data-a3-authors-save>Сохранить</button></div>`);
-  const box = sheet;
-  const input = box.querySelector("#a3-authors-in");
+  const sheet = openSheet(`
+    <div class="ta-head">
+      <div class="ta-head-main">
+        <span class="ta-head-ic">${A3_IC.edit}</span>
+        <div class="ta-head-txt"><h2>Подпись на Anime 365</h2><p>Используется при заливке серий и поиске дублей</p></div>
+      </div>
+      <button type="button" class="ta-close" data-close aria-label="Закрыть">${A3_IC.close}</button>
+    </div>
+    <div class="ta-body">
+      <label class="field-label" for="a3-authors-in">Название озвучки / команды</label>
+      <input class="field-input" id="a3-authors-in" maxlength="120" value="${esc(current || "")}" autocomplete="off">
+      <div class="a3-note u-mt8">Формат как на сайте: Команда (Участник &amp; Участник) или просто название команды.</div>
+    </div>
+    <div class="ta-foot">
+      <button type="button" class="btn ghost" data-close>Отмена</button>
+      <button type="button" class="btn primary" data-a3-authors-save>Сохранить</button>
+    </div>`);
+  sheet.classList.add("ta-overlay");
+  sheet.querySelector(".sheet")?.classList.add("ta-sheet", "a3-authors-sheet");
+  sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dismissSheet(sheet)));
+  const input = sheet.querySelector("#a3-authors-in");
+  const saveBtn = sheet.querySelector("[data-a3-authors-save]");
   input?.focus();
-  box.querySelector("[data-a3-authors-save]")?.addEventListener("click", async () => {
+  input?.select();
+  const submit = async () => {
+    const val = input?.value.trim();
+    if (!val) { toast("Подпись не может быть пустой.", "error"); input?.focus(); return; }
+    if (saveBtn) saveBtn.disabled = true;
     try {
-      await apiPost("/a365/authors", { authors: input.value });
-      dismissSheet(sheet); toast("Подпись сохранена."); refresh(root);
-    } catch (err) { toast(err.message, "error"); }
-  });
+      await apiPost("/a365/authors", { authors: val });
+      dismissSheet(sheet); toast("Подпись сохранена.", "ok"); refresh(root);
+    } catch (err) {
+      if (saveBtn) saveBtn.disabled = false;
+      toast(err.message, "error");
+    }
+  };
+  saveBtn?.addEventListener("click", submit);
+  input?.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); submit(); } });
 }
 
 let bound = false;
@@ -652,7 +763,21 @@ function bind(root) {
   root.addEventListener("click", async e => {
     const b = e.target.closest("button");
     if (!b || !root.contains(b)) return;
-    if (b.dataset.a3View) { view = b.dataset.a3View; if (view === "manual") paint(root); else refresh(root); return; }
+    if (b.dataset.a3View) {
+      view = b.dataset.a3View;
+      if (last) {
+        if (view === "manual") keepForm(root, () => paint(root));
+        else paint(root);
+      }
+      if (view !== "manual") refresh(root);
+      return;
+    }
+    if (b.hasAttribute("data-a3-refresh")) {
+      b.disabled = true;
+      b.classList.add("spinning");
+      await refresh(root);
+      return;
+    }
     if (b.dataset.a3Ff) { finalsFilter = b.dataset.a3Ff; paint(root); return; }
     if (b.dataset.a3Jump) { jumpTo(b.dataset.a3Jump); paint(root); root.querySelector(".a3-nav")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
     if (b.dataset.a3Af) { archFilter = b.dataset.a3Af; paint(root); return; }
@@ -664,6 +789,7 @@ function bind(root) {
     if (b.dataset.a3Ep) {
       const num = root.querySelector("#a3-mnum"); if (num) num.value = b.dataset.a3Ep;
       const t = root.querySelector("#a3-meptype"); if (t && b.dataset.a3Eptype) t.value = b.dataset.a3Eptype;
+      syncEpHighlight(root);
       if (manual.check) {
         manual.check = null;
         const send = root.querySelector("[data-a3-msend]"); if (send) send.disabled = true;
@@ -697,7 +823,7 @@ function bind(root) {
       } else if (b.dataset.a3Check) {
         busy("Проверяю…");
         const r = await apiPost("/a365/check", { key: b.dataset.a3Check });
-        toast(r.ok ? "Проверки пройдены, можно заливать." : (r.dup ? "Наша озвучка этой серии уже есть на 365." : `Проверка не пройдена: ${r.error}`), r.ok ? "ok" : "error");
+        toast(r.ok ? "Проверки пройдены, можно заливать." : (r.dup ? "Наша озвучка этой серии уже есть на 365." : `Проверка не пройдена: ${r.error}`), r.ok || r.dup ? "ok" : "error");
       } else if (b.dataset.a3Upload) {
         const grace = (last && last.grace) || 0;
         const ok = await askConfirm(`Залить ${b.dataset.a3Label || "серию"} на Anime 365?\n\nПеревод появится на публичном сайте после модерации 365. `
@@ -752,13 +878,18 @@ function bind(root) {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { query = e.target.value.trim().toLowerCase(); paint(root); }, 150); // DevSkim: ignore DS172411
   });
-  root.addEventListener("input", e => {
-    if (e.target.closest("#a3-mnum, #a3-mtype, #a3-mauthors") && manual.check) {
+  const invalidateManual = e => {
+    if (e.target.id === "a3-mvideo") { syncDropLabel(root, "#a3-mvideo", "#a3-mvideo-name", "Нажмите, чтобы выбрать .mp4, .mkv, .webm"); return; }
+    if (e.target.id === "a3-msub") { syncDropLabel(root, "#a3-msub", "#a3-msub-name", "Необязательно · .ass, .ssa, .srt, .vtt"); return; }
+    if (e.target.closest("#a3-mnum, #a3-meptype")) syncEpHighlight(root);
+    if (e.target.closest("#a3-mnum, #a3-meptype, #a3-mtype, #a3-mauthors") && manual.check) {
       manual.check = null;
       const send = root.querySelector("[data-a3-msend]"); if (send) send.disabled = true;
       const st = root.querySelector("#a3-mstatus"); if (st) st.innerHTML = `<div class="a3-note">Данные изменились, нажмите «Проверить» ещё раз.</div>`;
     }
-  });
+  };
+  root.addEventListener("input", invalidateManual);
+  root.addEventListener("change", invalidateManual);
 }
 
 export async function loadA365() {
