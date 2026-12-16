@@ -2220,7 +2220,11 @@ impl reqwest::dns::Resolve for DohResolver {
 }
 
 fn lt_client_builder() -> reqwest::ClientBuilder {
-    let b = reqwest::Client::builder();
+    let b = reqwest::Client::builder()
+        .user_agent("project-desktop")
+        .pool_idle_timeout(std::time::Duration::from_secs(90))
+        .pool_max_idle_per_host(8)
+        .tcp_keepalive(std::time::Duration::from_secs(30));
     if lt_config_get()["use_doh"].as_bool().unwrap_or(false) {
         b.dns_resolver(std::sync::Arc::new(DohResolver))
     } else { b }
@@ -2574,6 +2578,7 @@ pub async fn lt_fetch_missing_all(
     token: String,
     cache_headers: Option<std::collections::HashMap<String, String>>,
 ) -> Result<BulkManifestResult, String> {
+    use futures_util::stream::{self, StreamExt};
     let steam = steam_path_from_registry().ok_or("Steam не найден")?;
     let plug_dir = stplugin_dir(&steam);
     let dir = depotcache_dir(&steam);
@@ -2588,6 +2593,15 @@ pub async fn lt_fetch_missing_all(
         Ok(it) => it,
         Err(_) => return Ok(out),
     };
+
+    struct FetchTask {
+        app_id: u64,
+        depot: u64,
+        gid: String,
+        dest: PathBuf,
+        cache_key: String,
+    }
+    let mut tasks: Vec<FetchTask> = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if !name.ends_with(".lua") { continue; }
@@ -2599,36 +2613,63 @@ pub async fn lt_fetch_missing_all(
             let dest = dir.join(format!("{depot}_{gid}.manifest"));
             if dest.exists() { out.present += 1; continue; }
             out.missing += 1;
-            let cache_key = format!("depot:{depot}:{gid}");
-            if let Some(ref hdrs) = cache_headers {
-                if let Ok(Some(hit_path)) = lt_cache_get(cache_key.clone(), hdrs.clone(), dir.to_string_lossy().into_owned()).await {
-                    let hp = PathBuf::from(&hit_path);
-                    if hp != dest { let _ = std::fs::rename(&hp, &dest); }
-                    if dest.exists() { out.fetched += 1; continue; }
+            tasks.push(FetchTask {
+                app_id, depot, gid: gid.clone(), dest,
+                cache_key: format!("depot:{depot}:{gid}"),
+            });
+        }
+    }
+
+    let dir_str = dir.to_string_lossy().into_owned();
+    let results: Vec<(FetchTask, Result<bool, String>)> = stream::iter(tasks.into_iter())
+        .map(|t| {
+            let client = client.clone();
+            let base = base.clone();
+            let token = token.clone();
+            let cache_headers = cache_headers.clone();
+            let dir_str = dir_str.clone();
+            async move {
+                if let Some(ref hdrs) = cache_headers {
+                    if let Ok(Some(hit_path)) = lt_cache_get(t.cache_key.clone(), hdrs.clone(), dir_str.clone()).await {
+                        let hp = PathBuf::from(&hit_path);
+                        if hp != t.dest { let _ = std::fs::rename(&hp, &t.dest); }
+                        if t.dest.exists() { return (t, Ok(true)); }
+                    }
                 }
-            }
-            let bytes = match fetch_one_manifest(&client, &base, &token, depot, &gid).await {
-                Ok(b) => Some(b),
-                Err(_) => try_mirrors(&client, app_id, depot, &gid).await.ok(),
-            };
-            match bytes {
-                Some(b) => {
-                    let tmp = dest.with_extension("part");
-                    if std::fs::write(&tmp, &b).and_then(|_| std::fs::rename(&tmp, &dest)).is_ok() {
-                        out.fetched += 1;
-                        if let Some(ref hdrs) = cache_headers {
-                            let ck = cache_key.clone();
-                            let dp = dest.to_string_lossy().into_owned();
-                            let h = hdrs.clone();
-                            let lbl = format!("App {app_id} · Depot {depot}");
-                            tauri::async_runtime::spawn(async move {
-                                let _ = lt_cache_put(ck, lbl, dp, h).await;
-                            });
+                let bytes = match fetch_one_manifest(&client, &base, &token, t.depot, &t.gid).await {
+                    Ok(b) => Some(b),
+                    Err(_) => try_mirrors(&client, t.app_id, t.depot, &t.gid).await.ok(),
+                };
+                match bytes {
+                    Some(b) => {
+                        let tmp = t.dest.with_extension("part");
+                        if std::fs::write(&tmp, &b).and_then(|_| std::fs::rename(&tmp, &t.dest)).is_ok() {
+                            if let Some(ref hdrs) = cache_headers {
+                                let ck = t.cache_key.clone();
+                                let dp = t.dest.to_string_lossy().into_owned();
+                                let h = hdrs.clone();
+                                let lbl = format!("App {} · Depot {}", t.app_id, t.depot);
+                                tauri::async_runtime::spawn(async move {
+                                    let _ = lt_cache_put(ck, lbl, dp, h).await;
+                                });
+                            }
+                            (t, Ok(true))
+                        } else {
+                            (t, Err("запись не удалась".to_string()))
                         }
-                    } else { out.failed.push(format!("{app_id}/{depot}: запись не удалась")); }
+                    }
+                    None => (t, Err("ни сервер, ни зеркала".to_string())),
                 }
-                None => out.failed.push(format!("{app_id}/{depot}: ни сервер, ни зеркала")),
             }
+        })
+        .buffer_unordered(6)
+        .collect()
+        .await;
+
+    for (t, res) in results {
+        match res {
+            Ok(_) => out.fetched += 1,
+            Err(reason) => out.failed.push(format!("{}/{}: {reason}", t.app_id, t.depot)),
         }
     }
     Ok(out)
