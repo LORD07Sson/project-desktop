@@ -416,6 +416,79 @@ export async function loadParser() {
   $("#pr-tip-direct").addEventListener("click", () => { input.focus(); input.select(); });
   loadHistory();
 
+  let analyzeReferer = null;
+  let engine = readEngine();
+  let cookieOrigin = "";
+  let cookieHost = "";
+  let cookieSyncSeq = 0;
+  let lastCookieOrigin = "";
+
+  function pageOrigin(url) {
+    try { return new URL(url).origin; } catch { return ""; }
+  }
+
+  function hostCandidates(url) {
+    let h = "";
+    try { h = new URL(url).hostname.toLowerCase(); } catch { return []; }
+    const parts = h.split(".").filter(Boolean);
+    const out = [h];
+    for (let i = 1; parts.length - i >= 2; i++) out.push(parts.slice(i).join("."));
+    return out;
+  }
+
+  async function loadSavedCookies(url) {
+    for (const host of hostCandidates(url)) {
+      const e = await invoke("lt_cf_get_cookies", { host }).catch(() => null);
+      if (e?.cookies) return { host, cookies: e.cookies };
+    }
+    return null;
+  }
+
+  function syncSettingsMeta() {
+    const hasCookies = !!cookieInput.value.trim();
+    cookieClear.hidden = !hasCookies;
+    const parts = [];
+    if (engine !== "auto") parts.push(ENGINE_NAMES[engine] || engine);
+    if (hasCookies) parts.push("cookies");
+    setPill.hidden = !parts.length;
+    setPill.textContent = parts.join(" · ");
+    settingsBtn.classList.toggle("has-custom", !!parts.length);
+  }
+
+  async function syncSavedCookies(norm) {
+    const origin = norm ? pageOrigin(norm) : "";
+    if (!origin) {
+      cookieSyncSeq++;
+      lastCookieOrigin = "";
+      if (cookieOrigin) {
+        cookieInput.value = "";
+        cookieOrigin = "";
+        cookieHost = "";
+        syncSettingsMeta();
+      }
+      return;
+    }
+    const prevOrigin = lastCookieOrigin;
+    lastCookieOrigin = origin;
+    if (cookieOrigin && cookieOrigin !== origin) {
+      cookieInput.value = "";
+      cookieOrigin = "";
+      cookieHost = "";
+      syncSettingsMeta();
+    }
+    if (cookieInput.value.trim() || prevOrigin === origin) return;
+    const seq = ++cookieSyncSeq;
+    const saved = await loadSavedCookies(norm);
+    if (seq !== cookieSyncSeq || !cookieInput.isConnected) return;
+    if (pageOrigin(normalizeInputUrl(input.value)) !== origin || cookieInput.value.trim()) return;
+    if (saved?.cookies) {
+      cookieInput.value = saved.cookies;
+      cookieOrigin = origin;
+      cookieHost = saved.host;
+      syncSettingsMeta();
+    }
+  }
+
   const urlField = $("#pr-url-field");
   const hostChip = $("#pr-host-chip");
   function syncUrl() {
@@ -426,6 +499,7 @@ export async function loadParser() {
     if (host) { $("#pr-host-name").textContent = host; $("#pr-host-ic").textContent = host[0].toUpperCase(); }
     urlField.classList.toggle("bad", !!v && !norm);
     urlField.classList.toggle("has-host", !!host);
+    syncSavedCookies(norm);
   }
   input.addEventListener("input", syncUrl);
 
@@ -443,7 +517,7 @@ export async function loadParser() {
     prewarmTimer = setTimeout(() => {
       const v = input.value.trim();
       const norm = v ? normalizeInputUrl(v) : "";
-      if (!norm || prewarmSent.has(norm)) return;
+      if (!norm || prewarmSent.has(norm) || cookieInput.value.trim()) return;
       if (prewarmSent.size >= 100) prewarmSent.clear();
       prewarmSent.add(norm);
       fetch(`${API_BASE}/parser/analyze/prewarm`, {
@@ -544,34 +618,29 @@ export async function loadParser() {
   });
   renderRecent();
 
-  let analyzeReferer = null;
-  let engine = readEngine();
-  let cookieOrigin = "";
-
-  function pageOrigin(url) {
-    try { return new URL(url).origin; } catch { return ""; }
-  }
-
-  function syncSettingsMeta() {
-    const hasCookies = !!cookieInput.value.trim();
-    cookieClear.hidden = !hasCookies;
-    const parts = [];
-    if (engine !== "auto") parts.push(ENGINE_NAMES[engine] || engine);
-    if (hasCookies) parts.push("cookies");
-    setPill.hidden = !parts.length;
-    setPill.textContent = parts.join(" · ");
-    settingsBtn.classList.toggle("has-custom", !!parts.length);
-  }
-
   cookieInput.addEventListener("input", () => {
-    cookieOrigin = pageOrigin(normalizeInputUrl(input.value));
+    const norm = normalizeInputUrl(input.value);
+    cookieOrigin = norm ? pageOrigin(norm) : "";
+    cookieHost = "";
     syncSettingsMeta();
   });
-  cookieClear.addEventListener("click", () => {
+  cookieClear.addEventListener("click", async () => {
+    const hosts = new Set();
+    if (cookieHost) hosts.add(cookieHost);
+    const cur = normalizeInputUrl(input.value);
+    if (cur) {
+      try { hosts.add(new URL(cur).hostname.toLowerCase()); } catch { }
+    }
+    cookieSyncSeq++;
     cookieInput.value = "";
     cookieOrigin = "";
+    cookieHost = "";
     syncSettingsMeta();
     cookieInput.focus();
+    if (hosts.size) {
+      await Promise.all([...hosts].map(host => invoke("lt_cf_clear", { host }).catch(() => {})));
+      invalidateCfHeader();
+    }
   });
 
   const cfBtn = $("#pr-cf-solve");
@@ -586,6 +655,8 @@ export async function loadParser() {
       if (r?.cookies) {
         cookieInput.value = r.cookies;
         cookieOrigin = pageOrigin(raw);
+        cookieHost = r.host || "";
+        lastCookieOrigin = cookieOrigin;
         syncSettingsMeta();
         invalidateCfHeader();
         toast(`Cookies получены (${r.cookies.split(";").length} шт.)`, "ok");
@@ -637,20 +708,31 @@ export async function loadParser() {
       syncUrl();
     }
     let fellBack = false;
-    const cookies = cookieInput.value.trim();
-    if (cookies && cookieOrigin && cookieOrigin !== pageOrigin(url)) {
+    const targetOrigin = pageOrigin(url);
+    if (cookieOrigin && cookieOrigin !== targetOrigin) {
       cookieInput.value = "";
       cookieOrigin = "";
+      cookieHost = "";
       syncSettingsMeta();
-      setStatus("Адрес сайта изменился, прежние cookies сброшены. Введите cookies для нового сайта или запустите поиск без них.", { err: true });
-      return;
     }
-    if (!deep && cookies) deep = true;
     const referer = analyzeReferer;
     analyzeReferer = null;
-    if (cookies) cookieOrigin = pageOrigin(url);
     cancelAnalyze(true);
     const my = ++analyzeSeq;
+    if (!cookieInput.value.trim()) {
+      const saved = await loadSavedCookies(url);
+      if (my !== analyzeSeq || !results.isConnected || hero.hidden) return;
+      if (saved?.cookies && !cookieInput.value.trim() && pageOrigin(normalizeInputUrl(input.value)) === targetOrigin) {
+        cookieInput.value = saved.cookies;
+        cookieOrigin = targetOrigin;
+        cookieHost = saved.host;
+        lastCookieOrigin = targetOrigin;
+        syncSettingsMeta();
+      }
+    }
+    const cookies = cookieInput.value.trim();
+    if (!deep && cookies) deep = true;
+    if (cookies) cookieOrigin = targetOrigin;
     const ctl = new AbortController();
     analyzeAbort = ctl;
     activeAnalysisId = null;
@@ -1014,6 +1096,7 @@ export async function loadParser() {
       if (cookieOrigin && cookieOrigin !== pageOrigin(v.url)) {
         cookieInput.value = "";
         cookieOrigin = "";
+        cookieHost = "";
         syncSettingsMeta();
       }
       input.value = v.url;
@@ -1309,6 +1392,8 @@ export async function loadParser() {
   mountedRefresh = () => {
     refreshAccess();
     loadHistory();
+    lastCookieOrigin = "";
+    syncUrl();
   };
   mountedTeardown = () => {
     clearTimeout(historyTimer);
