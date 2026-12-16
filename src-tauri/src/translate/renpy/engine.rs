@@ -95,7 +95,7 @@ pub struct RenpyTlState {
 }
 
 struct JobTracker {
-    cancel: AtomicBool,
+    cancel: Arc<AtomicBool>,
     running: AtomicBool,
     total: AtomicUsize,
     translated: AtomicUsize,
@@ -112,7 +112,7 @@ struct JobTracker {
 impl JobTracker {
     fn new(engine: &str, engine_label: &str) -> Self {
         Self {
-            cancel: AtomicBool::new(false),
+            cancel: Arc::new(AtomicBool::new(false)),
             running: AtomicBool::new(false),
             total: AtomicUsize::new(0),
             translated: AtomicUsize::new(0),
