@@ -307,7 +307,7 @@ export async function loadParser() {
   }
 
   function cancelAnalyze(silent = false) {
-    const hadRunning = !!analyzeAbort;
+    const hadRunning = !!(analyzeAbort || activeAnalysisId || submit.disabled);
     const aid = activeAnalysisId;
     analyzeSeq++;
     activeAnalysisId = null;
@@ -315,14 +315,13 @@ export async function loadParser() {
     if (aid) {
       fetch(`${API_BASE}/parser/analyze/${aid}/cancel`, { method: "POST", headers: clientHeaders() }).catch(() => {});
     }
-    if (hadRunning) {
-      submit.disabled = deepBtn.disabled = false;
-      submit.textContent = "Найти";
-      if (!silent) {
-        results.innerHTML = "";
-        hideStatus();
-        toast("Анализ отменён", "info");
-      }
+    submit.disabled = deepBtn.disabled = false;
+    submit.textContent = "Найти";
+    if (!silent) {
+      results.innerHTML = "";
+      hideStatus();
+      setBackdrop(null);
+      if (hadRunning) toast("Анализ отменён", "info");
     }
   }
 
@@ -434,6 +433,13 @@ export async function loadParser() {
   const prewarmSent = new Set();
   input.addEventListener("input", () => {
     if (prewarmTimer) clearTimeout(prewarmTimer);
+    if (!input.value.trim() && (analyzeAbort || activeAnalysisId || submit.disabled)) {
+      cancelAnalyze(true);
+      results.innerHTML = "";
+      hideStatus();
+      setBackdrop(null);
+      return;
+    }
     prewarmTimer = setTimeout(() => {
       const v = input.value.trim();
       const norm = v ? normalizeInputUrl(v) : "";
@@ -455,9 +461,13 @@ export async function loadParser() {
   });
   $("#pr-clear").addEventListener("click", e => {
     e.preventDefault();
+    if (prewarmTimer) { clearTimeout(prewarmTimer); prewarmTimer = null; }
+    cancelAnalyze(true);
     input.value = "";
     syncUrl();
-    if (status.classList.contains("is-err")) hideStatus();
+    results.innerHTML = "";
+    hideStatus();
+    setBackdrop(null);
     input.focus();
   });
   const takeUrl = text => {
@@ -704,6 +714,7 @@ export async function loadParser() {
         analyzeAbort = null;
         setStatus("Обычный поиск ничего не нашёл, пробую глубокий анализ…", { cancellable: true });
         submit.disabled = deepBtn.disabled = false;
+        submit.textContent = "Найти";
         return analyze(true, true);
       }
       renderResults(st.result, url);
