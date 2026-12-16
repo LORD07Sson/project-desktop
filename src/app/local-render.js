@@ -370,7 +370,13 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
       } catch (e) { live.end(); toast(`Финал отправлен, а равку в отчёт загрузить не удалось: ${String((e && e.message) || e)}`, "error"); }
     }
     const mins = Math.max(1, Math.round(done.seconds / 60));
-    toast(`Рендер у вас готов (${done.encoder}, ~${mins} мин). Бот отправляет видео в Telegram и прикрепляет к отчёту.`, "success");
+    const pubRequested = selection.publish && (selection.publish.kodik || selection.publish.a365);
+    toast(
+      pubRequested
+        ? `Рендер у вас готов (${done.encoder}, ~${mins} мин). Бот прикрепит видео к отчёту и отправит заявку на заливку админам.`
+        : `Рендер у вас готов (${done.encoder}, ~${mins} мин). Бот отправляет видео в Telegram и прикрепляет к отчёту.`,
+      "success",
+    );
     el.remove();
     if (typeof onUploaded === "function") onUploaded();
     return true;

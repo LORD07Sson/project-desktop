@@ -10,6 +10,19 @@ import { enhanceSelects } from "./fancy-select.js";
 const LAST_PROFILE_KEY = "project-assemble-profile";
 const LAST_WHERE_KEY = "project-assemble-where";
 const TITLE_MEMORY_KEY = "project-assemble-title:";
+const AD_IC = {
+  film: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
+  video: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg>`,
+  sub: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 11h4M13 11h4M7 15h6M15 15h2"/></svg>`,
+  audio: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>`,
+  img: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>`,
+  cpu: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>`,
+  sliders: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>`,
+  send: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l18-8-8 18-2-8-8-2Z"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5.5 11 6.5-11 6.5z"/></svg>`,
+  spark: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>`,
+};
 const fmtSize = n => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} ГБ` : n >= 1048576 ? `${Math.round(n / 1048576)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
 const namePattern = name => String(name || "").toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
 const shortName = (s, n = 36) => { s = String(s || ""); return s.length > n ? `${s.slice(0, n - 13)}…${s.slice(-12)}` : s; };
@@ -40,8 +53,22 @@ function rememberProfile(p) {
 }
 
 export async function openAssembleDialog(publicId, ctx = {}) {
-  const overlay = openSheet(`<h2>Собрать финал</h2><div class="no-assignee">Загружаю файлы отчёта…</div>`);
+  const overlay = openSheet(`
+    <div class="ta-head">
+      <div class="ta-head-main">
+        <span class="ta-head-ic">${AD_IC.film}</span>
+        <div class="ta-head-txt">
+          <h2>Собрать финал</h2>
+          <p>${esc(ctx.label || publicId)}</p>
+        </div>
+      </div>
+      <button type="button" class="ta-close" data-close aria-label="Закрыть">${AD_IC.close}</button>
+    </div>
+    <div class="ta-body"><div class="no-assignee">Загружаю файлы отчёта…</div></div>`, "wide");
+  overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
+  sheet.classList.add("ta-sheet", "ad-sheet");
+  sheet.querySelector("[data-close]")?.addEventListener("click", () => dismissSheet(overlay));
   let opts, reportFiles;
   try {
     [opts, reportFiles] = await Promise.all([
@@ -49,8 +76,14 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       apiGet(`/report/${publicId}/files`).then(r => r.files || []).catch(() => []),
     ]);
   } catch (e) {
-    sheet.innerHTML = `<h2>Собрать финал</h2><div class="bc-warn">Не удалось загрузить: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
-    sheet.querySelector("[data-close]").addEventListener("click", () => dismissSheet(overlay));
+    sheet.innerHTML = `
+      <div class="ta-head">
+        <div class="ta-head-main"><span class="ta-head-ic">${AD_IC.film}</span><div class="ta-head-txt"><h2>Собрать финал</h2><p>${esc(ctx.label || publicId)}</p></div></div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${AD_IC.close}</button>
+      </div>
+      <div class="ta-body"><div class="bc-warn">Не удалось загрузить: ${esc(e.message)}</div></div>
+      <div class="ta-foot"><span></span><button type="button" class="btn" data-close>Закрыть</button></div>`;
+    sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dismissSheet(overlay)));
     return false;
   }
 
@@ -111,99 +144,182 @@ export async function openAssembleDialog(publicId, ctx = {}) {
     overlay.addEventListener("sheet-dismissed", () => resolve(false));
 
     if (opts.missing && opts.missing.length) {
-      sheet.innerHTML = `<h2>Собрать финал</h2><div class="bc-warn">Нельзя собрать: ${esc(opts.missing.join("; "))}.</div>
-        <p class="ar-hint">Прикрепите к отчёту видео и файл субтитров (.ass, .ssa или .srt).</p>
-        <div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
-      sheet.querySelector("[data-close]").addEventListener("click", () => finish(false));
+      sheet.classList.add("adm-sub-sheet");
+      sheet.innerHTML = `
+        <div class="ta-head">
+          <div class="ta-head-main"><span class="ta-head-ic">${AD_IC.film}</span><div class="ta-head-txt"><h2>Собрать финал</h2><p>${esc(ctx.label || publicId)}</p></div></div>
+          <button type="button" class="ta-close" data-close aria-label="Закрыть">${AD_IC.close}</button>
+        </div>
+        <div class="ta-body">
+          <div class="bc-warn">Нельзя собрать: ${esc(opts.missing.join("; "))}.</div>
+          <p class="ar-hint">Прикрепите к отчёту видео и файл субтитров (.ass, .ssa или .srt).</p>
+        </div>
+        <div class="ta-foot"><span></span><button type="button" class="btn" data-close>Закрыть</button></div>`;
+      sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => finish(false)));
       return;
     }
 
-    const metaSpan = text => (text ? `<span class="ar-meta">${esc(text)}</span>` : "");
+    const metaSpan = text => (text ? `<span class="ad-meta">${esc(text)}</span>` : "");
+    const pillTag = (text, tone = "") => `<span class="ad-pill${tone ? ` ${tone}` : ""}">${esc(text)}</span>`;
     const localRow = () => {
       if (!hasLocalVideo) return "";
       const pct = Math.round((localVideo.progress || 0) * 100);
       const meta = localVideo.state === "downloading" ? `качается: ${pct}%, сборка подождёт` : "на этом компьютере, на сервер не загружается";
-      return `<label class="ar-row ad-pick"><input type="radio" name="ad-video" value="local" checked>
-          <b>💻 ${esc(localVideo.name)}</b>${metaSpan(meta)}</label>`;
+      return `<label class="ad-item ad-pick"><input type="radio" name="ad-video" value="local" checked>
+          <span class="ad-item-body"><span class="ad-item-top"><b>${esc(localVideo.name)}</b>${pillTag("локально", "is-acc")}</span>${metaSpan(meta)}</span></label>`;
     };
-    const videoPicker = () => `<span class="ar-label">Видео <small>Исходник серии; готовые финалы прошлых сборок внизу</small></span>
-      <div class="ar-list">${localRow()}${videoList.map(f => `
-        <label class="ar-row ad-pick"><input type="radio" name="ad-video" value="${f.id}"${String(f.id) === videoPick ? " checked" : ""}>
-          <b>${esc(f.name)}</b>${metaSpan(fileMeta(f.id, [f.final ? "готовый финал" : ""]))}</label>`).join("")}</div>
-      <div class="bc-warn ad-warn" id="ad-final-warn" hidden>Это готовый финал прошлой сборки: всё, что в него уже вшито (субтитры, интро, логотип), ляжет второй раз. Для пересборки выберите исходное видео${videoList.some(f => !f.final) ? " выше" : " (прикрепите его к отчёту)"}.</div>`;
+    const videoCount = videoList.length + (hasLocalVideo ? 1 : 0);
+    const videoPicker = () => `
+      <section class="ad-card">
+        <div class="ad-card-head">
+          <span class="ad-sec-ic">${AD_IC.video}</span>
+          <div class="ad-sec-txt"><b>Видео</b><small>Исходник серии; готовые финалы прошлых сборок внизу</small></div>
+          <span class="ad-cnt">${videoCount}</span>
+        </div>
+        <div class="ad-list">${localRow()}${videoList.map(f => `
+          <label class="ad-item ad-pick"><input type="radio" name="ad-video" value="${f.id}"${String(f.id) === videoPick ? " checked" : ""}>
+            <span class="ad-item-body">
+              <span class="ad-item-top"><b>${esc(f.name)}</b>${f.final ? pillTag("готовый финал", "is-warn") : ""}</span>
+              ${metaSpan(fileMeta(f.id))}
+            </span></label>`).join("")}</div>
+        <div class="bc-warn ad-warn" id="ad-final-warn" hidden>Это готовый финал прошлой сборки: всё, что в него уже вшито (субтитры, интро, логотип), ляжет второй раз. Для пересборки выберите исходное видео${videoList.some(f => !f.final) ? " выше" : " (прикрепите его к отчёту)"}.</div>
+      </section>`;
 
-    sheet.classList.add("ad-sheet");
+    const headFacts = [
+      opts.intro ? `<span class="ad-head-pill is-on">Интро: ${esc(shortName(opts.intro, 22))}</span>` : `<span class="ad-head-pill">Без интро</span>`,
+      opts.watermark ? `<span class="ad-head-pill is-on">Логотип: ${esc(shortName(opts.watermark, 20))}</span>` : `<span class="ad-head-pill">Без логотипа</span>`,
+    ].join("");
+
     sheet.innerHTML = `
-      <h2>Собрать финал${ctx.label ? ` <small class="ad-h-sub">${esc(ctx.label)}</small>` : ""}</h2>
+      <div class="ta-head">
+        <div class="ta-head-main">
+          <span class="ta-head-ic">${AD_IC.film}</span>
+          <div class="ta-head-txt">
+            <h2>Собрать финал</h2>
+            <p>${esc(ctx.label || publicId)}</p>
+          </div>
+        </div>
+        <div class="ad-head-facts">${headFacts}</div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${AD_IC.close}</button>
+      </div>
       <div class="ad-grid">
         <div class="ad-main">
-          ${restored.length ? `<p class="ar-hint ad-memo">Как в прошлый раз для этого тайтла: ${esc(restored.join(", "))}. Проверьте и поменяйте, если нужно.</p>` : ""}
+          ${restored.length ? `<div class="ad-memo-bar"><span class="ad-memo-ic">${AD_IC.spark}</span><span>Восстановил выбор из прошлой сборки тайтла: <b>${esc(restored.join(", "))}</b>. Проверьте перед запуском.</span></div>` : ""}
           ${videoPicker()}
-          <span class="ar-label">Субтитры <small>Вшиваются в картинку, будут видны всегда</small></span>
-          <div class="ar-list">
-            ${opts.subs.map(f => `
-            <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="${f.id}"${String(f.id) === subPick ? " checked" : ""}>
-              <b>${esc(f.name)}</b>${metaSpan(f.id < 0 ? "из равок серии" : fileMeta(f.id))}</label>`).join("")}
-            <label class="ar-row ad-pick"><input type="radio" name="ad-sub" value="0"${subPick === "0" ? " checked" : ""}><b>Без субтитров</b>
-              <span class="ar-meta">${opts.subs.length ? "видео без субтитров" : "файла субтитров в отчёте нет, видео будет без них"}</span></label>
-          </div>
-          <details class="ad-to ad-note">
-            <summary><span class="ad-to-sum">Что будет с оригиналом</span></summary>
-            <p class="ar-hint">Из mkv всегда убираются его встроенные субтитры, шрифты, главы и названия дорожек, остаётся одна видеодорожка и одна звуковая. Потом в картинку вшиваются выбранные вами субтитры (или ничего, если не выбрали). Субтитры и надписи, которые уже «выжжены» в само изображение оригинала, убрать нельзя.</p>
-          </details>
-          ${opts.audios.length ? `
-          <span class="ar-label">Дорожки${opts.audios.length > 1 ? `<button type="button" class="pf-link ad-label-link" id="ad-audio-all">отметить все</button>` : ""}<small>Отметьте нужные, звучат вместе</small></span>
-          <div class="ar-list">${opts.audios.map(a => `
-            <label class="ar-row ad-pick"><input type="checkbox" data-ad-audio="${a.id}"${audioPick.has(a.id) ? " checked" : ""}><b>${a.archive ? "📦 " : ""}${esc(a.name)}</b>${metaSpan(fileMeta(a.id, [a.archive ? "архив, возьму все звуковые файлы внутри" : ""]))}</label>`).join("")}</div>
-          <div class="ar-seg" id="ad-mode"${audioPick.size ? "" : " hidden"}>
-            <button type="button" data-v="replace"${mode === "replace" ? ' class="on"' : ""}>Заменить оригинал<small>слышна только дорожка</small></button>
-            <button type="button" data-v="mix"${mode === "mix" ? ' class="on"' : ""}>Смешать с оригиналом<small>оба звука вместе</small></button>
-          </div>` : `<span class="ar-label">Дорожки</span><p class="ar-hint">Своей озвучки в отчёте нет, поэтому звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками (раздел «Файлы»), и они появятся здесь.</p>`}
-          <span class="ar-label">Склейка (картинка в начале видео) <small>Как карточка с титрами у студии; её кадр станет и превью в Telegram</small></span>
-          <div class="ar-fields" id="ad-cover-img">
-            <button type="button" class="btn" id="ad-cover-pick">Выбрать картинку…</button>
-            <button type="button" class="btn ghost" id="ad-cover-clear" hidden>Убрать</button>
-            <span class="ar-hint u-m0" id="ad-cover-name">не выбрана (без склейки)</span>
-            <img id="ad-cover-thumb" alt="" hidden style="max-height:72px; border-radius:8px;">
-          </div>
-          <div class="ar-fields" id="ad-splice-opts" hidden>
-            <label class="ar-hint" style="margin:0; display:flex; gap:8px; align-items:center;">Показывать
-              <input class="field-input u-mw80" id="ad-splice-sec" type="number" min="1" max="30" step="1" value="4"> сек.</label>
-            ${opts.intro ? `<select class="field-input u-mw260" id="ad-splice-pos"><option value="start">В самом начале, до интро</option><option value="after_intro">После интро</option></select>` : ""}
-          </div>
-          <p class="ar-hint ad-facts">${opts.intro ? `Интро тайтла: ${esc(opts.intro)}.` : "Интро нет, соберём без него."} ${opts.watermark ? `Водяной знак: ${esc(opts.watermark)}.` : "Водяной знак: нет."}</p>
+          <section class="ad-card">
+            <div class="ad-card-head">
+              <span class="ad-sec-ic">${AD_IC.sub}</span>
+              <div class="ad-sec-txt"><b>Субтитры</b><small>Вшиваются в картинку, будут видны на любом плеере</small></div>
+              <span class="ad-cnt">${opts.subs.length}</span>
+            </div>
+            <div class="ad-list">
+              ${opts.subs.map(f => `
+              <label class="ad-item ad-pick"><input type="radio" name="ad-sub" value="${f.id}"${String(f.id) === subPick ? " checked" : ""}>
+                <span class="ad-item-body">
+                  <span class="ad-item-top"><b>${esc(f.name)}</b>${f.id < 0 ? pillTag("из равок") : ""}</span>
+                  ${f.id < 0 ? "" : metaSpan(fileMeta(f.id))}
+                </span></label>`).join("")}
+              <label class="ad-item ad-pick"><input type="radio" name="ad-sub" value="0"${subPick === "0" ? " checked" : ""}>
+                <span class="ad-item-body"><span class="ad-item-top"><b>Без субтитров</b></span><span class="ad-meta">${opts.subs.length ? "собрать видео без субтитров" : "файла субтитров в отчёте нет, видео будет без них"}</span></span></label>
+            </div>
+            <details class="ad-to ad-note">
+              <summary><span class="ad-to-sum">Что будет с оригиналом</span></summary>
+              <p class="ar-hint">Из mkv всегда убираются его встроенные субтитры, шрифты, главы и названия дорожек, остаётся одна видеодорожка и одна звуковая. Потом в картинку вшиваются выбранные вами субтитры (или ничего, если не выбрали). Субтитры и надписи, которые уже «выжжены» в само изображение оригинала, убрать нельзя.</p>
+            </details>
+          </section>
+          <section class="ad-card">
+            <div class="ad-card-head">
+              <span class="ad-sec-ic">${AD_IC.audio}</span>
+              <div class="ad-sec-txt"><b>Дорожки</b><small>${opts.audios.length ? "Отметьте нужные, все отмеченные звучат вместе" : "Своей озвучки в отчёте пока нет"}</small></div>
+              ${opts.audios.length > 1 ? `<button type="button" class="btn ghost sm ad-all-btn" id="ad-audio-all">Отметить все</button>` : ""}
+              <span class="ad-cnt">${opts.audios.length}</span>
+            </div>
+            ${opts.audios.length ? `
+            <div class="ad-list">${opts.audios.map(a => `
+              <label class="ad-item ad-pick"><input type="checkbox" data-ad-audio="${a.id}"${audioPick.has(a.id) ? " checked" : ""}>
+                <span class="ad-item-body">
+                  <span class="ad-item-top"><b>${esc(a.name)}</b>${a.archive ? pillTag("архив", "is-acc") : ""}</span>
+                  ${metaSpan(fileMeta(a.id, [a.archive ? "возьму все звуковые файлы внутри" : ""]))}
+                </span></label>`).join("")}</div>
+            <div class="ar-seg ad-mode-seg" id="ad-mode"${audioPick.size ? "" : " hidden"}>
+              <button type="button" data-v="replace"${mode === "replace" ? ' class="on"' : ""}>Заменить оригинал<small>слышна только озвучка</small></button>
+              <button type="button" data-v="mix"${mode === "mix" ? ' class="on"' : ""}>Смешать с оригиналом<small>оба звука вместе</small></button>
+            </div>` : `<p class="ar-hint ad-empty-hint">Звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками в разделе «Файлы».</p>`}
+          </section>
+          <section class="ad-card">
+            <div class="ad-card-head">
+              <span class="ad-sec-ic">${AD_IC.img}</span>
+              <div class="ad-sec-txt"><b>Склейка в начале видео</b><small>Карточка с титрами студии; её кадр станет превью в Telegram</small></div>
+            </div>
+            <div class="ar-fields ad-cover-row" id="ad-cover-img">
+              <button type="button" class="btn sm" id="ad-cover-pick">Выбрать картинку…</button>
+              <button type="button" class="btn ghost sm" id="ad-cover-clear" hidden>Убрать</button>
+              <span class="ar-hint u-m0" id="ad-cover-name">не выбрана (без склейки)</span>
+              <img id="ad-cover-thumb" alt="" hidden class="ad-cover-thumb">
+            </div>
+            <div class="ar-fields ad-splice-row" id="ad-splice-opts" hidden>
+              <label class="ar-hint" style="margin:0; display:flex; gap:8px; align-items:center;">Показывать
+                <input class="field-input u-mw80" id="ad-splice-sec" type="number" min="1" max="30" step="1" value="4"> сек.</label>
+              ${opts.intro ? `<select class="field-input u-mw260" id="ad-splice-pos"><option value="start">В самом начале, до интро</option><option value="after_intro">После интро</option></select>` : ""}
+            </div>
+          </section>
         </div>
         <aside class="ad-side">
-          <span class="ar-label">Где собирать <small>У себя быстрее: рендер на вашей видеокарте, а не на сервере</small></span>
-          <div class="ar-seg" id="ad-where">
-            <button type="button" class="on" data-where="server">На сервере</button>
-            <button type="button" data-where="local" id="ad-where-local" disabled title="Проверяю видеокарту…">У себя (видеокарта)</button>
+          <section class="ad-card ad-side-card">
+            <div class="ad-card-head">
+              <span class="ad-sec-ic">${AD_IC.cpu}</span>
+              <div class="ad-sec-txt"><b>Где собирать</b><small>У себя быстрее на видеокарте</small></div>
+            </div>
+            <div class="ar-seg ad-where-seg" id="ad-where">
+              <button type="button" class="on" data-where="server">На сервере</button>
+              <button type="button" data-where="local" id="ad-where-local" disabled title="Проверяю видеокарту…">У себя (видеокарта)</button>
+            </div>
+            <p class="ar-hint ad-where-hint" id="ad-where-hint"></p>
+            <p class="ar-hint" id="ad-tools-status" hidden></p>
+            <label class="ad-item ad-pick ad-up-raw" id="ad-up-raw-row" hidden><input type="checkbox" id="ad-up-raw">
+              <span class="ad-item-body"><b>Загрузить и равку в отчёт</b><span class="ad-meta">исходник с ПК уйдёт на сервер отдельным файлом</span></span></label>
+          </section>
+          <div class="ad-pub-box" id="ad-pub-box" hidden>
+            <div class="ad-pub-head">
+              <b>Отправка на площадки</b>
+              <span class="ad-pub-badge">с проверкой</span>
+            </div>
+            <div class="ad-pub-checks">
+              <label class="ad-pub-opt"><input type="checkbox" id="ad-pub-kodik"><span>Kodik</span></label>
+              <label class="ad-pub-opt"><input type="checkbox" id="ad-pub-a365"><span>Anime 365</span></label>
+            </div>
+            <input class="field-input ad-pub-note" id="ad-pub-note" maxlength="300" placeholder="Комментарий админу (необязательно)" autocomplete="off" hidden>
+            <p class="ar-hint ad-pub-hint">После рендера уйдёт заявка админу и владельцу. Без одобрения видео на площадки не попадёт.</p>
           </div>
-          <p class="ar-hint" id="ad-where-hint"></p>
-          <p class="ar-hint" id="ad-tools-status" hidden></p>
-          <label class="ar-row ad-pick ad-up-raw" id="ad-up-raw-row" hidden><input type="checkbox" id="ad-up-raw"><b>Загрузить и равку в отчёт после сборки</b>
-            <span class="ar-meta">видео с компьютера уйдёт на сервер отдельным файлом: это долго, зато исходник будет в отчёте</span></label>
-          <span class="ar-label">Качество и формат <button type="button" class="pf-link ad-label-link" id="ad-prof-edit">изменить свой профиль</button></span>
-          <select class="field-input" id="ad-profile">${opts.profiles.map(p => `<option value="${p.index}"${p.index === defaultProfile(opts.profiles) ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
-          <p class="ar-hint" id="ad-profile-desc"></p>
-          <div class="ad-est" id="ad-est"><span>Считаю примерный размер…</span></div>
-          <span class="ar-label">Название файла <small>Как будет называться готовый видеофайл</small></span>
-          <input class="field-input" id="ad-file-name" maxlength="80" placeholder="${esc(publicId)}" value="${esc(stemPick)}" autocomplete="off">
-          <p class="ar-hint" id="ad-file-name-hint"></p>
-          <details class="ad-to">
-            <summary><span class="ar-label" style="display:inline;">Кому ещё прислать</span> <span class="ad-to-sum" id="ad-to-sum">только мне</span></summary>
+          <section class="ad-card ad-side-card">
+            <div class="ad-card-head">
+              <span class="ad-sec-ic">${AD_IC.sliders}</span>
+              <div class="ad-sec-txt"><b>Качество и файл</b><small>Профиль кодирования и имя результата</small></div>
+              <button type="button" class="pf-link ad-label-link" id="ad-prof-edit">настроить</button>
+            </div>
+            <select class="field-input" id="ad-profile">${opts.profiles.map(p => `<option value="${p.index}"${p.index === defaultProfile(opts.profiles) ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
+            <p class="ar-hint ad-prof-desc" id="ad-profile-desc"></p>
+            <div class="ad-est" id="ad-est"><span>Считаю примерный размер…</span></div>
+            <label class="ad-field-lbl" for="ad-file-name">Название файла</label>
+            <input class="field-input" id="ad-file-name" maxlength="80" placeholder="${esc(publicId)}" value="${esc(stemPick)}" autocomplete="off">
+            <p class="ar-hint ad-name-hint" id="ad-file-name-hint"></p>
+          </section>
+          <details class="ad-to ad-side-to">
+            <summary><span class="ad-to-lbl">Кому ещё прислать</span><span class="ad-to-sum" id="ad-to-sum">только мне</span></summary>
             <p class="ar-hint u-my6">Готовое видео всегда ложится в отчёт и приходит вам; отметьте, кому ещё прислать в личку.</p>
-            <div class="ar-list" id="ad-recipients">
-              ${people.map(p => `<label class="ar-row ad-pick"><input type="checkbox" data-ad-to="${p.telegram_id}" data-ad-name="${esc(p.name)}"${toPick.has(String(p.telegram_id)) ? " checked" : ""}><b>${esc(p.name)}</b></label>`).join("") || `<p class="ar-hint u-mt6">Других участников нет.</p>`}
+            <div class="ad-list" id="ad-recipients">
+              ${people.map(p => `<label class="ad-item ad-pick"><input type="checkbox" data-ad-to="${p.telegram_id}" data-ad-name="${esc(p.name)}"${toPick.has(String(p.telegram_id)) ? " checked" : ""}><span class="ad-item-body"><b>${esc(p.name)}</b></span></label>`).join("") || `<p class="ar-hint u-mt6">Других участников нет.</p>`}
             </div>
           </details>
         </aside>
       </div>
-      <div class="sheet-actions">
+      <div class="ta-foot ad-foot">
         <p class="ar-hint ad-sum" id="ad-sum"></p>
-        <button class="btn" data-close>Отмена</button>
-        ${can("posts.manage") ? `<button class="btn" id="ad-start-post" title="Соберёт видео и откроет редактор поста для канала, сразу ничего не публикуется">📣 Собрать и сделать пост</button>` : ""}
-        <button class="btn primary" id="ad-start">🎬 Собрать финал</button>
+        <div class="ad-foot-acts">
+          <button type="button" class="btn ghost" data-close>Отмена</button>
+          ${can("posts.manage") ? `<button type="button" class="btn ad-btn-ic" id="ad-start-post" title="Соберёт видео и откроет редактор поста для канала, сразу ничего не публикуется">${AD_IC.send}<span>Собрать и пост</span></button>` : ""}
+          <button type="button" class="btn primary ad-btn-ic" id="ad-start">${AD_IC.play}<span>Собрать финал</span></button>
+        </div>
       </div>`;
 
     const profileSel = sheet.querySelector("#ad-profile");
@@ -230,7 +346,12 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       if (opts.intro) parts.push("интро");
       if (coverImage) parts.push("склейка");
       if (opts.watermark) parts.push("логотип");
-      sumEl.innerHTML = `${parts.join(" + ")} → <b>${esc(outName())}</b>, ${where === "local" ? "у себя" : "на сервере"}`;
+      const pubPlats = [];
+      if ((can("publish.request") || can("publish.review")) && where === "local") {
+        if (sheet.querySelector("#ad-pub-kodik")?.checked) pubPlats.push("Kodik");
+        if (sheet.querySelector("#ad-pub-a365")?.checked) pubPlats.push("Anime 365");
+      }
+      sumEl.innerHTML = `<span class="ad-sum-src">${parts.join(" + ")}</span><span class="ad-sum-out">→ <b>${esc(outName())}</b></span><span class="ad-sum-tag">${where === "local" ? "у себя" : "на сервере"}</span>${pubPlats.length ? `<span class="ad-sum-tag is-warn">заявка: ${esc(pubPlats.join(" + "))}</span>` : ""}`;
     };
     const paintName = () => {
       const name = outName();
@@ -330,7 +451,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
     const allBtn = sheet.querySelector("#ad-audio-all");
     const syncMode = () => {
       if (modeBox) modeBox.hidden = !audioBoxes.some(c => c.checked);
-      if (allBtn) allBtn.textContent = audioBoxes.every(c => c.checked) ? "снять все" : "отметить все";
+      if (allBtn) allBtn.textContent = audioBoxes.every(c => c.checked) ? "Снять все" : "Отметить все";
     };
     audioBoxes.forEach(c => c.addEventListener("change", syncMode));
     syncMode();
@@ -382,7 +503,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       sheet.querySelector("#ad-splice-opts").hidden = true;
       if (typeof syncWhere === "function") syncWhere();
     });
-    sheet.querySelector("[data-close]").addEventListener("click", () => finish(false));
+    sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => finish(false)));
     const toSum = sheet.querySelector("#ad-to-sum");
     const paintTo = () => {
       const names = [...sheet.querySelectorAll("[data-ad-to]:checked")].map(c => c.dataset.adName);
@@ -421,6 +542,18 @@ export async function openAssembleDialog(publicId, ctx = {}) {
     let localInfo = { ok: false, nvenc: false, pending: true };
     const whereHint = sheet.querySelector("#ad-where-hint");
     const localBtn = sheet.querySelector("#ad-where-local");
+    const canPubReq = can("publish.request") || can("publish.review");
+    const pubBox = sheet.querySelector("#ad-pub-box");
+    const pubKodik = sheet.querySelector("#ad-pub-kodik");
+    const pubA365 = sheet.querySelector("#ad-pub-a365");
+    const pubNote = sheet.querySelector("#ad-pub-note");
+    const syncPublish = () => {
+      if (pubBox) pubBox.hidden = !canPubReq || where !== "local";
+      if (pubNote) pubNote.hidden = !canPubReq || where !== "local" || (!pubKodik?.checked && !pubA365?.checked);
+      paintSum();
+    };
+    pubKodik?.addEventListener("change", syncPublish);
+    pubA365?.addEventListener("change", syncPublish);
     const syncWhere = () => {
       const mustLocal = selVideo() === "local";
       const serverBtn = sheet.querySelector('#ad-where [data-where="server"]');
@@ -439,7 +572,7 @@ export async function openAssembleDialog(publicId, ctx = {}) {
         : !localInfo.ok ? "Сборка у себя недоступна: не нашёлся ffmpeg или рабочий кодировщик (нужна видеокарта NVIDIA). Детали строкой ниже."
         : where === "local" ? `Рендер пойдёт на этом компьютере (${localInfo.nvenc ? "видеокарта NVIDIA, NVENC" : "процессор"}). Всё то же, что на сервере: интро, склейка, озвучка, логотип. Файлы скачаются с сервера, готовое видео бот отправит в Telegram и прикрепит к отчёту.`
         : "Рендер пойдёт на сервере (2 ядра процессора).";
-      paintSum();
+      syncPublish();
     };
     sheet.querySelectorAll("#ad-where button").forEach(b => b.addEventListener("click", () => { if (!b.disabled) { where = b.dataset.where; wherePicked = true; syncWhere(); } }));
     sheet.querySelectorAll("[data-ad-audio]").forEach(c => c.addEventListener("change", syncWhere));
@@ -513,6 +646,13 @@ export async function openAssembleDialog(publicId, ctx = {}) {
         };
         if (where === "local") {
           if (selVideo() === "local" && sheet.querySelector("#ad-up-raw").checked) body.upload_raw = true;
+          if (canPubReq && (pubKodik?.checked || pubA365?.checked)) {
+            body.publish = {
+              kodik: !!pubKodik?.checked,
+              a365: !!pubA365?.checked,
+              note: (pubNote?.value || "").trim(),
+            };
+          }
           finish({ local: true, selection: body, post: withPost });
           return;
         }

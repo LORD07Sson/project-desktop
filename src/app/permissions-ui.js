@@ -9,6 +9,8 @@ const PREVIEW = [
     ["Очередь", ALWAYS], ["Чат", ALWAYS], ["Команда", ALWAYS], ["Профиль", ALWAYS],
     ["Лента", "reports.feed"], ["Доска", "reports.board"], ["Обзор", "reports.overview"], ["Список", "reports.list"],
     ["Календарь", "reports.calendar"], ["Аналитика", "reports.analytics"], ["Тайтлы", "titles.view"], ["Релизы (Nyaa)", "nyaa.view"],
+    ["Заливка (365 / Kodik)", ["a365.view", "a365.upload", "kodik.view", "kodik.upload"]],
+    ["Загрузчик", "parser.use"], ["LuaProject", "luaproject.use"], ["Сервисы", "services.view"],
   ]],
   ["Отчёты", [
     ["Открывать любые отчёты", ANY_REPORT], ["Свои задачи и файлы к ним", ALWAYS],
@@ -21,7 +23,11 @@ const PREVIEW = [
     ["Менять состав", "titles.crew"], ["Брать в работу", "titles.work"], ["Удалять тайтлы и сезоны", "titles.delete"],
   ]],
   ["Публикации", [["Пост в канал и упоминания", "posts.manage"], ["Объявление для команды", "notice.manage"]]],
-  ["Anime 365", [["Страница Anime 365", "a365.view"], ["Заливать на 365", "a365.upload"]]],
+  ["Площадки (365 и Kodik)", [
+    ["Anime 365: смотреть", "a365.view"], ["Anime 365: заливать", "a365.upload"],
+    ["Kodik: смотреть", "kodik.view"], ["Kodik: заливать", "kodik.upload"],
+    ["Подавать заявку на заливку", "publish.request"], ["Проверять заявки на заливку", "publish.review"],
+  ]],
   ["Команда", [
     ["Профили людей", "people.view"], ["Роли людей", "roles.manage"], ["Заявки на доступ", "access.requests"],
     ["Тикеты", "tickets.manage"], ["Дни рождения", "birthdays.manage"],
@@ -32,11 +38,11 @@ const PREVIEW = [
   ]],
   ["Настройки", [
     ["Личное и приложение", ALWAYS],
-    ["Раздел «Команда»", ["access.requests", "notice.manage", "tickets.manage", "roles.manage", "birthdays.manage", "posts.manage", "lockdown"]],
+    ["Раздел «Команда»", ["access.requests", "publish.review", "notice.manage", "tickets.manage", "roles.manage", "birthdays.manage", "posts.manage", "lockdown"]],
     ["Сборка финала", "reports.assemble"],
   ]],
   ["Безопасность", [["Аварийный режим", "lockdown"]]],
-  ["Инструменты", [["Загрузчик видео", "parser.use"], ["LuaProject", "luaproject.use"]]],
+  ["Инструменты", [["Загрузчик видео", "parser.use"], ["LuaProject", "luaproject.use"], ["Статус сервисов", "services.view"]]],
 ];
 
 export function previewGroups(permissions) {
@@ -53,12 +59,24 @@ export function previewGroups(permissions) {
 }
 const allows = (need, have) => need === ALWAYS || (Array.isArray(need) ? need.some(k => have.has(k)) : have.has(need));
 
-const TITLE_VIEW = "titles.view";
+const DEP_RULES = [
+  ["titles.view", ["titles.create", "titles.edit", "titles.crew", "titles.work", "titles.delete"], "Видеть тайтлы", "тайтлов"],
+  ["a365.view", ["a365.upload"], "Anime 365: смотреть", "Anime 365"],
+  ["kodik.view", ["kodik.upload"], "Kodik: смотреть", "Kodik"],
+];
 function withDependencies(next, changedKey, turnedOn) {
-  const titleOps = ["titles.create", "titles.edit", "titles.crew", "titles.work", "titles.delete"];
-  if (turnedOn && titleOps.includes(changedKey)) next.add(TITLE_VIEW);
-  if (!turnedOn && changedKey === TITLE_VIEW) titleOps.forEach(k => next.delete(k));
-  return next;
+  for (const [base, children, baseLabel, scope] of DEP_RULES) {
+    if (turnedOn && children.includes(changedKey) && !next.has(base)) {
+      next.add(base);
+      return `Вместе с ним включено «${baseLabel}», без него остальные права ${scope} не работают.`;
+    }
+    if (!turnedOn && changedKey === base) {
+      let dropped = false;
+      for (const k of children) if (next.delete(k)) dropped = true;
+      if (dropped) return `Сняты и зависимые права ${scope}: без «${baseLabel}» они не работают.`;
+    }
+  }
+  return null;
 }
 
 export async function mountPermissions(root) {
@@ -229,11 +247,8 @@ export async function mountPermissions(root) {
     root.querySelectorAll("input[data-pm-perm]").forEach(box => box.addEventListener("change", () => {
       const next = granted(role.key);
       if (box.checked) next.add(box.dataset.pmPerm); else next.delete(box.dataset.pmPerm);
-      const size = next.size;
-      withDependencies(next, box.dataset.pmPerm, box.checked);
-      save(role.key, next, next.size !== size
-        ? (box.checked ? "Вместе с ним включено «Видеть тайтлы», без него остальные права тайтлов не работают." : "Сняты и остальные права тайтлов: без «Видеть тайтлы» они не работают.")
-        : null);
+      const depMsg = withDependencies(next, box.dataset.pmPerm, box.checked);
+      save(role.key, next, depMsg);
     }));
     root.querySelectorAll("[data-pm-group]").forEach(b => b.addEventListener("click", () => {
       const next = granted(role.key);

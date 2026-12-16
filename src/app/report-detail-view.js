@@ -661,6 +661,7 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
     ${nowHtml}
     <ol class="rd-flow">${steps.map(stepHtml).join("")}</ol>
     <div id="rd-prod-asm"></div>
+    <div id="rd-prod-pub"></div>
     <div id="rd-live" class="rd-live"></div>
     ${pipeInner ? `<div class="rd-pipe">${pipeInner}</div>` : ""}
   </div>`;

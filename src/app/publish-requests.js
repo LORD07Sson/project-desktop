@@ -1,0 +1,573 @@
+import { apiGet, apiPost, openSheet, dismissSheet, toast, dialogSkeletonHtml, mediaUrl } from "./api.js";
+import { esc, relTime, plural } from "./utils.js";
+import { can } from "./state.js";
+import { avatarHtml, loadAvatars } from "./profile.js";
+import { checkFacts } from "./a365-core.js";
+import { downloadAttachment } from "./attachments.js";
+import { openReportDetail } from "./report-detail.js";
+
+const IC = {
+  upload: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
+  back: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
+  dl: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 19h16"/></svg>`,
+  ext: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M10 14 19 5M19 14v5H5V5h5"/></svg>`,
+};
+
+const KODIK_FIELDS = [
+  ["title", "Название (по-русски) *"],
+  ["year", "Год *"],
+  ["season", "Сезон"],
+  ["episode", "Серия *"],
+  ["translation", "Озвучка *"],
+  ["quality", "Качество (пусто — по файлу)"],
+  ["shikimori_id", "Shikimori ID"],
+  ["worldart_link", "Ссылка на World Art"],
+  ["kinopoisk_id", "КиноПоиск ID"],
+  ["imdb_id", "IMDb ID"],
+  ["torrent_link", "Ссылка на торрент"],
+  ["note", "Комментарий для Kodik"],
+];
+
+export const isPublishReviewer = () => can("publish.review");
+export const canRequestPublish = () => can("publish.request") || can("publish.review");
+
+const notifyChanged = () => document.dispatchEvent(new CustomEvent("publish-requests:changed"));
+
+function platformPills(req) {
+  const out = [];
+  if (req.want_kodik) {
+    const tone = req.kodik_status === "started" ? "is-ok" : req.kodik_status === "rejected" ? "is-bad" : req.kodik_status === "skipped" ? "is-dim" : "is-warn";
+    out.push(`<span class="pub-plat ${tone}">Kodik</span>`);
+  }
+  if (req.want_a365) {
+    const tone = req.a365_status === "started" ? "is-ok" : req.a365_status === "rejected" ? "is-bad" : req.a365_status === "skipped" ? "is-dim" : "is-warn";
+    out.push(`<span class="pub-plat ${tone}">Anime 365</span>`);
+  }
+  return out.join("");
+}
+
+function statusPill(req) {
+  if (req.status === "pending") return `<span class="pub-st is-warn">Ждёт проверки</span>`;
+  if (req.status === "approved") return `<span class="pub-st is-ok">Одобрено</span>`;
+  return `<span class="pub-st is-bad">Отклонено</span>`;
+}
+
+function liveLine(req) {
+  const parts = [];
+  if (req.kodik_live?.stage) {
+    const st = req.kodik_live;
+    if (st.stage === "done") parts.push("Kodik: отправлено");
+    else if (st.stage === "failed") parts.push(`Kodik: ошибка (${st.error || "сбой"})`);
+    else parts.push(`Kodik: ${st.text || "отправляется…"}`);
+  }
+  if (req.a365_live?.stage) {
+    const st = req.a365_live;
+    if (st.stage === "done") parts.push("365: залито");
+    else if (st.stage === "uploading") parts.push(`365: заливается ${st.progress || 0}%`);
+    else if (st.stage === "queued") parts.push("365: в очереди");
+    else if (st.stage === "failed") parts.push(`365: ошибка (${st.error || "сбой"})`);
+  }
+  return parts.join(" · ");
+}
+
+export async function fetchPendingPublishCount() {
+  if (!isPublishReviewer()) return 0;
+  try {
+    const d = await apiGet("/publish-requests", { status: "pending" });
+    return Number(d?.pending_count || 0);
+  } catch (_) {
+    return 0;
+  }
+}
+
+export async function mountPublishBanner(host) {
+  if (!host || !isPublishReviewer()) return;
+  const n = await fetchPendingPublishCount();
+  if (!host.isConnected) return;
+  const old = host.querySelector(".pub-banner");
+  if (!n) { old?.remove(); return; }
+  const html = `<div class="pub-banner">
+    <span class="pub-banner-ic">${IC.upload}</span>
+    <div class="pub-banner-txt">
+      <b>Заявки на заливку от звукарей: ${n}</b>
+      <span>${n === 1 ? "Одна серия ждёт вашей проверки перед отправкой на площадки." : `${n} ${plural(n, "серия ждёт", "серии ждут", "серий ждут")} вашей проверки перед отправкой на площадки.`}</span>
+    </div>
+    <button type="button" class="btn primary sm" data-pub-open>Проверить</button>
+  </div>`;
+  if (old) old.outerHTML = html;
+  else host.insertAdjacentHTML("afterbegin", html);
+  host.querySelector("[data-pub-open]")?.addEventListener("click", () => openPublishRequestsSheet());
+}
+
+function askRejectReason(title) {
+  return new Promise(resolve => {
+    const overlay = openSheet(`
+      <div class="ta-head">
+        <div class="ta-head-main">
+          <span class="ta-head-ic">${IC.upload}</span>
+          <div class="ta-head-txt">
+            <h2>Отклонить заявку</h2>
+            <p>${esc(title || "")}</p>
+          </div>
+        </div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
+      </div>
+      <div class="ta-body">
+        <label class="field-label" for="pub-rej-in">Причина (необязательно, уйдёт автору заявки в Telegram)</label>
+        <input class="ta-input" id="pub-rej-in" maxlength="300" placeholder="Например: рассинхрон на 12:10 или не те субтитры" autocomplete="off">
+      </div>
+      <div class="ta-foot">
+        <button type="button" class="btn ghost" data-close>Отмена</button>
+        <button type="button" class="btn danger" id="pub-rej-ok">Отклонить</button>
+      </div>
+    `);
+    overlay.classList.add("ta-overlay");
+    overlay.querySelector(".sheet").classList.add("ta-sheet", "adm-sub-sheet");
+    const input = overlay.querySelector("#pub-rej-in");
+    let settled = false;
+    const done = val => { if (settled) return; settled = true; dismissSheet(overlay); resolve(val); };
+    overlay.addEventListener("sheet-dismissed", () => done(null));
+    overlay.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => done(null)));
+    overlay.querySelector("#pub-rej-ok").addEventListener("click", () => done(input.value.trim()));
+    input.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); done(input.value.trim()); } });
+    setTimeout(() => input.focus(), 20);
+  });
+}
+
+export async function openPublishRequestsSheet(focusId = null) {
+  const overlay = openSheet(`<div class="ta-loading"><h2>Заявки на заливку</h2>${dialogSkeletonHtml(5)}</div>`, "wide");
+  overlay.classList.add("ta-overlay");
+  const sheet = overlay.querySelector(".sheet");
+  sheet.classList.add("ta-sheet", "pub-sheet");
+
+  let tab = "pending";
+  let items = [];
+  let pendingCount = 0;
+
+  async function loadList() {
+    let d;
+    try {
+      d = await apiGet("/publish-requests", { status: "all" });
+    } catch (e) {
+      sheet.innerHTML = `
+        <div class="ta-head">
+          <div class="ta-head-main"><span class="ta-head-ic">${IC.upload}</span><div class="ta-head-txt"><h2>Заявки на заливку</h2></div></div>
+          <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
+        </div>
+        <div class="ta-body"><div class="ta-empty is-err">Не удалось загрузить: ${esc(e.message)}</div></div>
+        <div class="ta-foot"><span></span><button type="button" class="btn" data-close>Закрыть</button></div>`;
+      sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dismissSheet(overlay)));
+      return;
+    }
+    items = d.items || [];
+    pendingCount = Number(d.pending_count || 0);
+    if (focusId) {
+      const target = items.find(x => x.id === Number(focusId));
+      focusId = null;
+      if (target && target.status === "pending") {
+        await openReview(target.id);
+        return;
+      }
+      if (target && target.status !== "pending") tab = "history";
+    }
+    paintList();
+  }
+
+  function cardHtml(r) {
+    const poster = r.title_id
+      ? `<img src="${esc(mediaUrl(`/titles/${r.title_id}/art/poster`, { w: 160 }))}" alt="" loading="lazy">`
+      : `<span>${esc(String(r.title || "?").slice(0, 1).toUpperCase())}</span>`;
+    const live = liveLine(r);
+    return `
+      <article class="pub-card${r.status === "pending" ? " is-pending" : ""}" data-pub-id="${r.id}">
+        <div class="pub-poster">${poster}</div>
+        <div class="pub-main">
+          <div class="pub-top">
+            <b class="pub-title">${esc(r.title || r.public_id)}</b>
+            ${statusPill(r)}
+          </div>
+          <div class="pub-meta">
+            <span>${esc(r.public_id)}</span>
+            ${r.filename ? `<span>${esc(r.filename)}</span>` : ""}
+            <span>${esc(relTime(r.created_at))}</span>
+          </div>
+          <div class="pub-who">
+            ${avatarHtml(r.requested_by, r.requested_by_name, "xs")}
+            <span>${esc(r.requested_by_name)}</span>
+            <div class="pub-plats">${platformPills(r)}</div>
+          </div>
+          ${r.note ? `<div class="pub-note">💬 ${esc(r.note)}</div>` : ""}
+          ${r.status !== "pending" ? `<div class="pub-res">
+            ${r.reviewed_by_name ? `<span>Решение: ${esc(r.reviewed_by_name)}${r.reviewed_at ? ` · ${esc(relTime(r.reviewed_at))}` : ""}</span>` : ""}
+            ${r.review_note ? `<span>«${esc(r.review_note)}»</span>` : ""}
+            ${live ? `<span class="pub-live">${esc(live)}</span>` : ""}
+          </div>` : ""}
+        </div>
+        <div class="pub-acts">
+          <button type="button" class="btn ghost sm" data-pub-report="${esc(r.public_id)}" title="Открыть карточку отчёта">Отчёт</button>
+          ${r.status === "pending" ? `
+            <button type="button" class="btn ghost sm" data-pub-reject="${r.id}">Отклонить</button>
+            <button type="button" class="btn primary sm" data-pub-review="${r.id}">Проверить</button>
+          ` : ""}
+        </div>
+      </article>`;
+  }
+
+  function paintList() {
+    const pending = items.filter(x => x.status === "pending");
+    const history = items.filter(x => x.status !== "pending");
+    const shown = tab === "pending" ? pending : history;
+    sheet.innerHTML = `
+      <div class="ta-head">
+        <div class="ta-head-main">
+          <span class="ta-head-ic">${IC.upload}</span>
+          <div class="ta-head-txt">
+            <h2>Заявки на заливку</h2>
+            <p>Kodik и Anime 365 после локального рендера звукарей</p>
+          </div>
+        </div>
+        <div class="pub-tabs" role="tablist">
+          <button type="button" role="tab" class="${tab === "pending" ? "on" : ""}" data-pub-tab="pending">Ждут проверки${pendingCount ? ` <i>${pendingCount}</i>` : ""}</button>
+          <button type="button" role="tab" class="${tab === "history" ? "on" : ""}" data-pub-tab="history">История${history.length ? ` <i>${history.length}</i>` : ""}</button>
+        </div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
+      </div>
+      <div class="ta-body">
+        <div class="pub-list">
+          ${shown.length ? shown.map(cardHtml).join("") : `
+            <div class="ta-empty">
+              <span class="ta-empty-ic">${IC.check}</span>
+              <b>${tab === "pending" ? "Очередь пуста" : "История пока пуста"}</b>
+              <p>${tab === "pending" ? "Новых заявок от звукарей на заливку сейчас нет." : "Одобренные и отклонённые заявки появятся здесь."}</p>
+            </div>`}
+        </div>
+      </div>
+      <div class="ta-foot">
+        <span class="ta-foot-hint">Видео не уходит на Kodik и Anime 365, пока админ или владелец не одобрит заявку</span>
+        <button type="button" class="btn" data-close>Закрыть</button>
+      </div>`;
+    loadAvatars(sheet);
+    sheet.querySelectorAll(".pub-poster img").forEach(img => {
+      img.addEventListener("error", () => {
+        const s = document.createElement("span");
+        s.textContent = "?";
+        img.replaceWith(s);
+      }, { once: true });
+    });
+    sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dismissSheet(overlay)));
+    sheet.querySelectorAll("[data-pub-tab]").forEach(b => b.addEventListener("click", () => { tab = b.dataset.pubTab; paintList(); }));
+    sheet.querySelectorAll("[data-pub-report]").forEach(b => b.addEventListener("click", () => openReportDetail(b.dataset.pubReport)));
+    sheet.querySelectorAll("[data-pub-review]").forEach(b => b.addEventListener("click", () => openReview(Number(b.dataset.pubReview))));
+    sheet.querySelectorAll("[data-pub-reject]").forEach(b => b.addEventListener("click", async () => {
+      const id = Number(b.dataset.pubReject);
+      const req = items.find(x => x.id === id);
+      const reason = await askRejectReason(`${req?.public_id || ""} · ${req?.title || ""}`);
+      if (reason === null) return;
+      b.disabled = true;
+      try {
+        await apiPost(`/publish-requests/${id}/reject`, { reason });
+        toast("Заявка отклонена.", "info");
+        notifyChanged();
+        await loadList();
+      } catch (err) {
+        toast(err.message, "error");
+        b.disabled = false;
+      }
+    }));
+  }
+
+  async function openReview(id) {
+    sheet.innerHTML = `
+      <div class="ta-head">
+        <div class="ta-head-main">
+          <button type="button" class="ta-close" data-pub-back aria-label="Назад">${IC.back}</button>
+          <div class="ta-head-txt">
+            <h2>Проверка заявки #${id}</h2>
+            <p>Собираю данные Anime 365 и карточку Kodik…</p>
+          </div>
+        </div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
+      </div>
+      <div class="ta-body">${dialogSkeletonHtml(6)}</div>`;
+    sheet.querySelector("[data-pub-back]")?.addEventListener("click", paintList);
+    sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dismissSheet(overlay)));
+
+    let data;
+    try {
+      data = await apiGet(`/publish-requests/${id}/preview`);
+    } catch (e) {
+      toast(e.message, "error");
+      paintList();
+      return;
+    }
+    const r = data.request;
+    const a3 = data.a365;
+    const kk = data.kodik;
+    const a3Can = !!(r.want_a365 && a3 && a3.ok);
+    const kkCan = !!(r.want_kodik && kk && kk.configured && !kk.error && kk.fields);
+    const kkFields = kk?.fields || {};
+
+    const a3Block = r.want_a365 ? `
+      <section class="pub-sec">
+        <div class="pub-sec-h">
+          <label class="pub-toggle">
+            <input type="checkbox" id="pub-do-a365"${a3Can ? " checked" : ""}${a3Can ? "" : " disabled"}>
+            <b>Anime 365</b>
+          </label>
+          <span class="pub-st ${a3Can ? "is-ok" : "is-bad"}">${a3Can ? "Проверка пройдена" : "Проверка не пройдена"}</span>
+        </div>
+        ${a3Can ? `
+          <div class="pub-a3-series">Аниме на 365: <b>${esc(a3.series || "")}</b>${a3.series_id ? ` · #${a3.series_id}` : ""}</div>
+          <div class="a3-checks">${checkFacts(a3.lines || []).map(f => `<span class="a3-ck ${f.tone}">${esc(f.text)}</span>`).join("")}</div>
+          <p class="pub-hint">После одобрения серия встанет в очередь Anime 365${data.grace ? ` (старт через ${data.grace} с)` : ""}.</p>
+        ` : `<div class="bc-warn">${esc(a3?.error || "Не удалось проверить серию на Anime 365.")}</div>`}
+      </section>` : "";
+
+    const kkBlock = r.want_kodik ? `
+      <section class="pub-sec">
+        <div class="pub-sec-h">
+          <label class="pub-toggle">
+            <input type="checkbox" id="pub-do-kodik"${kkCan ? " checked" : ""}${kkCan ? "" : " disabled"}>
+            <b>Kodik</b>
+          </label>
+          <span class="pub-st ${kkCan ? "is-ok" : "is-bad"}">${kkCan ? (kk.found ? "Найдено в базе Kodik" : "Новый тайтл в Kodik") : "Недоступно"}</span>
+        </div>
+        ${kkCan ? `
+          ${kk.already ? `<div class="bc-warn">Эта серия уже есть на Kodik (серии: ${esc((kk.ours_episodes || []).join(", "))}). Одобряйте, только если это замена.</div>` : ""}
+          ${!kk.found ? `<div class="bc-warn">Тайтла ещё нет в базе Kodik: проверьте русское название и год перед отправкой.</div>` : ""}
+          ${kk.stage === "done" ? `<label class="pub-again"><input type="checkbox" id="pub-kk-again"> Повторно отправить в Kodik (замена ранее загруженной серии)</label>` : ""}
+          <form class="kk-bgrid kk-upgrid" id="pub-kk-form">
+            ${KODIK_FIELDS.map(([k, label]) => `<label><span>${esc(label)}</span><input class="field-input" name="${k}" value="${esc(String(kkFields[k] ?? ""))}"></label>`).join("")}
+            <label><span>Приоритет</span><select class="field-input" name="priority">
+              <option value="1"${String(kkFields.priority) === "1" ? " selected" : ""}>Высокий — новинка</option>
+              <option value="0"${String(kkFields.priority) === "0" ? " selected" : ""}>Обычный</option>
+              <option value="-1"${String(kkFields.priority) === "-1" ? " selected" : ""}>Низкий</option>
+            </select></label>
+          </form>
+        ` : `<div class="bc-warn">${esc(kk?.error || "Kodik Converter не настроен.")}</div>`}
+      </section>` : "";
+
+    sheet.innerHTML = `
+      <div class="ta-head">
+        <div class="ta-head-main">
+          <button type="button" class="ta-close" data-pub-back aria-label="Назад">${IC.back}</button>
+          <div class="ta-head-txt">
+            <h2>Проверка: ${esc(r.title || r.public_id)}</h2>
+            <p>${esc(r.public_id)} · от ${esc(r.requested_by_name)}${r.filename ? ` · ${esc(r.filename)}` : ""}</p>
+          </div>
+        </div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
+      </div>
+      <div class="ta-body pub-review">
+        <div class="pub-rev-bar">
+          <div class="pub-rev-info">
+            ${r.note ? `<div class="pub-note">💬 Комментарий звукаря: ${esc(r.note)}</div>` : `<span class="pub-hint">Проверьте видео и поля площадок перед отправкой.</span>`}
+          </div>
+          <div class="pub-rev-tools">
+            <button type="button" class="btn ghost sm" id="pub-rev-report">${IC.ext}<span>Открыть отчёт</span></button>
+            ${data.file_db_id ? `<button type="button" class="btn ghost sm" id="pub-rev-dl">${IC.dl}<span>Скачать финал</span></button>` : ""}
+          </div>
+        </div>
+        ${!data.has_final ? `<div class="bc-warn">Готовый файл финала не найден в отчёте. Попросите звукаря пересобрать серию.</div>` : ""}
+        ${a3Block}
+        ${kkBlock}
+        <div class="pub-comment">
+          <label class="field-label" for="pub-rev-comment">Комментарий от проверяющего (необязательно)</label>
+          <input class="ta-input" id="pub-rev-comment" maxlength="300" placeholder="Уйдёт автору заявки вместе с уведомлением об одобрении" autocomplete="off">
+        </div>
+      </div>
+      <div class="ta-foot">
+        <button type="button" class="btn ghost" data-pub-back>← К списку</button>
+        <div class="pub-foot-acts">
+          <button type="button" class="btn danger" id="pub-rev-reject">Отклонить</button>
+          <button type="button" class="btn primary" id="pub-rev-approve"${!data.has_final || (!a3Can && !kkCan) ? " disabled" : ""}>Одобрить и отправить</button>
+        </div>
+      </div>`;
+
+    sheet.querySelectorAll("[data-pub-back]").forEach(b => b.addEventListener("click", paintList));
+    sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dismissSheet(overlay)));
+    sheet.querySelector("#pub-rev-report")?.addEventListener("click", () => openReportDetail(r.public_id));
+    sheet.querySelector("#pub-rev-dl")?.addEventListener("click", ev => {
+      downloadAttachment(`report/${r.public_id}/files/${data.file_db_id}/download`, r.filename || `${r.public_id}.mp4`, ev.currentTarget);
+    });
+
+    const approveBtn = sheet.querySelector("#pub-rev-approve");
+    const syncApprove = () => {
+      const wantA3 = !!sheet.querySelector("#pub-do-a365")?.checked;
+      const wantKk = !!sheet.querySelector("#pub-do-kodik")?.checked;
+      approveBtn.disabled = !data.has_final || (!wantA3 && !wantKk);
+    };
+    sheet.querySelector("#pub-do-a365")?.addEventListener("change", syncApprove);
+    sheet.querySelector("#pub-do-kodik")?.addEventListener("change", syncApprove);
+
+    sheet.querySelector("#pub-rev-reject").addEventListener("click", async ev => {
+      const reason = await askRejectReason(`${r.public_id} · ${r.title || ""}`);
+      if (reason === null) return;
+      ev.currentTarget.disabled = true;
+      try {
+        await apiPost(`/publish-requests/${r.id}/reject`, { reason });
+        toast("Заявка отклонена.", "info");
+        notifyChanged();
+        await loadList();
+      } catch (err) {
+        toast(err.message, "error");
+        ev.currentTarget.disabled = false;
+      }
+    });
+
+    approveBtn.addEventListener("click", async () => {
+      const doA3 = !!sheet.querySelector("#pub-do-a365")?.checked;
+      const doKk = !!sheet.querySelector("#pub-do-kodik")?.checked;
+      if (!doA3 && !doKk) return;
+      let fields = null;
+      if (doKk) {
+        const form = sheet.querySelector("#pub-kk-form");
+        fields = Object.fromEntries([...form.elements].filter(x => x.name).map(x => [x.name, x.value.trim()]));
+      }
+      approveBtn.disabled = true;
+      approveBtn.textContent = "Отправляю…";
+      try {
+        await apiPost(`/publish-requests/${r.id}/approve`, {
+          a365: doA3,
+          kodik: doKk,
+          fields,
+          again: !!sheet.querySelector("#pub-kk-again")?.checked,
+          comment: sheet.querySelector("#pub-rev-comment")?.value.trim() || "",
+        });
+        toast(`Заявка одобрена: ${[doKk ? "Kodik" : "", doA3 ? "Anime 365" : ""].filter(Boolean).join(" и ")} запущены.`, "success");
+        notifyChanged();
+        await loadList();
+      } catch (err) {
+        toast(err.message, "error");
+        approveBtn.disabled = false;
+        approveBtn.textContent = "Одобрить и отправить";
+      }
+    });
+  }
+
+  await loadList();
+}
+
+export async function openSubmitPublishSheet(publicId, label = "") {
+  return new Promise(resolve => {
+    const overlay = openSheet(`
+      <div class="ta-head">
+        <div class="ta-head-main">
+          <span class="ta-head-ic">${IC.upload}</span>
+          <div class="ta-head-txt">
+            <h2>Заявка на заливку</h2>
+            <p>${esc(label || publicId)}</p>
+          </div>
+        </div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
+      </div>
+      <div class="ta-body">
+        <p class="pub-hint">Выберите площадки, куда нужно выложить собранный финал. Заявка уйдёт админам и владельцу на проверку, без их одобрения видео не опубликуется.</p>
+        <div class="pub-pick-grid">
+          <label class="pub-pick-card"><input type="checkbox" id="ps-kodik" checked><span><b>Kodik</b><small>Отправка через конвертер</small></span></label>
+          <label class="pub-pick-card"><input type="checkbox" id="ps-a365" checked><span><b>Anime 365</b><small>Заливка нашей озвучки</small></span></label>
+        </div>
+        <label class="field-label" for="ps-note" style="margin-top:12px;">Комментарий для проверки (необязательно)</label>
+        <input class="ta-input" id="ps-note" maxlength="300" placeholder="Например: поправил тайминг на 14:20" autocomplete="off">
+      </div>
+      <div class="ta-foot">
+        <button type="button" class="btn ghost" data-close>Отмена</button>
+        <button type="button" class="btn primary" id="ps-send">Отправить на проверку</button>
+      </div>
+    `);
+    overlay.classList.add("ta-overlay");
+    overlay.querySelector(".sheet").classList.add("ta-sheet", "adm-sub-sheet");
+    let settled = false;
+    const done = ok => { if (settled) return; settled = true; dismissSheet(overlay); resolve(ok); };
+    overlay.addEventListener("sheet-dismissed", () => done(false));
+    overlay.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => done(false)));
+
+    const kk = overlay.querySelector("#ps-kodik");
+    const a3 = overlay.querySelector("#ps-a365");
+    const send = overlay.querySelector("#ps-send");
+    const sync = () => { send.disabled = !kk.checked && !a3.checked; };
+    kk.addEventListener("change", sync);
+    a3.addEventListener("change", sync);
+
+    send.addEventListener("click", async () => {
+      send.disabled = true;
+      send.textContent = "Отправляю…";
+      try {
+        await apiPost(`/report/${publicId}/publish-request`, {
+          kodik: kk.checked,
+          a365: a3.checked,
+          note: overlay.querySelector("#ps-note").value.trim(),
+        });
+        toast("Заявка отправлена админам и владельцу на проверку.", "success");
+        notifyChanged();
+        done(true);
+      } catch (err) {
+        toast(err.message, "error");
+        send.disabled = false;
+        send.textContent = "Отправить на проверку";
+      }
+    });
+  });
+}
+
+export async function renderReportPublishStrip(slot, publicId, label = "") {
+  if (!slot || !canRequestPublish()) return;
+  let data;
+  try {
+    data = await apiGet(`/report/${publicId}/publish-request`);
+  } catch (_) {
+    return;
+  }
+  if (!slot.isConnected) return;
+  const r = data.request;
+  if (!r && !data.has_final) {
+    slot.innerHTML = "";
+    return;
+  }
+  if (!r) {
+    slot.innerHTML = `
+      <div class="rd-pub-strip">
+        <div class="rd-pub-left">
+          <span class="rd-pub-ic">${IC.upload}</span>
+          <div><b>Заливка на Kodik / Anime 365</b><small>Финал готов, можно отправить заявку админу на проверку</small></div>
+        </div>
+        <button type="button" class="btn ghost sm" data-rd-pub-new>Отправить на проверку</button>
+      </div>`;
+    slot.querySelector("[data-rd-pub-new]").addEventListener("click", async () => {
+      if (await openSubmitPublishSheet(publicId, label)) renderReportPublishStrip(slot, publicId, label);
+    });
+    return;
+  }
+
+  const live = liveLine(r);
+  const sub = r.status === "pending"
+    ? `От ${esc(r.requested_by_name)} · ${esc(relTime(r.created_at))}${r.note ? ` · «${esc(r.note)}»` : ""}`
+    : r.status === "approved"
+      ? `${r.reviewed_by_name ? `Одобрил(а) ${esc(r.reviewed_by_name)}` : "Одобрено"}${live ? ` · ${esc(live)}` : ""}${r.review_note ? ` · «${esc(r.review_note)}»` : ""}`
+      : `${r.reviewed_by_name ? `Отклонил(а) ${esc(r.reviewed_by_name)}` : "Отклонено"}${r.review_note ? ` · ${esc(r.review_note)}` : ""}`;
+
+  slot.innerHTML = `
+    <div class="rd-pub-strip is-${esc(r.status)}">
+      <div class="rd-pub-left">
+        <span class="rd-pub-ic">${IC.upload}</span>
+        <div>
+          <div class="rd-pub-row"><b>Заявка на заливку</b>${platformPills(r)}${statusPill(r)}</div>
+          <small>${sub}</small>
+        </div>
+      </div>
+      <div class="rd-pub-acts">
+        ${r.status === "pending" && isPublishReviewer() ? `<button type="button" class="btn primary sm" data-rd-pub-review>Проверить заявку</button>` : ""}
+        ${r.status !== "pending" && data.has_final && canRequestPublish() ? `<button type="button" class="btn ghost sm" data-rd-pub-new>Повторить заявку</button>` : ""}
+      </div>
+    </div>`;
+
+  slot.querySelector("[data-rd-pub-review]")?.addEventListener("click", async () => {
+    await openPublishRequestsSheet(r.id);
+    if (slot.isConnected) renderReportPublishStrip(slot, publicId, label);
+  });
+  slot.querySelector("[data-rd-pub-new]")?.addEventListener("click", async () => {
+    if (await openSubmitPublishSheet(publicId, label)) renderReportPublishStrip(slot, publicId, label);
+  });
+}

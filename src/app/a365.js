@@ -4,6 +4,7 @@ import { $, esc, relTime } from "./utils.js";
 import { can } from "./state.js";
 import { openExternal } from "./tauri.js";
 import { kindOf, isOn365, summarize, checkFacts, sameTitle, groupItems } from "./a365-core.js";
+import { mountPublishBanner } from "./publish-requests.js";
 
 let view = "finals";
 let finalsFilter = "todo";
@@ -574,6 +575,8 @@ function paint(root) {
       </div>
       <div class="a3-body">${view === "finals" ? finalsHtml(d) : view === "archive" ? archiveHtml(d) : manualHtml()}</div>
     </div>`;
+  const page = root.querySelector(".a3-page");
+  if (page) mountPublishBanner(page);
   for (const img of root.querySelectorAll("img[src]")) {
     const old = (posters.get(img.getAttribute("src")) || []).shift();
     if (old) { old.className = img.className; img.replaceWith(old); }

@@ -7,6 +7,8 @@ import { openRolesSheet } from "./roles.js";
 import { openAdminLogSheet } from "./admin-log.js";
 import { openChannelPostSheet } from "./channel-post.js";
 import { openMentionsSheet } from "./mentions.js";
+import { openPublishRequestsSheet, fetchPendingPublishCount } from "./publish-requests.js";
+import { can } from "./state.js";
 import { esc, plural } from "./utils.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
 
@@ -25,6 +27,7 @@ const ADM_IC = {
   check: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
   log: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
+  upload: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
 };
 
 function fmtBytes(n) {
@@ -144,7 +147,7 @@ export async function openAdminPanel() {
     const subEl = sheet.querySelector("#adm-head-sub");
     if (!slot) return;
     try {
-      const s = await apiGet("/admin/system");
+      const [s, pendingPublish] = await Promise.all([apiGet("/admin/system"), fetchPendingPublishCount()]);
       const ffmpegOk = s.ffmpeg_available && s.ffprobe_available;
       if (subEl) {
         subEl.textContent = `${s.allowed_users_count} ${plural(s.allowed_users_count, "участник", "участника", "участников")} · БД ${fmtBytes(s.db_size_bytes)} · ${ffmpegOk ? "ffmpeg OK" : "ffmpeg нет"}`;
@@ -157,6 +160,12 @@ export async function openAdminPanel() {
       `;
       if (reqSlot) {
         reqSlot.innerHTML = `
+          ${can("publish.review") ? `<button type="button" class="adm-nav-btn" id="btn-open-publish-requests">
+            <span class="adm-nav-ic">${ADM_IC.upload}</span>
+            <span class="adm-nav-txt"><b>Заявки на заливку</b><small>Kodik и Anime 365 от звукарей</small></span>
+            ${pendingPublish ? `<span class="adm-badge is-warn">${pendingPublish}</span>` : ""}
+            <span class="ta-chev">${ADM_IC.chev}</span>
+          </button>` : ""}
           <button type="button" class="adm-nav-btn" id="btn-open-access-requests">
             <span class="adm-nav-ic">${ADM_IC.key}</span>
             <span class="adm-nav-txt"><b>Заявки на доступ</b><small>Новые запросы в бота</small></span>
@@ -185,6 +194,10 @@ export async function openAdminPanel() {
             <span class="ta-chev">${ADM_IC.chev}</span>
           </button>` : ""}
         `;
+        reqSlot.querySelector("#btn-open-publish-requests")?.addEventListener("click", async () => {
+          await openPublishRequestsSheet();
+          refreshSystem();
+        });
         reqSlot.querySelector("#btn-open-tickets").addEventListener("click", () => openTicketsSheet());
         reqSlot.querySelector("#btn-open-access-requests").addEventListener("click", openAccessRequestsSheet);
         reqSlot.querySelector("#btn-open-mentions").addEventListener("click", () => openMentionsSheet());

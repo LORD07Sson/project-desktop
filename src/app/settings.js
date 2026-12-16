@@ -27,6 +27,7 @@ import { avatarHtml, loadAvatars } from "./profile.js";
 import { previewOptionsHtml, setPreviewRole } from "./role-preview.js";
 import { fetchPerson, openPauseDialog } from "./people.js";
 import { openAdminPanel } from "./admin.js";
+import { openPublishRequestsSheet, fetchPendingPublishCount } from "./publish-requests.js";
 import { tagLogger } from "./applog.js";
 import { trackingOn, setTracking } from "./telemetry.js";
 import { currentTune, applyTune } from "./tune.js";
@@ -191,6 +192,7 @@ async function openSettings() {
   };
   const TILES = [
     ["s-open-admin", "Админ-панель", "Доступ, заявки, система", '<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/>'],
+    ["s-tile-publish", "Заявки на заливку", "Kodik и Anime 365 от звукарей", '<path d="M12 16V4M7 9l5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'],
     ["s-tile-notice", "Объявление", "Строка для всей команды", '<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3zM12 14v6"/>'],
     ["s-tile-tickets", "Тикеты", "Поддержка, переписка", '<path d="M4 6h16v9H9l-5 4z"/>'],
     ["s-tile-roles", "Роли", "Пайплайны и люди", '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 11l2 2 4-4"/>'],
@@ -201,7 +203,8 @@ async function openSettings() {
     ...(state.isDeveloper ? [["s-tile-trash", "Корзина", "Вернуть удалённое за 7 дней", '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>']] : []),
     ...(state.isDeveloper ? [["s-tile-log", "Журнал действий", "Надзор за админами", '<path d="M6 3h9l4 4v14H6zM9 12h7M9 16h5"/>']] : []),
   ].filter(([id]) => ({
-    "s-open-admin": can("access.requests") || state.isDeveloper,
+    "s-open-admin": can("access.requests") || can("publish.review") || state.isDeveloper,
+    "s-tile-publish": can("publish.review"),
     "s-tile-notice": can("notice.manage"),
     "s-tile-tickets": can("tickets.manage"),
     "s-tile-roles": can("roles.manage"),
@@ -657,6 +660,27 @@ async function openSettings() {
   refreshAlphaBlock(updateChannel);
 
   overlay.querySelector("#s-open-admin")?.addEventListener("click", openAdminPanel);
+  const pubTile = overlay.querySelector("#s-tile-publish");
+  if (pubTile) {
+    pubTile.addEventListener("click", async () => {
+      await openPublishRequestsSheet();
+      fetchPendingPublishCount().then(n => {
+        if (!pubTile.isConnected) return;
+        let b = pubTile.querySelector(".adm-badge");
+        if (n > 0) {
+          if (!b) { b = document.createElement("span"); b.className = "adm-badge is-warn"; pubTile.appendChild(b); }
+          b.textContent = String(n);
+        } else b?.remove();
+      });
+    });
+    fetchPendingPublishCount().then(n => {
+      if (!n || !pubTile.isConnected) return;
+      const b = document.createElement("span");
+      b.className = "adm-badge is-warn";
+      b.textContent = String(n);
+      pubTile.appendChild(b);
+    });
+  }
   const mcpBox = overlay.querySelector("#s-mcp-enable");
   if (mcpBox) {
     const stateEl = overlay.querySelector("#s-mcp-state");

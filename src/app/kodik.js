@@ -1,8 +1,10 @@
 import { $, esc } from "./utils.js";
 import { apiGet, apiPost, openSheet, dismissSheet, toast, mediaUrl } from "./api.js";
+import { can } from "./state.js";
 import { openExternal, pickOutputFile } from "./tauri.js";
 import { downloadWithCard } from "./download-card.js";
 import { loadA365 } from "./a365.js";
+import { mountPublishBanner } from "./publish-requests.js";
 import { playSfx } from "./ui-sfx.js";
 
 const CABINET = "https://bd.kodikres.com";
@@ -74,21 +76,33 @@ async function loadFacets(types) {
 
 
 export async function loadUploads() {
-  const part = store.get(PART_KEY, "a365");
+  const canA365 = can("a365.view") || can("a365.upload");
+  const canKodik = can("kodik.view") || can("kodik.upload");
+  let part = store.get(PART_KEY, "a365");
+  if (part === "a365" && !canA365 && canKodik) part = "kodik";
+  if (part === "kodik" && !canKodik && canA365) part = "a365";
   const sw = $("#uploads-switch");
   if (sw && !sw.dataset.wired) {
     sw.dataset.wired = "1";
     sw.addEventListener("click", e => {
       const b = e.target.closest("[data-part]");
-      if (!b) return;
+      if (!b || b.hidden) return;
       store.set(PART_KEY, b.dataset.part);
       loadUploads();
     });
   }
-  sw?.querySelectorAll("[data-part]").forEach(b => { const on = b.dataset.part === part; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
-  $("#a365-body").hidden = part !== "a365";
-  $("#kodik-body").hidden = part !== "kodik";
-  return part === "kodik" ? loadKodik() : loadA365();
+  sw?.querySelectorAll("[data-part]").forEach(b => {
+    const allowed = b.dataset.part === "a365" ? canA365 : canKodik;
+    b.hidden = !allowed;
+    const on = b.dataset.part === part;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on);
+  });
+  $("#a365-body").hidden = part !== "a365" || !canA365;
+  $("#kodik-body").hidden = part !== "kodik" || !canKodik;
+  if (part === "kodik" && canKodik) return loadKodik();
+  if (canA365) return loadA365();
+  return false;
 }
 
 let account = null;
@@ -1270,6 +1284,7 @@ async function renderUpload(box) {
   upData = d;
   if (!box.querySelector(".kk-up")) mountUpload(box);
   paintUpload(box);
+  mountPublishBanner(box.querySelector(".kk-up"));
   if (d.items.some(it => it.running || UP_BUSY.includes(it.kodik?.stage))) {
     upTimer = setTimeout(() => { if (box.isConnected && view === "upload") renderUpload(box); }, 4000);
   }
@@ -1309,6 +1324,7 @@ function mountUpload(box) {
     if (f) { up.f = up.f === f.dataset.upF ? "" : f.dataset.upF; paintUpload(box); return; }
     const ep = e.target.closest("[data-up-key]");
     if (ep && ep.dataset.upKey) {
+      if (!can("kodik.upload")) { toast("Нет права «Kodik: заливать».", "info"); return; }
       const it = upData?.items.find(x => x.key === ep.dataset.upKey);
       if (it && !it.readonly) openUploadForm(it, () => renderUpload(box));
       return;
@@ -1354,7 +1370,7 @@ function paintUpload(box) {
   hide.textContent = `Скрыть полностью залитые${doneGroups ? ` · ${doneGroups}` : ""}`;
   const missing = upMissing(items).length;
   const batch = box.querySelector("[data-up-batch]");
-  batch.hidden = !missing;
+  batch.hidden = !missing || !can("kodik.upload");
   batch.textContent = `Залить недостающие · ${missing}`;
   const canPlay = !!account?.translation_id;
   const grid = box.querySelector("[data-up-grid]");

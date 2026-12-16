@@ -1123,6 +1123,11 @@ export async function openReportDetail(publicId) {
       ? openTitleAdminDetail(detail.title_id, undefined, "watermark")
       : openStudioWatermark()));
     if (sheet.querySelector("#report-assemble")) startAssemblyWatch(publicId, overlay, false);
+    const pubSlot = sheet.querySelector("#rd-prod-pub");
+    if (pubSlot && (can("publish.request") || can("publish.review"))) {
+      const pubLabel = (() => { const p = seriesParts(detail); return [p.name, p.ep].filter(Boolean).join(" · ") || publicId; })();
+      import("./publish-requests.js").then(m => m.renderReportPublishStrip(pubSlot, publicId, pubLabel)).catch(() => {});
+    }
     startLiveWatch(publicId, overlay);
     const startNyaa = async () => {
       let query = String(detail.title || "").split(/\s[—–-]\s/)[0].trim();
