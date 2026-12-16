@@ -215,8 +215,171 @@ pub fn lt_install_file(path: String, app_id: u64, auto_update: bool, keep_pins: 
         }
         "manifest" => install_manifest(&steam, &path),
         "zip" => install_zip(&steam, &path, app_id, auto_update, keep),
+        "st" => install_st(&steam, &path, app_id, auto_update, keep),
+        "vdf" => install_vdf(&steam, &path, app_id, auto_update, keep),
+        "ini" => install_cream_ini(&steam, &path, app_id, auto_update, keep),
         _ => Err(format!("Неизвестный тип файла: .{ext}")),
     }
+}
+
+fn write_generated_lua(steam: &str, app_id: u64, content: String, auto_update: bool, keep_pins: bool) -> Result<InstallResult, String> {
+    if app_id == 0 { return Err("Не удалось определить AppID: укажите его в имени файла или выбранной игре".into()); }
+    let tmp = std::env::temp_dir().join(format!("lt_cvt_{app_id}.lua"));
+    std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
+    let res = install_lua(steam, &tmp.to_string_lossy(), app_id, auto_update, keep_pins);
+    let _ = std::fs::remove_file(&tmp);
+    res
+}
+
+fn install_st(steam: &str, src: &str, app_id: u64, auto_update: bool, keep_pins: bool) -> Result<InstallResult, String> {
+    let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
+    let text = String::from_utf8(bytes.clone())
+        .map_err(|_| "Бинарный .st не поддерживается — нужен текстовый вариант или .lua".to_string())?;
+    let lower = text.to_ascii_lowercase();
+    if !(lower.contains("addappid(") || lower.contains("setmanifestid(")) {
+        return Err("В .st не найдено addappid/setManifestid — похоже на бинарный формат SteamTools".into());
+    }
+    let id = if app_id != 0 { app_id } else { app_id_from_name(src).unwrap_or(0) };
+    write_generated_lua(steam, id, text, auto_update, keep_pins)
+}
+
+fn install_vdf(steam: &str, src: &str, app_id: u64, auto_update: bool, keep_pins: bool) -> Result<InstallResult, String> {
+    let text = std::fs::read_to_string(src).map_err(|e| e.to_string())?;
+    let depots = parse_vdf_depot_keys(&text);
+    if depots.is_empty() { return Err("В .vdf нет depot/DecryptionKey".into()); }
+    let id = if app_id != 0 { app_id } else { app_id_from_name(src).unwrap_or(depots[0].0) };
+    let mut out = String::new();
+    out.push_str(&format!("addappid({id})\n"));
+    for (depot, key) in &depots {
+        if *depot == id { continue; }
+        out.push_str(&format!("addappid({depot}, 1, \"{key}\")\n"));
+    }
+    write_generated_lua(steam, id, out, auto_update, keep_pins)
+}
+
+fn install_cream_ini(steam: &str, src: &str, app_id: u64, auto_update: bool, keep_pins: bool) -> Result<InstallResult, String> {
+    let text = std::fs::read_to_string(src).map_err(|e| e.to_string())?;
+    let name = Path::new(src).file_name().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if !name.contains("cream") && !text.to_ascii_lowercase().contains("[dlc]") && !text.to_ascii_lowercase().contains("[steam]") {
+        return Err(".ini не похож на cream_api.ini (нет [Steam] или [DLC])".into());
+    }
+    let parsed = parse_cream_ini(&text);
+    let id = if app_id != 0 { app_id } else if parsed.app_id != 0 { parsed.app_id } else { app_id_from_name(src).unwrap_or(0) };
+    if id == 0 { return Err("В cream_api.ini не нашёлся AppId".into()); }
+    let mut out = String::from(&format!("addappid({id})\n"));
+    for (dlc_id, dlc_name) in &parsed.dlcs {
+        let comment = if dlc_name.is_empty() { String::new() } else { format!(" -- {}", dlc_name.replace("--", "—")) };
+        out.push_str(&format!("addappid({dlc_id}){comment}\n"));
+    }
+    write_generated_lua(steam, id, out, auto_update, keep_pins)
+}
+
+#[derive(Default)]
+struct CreamConfig {
+    app_id: u64,
+    dlcs: Vec<(u64, String)>,
+}
+
+fn parse_cream_ini(text: &str) -> CreamConfig {
+    let mut out = CreamConfig::default();
+    let mut section = String::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') || line.starts_with("//") { continue; }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim().to_ascii_lowercase();
+            continue;
+        }
+        let Some(eq) = line.find('=') else { continue };
+        let key = line[..eq].trim();
+        let val = line[eq + 1..].split(|c: char| c == ';' || c == '#').next().unwrap_or("").trim();
+        if section == "steam" && key.eq_ignore_ascii_case("AppId") {
+            if let Ok(v) = val.parse::<u64>() { out.app_id = v; }
+        } else if section == "dlc" || section == "extra_dlcs" {
+            if let Ok(id) = key.parse::<u64>() {
+                let unquoted = val.trim_matches('"').to_string();
+                out.dlcs.push((id, unquoted));
+            }
+        }
+    }
+    out
+}
+
+fn parse_vdf_depot_keys(text: &str) -> Vec<(u64, String)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'"' { i += 1; continue; }
+        let (key, after) = match read_quoted(bytes, i) { Some(v) => v, None => { i += 1; continue } };
+        i = after;
+        let id = key.parse::<u64>().ok();
+        let mut j = i;
+        while j < bytes.len() && (bytes[j] == b' ' || bytes[j] == b'\t' || bytes[j] == b'\r' || bytes[j] == b'\n') { j += 1; }
+        if j >= bytes.len() || bytes[j] != b'{' { continue; }
+        let block_start = j + 1;
+        let mut depth = 1;
+        let mut k = block_start;
+        while k < bytes.len() && depth > 0 {
+            match bytes[k] {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                b'"' => {
+                    if let Some((_s, aft)) = read_quoted(bytes, k) { k = aft; continue; }
+                }
+                _ => {}
+            }
+            k += 1;
+        }
+        let block = &text[block_start..k.saturating_sub(1)];
+        if let Some(depot_id) = id {
+            if let Some(key_hex) = extract_vdf_decryption_key(block) {
+                if seen.insert(depot_id) {
+                    out.push((depot_id, key_hex));
+                }
+            }
+        } else {
+            for inner in parse_vdf_depot_keys(block) {
+                if seen.insert(inner.0) { out.push(inner); }
+            }
+        }
+        i = k;
+    }
+    out
+}
+
+fn read_quoted(bytes: &[u8], start: usize) -> Option<(String, usize)> {
+    if start >= bytes.len() || bytes[start] != b'"' { return None; }
+    let mut out = String::new();
+    let mut i = start + 1;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'\\' && i + 1 < bytes.len() {
+            out.push(bytes[i + 1] as char);
+            i += 2;
+            continue;
+        }
+        if c == b'"' { return Some((out, i + 1)); }
+        out.push(c as char);
+        i += 1;
+    }
+    None
+}
+
+fn extract_vdf_decryption_key(block: &str) -> Option<String> {
+    let low = block.to_ascii_lowercase();
+    let needle = "\"decryptionkey\"";
+    let p = low.find(needle)?;
+    let after = p + needle.len();
+    let rest = &block.as_bytes()[after..];
+    let mut i = 0;
+    while i < rest.len() && (rest[i] == b' ' || rest[i] == b'\t') { i += 1; }
+    if i >= rest.len() || rest[i] != b'"' { return None; }
+    let (val, _) = read_quoted(rest, i)?;
+    let v = val.trim().to_ascii_lowercase();
+    if v.is_empty() || !v.chars().all(|c| c.is_ascii_hexdigit()) { return None; }
+    Some(v)
 }
 
 fn app_id_from_name(path: &str) -> Option<u64> {
@@ -2212,6 +2375,116 @@ async fn gh_download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, Str
     Err(format!("Не удалось скачать с GitHub и зеркал: {last_err}"))
 }
 
+fn is_plausible_manifest(b: &[u8]) -> bool {
+    if b.len() < 128 { return false; }
+    let head = &b[..b.len().min(256)];
+    if head.starts_with(b"<") || head.starts_with(b"{") || head.starts_with(b"[") { return false; }
+    if head.starts_with(b"\xEF\xBB\xBF") { return false; }
+    let ascii_only = head.iter().all(|c| *c == b'\n' || *c == b'\r' || *c == b'\t' || (*c >= 0x20 && *c <= 0x7E));
+    if ascii_only { return false; }
+    let errorish = [b"not found".as_ref(), b"error".as_ref(), b"<html".as_ref(), b"<!DOCTYPE".as_ref()];
+    let lower: Vec<u8> = head.iter().map(|c| c.to_ascii_lowercase()).collect();
+    for needle in &errorish {
+        if lower.windows(needle.len()).any(|w| w == *needle) { return false; }
+    }
+    true
+}
+
+fn default_manifest_mirrors() -> Vec<String> {
+    vec![
+        "https://raw.githubusercontent.com/SteamAutoCracks/ManifestHub/{appid}/{depot}_{gid}.manifest".to_string(),
+        "https://raw.githubusercontent.com/Auiowu/ManifestAutoUpdate/{appid}/{depot}_{gid}.manifest".to_string(),
+    ]
+}
+
+fn manifest_mirrors_list() -> Vec<String> {
+    let v = lt_config_get()["manifest_mirrors"].clone();
+    if let Some(arr) = v.as_array() {
+        let out: Vec<String> = arr.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+        if !out.is_empty() { return out; }
+    }
+    default_manifest_mirrors()
+}
+
+async fn try_mirrors(
+    client: &reqwest::Client,
+    app_id: u64,
+    depot: u64,
+    gid: &str,
+) -> Result<Vec<u8>, String> {
+    let mut last_err = String::new();
+    for tmpl in manifest_mirrors_list() {
+        let url = tmpl
+            .replace("{appid}", &app_id.to_string())
+            .replace("{depot}", &depot.to_string())
+            .replace("{gid}", gid);
+        let r = match client.get(&url).header("User-Agent", "project-desktop").send().await {
+            Ok(r) => r,
+            Err(e) => { last_err = e.to_string(); continue; }
+        };
+        if !r.status().is_success() { last_err = format!("HTTP {} @ {url}", r.status().as_u16()); continue; }
+        match r.bytes().await {
+            Ok(b) => {
+                let v = b.to_vec();
+                if is_plausible_manifest(&v) { return Ok(v); }
+                last_err = format!("нечитаемый ответ @ {url}");
+            }
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+    Err(if last_err.is_empty() { "все зеркала молчат".into() } else { last_err })
+}
+
+#[tauri::command]
+pub async fn lt_manifest_mirrors_fetch(
+    app_id: u64,
+    depot_id: u64,
+    manifest_gid: String,
+    cache_headers: Option<std::collections::HashMap<String, String>>,
+) -> Result<String, String> {
+    if depot_id == 0 { return Err("Нужен depot_id".into()); }
+    if manifest_gid.is_empty() || !manifest_gid.chars().all(|c| c.is_ascii_digit()) {
+        return Err("manifest_gid: только цифры".into());
+    }
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let dir = depotcache_dir(&steam);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dest = dir.join(format!("{depot_id}_{manifest_gid}.manifest"));
+    if dest.exists() { return Ok(dest.to_string_lossy().into_owned()); }
+    let client = lt_client_builder().timeout(std::time::Duration::from_secs(45)).build().map_err(|e| e.to_string())?;
+    let bytes = try_mirrors(&client, app_id, depot_id, &manifest_gid).await?;
+    let tmp = dest.with_extension("part");
+    std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &dest)).map_err(|e| e.to_string())?;
+    stamp_now(&dest);
+    if let Some(hdrs) = cache_headers {
+        let dp = dest.to_string_lossy().into_owned();
+        let lbl = format!("App {app_id} · Depot {depot_id} · mirror");
+        let ck = format!("depot:{depot_id}:{manifest_gid}");
+        tauri::async_runtime::spawn(async move {
+            let _ = lt_cache_put(ck, lbl, dp, hdrs).await;
+        });
+    }
+    Ok(dest.to_string_lossy().into_owned())
+}
+
+async fn fetch_one_manifest(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    depot: u64,
+    gid: &str,
+) -> Result<Vec<u8>, String> {
+    let mut req = client
+        .get(format!("{base}/api/givemethemanifestpunk/{depot}/{gid}"))
+        .header("User-Agent", "project-desktop");
+    if !token.is_empty() { req = req.bearer_auth(token); }
+    let r = req.send().await.map_err(|e| e.to_string())?;
+    if !r.status().is_success() { return Err(format!("HTTP {}", r.status().as_u16())); }
+    let b = r.bytes().await.map_err(|e| e.to_string())?.to_vec();
+    if !is_plausible_manifest(&b) { return Err("пустой или некорректный ответ".into()); }
+    Ok(b)
+}
+
 fn manifest_pins(lua: &str) -> Vec<(u64, String)> {
     let mut out = vec![];
     for line in lua.lines() {
@@ -2261,14 +2534,88 @@ pub async fn lt_fetch_missing_manifests(
                 }
             }
         }
-        let mut req = client.get(format!("{base}/api/givemethemanifestpunk/{depot}/{gid}")).header("User-Agent", "project-desktop");
-        if !token.is_empty() { req = req.bearer_auth(&token); }
-        match req.send().await {
-            Ok(r) if r.status().is_success() => match r.bytes().await {
-                Ok(b) if !b.is_empty() && !b.starts_with(b"<") && !b.starts_with(b"{") => {
+        let bytes = match fetch_one_manifest(&client, &base, &token, depot, &gid).await {
+            Ok(b) => Some(b),
+            Err(_) => try_mirrors(&client, app_id, depot, &gid).await.ok(),
+        };
+        match bytes {
+            Some(b) => {
+                let tmp = dest.with_extension("part");
+                if std::fs::write(&tmp, &b).and_then(|_| std::fs::rename(&tmp, &dest)).is_ok() {
+                    res.fetched += 1;
+                    if let Some(ref hdrs) = cache_headers {
+                        let ck = cache_key.clone();
+                        let dp = dest.to_string_lossy().into_owned();
+                        let h = hdrs.clone();
+                        let lbl = format!("App {app_id} · Depot {depot}");
+                        tauri::async_runtime::spawn(async move {
+                            let _ = lt_cache_put(ck, lbl, dp, h).await;
+                        });
+                    }
+                } else { res.failed.push(format!("{depot}: запись не удалась")); }
+            }
+            None => res.failed.push(format!("{depot}: не найден ни на сервере, ни в зеркалах")),
+        }
+    }
+    Ok(res)
+}
+
+#[derive(Serialize)]
+pub struct BulkManifestResult {
+    pub games: u32,
+    pub fetched: u32,
+    pub present: u32,
+    pub missing: u32,
+    pub failed: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn lt_fetch_missing_all(
+    token: String,
+    cache_headers: Option<std::collections::HashMap<String, String>>,
+) -> Result<BulkManifestResult, String> {
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let plug_dir = stplugin_dir(&steam);
+    let dir = depotcache_dir(&steam);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let base = lt_config_get()["api_base"]
+        .as_str().map(str::trim).filter(|s| !s.is_empty())
+        .unwrap_or("https://lua.tools").trim_end_matches('/').to_string();
+    let client = lt_client_builder().timeout(std::time::Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
+
+    let mut out = BulkManifestResult { games: 0, fetched: 0, present: 0, missing: 0, failed: vec![] };
+    let entries = match std::fs::read_dir(&plug_dir) {
+        Ok(it) => it,
+        Err(_) => return Ok(out),
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".lua") { continue; }
+        let Some(stem) = name.strip_suffix(".lua") else { continue };
+        let Ok(app_id) = stem.parse::<u64>() else { continue };
+        let lua = match std::fs::read_to_string(entry.path()) { Ok(s) => s, Err(_) => continue };
+        out.games += 1;
+        for (depot, gid) in manifest_pins(&lua) {
+            let dest = dir.join(format!("{depot}_{gid}.manifest"));
+            if dest.exists() { out.present += 1; continue; }
+            out.missing += 1;
+            let cache_key = format!("depot:{depot}:{gid}");
+            if let Some(ref hdrs) = cache_headers {
+                if let Ok(Some(hit_path)) = lt_cache_get(cache_key.clone(), hdrs.clone(), dir.to_string_lossy().into_owned()).await {
+                    let hp = PathBuf::from(&hit_path);
+                    if hp != dest { let _ = std::fs::rename(&hp, &dest); }
+                    if dest.exists() { out.fetched += 1; continue; }
+                }
+            }
+            let bytes = match fetch_one_manifest(&client, &base, &token, depot, &gid).await {
+                Ok(b) => Some(b),
+                Err(_) => try_mirrors(&client, app_id, depot, &gid).await.ok(),
+            };
+            match bytes {
+                Some(b) => {
                     let tmp = dest.with_extension("part");
                     if std::fs::write(&tmp, &b).and_then(|_| std::fs::rename(&tmp, &dest)).is_ok() {
-                        res.fetched += 1;
+                        out.fetched += 1;
                         if let Some(ref hdrs) = cache_headers {
                             let ck = cache_key.clone();
                             let dp = dest.to_string_lossy().into_owned();
@@ -2278,15 +2625,135 @@ pub async fn lt_fetch_missing_manifests(
                                 let _ = lt_cache_put(ck, lbl, dp, h).await;
                             });
                         }
-                    } else { res.failed.push(format!("{depot}: запись не удалась")); }
+                    } else { out.failed.push(format!("{app_id}/{depot}: запись не удалась")); }
                 }
-                _ => res.failed.push(format!("{depot}: пустой ответ")),
-            },
-            Ok(r) => res.failed.push(format!("{depot}: HTTP {}", r.status().as_u16())),
-            Err(e) => res.failed.push(format!("{depot}: {e}")),
+                None => out.failed.push(format!("{app_id}/{depot}: ни сервер, ни зеркала")),
+            }
         }
     }
-    Ok(res)
+    Ok(out)
+}
+
+#[derive(Serialize)]
+pub struct OrphanScanResult {
+    pub total: u32,
+    pub orphans: Vec<OrphanManifest>,
+    pub used_bytes: u64,
+    pub orphan_bytes: u64,
+}
+
+#[derive(Serialize)]
+pub struct OrphanManifest {
+    pub name: String,
+    pub depot_id: Option<u64>,
+    pub size: u64,
+}
+
+fn used_manifest_names(plug_dir: &Path) -> std::collections::HashSet<String> {
+    let mut set = std::collections::HashSet::new();
+    let it = match std::fs::read_dir(plug_dir) { Ok(i) => i, Err(_) => return set };
+    for entry in it.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".lua") { continue; }
+        if let Ok(lua) = std::fs::read_to_string(entry.path()) {
+            for (depot, gid) in manifest_pins(&lua) {
+                set.insert(format!("{depot}_{gid}.manifest"));
+            }
+        }
+    }
+    set
+}
+
+#[tauri::command]
+pub fn lt_scan_orphan_manifests() -> Result<OrphanScanResult, String> {
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let dir = depotcache_dir(&steam);
+    let plug_dir = stplugin_dir(&steam);
+    let used = used_manifest_names(&plug_dir);
+    let mut out = OrphanScanResult { total: 0, orphans: vec![], used_bytes: 0, orphan_bytes: 0 };
+    let it = match std::fs::read_dir(&dir) { Ok(i) => i, Err(_) => return Ok(out) };
+    for entry in it.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".manifest") { continue; }
+        out.total += 1;
+        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if used.contains(&name) {
+            out.used_bytes += size;
+            continue;
+        }
+        let depot_id = name.split('_').next().and_then(|s| s.parse::<u64>().ok());
+        out.orphan_bytes += size;
+        out.orphans.push(OrphanManifest { name, depot_id, size });
+    }
+    out.orphans.sort_by(|a, b| b.size.cmp(&a.size));
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn lt_delete_orphan_manifests(names: Vec<String>) -> Result<u32, String> {
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let dir = depotcache_dir(&steam);
+    let plug_dir = stplugin_dir(&steam);
+    let used = used_manifest_names(&plug_dir);
+    let mut deleted = 0u32;
+    for name in names {
+        if !name.ends_with(".manifest") { continue; }
+        if name.contains('/') || name.contains('\\') || name.contains("..") { continue; }
+        if used.contains(&name) { continue; }
+        let path = dir.join(&name);
+        if path.exists() && std::fs::remove_file(&path).is_ok() { deleted += 1; }
+    }
+    Ok(deleted)
+}
+
+#[tauri::command]
+pub async fn lt_install_manifest_pair(
+    app_id: u64,
+    depot_id: u64,
+    manifest_gid: String,
+    token: String,
+    cache_headers: Option<std::collections::HashMap<String, String>>,
+) -> Result<String, String> {
+    if depot_id == 0 { return Err("Нужен depot_id".into()); }
+    if manifest_gid.is_empty() || !manifest_gid.chars().all(|c| c.is_ascii_digit()) {
+        return Err("manifest_gid: только цифры".into());
+    }
+    let steam = steam_path_from_registry().ok_or("Steam не найден")?;
+    let dir = depotcache_dir(&steam);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dest = dir.join(format!("{depot_id}_{manifest_gid}.manifest"));
+    if dest.exists() { return Ok(dest.to_string_lossy().into_owned()); }
+
+    let cache_key = format!("depot:{depot_id}:{manifest_gid}");
+    if let Some(ref hdrs) = cache_headers {
+        if let Ok(Some(hit_path)) = lt_cache_get(cache_key.clone(), hdrs.clone(), dir.to_string_lossy().into_owned()).await {
+            let hp = PathBuf::from(&hit_path);
+            if hp != dest { let _ = std::fs::rename(&hp, &dest); }
+            if dest.exists() { return Ok(dest.to_string_lossy().into_owned()); }
+        }
+    }
+
+    let base = lt_config_get()["api_base"]
+        .as_str().map(str::trim).filter(|s| !s.is_empty())
+        .unwrap_or("https://lua.tools").trim_end_matches('/').to_string();
+    let client = lt_client_builder().timeout(std::time::Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
+    let bytes = match fetch_one_manifest(&client, &base, &token, depot_id, &manifest_gid).await {
+        Ok(b) => b,
+        Err(first) => try_mirrors(&client, app_id, depot_id, &manifest_gid).await
+            .map_err(|m| format!("{first}; зеркала: {m}"))?,
+    };
+    let tmp = dest.with_extension("part");
+    std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &dest)).map_err(|e| e.to_string())?;
+    stamp_now(&dest);
+    if let Some(hdrs) = cache_headers {
+        let dp = dest.to_string_lossy().into_owned();
+        let lbl = if app_id != 0 { format!("App {app_id} · Depot {depot_id}") } else { format!("Depot {depot_id}") };
+        let ck = cache_key;
+        tauri::async_runtime::spawn(async move {
+            let _ = lt_cache_put(ck, lbl, dp, hdrs).await;
+        });
+    }
+    Ok(dest.to_string_lossy().into_owned())
 }
 
 fn depot_key_from_lua(lua: &str, depot_id: u64) -> Option<String> {
@@ -3770,6 +4237,37 @@ pub fn lt_smokeapi_status(app_id: u64) -> bool {
         .any(|n| game_dir.join(n).exists())
 }
 
+#[derive(Deserialize)]
+pub struct DlcEntry { pub id: u64, pub name: Option<String> }
+
+#[tauri::command]
+pub fn lt_smokeapi_write_config(app_id: u64, unlock_all: bool, dlcs: Vec<DlcEntry>, logging: Option<bool>) -> Result<String, String> {
+    let info = lt_game_install_path(app_id);
+    let game_dir = PathBuf::from(info.path.ok_or("Игра не установлена")?);
+    let dlc_arr: Vec<serde_json::Value> = dlcs.into_iter().map(|d| {
+        let name = d.name.unwrap_or_default();
+        serde_json::json!({ "id": d.id, "name": name })
+    }).collect();
+    let cfg = serde_json::json!({
+        "$version": 2,
+        "logging": logging.unwrap_or(false),
+        "hook_steamclient": true,
+        "unlock_all": unlock_all,
+        "override": [],
+        "dlc_ids": dlc_arr,
+        "auto_inject_inventory": true,
+        "inject_inventory": [],
+    });
+    let text = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
+    let mut written = vec![];
+    for name in ["SmokeAPI.config.json"] {
+        let p = game_dir.join(name);
+        std::fs::write(&p, &text).map_err(|e| format!("{name}: {e}"))?;
+        written.push(name.to_string());
+    }
+    Ok(format!("Записано: {}", written.join(", ")))
+}
+
 #[tauri::command]
 pub async fn lt_creamapi_install(app_id: u64) -> Result<String, String> {
     let info = lt_game_install_path(app_id);
@@ -4000,6 +4498,452 @@ pub fn lt_open_onlinefix(game_name: String) -> Result<(), String> {
             .spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+const OF_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36";
+
+fn of_read_secret(key_enc: &str, key_plain: &str) -> Option<String> {
+    let cfg = lt_config_get();
+    if let Some(enc) = cfg[key_enc].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(v) = lt_dpapi_decrypt(enc.to_string()) {
+            if !v.is_empty() { return Some(v); }
+        }
+    }
+    cfg[key_plain].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
+}
+
+fn of_store_secret(key_enc: &str, key_plain: &str, value: &str) {
+    let _ = lt_config_set(key_plain.into(), serde_json::Value::Null);
+    if value.is_empty() {
+        let _ = lt_config_set(key_enc.into(), serde_json::Value::Null);
+        return;
+    }
+    match lt_dpapi_encrypt(value.to_string()) {
+        Ok(enc) => { let _ = lt_config_set(key_enc.into(), serde_json::json!(enc)); }
+        Err(_) => { let _ = lt_config_set(key_plain.into(), serde_json::json!(value)); }
+    }
+}
+
+fn of_cookie_header() -> Option<String> {
+    let cf = of_read_secret("onlinefix_cf_clearance_enc", "onlinefix_cf_clearance")?;
+    let mut out = format!("cf_clearance={cf}");
+    if let Some(bm) = of_read_secret("onlinefix_cf_bm_enc", "onlinefix_cf_bm") {
+        out.push_str(&format!("; __cf_bm={bm}"));
+    }
+    Some(out)
+}
+
+fn of_user_agent() -> String {
+    lt_config_get()["onlinefix_cf_ua"].as_str().map(str::to_string).filter(|s| !s.is_empty()).unwrap_or_else(|| OF_UA.to_string())
+}
+
+#[tauri::command]
+pub async fn lt_onlinefix_solve_cf(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::{Manager, WebviewWindowBuilder, WebviewUrl};
+    let url: tauri::Url = "https://online-fix.me/".parse().map_err(|e| format!("Bad URL: {e:?}"))?;
+    if let Some(existing) = app.get_webview_window("lt-of-cf") {
+        let _ = existing.close();
+    }
+    let win = WebviewWindowBuilder::new(&app, "lt-of-cf", WebviewUrl::External(url.clone()))
+        .title("Online-Fix · пройдите проверку Cloudflare")
+        .inner_size(960.0, 720.0)
+        .user_agent(OF_UA)
+        .focused(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    let mut got_cf = String::new();
+    let mut got_bm = String::new();
+    loop {
+        if app.get_webview_window("lt-of-cf").is_none() {
+            return Err("Окно закрыто до завершения проверки".into());
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = win.close();
+            return Err("Превышено время ожидания (5 мин)".into());
+        }
+        if let Ok(cookies) = win.cookies_for_url(url.clone()) {
+            for c in cookies {
+                match c.name() {
+                    "cf_clearance" => got_cf = c.value().to_string(),
+                    "__cf_bm" => got_bm = c.value().to_string(),
+                    _ => {}
+                }
+            }
+            if !got_cf.is_empty() { break; }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    }
+    let _ = win.close();
+
+    of_store_secret("onlinefix_cf_clearance_enc", "onlinefix_cf_clearance", &got_cf);
+    of_store_secret("onlinefix_cf_bm_enc", "onlinefix_cf_bm", &got_bm);
+    let _ = lt_config_set("onlinefix_cf_ua".into(), serde_json::json!(OF_UA));
+    Ok("Проверка Cloudflare пройдена".into())
+}
+
+#[tauri::command]
+pub fn lt_onlinefix_cf_clear() -> Result<(), String> {
+    for k in [
+        "onlinefix_cf_clearance", "onlinefix_cf_clearance_enc",
+        "onlinefix_cf_bm", "onlinefix_cf_bm_enc",
+        "onlinefix_cf_ua",
+    ] {
+        let _ = lt_config_set(k.into(), serde_json::Value::Null);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_onlinefix_cf_status() -> bool {
+    of_cookie_header().is_some()
+}
+
+#[derive(Serialize)]
+pub struct CfSolveResult {
+    pub host: String,
+    pub cookies: String,
+    pub cf_clearance: String,
+    pub ua: String,
+}
+
+fn cf_cookies_key(host: &str) -> String { format!("cf_cookies_enc.{host}") }
+fn cf_ua_key(host: &str) -> String { format!("cf_cookies_ua.{host}") }
+
+#[tauri::command]
+pub async fn lt_cf_solve_url(app: tauri::AppHandle, url: String) -> Result<CfSolveResult, String> {
+    use tauri::{Manager, WebviewWindowBuilder, WebviewUrl};
+    let parsed: tauri::Url = url.parse().map_err(|e| format!("Bad URL: {e:?}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") { return Err("Нужен http(s) URL".into()); }
+    let host = parsed.host_str().ok_or("Не удалось определить домен")?.to_string();
+    let label = "lt-cf-solver";
+    if let Some(existing) = app.get_webview_window(label) { let _ = existing.close(); }
+    let win = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed.clone()))
+        .title(format!("Пройдите проверку Cloudflare · {host}"))
+        .inner_size(960.0, 720.0)
+        .user_agent(OF_UA)
+        .focused(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    let mut cf_clearance = String::new();
+    let mut all_cookies: Vec<(String, String)> = Vec::new();
+    loop {
+        if app.get_webview_window(label).is_none() {
+            return Err("Окно закрыто до завершения проверки".into());
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = win.close();
+            return Err("Превышено время ожидания (5 мин)".into());
+        }
+        if let Ok(cookies) = win.cookies_for_url(parsed.clone()) {
+            all_cookies.clear();
+            for c in cookies {
+                let name = c.name().to_string();
+                let value = c.value().to_string();
+                if name == "cf_clearance" { cf_clearance = value.clone(); }
+                all_cookies.push((name, value));
+            }
+            if !cf_clearance.is_empty() { break; }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    }
+    let _ = win.close();
+
+    let header = all_cookies.iter()
+        .map(|(n, v)| format!("{n}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    cf_store_cookies_inner(&host, &header, OF_UA);
+    Ok(CfSolveResult { host, cookies: header, cf_clearance, ua: OF_UA.to_string() })
+}
+
+fn cf_store_cookies_inner(host: &str, cookies: &str, ua: &str) {
+    of_store_secret(&cf_cookies_key(host), &format!("cf_cookies.{host}"), cookies);
+    if !ua.is_empty() { let _ = lt_config_set(cf_ua_key(host), serde_json::json!(ua)); }
+}
+
+#[tauri::command]
+pub fn lt_cf_store_cookies(host: String, cookies: String, ua: Option<String>) -> Result<(), String> {
+    if host.is_empty() { return Err("Нужен host".into()); }
+    cf_store_cookies_inner(&host, &cookies, &ua.unwrap_or_default());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lt_cf_get_cookies(host: String) -> Option<CfSolveResult> {
+    let cookies = of_read_secret(&cf_cookies_key(&host), &format!("cf_cookies.{host}"))?;
+    let ua = lt_config_get()[cf_ua_key(&host)].as_str().unwrap_or("").to_string();
+    let cf_clearance = cookies.split(';')
+        .map(|s| s.trim())
+        .find(|s| s.starts_with("cf_clearance="))
+        .map(|s| s.trim_start_matches("cf_clearance=").to_string())
+        .unwrap_or_default();
+    Some(CfSolveResult { host, cookies, cf_clearance, ua })
+}
+
+#[tauri::command]
+pub fn lt_cf_list() -> Vec<String> {
+    let cfg = lt_config_get();
+    let Some(obj) = cfg.as_object() else { return vec![] };
+    let mut out = Vec::new();
+    let prefix_enc = "cf_cookies_enc.";
+    let prefix_plain = "cf_cookies.";
+    for key in obj.keys() {
+        if let Some(h) = key.strip_prefix(prefix_enc) { out.push(h.to_string()); }
+        else if let Some(h) = key.strip_prefix(prefix_plain) { if !obj.contains_key(&format!("{prefix_enc}{h}")) { out.push(h.to_string()); } }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[tauri::command]
+pub fn lt_cf_clear(host: String) -> Result<(), String> {
+    for k in [cf_cookies_key(&host), format!("cf_cookies.{host}"), cf_ua_key(&host)] {
+        let _ = lt_config_set(k, serde_json::Value::Null);
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct OnlineFixCandidate {
+    pub url: String,
+    pub title: String,
+    pub image: Option<String>,
+    pub excerpt: Option<String>,
+}
+
+fn html_decode(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&apos;", "'")
+        .replace("&laquo;", "«")
+        .replace("&raquo;", "»")
+        .replace("&ndash;", "–")
+        .replace("&mdash;", "—")
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for c in s.chars() {
+        if c == '<' { in_tag = true; continue; }
+        if c == '>' { in_tag = false; continue; }
+        if !in_tag { out.push(c); }
+    }
+    html_decode(out.trim())
+}
+
+fn find_attr<'a>(hay: &'a str, start: usize, attr: &str) -> Option<&'a str> {
+    let needle = format!(r#"{attr}=""#);
+    let p = hay[start..].find(&needle)?;
+    let abs = start + p + needle.len();
+    let end = hay[abs..].find('"')?;
+    Some(&hay[abs..abs + end])
+}
+
+fn extract_between<'a>(hay: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    let i = hay.find(start)?;
+    let s = i + start.len();
+    let j = hay[s..].find(end)?;
+    Some(&hay[s..s + j])
+}
+
+#[tauri::command]
+pub async fn lt_onlinefix_search(query: String) -> Result<Vec<OnlineFixCandidate>, String> {
+    let q = query.trim();
+    if q.is_empty() { return Err("Пустой запрос".into()); }
+    let ua = of_user_agent();
+    let client = lt_client_builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .user_agent(&ua)
+        .build().map_err(|e| e.to_string())?;
+    let url = format!("https://online-fix.me/index.php?do=search&subaction=search&story={}", percent_encode_simple(q));
+    let mut req = client.get(&url)
+        .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
+        .header("Referer", "https://online-fix.me/");
+    if let Some(ck) = of_cookie_header() { req = req.header("Cookie", ck); }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() { return Err(format!("HTTP {}", resp.status().as_u16())); }
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    if body.contains("Just a moment") || body.contains("cf-browser-verification") {
+        return Err("CF_CHALLENGE".into());
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut cursor = 0;
+    while let Some(off) = body[cursor..].find("href=\"https://online-fix.me/games/") {
+        let abs = cursor + off;
+        let after = abs + "href=\"".len();
+        let end = match body[after..].find('"') { Some(e) => after + e, None => break };
+        let link = &body[after..end];
+        cursor = end;
+        if !link.ends_with(".html") { continue; }
+        if seen.contains(link) { continue; }
+        seen.insert(link.to_string());
+        let mut title = find_attr(&body, abs, "title").map(html_decode).unwrap_or_default();
+        if title.is_empty() {
+            if let Some(gt) = body[end..].find('>') {
+                let inner_start = end + gt + 1;
+                if let Some(lt) = body[inner_start..].find("</a>") {
+                    let raw = &body[inner_start..inner_start + lt];
+                    title = strip_tags(raw);
+                }
+            }
+        }
+        if title.is_empty() { continue; }
+        let image = {
+            let ctx = &body[abs.saturating_sub(600)..(end + 600).min(body.len())];
+            ctx.find("src=\"").and_then(|p| {
+                let s = p + "src=\"".len();
+                ctx[s..].find('"').map(|e| ctx[s..s + e].to_string())
+            }).filter(|u| u.contains("online-fix.me") || u.starts_with("/uploads/") || u.contains("/thumbs/"))
+        };
+        out.push(OnlineFixCandidate {
+            url: link.to_string(),
+            title,
+            image,
+            excerpt: None,
+        });
+        if out.len() >= 25 { break; }
+    }
+    Ok(out)
+}
+
+#[derive(Serialize)]
+pub struct OnlineFixPage {
+    pub url: String,
+    pub title: String,
+    pub image: Option<String>,
+    pub password: Option<String>,
+    pub size: Option<String>,
+    pub release_date: Option<String>,
+    pub download_links: Vec<OnlineFixLink>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct OnlineFixLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[tauri::command]
+pub async fn lt_onlinefix_page(url: String) -> Result<OnlineFixPage, String> {
+    if !url.starts_with("https://online-fix.me/") {
+        return Err("Ожидается ссылка на online-fix.me".into());
+    }
+    let ua = of_user_agent();
+    let client = lt_client_builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .user_agent(&ua)
+        .build().map_err(|e| e.to_string())?;
+    let mut req = client.get(&url)
+        .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
+        .header("Referer", "https://online-fix.me/");
+    if let Some(ck) = of_cookie_header() { req = req.header("Cookie", ck); }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() { return Err(format!("HTTP {}", resp.status().as_u16())); }
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    if body.contains("Just a moment") || body.contains("cf-browser-verification") {
+        return Err("CF_CHALLENGE".into());
+    }
+
+    let title = extract_between(&body, "<meta property=\"og:title\" content=\"", "\"")
+        .map(html_decode)
+        .or_else(|| extract_between(&body, "<title>", "</title>").map(html_decode))
+        .unwrap_or_default();
+    let image = extract_between(&body, "<meta property=\"og:image\" content=\"", "\"").map(String::from);
+
+    let text_search = |needle: &str| -> Option<String> {
+        let low = body.to_ascii_lowercase();
+        let pos = low.find(&needle.to_ascii_lowercase())?;
+        let end = body[pos..].find(['<', '\n']).unwrap_or(120);
+        let slice = &body[pos..(pos + end).min(body.len())];
+        let text = strip_tags(slice);
+        let text = text.trim_start_matches(|c: char| !c.is_ascii_alphanumeric()).to_string();
+        let parts: Vec<&str> = text.splitn(2, ':').collect();
+        let v = if parts.len() == 2 { parts[1].trim().to_string() } else { text.trim().to_string() };
+        if v.is_empty() { None } else { Some(v) }
+    };
+    let password = text_search("пароль от архива")
+        .or_else(|| text_search("пароль:"))
+        .or_else(|| if body.contains("online-fix.me") { Some("online-fix.me".into()) } else { None });
+    let size = text_search("размер:")
+        .or_else(|| text_search("вес:"));
+    let release_date = text_search("дата выхода")
+        .or_else(|| text_search("опубликовано"));
+
+    let host_tags: &[(&str, &str)] = &[
+        ("pixeldrain.com", "PixelDrain"),
+        ("workupload.com", "WorkUpload"),
+        ("mega.nz", "Mega"),
+        ("mediafire.com", "MediaFire"),
+        ("1fichier.com", "1fichier"),
+        ("uploady.io", "Uploady"),
+        ("dropmefiles.com", "DropMeFiles"),
+        ("multiup.io", "MultiUp"),
+        ("gofile.io", "GoFile"),
+        ("rapidgator.net", "RapidGator"),
+        ("online-fix.me/engine/download.php", "Online-Fix прямая"),
+        ("online-fix.me/uploads/", "Online-Fix uploads"),
+    ];
+    let mut links = Vec::new();
+    let mut seen_urls = std::collections::HashSet::new();
+    let lower = body.to_ascii_lowercase();
+    for (host, label) in host_tags {
+        let mut from = 0;
+        while let Some(p) = lower[from..].find(host) {
+            let abs = from + p;
+            let (bs, be) = scan_url_bounds(&body, abs);
+            let link = &body[bs..be];
+            if link.len() > 8 && !seen_urls.contains(link) {
+                seen_urls.insert(link.to_string());
+                links.push(OnlineFixLink { label: (*label).to_string(), url: link.to_string() });
+            }
+            from = be;
+        }
+    }
+
+    let mut notes = Vec::new();
+    if body.to_ascii_lowercase().contains("torrent") { notes.push("Есть торрент".into()); }
+    if body.to_ascii_lowercase().contains("peer-to-peer") || body.to_ascii_lowercase().contains("peer to peer") { notes.push("P2P (Hamachi/Radmin/ZeroTier)".into()); }
+    if body.to_ascii_lowercase().contains("steam") && body.to_ascii_lowercase().contains("goldberg") { notes.push("Goldberg эмулятор".into()); }
+
+    Ok(OnlineFixPage {
+        url,
+        title,
+        image,
+        password,
+        size,
+        release_date,
+        download_links: links,
+        notes,
+    })
+}
+
+fn scan_url_bounds(body: &str, pos: usize) -> (usize, usize) {
+    let bytes = body.as_bytes();
+    let mut s = pos;
+    while s > 0 {
+        let c = bytes[s - 1];
+        if c == b'"' || c == b'\'' || c == b' ' || c == b'<' || c == b'>' || c == b'(' || c == b'[' { break; }
+        s -= 1;
+    }
+    let mut e = pos;
+    while e < bytes.len() {
+        let c = bytes[e];
+        if c == b'"' || c == b'\'' || c == b' ' || c == b'<' || c == b'>' || c == b')' || c == b']' { break; }
+        e += 1;
+    }
+    (s, e)
 }
 
 fn percent_encode_simple(s: &str) -> String {

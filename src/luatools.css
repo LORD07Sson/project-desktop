@@ -606,6 +606,13 @@
 .lt-tl-pager { border-top: 1px solid var(--lt-line); margin-top: 8px; padding-top: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .lt-tl-pg { display: flex; align-items: center; gap: 8px; font-size: .74rem; opacity: .85; }
 .lt-tl-pager .lt-pg-size { position: static; }
+.lt-tl-foot { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--lt-line); }
+.lt-tl-foot .lt-btn { justify-content: flex-start; }
+.lt-of-row { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.lt-of-row:hover { background: var(--glass-hi); }
+.lt-of-row img { width: 72px; height: 42px; object-fit: cover; border-radius: 4px; background: var(--line); flex: none; }
+.lt-of-links { margin: 6px 0 0; padding-left: 18px; }
+.lt-of-links li { margin: 2px 0; word-break: break-all; }
 .lt-tr { min-width: 0; }
 
 .lt-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }

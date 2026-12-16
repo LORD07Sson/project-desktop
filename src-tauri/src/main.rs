@@ -1195,7 +1195,7 @@ async fn api_get_fast(path: String, headers: std::collections::HashMap<String, S
     }
     let mut req = http().get(format!("{API_BASE}{path}")).timeout(std::time::Duration::from_secs(60));
     for (name, value) in headers {
-        if matches!(name.as_str(), "X-Init-Data" | "X-App-Version" | "X-Preview-Role") {
+        if matches!(name.as_str(), "X-Init-Data" | "X-App-Version" | "X-Preview-Role" | "X-Catalog-CF") {
             req = req.header(name, value);
         }
     }
@@ -2104,6 +2104,12 @@ fn main() {
             luatools::lt_depot_downloader_install,
             luatools::lt_depot_downloader_run,
             luatools::lt_fetch_missing_manifests,
+            luatools::lt_fetch_missing_all,
+            luatools::lt_scan_orphan_manifests,
+            luatools::lt_delete_orphan_manifests,
+            luatools::lt_install_manifest_pair,
+            luatools::lt_manifest_mirrors_fetch,
+            luatools::lt_smokeapi_write_config,
             luatools::lt_get_launch_options,
             luatools::lt_set_launch_options,
             luatools::lt_tool_info,
@@ -2160,6 +2166,16 @@ fn main() {
             luatools::lt_save_backup_restore,
             luatools::lt_scan_library,
             luatools::lt_open_onlinefix,
+            luatools::lt_onlinefix_search,
+            luatools::lt_onlinefix_page,
+            luatools::lt_onlinefix_solve_cf,
+            luatools::lt_onlinefix_cf_clear,
+            luatools::lt_onlinefix_cf_status,
+            luatools::lt_cf_solve_url,
+            luatools::lt_cf_store_cookies,
+            luatools::lt_cf_get_cookies,
+            luatools::lt_cf_list,
+            luatools::lt_cf_clear,
             luatools::lt_config_export,
             luatools::lt_config_import,
             luatools::lt_recent_files,
