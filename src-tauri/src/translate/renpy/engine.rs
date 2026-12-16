@@ -6334,21 +6334,6 @@ fn merge_and_save_tm(path: &Path, updates: &HashMap<String, String>) {
     }
 }
 
-fn purge_tm_keys(path: &Path, keys: &HashSet<String>) {
-    if keys.is_empty() || !path.is_file() {
-        return;
-    }
-    let Ok(_guard) = tm_io_lock().lock() else { return };
-    let mut disk = read_json_map(path);
-    let before = disk.len();
-    for k in keys {
-        disk.remove(k);
-    }
-    if disk.len() != before {
-        let _ = write_json_atomic(path, &disk);
-    }
-}
-
 fn overrides_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("renpy_tl_overrides.json"))
 }
