@@ -635,10 +635,7 @@ export async function loadParser() {
       setStatus("Адрес сайта изменился, прежние cookies сброшены. Введите cookies для нового сайта или запустите поиск без них.", { err: true });
       return;
     }
-    if (!deep && cookies) {
-      setStatus("С cookies нажмите «Глубокий анализ» или очистите cookies в настройках для обычного поиска.");
-      return;
-    }
+    if (!deep && cookies) deep = true;
     const referer = analyzeReferer;
     analyzeReferer = null;
     if (cookies) cookieOrigin = pageOrigin(url);
