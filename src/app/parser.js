@@ -429,6 +429,24 @@ export async function loadParser() {
     urlField.classList.toggle("has-host", !!host);
   }
   input.addEventListener("input", syncUrl);
+
+  let prewarmTimer = null;
+  const prewarmSent = new Set();
+  input.addEventListener("input", () => {
+    if (prewarmTimer) clearTimeout(prewarmTimer);
+    prewarmTimer = setTimeout(() => {
+      const v = input.value.trim();
+      const norm = v ? normalizeInputUrl(v) : "";
+      if (!norm || prewarmSent.has(norm)) return;
+      prewarmSent.add(norm);
+      const referer = typeof cookieOrigin === "string" && cookieOrigin ? cookieOrigin : null;
+      fetch(`${API_BASE}/parser/analyze/prewarm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...clientHeaders() },
+        body: JSON.stringify({ url: norm, ...(referer ? { referer } : {}) }),
+      }).catch(() => {});
+    }, 900);
+  });
   input.addEventListener("keydown", e => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
