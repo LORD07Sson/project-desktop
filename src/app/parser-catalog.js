@@ -202,12 +202,33 @@ const idbReady = openCacheDb().then(db => {
   });
 });
 let fastBroken = false;
+let cfHeaderCache = { ts: 0, value: "" };
+async function cfHeaderValue() {
+  if (Date.now() - cfHeaderCache.ts < 120_000) return cfHeaderCache.value;
+  cfHeaderCache = { ts: Date.now(), value: "" };
+  try {
+    const hosts = await invoke("lt_cf_list");
+    if (!hosts?.length) return "";
+    const map = {};
+    for (const host of hosts) {
+      const e = await invoke("lt_cf_get_cookies", { host }).catch(() => null);
+      if (e?.cookies) map[host] = { cookies: e.cookies, ua: e.ua || "" };
+    }
+    if (!Object.keys(map).length) return "";
+    cfHeaderCache.value = btoa(unescape(encodeURIComponent(JSON.stringify(map))));
+  } catch { }
+  return cfHeaderCache.value;
+}
+export function invalidateCfHeader() { cfHeaderCache = { ts: 0, value: "" }; }
 async function fastGet(path, q) {
   const tauri = window.__TAURI_INTERNALS__;
   if (tauri && !fastBroken) {
     const qs = q ? `?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== "" && v != null))}` : "";
     try {
-      const r = await tauri.invoke("api_get_fast", { path: path + qs, headers: clientHeaders({}) });
+      const headers = clientHeaders({});
+      const cf = await cfHeaderValue();
+      if (cf) headers["X-Catalog-CF"] = cf;
+      const r = await tauri.invoke("api_get_fast", { path: path + qs, headers });
       if (r.status === 200) return JSON.parse(r.body);
     } catch (e) {
       if (/not found|unknown|not allowed/i.test(String(e))) fastBroken = true;
@@ -366,7 +387,10 @@ let tabLabels = {};
 const TABS = [["authors", "Авторы", "Профили авторов с постами и файлами"], ["posts", "Посты", "Лента: новые, популярные, теги"], ["releases", "Раздачи", "Торренты: качает сервер, вкладку можно закрыть"]];
 const tabs = active => `<div class="pc-top">
   <div class="pc-headline"><span><b>Каталог</b><small>${esc((TABS.find(t => t[0] === active) || TABS[0])[2])}</small></span>
-    <button type="button" class="btn sm" data-pc-close title="Вернуться к поиску по ссылке">✕ Закрыть</button></div>
+    <span class="pc-head-actions">
+      <button type="button" class="btn sm" data-pc-cf title="Открыть сайт в окне приложения и забрать cookie после проверки Cloudflare">Проверка CF</button>
+      <button type="button" class="btn sm" data-pc-close title="Вернуться к поиску по ссылке">✕ Закрыть</button>
+    </span></div>
   <div class="pc-tabs">${TABS.map(([id, n]) =>
     `<button type="button" class="pc-tab${id === active ? " on" : ""}" data-pc-tab="${id}">${srcChip(id)}${esc(tabLabels[id] || n)}</button>`).join("")}</div></div>`;
 
@@ -486,6 +510,51 @@ function openZoom(list, start = 0) {
   document.body.append(ov);
 }
 
+async function openCfSolveDialog() {
+  const existing = await invoke("lt_cf_list").catch(() => []);
+  const wrap = document.createElement("div");
+  wrap.className = "pc-cf-overlay";
+  wrap.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;";
+  const rows = existing.length
+    ? existing.map(h => `<li style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0"><span>${h}</span><button type="button" class="btn sm" data-cf-del="${h}">Удалить</button></li>`).join("")
+    : '<li class="muted">Пока ничего нет.</li>';
+  wrap.innerHTML = `<div class="pc-cf-modal" style="background:var(--surface,#1a1a22);color:inherit;max-width:520px;width:100%;padding:20px;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);">
+    <h3 style="margin:0 0 8px">Проверка Cloudflare</h3>
+    <p class="muted" style="margin:0 0 12px">Вставьте полный URL сайта. Откроется окно приложения — пройдите проверку, cookie автоматически зашифруется и сохранится. Их можно подставлять в поле Cookies загрузчика.</p>
+    <div class="pr-cookies-row"><input type="text" id="pc-cf-url" class="pr-cookies-input" placeholder="https://example.com/" style="width:100%"></div>
+    <p class="muted" style="margin:14px 0 4px"><b>Сохранено:</b></p>
+    <ul id="pc-cf-list" style="list-style:none;padding:0;margin:0;max-height:180px;overflow:auto">${rows}</ul>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn" data-d="no">Закрыть</button>
+      <button class="btn primary" id="pc-cf-go">Открыть</button>
+    </div>
+  </div>`;
+  const close = () => wrap.remove();
+  wrap.querySelector('[data-d="no"]').addEventListener("click", close);
+  wrap.addEventListener("click", e => { if (e.target === wrap) close(); });
+  wrap.querySelector("#pc-cf-go").addEventListener("click", async e => {
+    const url = wrap.querySelector("#pc-cf-url").value.trim();
+    if (!/^https?:\/\//i.test(url)) { toast("Нужен полный URL с http(s)", "warn"); return; }
+    e.currentTarget.disabled = true;
+    try {
+      const r = await invoke("lt_cf_solve_url", { url });
+      invalidateCfHeader();
+      toast(`CF пройден для ${r.host}`, "ok");
+      close();
+    } catch (err) {
+      toast(String(err?.message || err), "error");
+      e.currentTarget.disabled = false;
+    }
+  });
+  wrap.querySelectorAll("[data-cf-del]").forEach(b => b.addEventListener("click", async () => {
+    const host = b.dataset.cfDel;
+    try { await invoke("lt_cf_clear", { host }); invalidateCfHeader(); b.closest("li").remove(); toast(`${host}: сброшено`, "ok"); }
+    catch (err) { toast(String(err?.message || err), "error"); }
+  }));
+  document.body.appendChild(wrap);
+  setTimeout(() => wrap.querySelector("#pc-cf-url")?.focus(), 30);
+}
+
 export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
   tabLabels = labels || {};
   let seq = 0;
@@ -591,6 +660,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
 
   function tabClick(ev) {
     if (ev.target.closest("[data-pc-close]")) { cleanup(); onClose(); return true; }
+    if (ev.target.closest("[data-pc-cf]")) { openCfSolveDialog(); return true; }
     const sw = ev.target.closest("[data-pc-src]");
     if (sw) {
       const srcKeys = Object.keys(tabLabels.sources || {});

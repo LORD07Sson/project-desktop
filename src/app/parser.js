@@ -1,10 +1,10 @@
 import { can, state } from "./state.js";
 import { clientHeaders, API_BASE, toast } from "./api.js";
 import { $ } from "./utils.js";
-import { pickOutputDir, pickOutputFile } from "./tauri.js";
+import { invoke, pickOutputDir, pickOutputFile } from "./tauri.js";
 import { downloadWithCard } from "./download-card.js";
 import { notifyDesktop } from "./desktop-notify.js";
-import { openCatalog } from "./parser-catalog.js";
+import { openCatalog, invalidateCfHeader } from "./parser-catalog.js";
 import { askCatalogLogin, catalogLogout, mountOwnerAccounts } from "./parser-settings.js";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -208,6 +208,7 @@ function layout() {
               <span><b>Cookies</b><small>Только для глубокого анализа: Chromium подставит их исходному сайту, загрузчику они не уходят.</small></span>
               <div class="pr-cookies-row">
                 <input id="pr-cookies" type="password" class="pr-cookies-input" placeholder="name=value; name2=value2" aria-label="Cookies для глубокого анализа" autocomplete="off" spellcheck="false">
+                <button type="button" class="btn sm" id="pr-cf-solve" title="Открыть страницу в окне приложения и забрать cookie после проверки Cloudflare">Пройти проверку CF</button>
                 <button type="button" class="btn sm" id="pr-cookies-clear" hidden>Очистить</button>
               </div>
             </div>
@@ -543,6 +544,32 @@ export async function loadParser() {
     cookieOrigin = "";
     syncSettingsMeta();
     cookieInput.focus();
+  });
+
+  const cfBtn = $("#pr-cf-solve");
+  cfBtn?.addEventListener("click", async () => {
+    const raw = normalizeInputUrl(input.value);
+    if (!raw || !/^https?:\/\//i.test(raw)) { toast("Введите полный URL страницы", "warn"); return; }
+    cfBtn.disabled = true;
+    const idle = cfBtn.textContent;
+    cfBtn.textContent = "Открыто окно…";
+    try {
+      const r = await invoke("lt_cf_solve_url", { url: raw });
+      if (r?.cookies) {
+        cookieInput.value = r.cookies;
+        cookieOrigin = pageOrigin(raw);
+        syncSettingsMeta();
+        invalidateCfHeader();
+        toast(`Cookies получены (${r.cookies.split(";").length} шт.)`, "ok");
+      } else {
+        toast("cf_clearance не найден, попробуйте снова", "warn");
+      }
+    } catch (e) {
+      toast(String(e?.message || e), "error");
+    } finally {
+      cfBtn.disabled = false;
+      cfBtn.textContent = idle;
+    }
   });
 
   function syncEngine() {
