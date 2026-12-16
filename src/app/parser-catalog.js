@@ -539,7 +539,7 @@ async function openCfSolveDialog(onChanged) {
     : '<li class="muted">Пока ничего нет.</li>';
   wrap.innerHTML = `<div class="pc-cf-modal" style="background:var(--surface,#1a1a22);color:inherit;max-width:520px;width:100%;padding:20px;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);">
     <h3 style="margin:0 0 8px">Проверка Cloudflare</h3>
-    <p class="muted" style="margin:0 0 12px">Вставьте полный URL сайта. Откроется окно приложения — пройдите проверку, cookie автоматически зашифруется и сохранится. Их можно подставлять в поле Cookies загрузчика.</p>
+    <p class="muted" style="margin:0 0 12px">Вставьте полный URL сайта. Откроется окно приложения: пройдите проверку, дождитесь загрузки страницы и закройте окно. Cookie автоматически зашифруются и сохранятся.</p>
     <div class="pr-cookies-row"><input type="text" id="pc-cf-url" class="pr-cookies-input" placeholder="https://example.com/" style="width:100%"></div>
     <p class="muted" style="margin:14px 0 4px"><b>Сохранено:</b></p>
     <ul id="pc-cf-list" style="list-style:none;padding:0;margin:0;max-height:180px;overflow:auto">${rows}</ul>

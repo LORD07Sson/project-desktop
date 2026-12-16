@@ -570,7 +570,7 @@ export async function loadParser() {
     if (!raw || !/^https?:\/\//i.test(raw)) { toast("Введите полный URL страницы", "warn"); return; }
     cfBtn.disabled = true;
     const idle = cfBtn.textContent;
-    cfBtn.textContent = "Открыто окно…";
+    cfBtn.textContent = "Закройте окно после проверки…";
     try {
       const r = await invoke("lt_cf_solve_url", { url: raw });
       if (r?.cookies) {

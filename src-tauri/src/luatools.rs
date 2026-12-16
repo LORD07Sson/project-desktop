@@ -4749,7 +4749,7 @@ pub async fn lt_cf_solve_url(app: tauri::AppHandle, url: String) -> Result<CfSol
     let label = "lt-cf-solver";
     close_and_wait(&app, label).await;
     let win = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed.clone()))
-        .title(format!("Пройдите проверку · {host}"))
+        .title(format!("Пройдите проверку и закройте окно · {host}"))
         .inner_size(960.0, 720.0)
         .data_directory(cf_solver_data_dir(&app))
         .user_agent(OF_UA)
@@ -4757,36 +4757,37 @@ pub async fn lt_cf_solve_url(app: tauri::AppHandle, url: String) -> Result<CfSol
         .build()
         .map_err(|e| e.to_string())?;
 
-    let started = std::time::Instant::now();
-    let deadline = started + std::time::Duration::from_secs(300);
-    let initial_cf = win.cookies_for_url(parsed.clone()).ok()
-        .and_then(|cs| cs.into_iter().find(|c| c.name() == "cf_clearance").map(|c| c.value().to_string()))
-        .unwrap_or_default();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
     let mut cf_clearance = String::new();
     let mut all_cookies: Vec<(String, String)> = Vec::new();
     loop {
         if app.get_webview_window(label).is_none() {
-            if !all_cookies.is_empty() && started.elapsed() >= std::time::Duration::from_secs(3) {
+            if !all_cookies.is_empty() {
                 break;
             }
-            return Err("Окно закрыто до завершения проверки".into());
+            return Err("Куки не получены: дождитесь загрузки страницы перед закрытием окна".into());
         }
         if std::time::Instant::now() > deadline {
             let _ = win.close();
+            if !all_cookies.is_empty() {
+                break;
+            }
             return Err("Превышено время ожидания (5 мин)".into());
         }
-        if let Ok(cookies) = win.cookies_for_url(parsed.clone()) {
-            all_cookies.clear();
-            cf_clearance.clear();
-            for c in cookies {
-                let name = c.name().to_string();
-                let value = c.value().to_string();
-                if name == "cf_clearance" { cf_clearance = value.clone(); }
-                all_cookies.push((name, value));
+        let target_url = win.url().ok().filter(|u| matches!(u.scheme(), "http" | "https")).unwrap_or_else(|| parsed.clone());
+        if let Ok(cookies) = win.cookies_for_url(target_url) {
+            if !cookies.is_empty() {
+                all_cookies.clear();
+                cf_clearance.clear();
+                for c in cookies {
+                    let name = c.name().to_string();
+                    let value = c.value().to_string();
+                    if name == "cf_clearance" { cf_clearance = value.clone(); }
+                    all_cookies.push((name, value));
+                }
             }
-            if !cf_clearance.is_empty() && cf_clearance != initial_cf { break; }
         }
-        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
     let _ = win.close();
 
