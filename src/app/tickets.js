@@ -5,6 +5,9 @@ import { esc, relTime } from "./utils.js";
 import { loadAvatars } from "./profile.js";
 
 const SEND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l18-8-8 18-2-8-8-2Z"/></svg>';
+const MSG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3V6Z"/></svg>';
+const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const MAX_REPLY = 3500;
 
 function initial(name) { return esc(String(name || "?").replace(/^@/, "").charAt(0).toUpperCase() || "?"); }
@@ -60,30 +63,40 @@ function threadHtml(d) {
 }
 
 export async function openTicketsSheet(initialId) {
-  const overlay = openSheet(`<h2>Тикеты поддержки</h2>${dialogSkeletonHtml(5)}`, "wide");
+  const overlay = openSheet(`<div class="ta-loading"><h2>Тикеты поддержки</h2>${dialogSkeletonHtml(5)}</div>`, "wide");
+  overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
-  sheet.classList.add("tk-sheet");
+  sheet.classList.add("ta-sheet", "tk-sheet");
   let status = "open";
   let activeId = initialId || null;
   let list = [];
 
   sheet.innerHTML = `
-    <div class="tk-head">
-      <h2>Тикеты поддержки</h2>
-      <div class="seg-toggle" role="group" aria-label="Какие тикеты">
-        <button type="button" class="seg-btn active" data-tk-status="open">Открытые</button>
-        <button type="button" class="seg-btn" data-tk-status="closed">Закрытые</button>
+    <div class="ta-head tk-head">
+      <div class="ta-head-main">
+        <span class="ta-head-ic">${MSG_ICON}</span>
+        <div class="ta-head-txt">
+          <h2>Тикеты поддержки</h2>
+          <p id="tk-head-sub">Обращения участников из бота</p>
+        </div>
       </div>
-      <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div class="tk-head-r">
+        <div class="seg-toggle" role="group" aria-label="Какие тикеты">
+          <button type="button" class="seg-btn active" data-tk-status="open">Открытые</button>
+          <button type="button" class="seg-btn" data-tk-status="closed">Закрытые</button>
+        </div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${CLOSE_ICON}</button>
+      </div>
     </div>
     <div class="tk-layout">
       <div class="tk-list" id="tk-list">${dialogSkeletonHtml(4)}</div>
-      <div class="tk-thread" id="tk-thread"><div class="tk-empty">Выберите обращение слева</div></div>
+      <div class="tk-thread" id="tk-thread"><div class="tk-empty"><div class="ta-empty"><span class="ta-empty-ic">${MSG_ICON}</span><b>Выберите обращение слева</b></div></div></div>
     </div>`;
   sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
 
   const listEl = sheet.querySelector("#tk-list");
   const threadEl = sheet.querySelector("#tk-thread");
+  const subEl = sheet.querySelector("#tk-head-sub");
 
   async function loadList() {
     listEl.innerHTML = dialogSkeletonHtml(4);
@@ -91,13 +104,20 @@ export async function openTicketsSheet(initialId) {
       const d = await apiGet("/tickets", { status });
       list = d.tickets || [];
     } catch (e) {
-      listEl.innerHTML = `<div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div>`;
+      listEl.innerHTML = `<div class="ta-empty is-err">Не удалось загрузить: ${esc(e.message)}</div>`;
       return;
     }
     sheet.classList.toggle("tk-none", !list.length);
+    if (subEl) {
+      subEl.textContent = list.length
+        ? `${status === "open" ? "Открытых обращений" : "Закрытых обращений"}: ${list.length}`
+        : (status === "open" ? "Открытых обращений нет" : "Закрытых обращений нет");
+    }
     renderList();
     if (!activeId && list.length) openThread(list[0].id);
-    if (!list.length) threadEl.innerHTML = `<div class="tk-empty">${status === "open" ? "Открытых обращений нет, всё разобрано" : "Закрытых обращений нет"}</div>`;
+    if (!list.length) {
+      threadEl.innerHTML = `<div class="tk-empty-box"><div class="ta-empty"><span class="ta-empty-ic">${CHECK_ICON}</span><b>${status === "open" ? "Открытых обращений нет" : "Закрытых обращений нет"}</b><p>${status === "open" ? "Всё разобрано. Новые сообщения из бота появятся здесь автоматически." : "История завершённых обращений пока пуста."}</p></div></div>`;
+    }
   }
 
   function renderList() {

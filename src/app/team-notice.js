@@ -72,28 +72,64 @@ export function clearTeamNotice() {
 
 export function openNoticeEditor() {
   const overlay = openSheet(`
-    <h2>Объявление для команды</h2>
-    <p class="tn-hint">Одна закреплённая строка, которую видят все: в боте при входе и здесь, над вкладками. Не для срочного, а для фонового «важно помнить».</p>
-    <textarea id="tn-input" class="tn-input" maxlength="${maxLength}" rows="4" placeholder="Например: Никита в отпуске до 30 сентября, не назначайте ему серии">${esc(current ? current.text : "")}</textarea>
-    <div class="tn-count"><span id="tn-count">0</span> / ${maxLength}</div>
-    <div class="sheet-actions">
-      ${current ? `<button class="btn danger" id="tn-clear">Убрать объявление</button>` : ""}
-      <span class="u-flex1"></span>
-      <button class="btn" data-close>Отмена</button>
-      <button class="btn primary" id="tn-save">${current ? "Заменить" : "Поставить"}</button>
+    <div class="ta-head">
+      <div class="ta-head-main">
+        <span class="ta-head-ic">${PIN_ICON}</span>
+        <div class="ta-head-txt">
+          <h2>Объявление для команды</h2>
+          <p>Закреплённая строка в боте и над вкладками десктопа</p>
+        </div>
+      </div>
+      <button type="button" class="ta-close" data-close aria-label="Закрыть">${CLOSE_ICON}</button>
+    </div>
+    <div class="ta-body">
+      <div class="tn-preview" id="tn-preview">
+        <span class="tn-preview-ic">${PIN_ICON}</span>
+        <div class="tn-preview-body">
+          <span class="tn-preview-lbl">Предпросмотр плашки</span>
+          <span class="tn-preview-txt" id="tn-preview-txt"></span>
+        </div>
+      </div>
+      <label class="ta-dock-lbl" for="tn-input">Текст объявления</label>
+      <textarea id="tn-input" class="tn-input" maxlength="${maxLength}" rows="4" placeholder="Например: Никита в отпуске до 30 сентября, не назначайте ему серии">${esc(current ? current.text : "")}</textarea>
+      <div class="tn-meta-bar">
+        <span class="tn-tip">Не для срочного, а для фонового «важно помнить». Ctrl+Enter отправит сразу.</span>
+        <span class="tn-count" id="tn-count-wrap"><span id="tn-count">0</span> / ${maxLength}</span>
+      </div>
+    </div>
+    <div class="ta-foot">
+      <div>${current ? `<button type="button" class="btn danger" id="tn-clear">Убрать объявление</button>` : ""}</div>
+      <div class="tn-foot-acts">
+        <button type="button" class="btn" data-close>Отмена</button>
+        <button type="button" class="btn primary" id="tn-save">${current ? "Заменить" : "Поставить"}</button>
+      </div>
     </div>`);
+  overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
+  sheet.classList.add("ta-sheet", "tn-sheet");
   const input = sheet.querySelector("#tn-input");
   const count = sheet.querySelector("#tn-count");
-  const sync = () => { count.textContent = input.value.length; };
+  const countWrap = sheet.querySelector("#tn-count-wrap");
+  const previewTxt = sheet.querySelector("#tn-preview-txt");
+  const previewBox = sheet.querySelector("#tn-preview");
+  const saveBtn = sheet.querySelector("#tn-save");
+  const sync = () => {
+    const val = input.value;
+    const trimmed = val.trim();
+    count.textContent = val.length;
+    countWrap.classList.toggle("is-warn", val.length >= maxLength * 0.85);
+    previewTxt.textContent = trimmed || "Здесь появится закреплённая строка для всей команды…";
+    previewBox.classList.toggle("is-empty", !trimmed);
+    saveBtn.disabled = !trimmed;
+  };
   input.addEventListener("input", sync);
   sync();
   input.focus();
-  sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
-  sheet.querySelector("#tn-save").addEventListener("click", async e => {
+  sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
+  const doSave = async () => {
     const text = input.value.trim();
     if (!text) { toast("Текст не может быть пустым.", "error"); return; }
-    e.target.disabled = true;
+    saveBtn.disabled = true;
     try {
       const d = await apiPost("/team-notice", { text });
       current = d.notice;
@@ -102,8 +138,12 @@ export function openNoticeEditor() {
       toast("Объявление поставлено, его видит вся команда.");
     } catch (err) {
       toast(`Не удалось поставить: ${err.message}`, "error");
-      e.target.disabled = false;
+      saveBtn.disabled = false;
     }
+  };
+  saveBtn.addEventListener("click", doSave);
+  input.addEventListener("keydown", ev => {
+    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); doSave(); }
   });
   const clearBtn = sheet.querySelector("#tn-clear");
   if (clearBtn) clearBtn.addEventListener("click", async () => {

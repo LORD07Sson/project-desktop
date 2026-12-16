@@ -1,6 +1,7 @@
 
 import { API_BASE, apiGet, apiPost, openSheet, toast, dialogSkeletonHtml, mediaUrl, ensureMediaToken, askConfirm, clientHeaders } from "./api.js";
 import { esc } from "./utils.js";
+import { enhanceSelects } from "./fancy-select.js";
 
 document.addEventListener("error", e => {
   if (e.target.tagName === "IMG" && e.target.closest(".cp-pv-video")) e.target.remove();
@@ -61,9 +62,10 @@ function sanitize(html) {
 }
 
 export async function openChannelPostSheet(openId = null) {
-  const overlay = openSheet(`<h2>Пост в канал</h2>${dialogSkeletonHtml(6)}`, "wide");
+  const overlay = openSheet(`<div class="ta-loading"><h2>Пост в канал</h2>${dialogSkeletonHtml(6)}</div>`, "wide");
+  overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
-  sheet.classList.add("cp-sheet");
+  sheet.classList.add("ta-sheet", "cp-sheet");
 
   let meta;
   let people = [];
@@ -122,13 +124,14 @@ export async function openChannelPostSheet(openId = null) {
 
   function shell() {
     sheet.innerHTML = `
-      <div class="cp-head">
+      <div class="ta-head cp-head">
+        <span class="ta-head-ic cp-head-ic">${I.send}</span>
         <h2>Пост в канал</h2>
-        <select id="cp-drafts" aria-label="Черновик"${meta.posts.length ? "" : " disabled"}>${meta.posts.length ? draftOptions() : `<option>черновиков нет</option>`}</select>
-        <button type="button" class="btn" id="cp-new">${I.plus}Новый</button>
+        <select id="cp-drafts" class="field-input" aria-label="Черновик"${meta.posts.length ? "" : " disabled"}>${meta.posts.length ? draftOptions() : `<option>черновиков нет</option>`}</select>
+        <button type="button" class="btn sm" id="cp-new">${I.plus}<span>Новый</span></button>
         <span class="cp-channel" id="cp-channel"></span>
         <span class="cp-save" id="cp-save"></span>
-        <button type="button" class="icon-btn" data-close aria-label="Закрыть">${I.x}</button>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${I.x}</button>
       </div>
       <div class="cp-layout">
         <div class="cp-editor" id="cp-editor"></div>
@@ -141,6 +144,7 @@ export async function openChannelPostSheet(openId = null) {
           <div class="cp-publish" id="cp-publish"></div>
         </div>
       </div>`;
+    enhanceSelects(sheet, "#cp-drafts");
     sheet.querySelector("[data-close]").addEventListener("click", async () => { await flush(); overlay.remove(); });
     sheet.querySelector("#cp-new").addEventListener("click", async () => {
       await flush();
@@ -301,6 +305,7 @@ export async function openChannelPostSheet(openId = null) {
     const ed = sheet.querySelector("#cp-editor");
     const scroll = ed.scrollTop;
     ed.innerHTML = editorHtml();
+    enhanceSelects(ed, "[data-cp-style], #cp-perrow");
     ed.scrollTop = scroll;
     wireEditor(ed);
   }

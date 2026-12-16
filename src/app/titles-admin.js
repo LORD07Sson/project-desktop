@@ -10,17 +10,44 @@ import { invoke, pickOutputFile } from "./tauri.js";
 import { decodeSubs } from "./subs-core.js";
 import { assActors, planImport, applyDubbers, countDubberLines, assSkippedLines, assTimedLines, compareTally } from "./subs-actors-core.js";
 import { artSlidesHtml } from "./art-slides.js";
-import { loadAvatars } from "./profile.js";
+import { avatarHtml, loadAvatars } from "./profile.js";
+import { hdPosterAttrs } from "./title-page.js";
 
-function seriesCount(n) {
-  const mod10 = n % 10, mod100 = n % 100;
-  const word = mod10 === 1 && mod100 !== 11 ? "серия" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "серии" : "серий";
-  return `${n} ${word}`;
+const TA_IC = {
+  close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
+  back: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>`,
+  chev: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`,
+  edit: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
+  search: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+  link: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.7 5.22"/><path d="M14 11a5 5 0 0 0-7.07 0L4.8 13.12a5 5 0 0 0 7.07 7.07l1.41-1.41"/></svg>`,
+  film: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/></svg>`,
+  layers: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>`,
+  headphones: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="7" rx="1.8"/><rect x="17" y="13" width="4" height="7" rx="1.8"/></svg>`,
+  users: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.2A4.5 4.5 0 0 1 21 19"/></svg>`,
+  download: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M8 11l4 4 4-4M4 19h16"/></svg>`,
+  autumn: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5c-6.5 0-12 4.5-12 11 0 1.4.3 2.5.8 3.2C9.5 19 15 16.5 17 12c1.2-2.6 2-5.2 2-7Z"/><path d="M5 19c2.5-2.5 5.5-5 9-7"/></svg>`,
+  winter: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 5 12 7.5 14.5 5M9.5 19 12 16.5 14.5 19"/></svg>`,
+  spring: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 3.5c2 0 3.5 1.8 3.5 3.6 0 1.3-.9 2.3-2 2.7 1.2-.2 2.8.1 3.8 1.2 1.2 1.3.9 3.3-.4 4.3-1 .8-2.4.8-3.4.2.7 1 .8 2.6-.2 3.7-1.1 1.3-3.1 1.3-4.2 0-1-1.1-.9-2.7-.2-3.7-1 .6-2.4.6-3.4-.2-1.3-1-1.6-3-.4-4.3 1-1.1 2.6-1.4 3.8-1.2-1.1-.4-2-1.4-2-2.7C8.5 5.3 10 3.5 12 3.5Z"/></svg>`,
+  summer: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/></svg>`,
+};
+
+const CHAR_ROLE_LABEL = { main: "Главная", supporting: "Второстепенная", background: "Эпизод" };
+
+function seasonBadge(name) {
+  const s = String(name || "").toLowerCase();
+  if (/осен|autumn|fall/.test(s)) return { cls: "is-autumn", ic: TA_IC.autumn };
+  if (/зим|winter/.test(s)) return { cls: "is-winter", ic: TA_IC.winter };
+  if (/весн|spring/.test(s)) return { cls: "is-spring", ic: TA_IC.spring };
+  if (/лет|summer/.test(s)) return { cls: "is-summer", ic: TA_IC.summer };
+  return { cls: "is-other", ic: TA_IC.layers };
 }
 
-function airedText(t) {
-  if (t.episodes_aired == null && t.episodes_total == null) return "";
-  return `вышло ${t.episodes_aired ?? 0} / ${t.episodes_total ?? "?"} эп. · `;
+function fmtShortDate(raw) {
+  if (!raw) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw));
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : String(raw);
 }
 
 function imgProxy(url) {
@@ -59,8 +86,10 @@ export function userOptionsHtml(users, selectedTelegramId) {
 }
 
 export async function openSeasonsAdminSheet(onClose) {
-  const overlay = openSheet(`<h2>Управление тайтлами</h2>${dialogSkeletonHtml(5)}`, "wide");
+  const overlay = openSheet(`<div class="ta-loading"><h2>Управление тайтлами</h2>${dialogSkeletonHtml(4)}</div>`, "wide");
+  overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
+  sheet.classList.add("ta-sheet", "ta-seasons-sheet");
 
   if (onClose) {
     new MutationObserver((_muts, obs) => {
@@ -73,39 +102,86 @@ export async function openSeasonsAdminSheet(onClose) {
     try {
       d = await apiGet("/seasons");
     } catch (e) {
-      sheet.innerHTML = `<h2>Управление тайтлами</h2><div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
-      sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
+      sheet.innerHTML = `
+        <div class="ta-head">
+          <div class="ta-head-main">
+            <span class="ta-head-ic">${TA_IC.layers}</span>
+            <div class="ta-head-txt"><h2>Управление тайтлами</h2><p>Не удалось загрузить данные</p></div>
+          </div>
+          <button type="button" class="ta-close" data-close aria-label="Закрыть">${TA_IC.close}</button>
+        </div>
+        <div class="ta-body"><div class="ta-empty is-err">Не удалось загрузить: ${esc(e.message)}</div></div>
+        <div class="ta-foot"><button type="button" class="btn" data-close>Закрыть</button></div>`;
+      sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
       return;
     }
-    const rows = (d.seasons || []).map(s => `
-      <div class="mini-row u-ptr" data-open-season="${s.id}">
-        <span class="name">${esc(s.name)}</span>
-        <span class="val">${s.titles_count} тайтлов</span>
-        <button class="icon-btn" data-rename-season="${s.id}" data-season-name="${esc(s.name)}" title="Переименовать">✏️</button>
-        <button class="icon-btn" data-delete-season="${s.id}" title="Удалить">✕</button>
-      </div>
-    `).join("");
+    const seasons = d.seasons || [];
+    const totalTitles = seasons.reduce((a, s) => a + (Number(s.titles_count) || 0), 0);
+    const subText = seasons.length
+      ? `${seasons.length} ${plural(seasons.length, "сезон", "сезона", "сезонов")} · ${totalTitles} ${plural(totalTitles, "тайтл", "тайтла", "тайтлов")}`
+      : "Создайте первый эфир-сезон, чтобы добавить тайтлы";
+    const rows = seasons.map(s => {
+      const badge = seasonBadge(s.name);
+      const count = Number(s.titles_count) || 0;
+      const created = fmtShortDate(s.created_at);
+      return `
+        <div class="ta-season-card" data-open-season="${s.id}" role="button" tabindex="0">
+          <span class="ta-season-ic ${badge.cls}">${badge.ic}</span>
+          <div class="ta-season-info">
+            <div class="ta-season-name">${esc(s.name)}</div>
+            <div class="ta-season-meta">${created ? `Создан ${esc(created)}` : "Открыть список тайтлов"}</div>
+          </div>
+          <span class="ta-count-pill"><b>${count}</b> ${plural(count, "тайтл", "тайтла", "тайтлов")}</span>
+          <div class="ta-row-acts">
+            <button type="button" class="ta-act-btn" data-rename-season="${s.id}" data-season-name="${esc(s.name)}" title="Переименовать" aria-label="Переименовать">${TA_IC.edit}</button>
+            <button type="button" class="ta-act-btn is-danger" data-delete-season="${s.id}" title="Удалить сезон" aria-label="Удалить сезон">${TA_IC.trash}</button>
+          </div>
+          <span class="ta-chev" aria-hidden="true">${TA_IC.chev}</span>
+        </div>`;
+    }).join("");
     sheet.innerHTML = `
-      <h2>Управление тайтлами</h2>
-      <div class="detail-section">
-        <h3>Эфир-сезоны</h3>
-        <div>${rows || `<div class="no-assignee">Сезонов пока нет</div>`}</div>
-        <div class="add-row">
-          <input id="season-new" placeholder="Название сезона, например «Лето 2026»…">
-          <button class="btn" id="season-add">+</button>
+      <div class="ta-head">
+        <div class="ta-head-main">
+          <span class="ta-head-ic">${TA_IC.layers}</span>
+          <div class="ta-head-txt">
+            <h2>Управление тайтлами</h2>
+            <p>${esc(subText)}</p>
+          </div>
+        </div>
+        <button type="button" class="ta-close" data-close aria-label="Закрыть">${TA_IC.close}</button>
+      </div>
+      <div class="ta-body">
+        <div class="ta-sec-head">
+          <h3>Эфир-сезоны</h3>
+          ${seasons.length ? `<span class="ta-sec-n">${seasons.length}</span>` : ""}
+        </div>
+        <div class="ta-seasons-list">${rows || `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.layers}</span><b>Сезонов пока нет</b><p>Добавьте новый сезон ниже, и он сразу появится у команды.</p></div>`}</div>
+        <div class="ta-dock">
+          <label class="ta-dock-lbl" for="season-new">Новый эфир-сезон</label>
+          <div class="ta-dock-row">
+            <input id="season-new" class="ta-input" placeholder="Например, «Зима 2027»…" autocomplete="off">
+            <button type="button" class="btn primary ta-btn-ic" id="season-add">${TA_IC.plus}<span>Создать</span></button>
+          </div>
         </div>
       </div>
-      <div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>
-    `;
-    sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
+      <div class="ta-foot">
+        <span class="ta-foot-hint">Выберите сезон, чтобы управлять тайтлами и составом</span>
+        <button type="button" class="btn" data-close>Закрыть</button>
+      </div>`;
+    sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
+    const openRow = row => openSeasonDetailAdmin(parseInt(row.dataset.openSeason, 10), () => render());
     sheet.querySelectorAll("[data-open-season]").forEach(row => {
-      row.addEventListener("click", (ev) => {
+      row.addEventListener("click", ev => {
         if (ev.target.closest("[data-rename-season],[data-delete-season]")) return;
-        openSeasonDetailAdmin(parseInt(row.dataset.openSeason, 10));
+        openRow(row);
+      });
+      row.addEventListener("keydown", ev => {
+        if (ev.target !== row) return;
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openRow(row); }
       });
     });
     sheet.querySelectorAll("[data-rename-season]").forEach(btn => {
-      btn.addEventListener("click", async (ev) => {
+      btn.addEventListener("click", async ev => {
         ev.stopPropagation();
         const name = await askText("Новое название сезона", btn.dataset.seasonName, { placeholder: "Например, «Лето 2026»" });
         if (!name) return;
@@ -117,7 +193,7 @@ export async function openSeasonsAdminSheet(onClose) {
       });
     });
     sheet.querySelectorAll("[data-delete-season]").forEach(btn => {
-      btn.addEventListener("click", async (ev) => {
+      btn.addEventListener("click", async ev => {
         ev.stopPropagation();
         if (!await askConfirm("Удалить сезон? Это возможно только если в нём нет тайтлов.")) return;
         try {
@@ -127,73 +203,237 @@ export async function openSeasonsAdminSheet(onClose) {
         } catch (e) { toast(`Не удалось удалить: ${e.message}`, "error"); }
       });
     });
-    sheet.querySelector("#season-add").addEventListener("click", async () => {
+    const addSeason = async () => {
       const input = sheet.querySelector("#season-new");
       const name = input.value.trim();
       if (!name) return;
+      const btn = sheet.querySelector("#season-add");
+      btn.disabled = true;
       try {
         await apiPost("/seasons", { name });
         input.value = "";
         toast("Сезон создан.");
         await render();
-      } catch (e) { toast(`Не удалось создать: ${e.message}`, "error"); }
+      } catch (e) {
+        toast(`Не удалось создать: ${e.message}`, "error");
+        btn.disabled = false;
+      }
+    };
+    sheet.querySelector("#season-add").addEventListener("click", addSeason);
+    sheet.querySelector("#season-new").addEventListener("keydown", ev => {
+      if (ev.key === "Enter") { ev.preventDefault(); addSeason(); }
     });
   }
 
   await render();
 }
 
-async function openSeasonDetailAdmin(seasonId) {
-  const overlay = openSheet(dialogSkeletonHtml(5), "wide");
+async function openSeasonDetailAdmin(seasonId, onChanged) {
+  const overlay = openSheet(`<div class="ta-loading">${dialogSkeletonHtml(5)}</div>`, "wide");
+  overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
+  sheet.classList.add("ta-sheet", "ta-season-sheet");
+  let searchQ = "";
+  let filterMode = "all";
+  let dirty = false;
+
+  if (onChanged) {
+    new MutationObserver((_muts, obs) => {
+      if (!overlay.isConnected) { obs.disconnect(); if (dirty) onChanged(); }
+    }).observe(document.body, { childList: true });
+  }
 
   async function render() {
     let d;
     try {
       d = await apiGet(`/seasons/${seasonId}`);
     } catch (e) {
-      sheet.innerHTML = `<div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
-      sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
+      sheet.innerHTML = `
+        <div class="ta-head">
+          <div class="ta-head-main"><div class="ta-head-txt"><h2>Сезон</h2></div></div>
+          <button type="button" class="ta-close" data-close aria-label="Закрыть">${TA_IC.close}</button>
+        </div>
+        <div class="ta-body"><div class="ta-empty is-err">Не удалось загрузить: ${esc(e.message)}</div></div>
+        <div class="ta-foot"><button type="button" class="btn" data-close>Закрыть</button></div>`;
+      sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
       return;
     }
-    const rows = (d.titles || []).map(t => `
-      <div class="mini-row u-ptr" data-open-title="${t.id}">
-        <span class="name">${esc(t.name)}</span>
-        <span class="val" title="Вышло в эфире (Shikimori) · сколько серий завели в студии · состав">${airedText(t)}${t.pct != null ? `${t.pct}%` : "—"} · ${seriesCount(t.episodes_count)} у студии · ${t.crew_count} в составе</span>
-      </div>
-    `).join("");
+    const titles = d.titles || [];
+    const badge = seasonBadge(d.name);
+    const totalEps = titles.reduce((a, t) => a + (Number(t.episodes_count) || 0), 0);
+    const withPct = titles.filter(t => t.pct != null);
+    const avgPct = withPct.length ? Math.round(withPct.reduce((a, t) => a + Number(t.pct), 0) / withPct.length) : null;
+    const noCrewCount = titles.filter(t => !t.crew_count).length;
+    const inWorkCount = titles.filter(t => (Number(t.episodes_count) || 0) > 0).length;
+    const doneCount = titles.filter(t => t.pct === 100).length;
+
+    const filterDefs = [
+      { key: "all", label: "Все", count: titles.length },
+      { key: "work", label: "С сериями", count: inWorkCount },
+      { key: "nocrew", label: "Без состава", count: noCrewCount },
+      { key: "done", label: "Готово 100%", count: doneCount },
+    ];
+    if (!filterDefs.some(f => f.key === filterMode)) filterMode = "all";
+
+    const cardHtml = t => {
+      const pct = t.pct != null ? Number(t.pct) : null;
+      const pctCls = pct === 100 ? " is-done" : !pct ? " is-zero" : "";
+      const hasAired = t.episodes_aired != null || t.episodes_total != null;
+      const epCount = Number(t.episodes_count) || 0;
+      const crewCount = Number(t.crew_count) || 0;
+      const posterAttrs = t.poster_url ? hdPosterAttrs(t.id, t.poster_url, 72) : "";
+      const posterBg = imgProxy(t.poster_url);
+      return `
+        <div class="ta-title-card" data-open-title="${t.id}" data-title-name="${esc(String(t.name || "").toLowerCase())}" data-has-work="${epCount > 0 ? "1" : "0"}" data-no-crew="${crewCount ? "0" : "1"}" data-is-done="${pct === 100 ? "1" : "0"}" role="button" tabindex="0">
+          ${posterBg ? `<span class="ta-t-glow" style="background-image:url('${posterBg}')"></span>` : ""}
+          <div class="ta-t-poster-wrap">
+            ${posterAttrs ? `<img class="ta-t-poster" ${posterAttrs} alt="" loading="lazy" decoding="async">` : `<span class="ta-t-poster ta-t-poster-ph">${TA_IC.film}</span>`}
+          </div>
+          <div class="ta-t-body">
+            <div class="ta-t-top">
+              <div class="ta-t-name" title="${esc(t.name)}">${esc(t.name)}</div>
+              <span class="ta-t-pct${pctCls}">${pct != null ? `${pct}%` : "—"}</span>
+            </div>
+            <div class="ta-prog${pctCls}"><i style="width:${pct ?? 0}%"></i></div>
+            <div class="ta-t-meta">
+              ${hasAired ? `<span class="ta-chip">Эфир <b>${t.episodes_aired ?? 0}/${t.episodes_total ?? "?"}</b></span>` : ""}
+              <span class="ta-chip${epCount ? " is-accent" : ""}">Студия <b>${epCount}</b> ${plural(epCount, "серия", "серии", "серий")}</span>
+              <span class="ta-chip${crewCount ? " is-ok" : " is-warn"}">${crewCount ? `Состав <b>${crewCount}</b>` : "Без состава"}</span>
+            </div>
+          </div>
+          <span class="ta-chev" aria-hidden="true">${TA_IC.chev}</span>
+        </div>`;
+    };
+
     sheet.innerHTML = `
-      <h2>${esc(d.name)}</h2>
-      <div class="detail-section">
-        <h3>Тайтлы</h3>
-        <div>${rows || `<div class="no-assignee">Тайтлов пока нет</div>`}</div>
-        <div class="add-row">
-          <input id="title-new" placeholder="Название тайтла…">
-          <button class="btn" id="title-add">+</button>
+      <div class="ta-head ta-head-season">
+        <div class="ta-head-top">
+          <button type="button" class="ta-back-btn" data-close>${TA_IC.back}<span>Сезоны</span></button>
+          <div class="ta-head-acts">
+            <button type="button" class="ta-act-btn" id="ta-season-rename" title="Переименовать сезон" aria-label="Переименовать сезон">${TA_IC.edit}</button>
+            <button type="button" class="ta-close" data-close aria-label="Закрыть">${TA_IC.close}</button>
+          </div>
         </div>
-        <div class="add-row u-mt6">
-          <input id="title-shiki" placeholder="…или ссылка на Shikimori (shikimori.one, .io, .me — /animes/…)">
-          <button class="btn" id="title-shiki-add">Добавить</button>
+        <div class="ta-head-main">
+          <span class="ta-season-ic lg ${badge.cls}">${badge.ic}</span>
+          <div class="ta-head-txt">
+            <h2>${esc(d.name)}</h2>
+            <p>${titles.length ? `${titles.length} ${plural(titles.length, "тайтл", "тайтла", "тайтлов")} в сезоне` : "В сезоне пока нет тайтлов"}</p>
+          </div>
+        </div>
+        <div class="ta-kpis">
+          <div class="ta-kpi"><span>Тайтлов</span><b>${titles.length}</b></div>
+          <div class="ta-kpi"><span>Серий у студии</span><b>${totalEps}</b></div>
+          <div class="ta-kpi"><span>Средняя готовность</span><b>${avgPct != null ? `${avgPct}%` : "—"}</b></div>
+          <div class="ta-kpi${noCrewCount ? " is-warn" : titles.length ? " is-ok" : ""}"><span>${noCrewCount ? "Без состава" : "Состав"}</span><b>${noCrewCount ? noCrewCount : titles.length ? "Готов" : "—"}</b></div>
         </div>
       </div>
-      <div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>
-    `;
-    sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
-    sheet.querySelectorAll("[data-open-title]").forEach(row => {
-      row.addEventListener("click", () => openTitleAdminDetail(parseInt(row.dataset.openTitle, 10), () => render()));
+      <div class="ta-body">
+        ${titles.length >= 2 ? `
+          <div class="ta-toolbar">
+            <div class="ta-search-wrap">
+              ${TA_IC.search}
+              <input id="ta-title-search" class="ta-search" type="search" value="${esc(searchQ)}" placeholder="Найти тайтл в сезоне…" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="ta-filters">
+              ${filterDefs.map(f => `<button type="button" class="ta-filt${filterMode === f.key ? " on" : ""}" data-ta-filt="${f.key}">${esc(f.label)}<b>${f.count}</b></button>`).join("")}
+            </div>
+          </div>` : ""}
+        <div class="ta-titles-grid" id="ta-titles-grid">
+          ${titles.length ? titles.map(cardHtml).join("") : `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.film}</span><b>Тайтлов пока нет</b><p>Добавьте тайтл по ссылке Shikimori или создайте вручную ниже.</p></div>`}
+        </div>
+        <div class="ta-empty" id="ta-titles-no-match" hidden><b>Ничего не нашлось</b><p>Попробуйте сбросить фильтр или изменить запрос.</p></div>
+        <div class="ta-dock ta-dock-dual">
+          <div class="ta-dock-col">
+            <label class="ta-dock-lbl" for="title-shiki">${TA_IC.link}<span>Быстро по ссылке Shikimori</span></label>
+            <div class="ta-dock-row">
+              <input id="title-shiki" class="ta-input" placeholder="shikimori.one/animes/59193… или ID" autocomplete="off">
+              <button type="button" class="btn primary" id="title-shiki-add">Добавить</button>
+            </div>
+          </div>
+          <div class="ta-dock-col">
+            <label class="ta-dock-lbl" for="title-new">${TA_IC.plus}<span>Или создать вручную</span></label>
+            <div class="ta-dock-row">
+              <input id="title-new" class="ta-input" placeholder="Название тайтла…" autocomplete="off">
+              <button type="button" class="btn" id="title-add">Создать</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ta-foot">
+        <span class="ta-foot-hint">Клик по карточке открывает состав, персонажей, серии и водяной знак</span>
+        <button type="button" class="btn" data-close>Закрыть</button>
+      </div>`;
+
+    const applyFilter = () => {
+      const needle = searchQ.trim().toLowerCase();
+      let shown = 0;
+      sheet.querySelectorAll("[data-open-title]").forEach(card => {
+        const matchQ = !needle || (card.dataset.titleName || "").includes(needle);
+        const matchF = filterMode === "all"
+          || (filterMode === "work" && card.dataset.hasWork === "1")
+          || (filterMode === "nocrew" && card.dataset.noCrew === "1")
+          || (filterMode === "done" && card.dataset.isDone === "1");
+        const visible = matchQ && matchF;
+        card.hidden = !visible;
+        if (visible) shown++;
+      });
+      const noMatch = sheet.querySelector("#ta-titles-no-match");
+      if (noMatch) noMatch.hidden = !titles.length || shown > 0;
+    };
+    applyFilter();
+
+    sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
+    sheet.querySelector("#ta-season-rename")?.addEventListener("click", async () => {
+      const name = await askText("Новое название сезона", d.name, { placeholder: "Например, «Лето 2026»" });
+      if (!name) return;
+      try {
+        await apiPost(`/seasons/${seasonId}/rename`, { name });
+        dirty = true;
+        toast("Переименовано.");
+        await render();
+      } catch (e) { toast(`Не удалось переименовать: ${e.message}`, "error"); }
     });
-    sheet.querySelector("#title-add").addEventListener("click", async () => {
+    sheet.querySelector("#ta-title-search")?.addEventListener("input", ev => {
+      searchQ = ev.target.value;
+      applyFilter();
+    });
+    sheet.querySelectorAll("[data-ta-filt]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        filterMode = btn.dataset.taFilt;
+        sheet.querySelectorAll("[data-ta-filt]").forEach(b => b.classList.toggle("on", b === btn));
+        applyFilter();
+      });
+    });
+    const openTitle = card => openTitleAdminDetail(parseInt(card.dataset.openTitle, 10), () => { dirty = true; render(); });
+    sheet.querySelectorAll("[data-open-title]").forEach(card => {
+      card.addEventListener("click", () => openTitle(card));
+      card.addEventListener("keydown", ev => {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openTitle(card); }
+      });
+    });
+    const addManual = async () => {
       const input = sheet.querySelector("#title-new");
       const name = input.value.trim();
       if (!name) return;
+      const btn = sheet.querySelector("#title-add");
+      btn.disabled = true;
       try {
         await apiPost(`/seasons/${seasonId}/titles`, { name });
         input.value = "";
+        dirty = true;
         toast("Тайтл создан.");
         await render();
-      } catch (e) { toast(`Не удалось создать: ${e.message}`, "error"); }
+      } catch (e) {
+        toast(`Не удалось создать: ${e.message}`, "error");
+        btn.disabled = false;
+      }
+    };
+    sheet.querySelector("#title-add").addEventListener("click", addManual);
+    sheet.querySelector("#title-new").addEventListener("keydown", ev => {
+      if (ev.key === "Enter") { ev.preventDefault(); addManual(); }
     });
-    sheet.querySelector("#title-shiki-add").addEventListener("click", async () => {
+    const addShiki = async () => {
       const input = sheet.querySelector("#title-shiki");
       const raw = input.value.trim();
       if (!raw) return;
@@ -208,6 +448,7 @@ async function openSeasonDetailAdmin(seasonId) {
       try {
         const res = await apiPost(`/seasons/${seasonId}/titles/from-shikimori`, { url: String(shikiId) });
         input.value = "";
+        dirty = true;
         toast(`Тайтл создан: ${res.name}${res.characters_count ? ` · ${res.characters_count} персонажей` : ""}`);
         await render();
       } catch (e) {
@@ -215,6 +456,10 @@ async function openSeasonDetailAdmin(seasonId) {
         btn.disabled = false;
         btn.textContent = "Добавить";
       }
+    };
+    sheet.querySelector("#title-shiki-add").addEventListener("click", addShiki);
+    sheet.querySelector("#title-shiki").addEventListener("keydown", ev => {
+      if (ev.key === "Enter") { ev.preventDefault(); addShiki(); }
     });
   }
 
@@ -238,8 +483,13 @@ export function parseShikimoriId(input) {
 }
 
 export async function openTitleAdminDetail(titleId, onClose, section) {
-  const overlay = openSheet(dialogSkeletonHtml(6), "wide");
+  const overlay = openSheet(`<div class="ta-loading">${dialogSkeletonHtml(6)}</div>`, "wide");
+  overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
+  sheet.classList.add("ta-sheet", "ta-detail-sheet");
+  let activeTab = section === "watermark" ? "media" : "main";
+  let charSearch = "";
+  let charFilter = "all";
 
   if (onClose) {
     new MutationObserver((_muts, obs) => {
@@ -248,146 +498,275 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
   }
 
   async function render() {
+    const prevScroll = sheet.querySelector(".ta-detail-scroll")?.scrollTop || 0;
     let d, roles, assignable, wm, intro;
     try {
       [d, roles, assignable] = await Promise.all([apiGet(`/titles/${titleId}`), loadRoles(), loadAssignable()]);
       wm = await loadWatermark(titleId);
       intro = await apiGet(`/titles/${titleId}/intro`).catch(() => ({ has: false, name: null }));
     } catch (e) {
-      sheet.innerHTML = `<div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
-      sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
+      sheet.innerHTML = `
+        <div class="ta-head">
+          <div class="ta-head-main"><div class="ta-head-txt"><h2>Тайтл</h2></div></div>
+          <button type="button" class="ta-close" data-close aria-label="Закрыть">${TA_IC.close}</button>
+        </div>
+        <div class="ta-body"><div class="ta-empty is-err">Не удалось загрузить: ${esc(e.message)}</div></div>
+        <div class="ta-foot"><button type="button" class="btn" data-close>Закрыть</button></div>`;
+      sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
       return;
     }
 
     const posterSrc = imgProxy(d.poster_url);
-    const posterHtml = posterSrc
-      ? `<img src="${posterSrc}" alt="" style="width:80px; height:110px; object-fit:cover; border-radius:8px;">`
-      : `<div style="width:80px; height:110px; border-radius:8px; background:var(--surface-2); display:flex; align-items:center; justify-content:center; font-size:28px;">🎬</div>`;
+    const posterAttrs = d.poster_url ? hdPosterAttrs(d.id, d.poster_url, 110) : "";
+    const posterHtml = posterAttrs
+      ? `<img class="ta-hero-poster" ${posterAttrs} alt="">`
+      : `<div class="ta-hero-poster ta-t-poster-ph">${TA_IC.film}</div>`;
 
-    const crewRows = (d.crew || []).map(c => `
-      <div class="mini-row">
-        <span class="name">${esc(c.role)}</span>
-        <span class="val">${esc(c.name || "не назначен")}</span>
-        <button class="icon-btn" data-crew-remove="${esc(c.role)}" title="Убрать роль">✕</button>
+    const crew = d.crew || [];
+    const chars = d.characters || [];
+    const episodes = d.episode_groups || [];
+    const voicedCount = chars.filter(c => c.voiced_by).length;
+    const voicedPct = chars.length ? Math.round((voicedCount / chars.length) * 100) : 0;
+
+    const crewRows = crew.map(c => `
+      <div class="ta-crew-chip">
+        ${avatarHtml(c.telegram_id, c.name || "?", "sm")}
+        <div class="ta-crew-txt">
+          <span class="ta-crew-role">${esc(c.role)}</span>
+          <b class="ta-crew-name">${esc(c.name || "не назначен")}</b>
+        </div>
+        <button type="button" class="ta-chip-rm" data-crew-remove="${esc(c.role)}" title="Убрать роль" aria-label="Убрать роль">${TA_IC.close}</button>
       </div>
     `).join("");
 
-    const charRows = (d.characters || []).map(c => `
-      <div class="mini-row" data-char="${c.id}">
-        <span class="name">${esc(c.name)}${c.original_va_name ? ` <span class="meta" style="color:var(--ink-dim); font-size:11px;">(ориг. ${esc(c.original_va_name)})</span>` : ""}</span>
-        <select class="field-input people-pick u-mw180" data-char-voice="${c.id}">${userOptionsHtml(assignable, c.voiced_by ? c.voiced_by.telegram_id : null)}</select>
-        ${voiceSlotHtml(c.voiced_by ? c.voiced_by.telegram_id : "", { mini: true })}
-        <button class="icon-btn" data-char-listen="${c.id}" title="Выбрать, прослушав голоса">🎧</button>
-        <button class="icon-btn" data-char-delete="${c.id}" title="Удалить персонажа">✕</button>
-      </div>
-    `).join("");
+    const charRows = chars.map(c => {
+      const img = imgProxy(c.image_url);
+      const hasPortrait = img && !String(c.image_url || "").includes("/missing");
+      const roleLabel = CHAR_ROLE_LABEL[c.role] || "";
+      const isVoiced = !!(c.voiced_by && c.voiced_by.telegram_id);
+      const initial = String(c.name || "?").trim().slice(0, 1).toUpperCase() || "?";
+      return `
+        <div class="ta-char-row${isVoiced ? " is-voiced" : ""}" data-char="${c.id}" data-char-q="${esc(`${c.name || ""} ${c.original_va_name || ""} ${c.voiced_by?.name || ""}`.toLowerCase())}" data-voiced="${isVoiced ? "1" : "0"}">
+          ${hasPortrait
+            ? `<img class="ta-char-av" src="${img}" alt="" loading="lazy" decoding="async">`
+            : `<span class="ta-char-av is-ph">${esc(initial)}</span>`}
+          <div class="ta-char-info">
+            <div class="ta-char-top">
+              <span class="ta-char-name" title="${esc(c.name)}">${esc(c.name)}</span>
+              ${roleLabel ? `<span class="ta-role-tag${c.role === "main" ? " is-main" : ""}">${esc(roleLabel)}</span>` : ""}
+            </div>
+            ${c.original_va_name ? `<div class="ta-char-va">Сэйю: ${esc(c.original_va_name)}</div>` : ""}
+          </div>
+          <div class="ta-char-ctl">
+            <select class="field-input people-pick ta-char-sel" data-char-voice="${c.id}">${userOptionsHtml(assignable, c.voiced_by ? c.voiced_by.telegram_id : null)}</select>
+            ${voiceSlotHtml(c.voiced_by ? c.voiced_by.telegram_id : "", { mini: true })}
+            <button type="button" class="ta-act-btn" data-char-listen="${c.id}" title="Выбрать, прослушав голоса" aria-label="Прослушать голоса">${TA_IC.headphones}</button>
+            <button type="button" class="ta-act-btn is-danger" data-char-delete="${c.id}" title="Удалить персонажа" aria-label="Удалить персонажа">${TA_IC.trash}</button>
+          </div>
+        </div>`;
+    }).join("");
 
-    const episodeRows = (d.episode_groups || []).map(g => `
-      <div class="mini-row">
-        <span class="name">${esc(g.label)}</span>
-        <span class="val">${g.completed}/${g.total} готово · ${g.pct}%</span>
-      </div>
-    `).join("");
+    const episodeRows = episodes.map(g => {
+      const done = g.pct === 100;
+      return `
+        <div class="ta-ep-card${done ? " is-done" : ""}">
+          <div class="ta-ep-top">
+            <span class="ta-ep-lbl">${esc(g.label)}</span>
+            <span class="ta-ep-stat">${g.completed}/${g.total} готово</span>
+            <span class="ta-t-pct${done ? " is-done" : !g.pct ? " is-zero" : ""}">${g.pct}%</span>
+          </div>
+          <div class="ta-prog${done ? " is-done" : !g.pct ? " is-zero" : ""}"><i style="width:${g.pct}%"></i></div>
+        </div>`;
+    }).join("");
 
     sheet.innerHTML = `
-      <div class="detail-head">
-        <h2>${esc(d.name)}</h2>
-        <button class="icon-btn u-flex-none" data-close>✕</button>
-      </div>
-      <div class="detail-id">${esc(d.season_name || "")} · создан ${esc(d.created_at || "")}</div>
-
-      <div class="detail-section" style="display:flex; gap:14px;">
-        ${posterHtml}
-        <div class="u-flex1">
-          <div class="add-row">
-            <input id="meta-search-q" placeholder="Название для поиска на Shikimori/AniList…" value="${esc(d.name)}">
-            <button class="btn" id="meta-search-btn">Найти</button>
+      <header class="ta-hero">
+        <div class="ta-hero-bg${posterSrc ? "" : " is-empty"}"${posterSrc ? ` style="background-image:url('${posterSrc}')"` : ""}></div>
+        <div class="ta-hero-inner">
+          ${posterHtml}
+          <div class="ta-hero-info">
+            <div class="ta-hero-top">
+              <div class="ta-eyebrow">
+                ${d.season_name ? `<span class="ta-eyebrow-pill">${esc(d.season_name)}</span>` : ""}
+                ${d.created_at ? `<span class="ta-eyebrow-dim">Создан ${esc(fmtShortDate(d.created_at))}</span>` : ""}
+              </div>
+              <div class="ta-head-acts">
+                <button type="button" class="ta-act-btn" id="btn-rename-title" title="Переименовать тайтл" aria-label="Переименовать тайтл">${TA_IC.edit}</button>
+                <button type="button" class="ta-close" data-close aria-label="Закрыть">${TA_IC.close}</button>
+              </div>
+            </div>
+            <h2>${esc(d.name)}</h2>
+            <div class="ta-hero-stats">
+              <span class="ta-stat-pill">Состав <b>${crew.length}</b></span>
+              <span class="ta-stat-pill${chars.length && voicedCount === chars.length ? " is-ok" : ""}" id="ta-hero-voiced">Озвучено <b>${voicedCount}/${chars.length}</b></span>
+              <span class="ta-stat-pill">Серии <b>${episodes.length}</b></span>
+              <span class="ta-stat-pill${intro.has ? " is-ok" : ""}">Интро <b>${intro.has ? "есть" : "нет"}</b></span>
+              <span class="ta-stat-pill${wm.has ? " is-ok" : ""}">Знак <b>${wm.has ? "свой" : "студии"}</b></span>
+            </div>
+            <div class="ta-meta-bar">
+              <span class="ta-meta-ic">${TA_IC.search}</span>
+              <input id="meta-search-q" class="ta-meta-input" placeholder="Поиск постера и персонажей на Shikimori / AniList…" value="${esc(d.name)}" autocomplete="off">
+              <button type="button" class="btn primary sm" id="meta-search-btn">Найти</button>
+            </div>
           </div>
-          <div id="meta-candidates"></div>
+        </div>
+        <div id="meta-candidates" class="ta-cands"></div>
+      </header>
+
+      <nav class="ta-tabs" role="tablist">
+        <button type="button" class="ta-tab${activeTab === "main" ? " on" : ""}" data-ta-tab="main" role="tab">
+          ${TA_IC.users}<span>Состав и персонажи</span><em class="ta-tab-n">${chars.length}</em>
+        </button>
+        <button type="button" class="ta-tab${activeTab === "episodes" ? " on" : ""}" data-ta-tab="episodes" role="tab">
+          ${TA_IC.film}<span>Серии</span><em class="ta-tab-n">${episodes.length}</em>
+        </button>
+        <button type="button" class="ta-tab${activeTab === "media" ? " on" : ""}" data-ta-tab="media" role="tab">
+          <span>Интро и водяной знак</span>${intro.has || wm.has ? `<i class="ta-tab-dot"></i>` : ""}
+        </button>
+      </nav>
+
+      <div class="ta-detail-scroll">
+        <div class="ta-panel" data-ta-panel="main"${activeTab === "main" ? "" : " hidden"}>
+          <section class="ta-card">
+            <div class="ta-sec-head">
+              <h3>Состав команды</h3>
+              ${crew.length ? `<span class="ta-sec-n">${crew.length}</span>` : ""}
+            </div>
+            <div id="crew-list" class="ta-crew-grid">${crewRows || `<div class="ta-quiet">Состав пока пуст. Выберите роль и участника ниже.</div>`}</div>
+            <div class="ta-assign-row">
+              <select id="crew-role-new" class="field-input"><option value="">Роль</option>${roles.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join("")}</select>
+              <select id="crew-user-new" class="field-input people-pick">${userOptionsHtml(assignable, null)}</select>
+              <button type="button" class="btn primary" id="crew-add">Назначить</button>
+            </div>
+          </section>
+
+          <section class="ta-card">
+            <div class="ta-sec-head ta-char-head">
+              <div class="ta-char-head-l">
+                <h3>Персонажи</h3>
+                <span class="ta-sec-n" id="ta-char-progress">${voicedCount} / ${chars.length}</span>
+                ${chars.length ? `<span class="ta-prog ta-prog-inline${voicedPct === 100 ? " is-done" : ""}"><i id="ta-char-bar" style="width:${voicedPct}%"></i></span>` : ""}
+              </div>
+              ${chars.length ? `<div class="ta-char-tools">
+                <button type="button" class="btn sm" id="char-import-ass" title="Взять пары «персонаж — даббер» из поля Actor и назначить дабберов">${TA_IC.download}<span>Импорт .ass</span></button>
+                <button type="button" class="btn sm" id="char-mark-ass" title="Проставить дабберов в поле Actor каждой реплики и сохранить копию файла">${TA_IC.edit}<span>Разметить .ass</span></button>
+              </div>` : ""}
+            </div>
+            ${chars.length ? `
+              <div class="ta-toolbar ta-char-toolbar">
+                <div class="ta-search-wrap">
+                  ${TA_IC.search}
+                  <input id="ta-char-search" class="ta-search" type="search" value="${esc(charSearch)}" placeholder="Поиск по имени, сэйю или дабберу…" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="ta-filters">
+                  <button type="button" class="ta-filt${charFilter === "all" ? " on" : ""}" data-char-filt="all">Все<b id="ta-cf-all">${chars.length}</b></button>
+                  <button type="button" class="ta-filt${charFilter === "unvoiced" ? " on" : ""}" data-char-filt="unvoiced">Без голоса<b id="ta-cf-unv">${chars.length - voicedCount}</b></button>
+                  <button type="button" class="ta-filt${charFilter === "voiced" ? " on" : ""}" data-char-filt="voiced">Озвучены<b id="ta-cf-voi">${voicedCount}</b></button>
+                </div>
+              </div>` : ""}
+            <div id="char-list" class="ta-char-list">${charRows || `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.users}</span><b>Персонажей пока нет</b><p>Найдите тайтл на Shikimori или AniList в шапке выше и подтвердите.</p></div>`}</div>
+            <div class="ta-empty" id="ta-char-no-match" hidden><b>Персонажи не найдены</b><p>Сбросьте фильтр или уточните запрос.</p></div>
+            ${chars.length ? `<div class="ta-card-foot"><button type="button" class="btn ghost danger-text" id="char-delete-all">Удалить всех персонажей</button></div>` : ""}
+          </section>
+        </div>
+
+        <div class="ta-panel" data-ta-panel="episodes"${activeTab === "episodes" ? "" : " hidden"}>
+          <section class="ta-card">
+            <div class="ta-sec-head">
+              <h3>Серии тайтла</h3>
+              ${episodes.length ? `<span class="ta-sec-n">${episodes.length}</span>` : ""}
+            </div>
+            <div class="ta-ep-list">${episodeRows || `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.film}</span><b>Серий пока нет</b><p>Создайте первую серию ниже, и отчёты по ролям заведутся автоматически.</p></div>`}</div>
+            <div class="ta-dock">
+              <label class="ta-dock-lbl" for="ep-label-new">Новая серия</label>
+              <div class="ta-dock-row ta-ep-dock">
+                <input id="ep-label-new" class="ta-input" placeholder="Номер или название, например «Серия 5»…" autocomplete="off">
+                <input id="ep-deadline-new" class="ta-input ta-date" type="date">
+                <button type="button" class="btn primary" id="ep-add">Создать</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="ta-panel" data-ta-panel="media"${activeTab === "media" ? "" : " hidden"}>
+          <section class="ta-card">
+            <div class="ta-sec-head">
+              <h3>Интро</h3>
+              <span class="ta-sec-n${intro.has ? " is-ok" : ""}">${intro.has ? "Загружено" : "Нет"}</span>
+            </div>
+            <p class="ta-card-desc">Короткое видео, которое ставится в начало финала при сборке (до 500 МБ). Новое заменяет прежнее.</p>
+            <div class="ta-intro-row">
+              <span class="ta-intro-file">${TA_IC.film}<span>${intro.has ? esc(intro.name || "интро") : "Интро не загружено, финал соберётся без него"}</span></span>
+              <div class="ta-intro-acts">
+                <button type="button" class="btn${intro.has ? "" : " primary"}" id="intro-pick">${intro.has ? "Заменить интро" : "Загрузить интро"}</button>
+                ${intro.has ? `<button type="button" class="btn ghost" id="intro-clear">Убрать</button>` : ""}
+              </div>
+            </div>
+          </section>
+          <section class="ta-card ta-wm-card">
+            ${watermarkSectionHtml(titleId, wm)}
+          </section>
         </div>
       </div>
 
-      <div class="detail-section">
-        <h3>Состав</h3>
-        <div id="crew-list">${crewRows || `<div class="no-assignee">Состав пуст</div>`}</div>
-        <div class="add-row">
-          <select id="crew-role-new" class="field-input"><option value="">— роль —</option>${roles.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join("")}</select>
-          <select id="crew-user-new" class="field-input people-pick">${userOptionsHtml(assignable, null)}</select>
-          <button class="btn" id="crew-add">Назначить</button>
-        </div>
-      </div>
+      <div class="ta-foot">
+        <button type="button" class="btn danger" id="btn-delete-title">Удалить тайтл</button>
+        <button type="button" class="btn" data-close>Закрыть</button>
+      </div>`;
 
-      <div class="detail-section">
-        <h3>Персонажи ${d.characters.length ? `(${d.characters.length})` : ""}</h3>
-        <div id="char-list">${charRows || `<div class="no-assignee">Персонажей пока нет. Найдите тайтл на Shikimori/AniList выше и подтвердите</div>`}</div>
-        ${d.characters.length ? `<div class="add-row" style="margin-top:8px; flex-wrap:wrap;">
-          <button class="btn" id="char-import-ass" title="Взять пары «персонаж — даббер» из поля Actor и назначить дабберов">⤓ Импорт актёров из .ass</button>
-          <button class="btn" id="char-mark-ass" title="Проставить дабберов в поле Actor каждой реплики и сохранить копию файла">✎ Разметить .ass дабберами</button>
-          <button class="btn ghost u-mla" id="char-delete-all">Удалить всех персонажей</button>
-        </div>` : ""}
-      </div>
-
-      <div class="detail-section">
-        <h3>Серии ${d.episode_groups.length ? `(${d.episode_groups.length})` : ""}</h3>
-        <div>${episodeRows || `<div class="no-assignee">Серий пока нет</div>`}</div>
-        <div class="add-row">
-          <input id="ep-label-new" placeholder="Номер/название серии, например «Серия 5»…">
-          <input id="ep-deadline-new" type="date">
-          <button class="btn" id="ep-add">Создать</button>
-        </div>
-      </div>
-
-      <div class="detail-section">
-        <h3>Интро</h3>
-        <div class="no-assignee u-mb8">Короткое видео, которое ставится в начало финала при сборке (до 500 МБ). Одно на тайтл, новое заменяет прежнее.</div>
-        <div class="add-row u-align-10">
-          ${intro.has ? `<span class="meta">🎬 ${esc(intro.name || "интро")}</span>` : `<span class="meta">Интро не загружено, соберём без него</span>`}
-          <button class="btn" id="intro-pick">${intro.has ? "Заменить интро" : "Загрузить интро"}</button>
-          ${intro.has ? `<button class="btn ghost" id="intro-clear">Убрать</button>` : ""}
-        </div>
-      </div>
-
-      ${watermarkSectionHtml(titleId, wm)}
-
-      <div class="sheet-actions">
-        <button class="btn danger" id="btn-delete-title" style="margin-right:auto;">Удалить тайтл</button>
-        <button class="btn ghost" id="btn-rename-title">Переименовать</button>
-        <button class="btn" data-close>Закрыть</button>
-      </div>
-    `;
-
+    loadAvatars(sheet);
     sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
 
-    sheet.querySelector("#meta-search-btn").addEventListener("click", async () => {
+    const switchTab = tab => {
+      activeTab = tab;
+      sheet.querySelectorAll("[data-ta-tab]").forEach(b => b.classList.toggle("on", b.dataset.taTab === tab));
+      sheet.querySelectorAll("[data-ta-panel]").forEach(p => { p.hidden = p.dataset.taPanel !== tab; });
+      if (tab === "media") window.dispatchEvent(new window.Event("resize"));
+    };
+    sheet.querySelectorAll("[data-ta-tab]").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.taTab)));
+
+    const runMetaSearch = async () => {
       const q = sheet.querySelector("#meta-search-q").value.trim();
       if (!q) return;
       const box = sheet.querySelector("#meta-candidates");
-      box.innerHTML = `<div class="no-assignee">Ищу…</div>`;
+      box.innerHTML = `<div class="ta-cands-state">Ищу совпадения…</div>`;
       try {
         const res = await apiPost(`/titles/${titleId}/meta/search`, { query: q });
         const candidates = res.candidates || [];
-        box.innerHTML = candidates.length ? candidates.map(c => `
-          <div class="mini-row">
-            ${imgProxy(c.poster_url) ? `<img src="${imgProxy(c.poster_url)}" alt="" style="width:34px; height:46px; object-fit:cover; border-radius:4px;">` : ""}
-            <span class="name">${esc(c.name)} <span class="meta" style="color:var(--ink-dim); font-size:11px;">(${esc(c.source)})</span></span>
-            <button class="btn" data-confirm-candidate data-source="${esc(c.source)}" data-source-id="${esc(c.source_id)}" data-poster="${esc(c.poster_url || "")}">Подтвердить</button>
+        box.innerHTML = candidates.length ? `<div class="ta-cands-list">${candidates.map(c => `
+          <div class="ta-cand">
+            ${imgProxy(c.poster_url) ? `<img src="${imgProxy(c.poster_url)}" alt="" class="ta-cand-img">` : `<span class="ta-cand-img is-ph">${TA_IC.film}</span>`}
+            <div class="ta-cand-txt">
+              <b>${esc(c.name)}</b>
+              <span class="ta-cand-src">${esc(c.source)}</span>
+            </div>
+            <button type="button" class="btn primary sm" data-confirm-candidate data-source="${esc(c.source)}" data-source-id="${esc(c.source_id)}" data-poster="${esc(c.poster_url || "")}">Выбрать</button>
           </div>
-        `).join("") : `<div class="no-assignee">Ничего не найдено</div>`;
+        `).join("")}</div>` : `<div class="ta-cands-state">Ничего не найдено</div>`;
         box.querySelectorAll("[data-confirm-candidate]").forEach(btn => {
           btn.addEventListener("click", async () => {
             const { source, sourceId } = btn.dataset;
             btn.disabled = true;
+            btn.textContent = "Обновляю…";
             try {
               await apiPost(`/titles/${titleId}/meta/confirm`, { source, source_id: sourceId, poster_url: btn.dataset.poster || null });
               toast("Подтверждено, постер и персонажи обновлены.");
               await render();
-            } catch (e) { toast(`Не удалось подтвердить: ${e.message}`, "error"); btn.disabled = false; }
+            } catch (e) {
+              toast(`Не удалось подтвердить: ${e.message}`, "error");
+              btn.disabled = false;
+              btn.textContent = "Выбрать";
+            }
           });
         });
-      } catch (e) { box.innerHTML = `<div class="no-assignee">Ошибка поиска: ${esc(e.message)}</div>`; }
+      } catch (e) { box.innerHTML = `<div class="ta-cands-state is-err">Ошибка поиска: ${esc(e.message)}</div>`; }
+    };
+    sheet.querySelector("#meta-search-btn").addEventListener("click", runMetaSearch);
+    sheet.querySelector("#meta-search-q").addEventListener("keydown", ev => {
+      if (ev.key === "Enter") { ev.preventDefault(); runMetaSearch(); }
     });
 
-    enhanceSelects(sheet, "select.people-pick");
+    enhanceSelects(sheet, "select.people-pick, #crew-role-new");
     sheet.querySelectorAll("[data-crew-remove]").forEach(btn => {
       btn.addEventListener("click", async () => {
         try {
@@ -408,10 +787,63 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
       } catch (e) { toast(`Не удалось назначить: ${e.message}`, "error"); }
     });
 
+    const applyCharFilter = () => {
+      const needle = charSearch.trim().toLowerCase();
+      let shown = 0;
+      let vCount = 0;
+      const rowsEl = sheet.querySelectorAll("[data-char]");
+      rowsEl.forEach(row => {
+        const isV = row.dataset.voiced === "1";
+        if (isV) vCount++;
+        const matchQ = !needle || (row.dataset.charQ || "").includes(needle);
+        const matchF = charFilter === "all"
+          || (charFilter === "voiced" && isV)
+          || (charFilter === "unvoiced" && !isV);
+        const vis = matchQ && matchF;
+        row.hidden = !vis;
+        if (vis) shown++;
+      });
+      const total = rowsEl.length;
+      const noMatch = sheet.querySelector("#ta-char-no-match");
+      if (noMatch) noMatch.hidden = !total || shown > 0;
+      const progEl = sheet.querySelector("#ta-char-progress");
+      if (progEl) progEl.textContent = `${vCount} / ${total}`;
+      const barEl = sheet.querySelector("#ta-char-bar");
+      if (barEl) {
+        const p = total ? Math.round((vCount / total) * 100) : 0;
+        barEl.style.width = `${p}%`;
+        barEl.parentElement?.classList.toggle("is-done", p === 100);
+      }
+      const heroV = sheet.querySelector("#ta-hero-voiced");
+      if (heroV) {
+        heroV.innerHTML = `Озвучено <b>${vCount}/${total}</b>`;
+        heroV.classList.toggle("is-ok", total > 0 && vCount === total);
+      }
+      const cfAll = sheet.querySelector("#ta-cf-all");
+      const cfUnv = sheet.querySelector("#ta-cf-unv");
+      const cfVoi = sheet.querySelector("#ta-cf-voi");
+      if (cfAll) cfAll.textContent = String(total);
+      if (cfUnv) cfUnv.textContent = String(total - vCount);
+      if (cfVoi) cfVoi.textContent = String(vCount);
+    };
+    applyCharFilter();
+
+    sheet.querySelector("#ta-char-search")?.addEventListener("input", ev => {
+      charSearch = ev.target.value;
+      applyCharFilter();
+    });
+    sheet.querySelectorAll("[data-char-filt]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        charFilter = btn.dataset.charFilt;
+        sheet.querySelectorAll("[data-char-filt]").forEach(b => b.classList.toggle("on", b === btn));
+        applyCharFilter();
+      });
+    });
+
     hydrateVoice(sheet);
     sheet.querySelectorAll("[data-char-listen]").forEach(btn => btn.addEventListener("click", () => {
       const sel = sheet.querySelector(`[data-char-voice="${btn.dataset.charListen}"]`);
-      const name = btn.closest("[data-char]")?.querySelector(".name")?.childNodes[0]?.textContent?.trim() || "персонажа";
+      const name = btn.closest("[data-char]")?.querySelector(".ta-char-name")?.textContent?.trim() || "персонажа";
       openVoicePicker({
         users: assignable, selectedId: sel.value, title: `Кто озвучит: ${name}`,
         onPick: id => { if (sel.value !== id) { sel.value = id; sel.dispatchEvent(new window.Event("change")); } },
@@ -419,9 +851,21 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
     }));
     sheet.querySelectorAll("[data-char-voice]").forEach(sel => {
       sel.addEventListener("change", async () => {
-        retargetVoiceSlot(sel.parentElement.querySelector("[data-voice-slot]"), sel.value);
+        const row = sel.closest("[data-char]");
+        const slot = row?.querySelector("[data-voice-slot]");
+        retargetVoiceSlot(slot, sel.value);
         try {
           await apiPost(`/titles/${titleId}/characters/${sel.dataset.charVoice}/voice`, { telegram_id: sel.value ? Number(sel.value) : null });
+          if (row) {
+            const isV = !!sel.value;
+            row.dataset.voiced = isV ? "1" : "0";
+            row.classList.toggle("is-voiced", isV);
+            const selectedText = sel.options[sel.selectedIndex]?.textContent || "";
+            const baseName = row.querySelector(".ta-char-name")?.textContent || "";
+            const vaText = row.querySelector(".ta-char-va")?.textContent || "";
+            row.dataset.charQ = `${baseName} ${vaText} ${isV ? selectedText : ""}`.toLowerCase();
+            applyCharFilter();
+          }
           toast("Актёр озвучки обновлён.");
         } catch (e) { toast(`Не удалось назначить: ${e.message}`, "error"); }
       });
@@ -437,8 +881,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
     });
     sheet.querySelector("#char-import-ass")?.addEventListener("click", () => importActorsFromAss(titleId, d.characters, assignable, render));
     sheet.querySelector("#char-mark-ass")?.addEventListener("click", () => markAssWithDubbers(d.characters, assignable));
-    const deleteAllBtn = sheet.querySelector("#char-delete-all");
-    if (deleteAllBtn) deleteAllBtn.addEventListener("click", async () => {
+    sheet.querySelector("#char-delete-all")?.addEventListener("click", async () => {
       if (!await askConfirm("Удалить ВСЕХ персонажей тайтла?")) return;
       try {
         await apiPost(`/titles/${titleId}/characters/delete`, { all: true });
@@ -446,15 +889,19 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
       } catch (e) { toast(`Не удалось удалить: ${e.message}`, "error"); }
     });
 
-    sheet.querySelector("#ep-add").addEventListener("click", async () => {
+    const addEpisode = async () => {
       const episode_label = sheet.querySelector("#ep-label-new").value.trim();
       const deadline = sheet.querySelector("#ep-deadline-new").value || null;
-      if (!episode_label) { toast("Укажите номер/название серии.", "error"); return; }
+      if (!episode_label) { toast("Укажите номер или название серии.", "error"); return; }
       try {
         const res = await apiPost(`/titles/${titleId}/episodes`, { episode_label, deadline });
         toast(`Создано отчётов: ${res.created.length}.`);
         await render();
       } catch (e) { toast(`Не удалось создать серию: ${e.message}`, "error"); }
+    };
+    sheet.querySelector("#ep-add").addEventListener("click", addEpisode);
+    sheet.querySelector("#ep-label-new").addEventListener("keydown", ev => {
+      if (ev.key === "Enter") { ev.preventDefault(); addEpisode(); }
     });
 
     wireWatermarkSection(sheet, titleId, wm, render);
@@ -499,6 +946,9 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
         overlay.remove();
       } catch (e) { toast(`Не удалось удалить: ${e.message}`, "error"); }
     });
+
+    const scrollBox = sheet.querySelector(".ta-detail-scroll");
+    if (scrollBox && prevScroll) scrollBox.scrollTop = prevScroll;
   }
 
   await render();
