@@ -1184,6 +1184,7 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
       <button class="btn" data-close>Закрыть</button>
       ${post && r.people.length >= 2 ? `<button class="btn primary" id="dl-post">Опубликовать в заметки</button>` : ""}
     </div>`, "wide");
+  overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
   sheet.classList.add("dl-sheet");
   if (defaultSide) sheet.classList.add("dl-wide");
@@ -1298,6 +1299,18 @@ const DL_OK_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" 
 const dlAvatar = (id, name) => `<span class="avatar-bubble" ${String(id).startsWith("name:") ? "" : `data-avatar-for="${esc(id)}"`}>${esc((name || "?").slice(0, 1).toUpperCase())}</span>`;
 const dlSigned = d => (d > 0 ? `+${d}` : `${d}`);
 
+function dlGuessCtx(ctx) {
+  if (!ctx || !ctx.text) return "";
+  const short = String(ctx.actor || "").includes(" - ") ? String(ctx.actor).split(" - ").slice(1).join(" - ").trim() : String(ctx.actor || "").trim();
+  const lead = ctx.kind === "overlap"
+    ? `перехлёст${short ? ` с ${short}` : ""} (${ctx.start})`
+    : ctx.kind === "cont_mid" || ctx.kind === "cont"
+      ? `после ${ctx.start}`
+      : `рядом ${ctx.start}`;
+  const full = `${lead}: «${ctx.text}»`;
+  return `<span class="dl-guess-ctx" title="${esc(full)}">${esc(lead)}: «${esc(ctx.text)}»</span>`;
+}
+
 function tallyCheckHtml(c, tally, timed) {
   const who = [tally.author, tally.when].filter(Boolean).map(esc).join(" · ");
   const delta = c.fileSum - c.noteSum;
@@ -1308,7 +1321,7 @@ function tallyCheckHtml(c, tally, timed) {
     const guess = x.candidates && x.candidates.length ? `<div class="dl-guess">
         <div class="dl-guess-h">${x.sure ? "Скорее всего пропущено" : "Возможно, пропущено"}</div>
         ${x.candidates.map((cd, k) => `<button type="button" class="dl-guess-row${x.sure && k < x.d ? " top" : ""}" data-tc="${esc(cd.line.start)}" title="Скопировать таймкод">
-          <b>${esc(cd.line.start)}</b><span class="dl-guess-txt">«${esc(cd.line.text) || "—"}»</span><small>${cd.why.map(w => `<i>${esc(w)}</i>`).join("")}</small></button>`).join("")}
+          <b>${esc(cd.line.start)}</b><span class="dl-guess-txt">«${esc(cd.line.text) || "—"}»</span><small>${cd.why.map(w => `<i>${esc(w)}</i>`).join("")}</small>${dlGuessCtx(cd.ctx)}</button>`).join("")}
       </div>` : "";
     const hint = x.hint ? `<div class="dl-dp-hint">${esc(x.hint)}</div>` : "";
     return `<details class="dl-dp"${guess || hint ? " open" : ""}>

@@ -33,6 +33,7 @@ function splitDialogue(line, count) {
 
 const DRAWING_RE = /\{[^}]*\\p[1-9][^}]*\}/;
 const FX_EFFECT_RE = /^(?:fx|karaoke|template\b|code\b)/i;
+const STRICT_SIGN_STYLE_RE = /^(?:signs?|sign[\s_-].*|надпис[ьи].*|титр[ы]?.*|credits?.*|karaoke.*|romaji.*|примечан.*|notes?.*|logo.*|watermark.*|screen.*)$/i;
 const SIGN_STYLE_RE = /^(?:signs?|sign[\s_-].*|надпис[ьи].*|титр[ы]?.*|title.*|credits?.*|karaoke.*|romaji.*|lyrics.*|opening.*|ending.*|op(?:[\s_-].*)?|ed(?:[\s_-].*)?|песня.*|примечан.*|notes?.*|logo.*|watermark.*|screen.*)$/i;
 
 function parseAssSecs(v) {
@@ -68,10 +69,11 @@ function parseDialogueRows(text) {
     const isDrawing = DRAWING_RE.test(rawText);
     const isFx = !!effect && FX_EFFECT_RE.test(effect);
     const isEmptyText = !cleanText;
-    const isSignStyle = !!style && SIGN_STYLE_RE.test(style);
+    const isStrictSignStyle = !!style && STRICT_SIGN_STYLE_RE.test(style);
+    const isSignStyle = isStrictSignStyle || (!!style && SIGN_STYLE_RE.test(style));
     const isSignActor = !!actor && SIGN_ACTOR_RE.test(normName(actor));
     const nonSpeech = isDrawing ? "drawing" : isFx ? "fx" : isEmptyText ? "empty_text" : "";
-    const isSign = !nonSpeech && (isSignActor || (!actor && isSignStyle));
+    const isSign = !nonSpeech && (isSignActor || isStrictSignStyle || (!actor && isSignStyle));
     rows.push({
       lineNo: i + 1,
       start: si >= 0 ? d.parts[si].trim().replace(/\.\d+$/, "") : "",
@@ -263,7 +265,7 @@ export function applyDubbers(text, characters, mode = "both") {
  * people and their characters sorted by lines, most first.
  */
 // Actor values that mark on-screen text, not a voiced line.
-const SIGN_ACTOR_RE = /^(надпис[ьи]|надпись \d+|экран|вывеска|табличка|экранный текст|название|заголовок|глава|эпизод|опенинг|эндинг|песня|op|ed|sfx|fx|karaoke|sign|signs|text|title|caption|subtitle|титр|титры|примечание|note|comment|credit|credits)$/;
+const SIGN_ACTOR_RE = /^(надпис[ьи]|надпись \d+|экран|вывеска|табличка|экранный текст|название|заголовок|глава|эпизод|опенинг|эндинг|песня|op|ed|sfx|fx|karaoke|sign|signs|[a-zа-яё]*sign\d*|(?:next)?ep(?:isode)?\s*title\d*|editor\s*note(?:\s*builder)?\d*|text|title|caption|subtitle|титр|титры|примечание|note|comment|credit|credits)$/;
 
 // Separators between several speakers of one line, and "together" fillers.
 const JOIN_ACTOR_RE = /\s*(?:[,;&+]|\s(?:и|and|with|с)\s)\s*/i;
@@ -495,10 +497,12 @@ export function countDubberLines(text, characters, users, aliases = {}) {
 }
 
 const MISS_SIGNS = [
+  { key: "first_line", label: () => "самая первая строка файла (внешние счётчики часто её теряют)", w: 6 },
   { key: "repeat", label: () => "повтор предыдущей строки", w: 5 },
+  { key: "no_words", label: () => "только знаки препинания (без слов)", w: 4.5 },
   { key: "rolegap", label: l => `вся роль «${l.role}» — ровно разница`, w: 4 },
   { key: "sametime", label: () => "тот же тайминг, что у соседней реплики", w: 4 },
-  { key: "cont_mid", label: () => "продолжение одной фразы (со строчной)", w: 3.5 },
+  { key: "cont_mid", label: () => "продолжение одной фразы", w: 3.5 },
   { key: "joint", label: l => `совместная «${l.role}» — могли не засчитать каждому`, w: 3 },
   { key: "overlap", label: () => "звучит одновременно с другой репликой", w: 2.8 },
   { key: "cont", label: () => "продолжение фразы без паузы", w: 2.2 },
@@ -519,54 +523,89 @@ function baseStyleName(s) {
 
 export function missCandidates(timed, missing, matched = []) {
   const flat = s => String(s || "").toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "");
+  const firstFileLine = timed.length && !timed[0].isSign ? timed[0] : null;
+  const ordered = timed
+    .filter(l => !l.isSign)
+    .slice()
+    .sort((a, b) => (a.t0 ?? Infinity) - (b.t0 ?? Infinity) || (a.lineNo || 0) - (b.lineNo || 0));
   const styleUse = new Map(), actorUse = new Map();
-  for (const l of timed) {
+  for (const l of ordered) {
     const bs = baseStyleName(l.style);
     if (bs) styleUse.set(bs, (styleUse.get(bs) || 0) + 1);
     actorUse.set(l.actor, (actorUse.get(l.actor) || 0) + 1);
   }
-  const signs = (l, i) => {
-    const prev = timed[i - 1];
+  const analyze = (l, i) => {
     const out = new Set();
+    const ctxByKey = {};
+    if (l === firstFileLine) out.add("first_line");
     let prevOwn = null;
-    for (let j = i - 1; j >= Math.max(0, i - 3); j--) {
-      if (timed[j].actor === l.actor) { prevOwn = timed[j]; break; }
+    for (let j = i - 1; j >= 0; j--) {
+      const cand = ordered[j];
+      if (l.t0 != null && cand.t0 != null && l.t0 - cand.t0 > 12) break;
+      if (cand.actor === l.actor) { prevOwn = cand; break; }
+      if (l.t0 == null && i - j >= 4) break;
     }
-    if (prevOwn && flat(l.text) && flat(prevOwn.text) === flat(l.text) && (l.t0 == null || prevOwn.t0 == null || Math.abs(l.t0 - prevOwn.t0) < 8)) {
+    const cleanFlat = flat(l.text);
+    if (!cleanFlat) out.add("no_words");
+    if (prevOwn && cleanFlat && flat(prevOwn.text) === cleanFlat && (l.t0 == null || prevOwn.t0 == null || Math.abs(l.t0 - prevOwn.t0) < 8)) {
       out.add("repeat");
+      ctxByKey.repeat = prevOwn;
     }
     if (prevOwn && l.t0 != null && prevOwn.t0 != null && Math.abs(l.t0 - prevOwn.t0) < 0.05 && !out.has("repeat")) {
       out.add("sametime");
+      ctxByKey.sametime = prevOwn;
     }
-    for (let j = Math.max(0, i - 2); j <= Math.min(timed.length - 1, i + 2); j++) {
-      if (j === i) continue;
-      const other = timed[j];
-      if (other.actor !== l.actor && l.t0 != null && other.t0 != null && other.t1 != null && l.t0 >= other.t0 && l.t0 < other.t1 - 0.15) {
+    if (l.t0 != null) {
+      let overlapHit = null;
+      for (let j = i - 1; j >= 0; j--) {
+        const other = ordered[j];
+        if (other.t0 == null || l.t0 - other.t0 > 12) break;
+        if (other.actor !== l.actor && other.t1 != null && l.t0 >= other.t0 && l.t0 < other.t1 - 0.15) {
+          overlapHit = other;
+          break;
+        }
+      }
+      if (!overlapHit && l.t1 != null) {
+        for (let j = i + 1; j < ordered.length; j++) {
+          const other = ordered[j];
+          if (other.t0 == null || other.t0 >= l.t1 - 0.15) break;
+          if (other.actor !== l.actor) { overlapHit = other; break; }
+        }
+      }
+      if (overlapHit) {
         out.add("overlap");
-        break;
+        ctxByKey.overlap = overlapHit;
       }
     }
-    if (prev && prev.actor === l.actor && l.t0 != null && prev.t1 != null) {
-      const gap = l.t0 - prev.t1;
+    if (prevOwn && l.t0 != null && prevOwn.t1 != null && !out.has("repeat") && !out.has("sametime")) {
+      const gap = l.t0 - prevOwn.t1;
+      const prevTail = String(prevOwn.text || "").replace(/[»"')\]]+$/, "").trim();
+      const prevEllipsis = /(?:\.{2,}|…|[-–—])$/.test(prevTail);
+      const prevOpen = prevEllipsis || !/[.!?]$/.test(prevTail);
       const startsLower = /^[«"'(–—-]*[а-яёa-z]/.test(l.text);
-      const prevOpen = !/[.!?»"]$/.test(prev.text);
-      if (gap <= 0.35 && startsLower && prevOpen) out.add("cont_mid");
-      else if (gap <= 0.12 && prevOpen) out.add("cont");
+      const startsCont = /^(?:\.{2,}|…|[-–—])/.test(String(l.text || "").trim());
+      if (gap <= 0.35 && prevOpen && (startsLower || prevEllipsis || startsCont)) {
+        out.add("cont_mid");
+        ctxByKey.cont_mid = prevOwn;
+      } else if (gap <= 0.15 && prevOpen) {
+        out.add("cont");
+        ctxByKey.cont = prevOwn;
+      }
     }
     const bs = baseStyleName(l.style);
-    if (bs && (styleUse.get(bs) || 0) <= Math.max(2, timed.length * 0.03)) out.add("style");
-    if (flat(l.text).length <= 3) out.add("short");
-    return out;
+    if (bs && (styleUse.get(bs) || 0) <= Math.max(2, ordered.length * 0.03)) out.add("style");
+    if (cleanFlat && cleanFlat.length <= 3) out.add("short");
+    return { keys: out, ctxByKey };
   };
-  const all = timed.map(signs);
+  const all = ordered.map(analyze);
   const seen = new Map();
   const add = k => seen.set(k, (seen.get(k) || 0) + 1);
   const roleCount = p => new Set(p.actors.filter(a => actorUse.has(a) && !(p.joint || []).includes(a))).size;
   for (const p of matched) {
     const own = new Set(p.actors), shared = new Set(p.joint || []), many = roleCount(p) > 1;
-    timed.forEach((l, i) => {
+    ordered.forEach((l, i) => {
       if (!own.has(l.actor)) return;
-      all[i].forEach(add);
+      all[i].keys.forEach(add);
       if (shared.has(l.actor)) add("joint");
       else if (many && actorUse.get(l.actor) <= 3) { add("rare"); add("rolegap"); }
     });
@@ -576,9 +615,9 @@ export function missCandidates(timed, missing, matched = []) {
   return missing.map(p => {
     const own = new Set(p.actors), shared = new Set(p.joint || []), many = roleCount(p) > 1;
     const list = [];
-    timed.forEach((l, i) => {
+    ordered.forEach((l, i) => {
       if (!own.has(l.actor)) return;
-      const keys = new Set(all[i]);
+      const keys = new Set(all[i].keys);
       const uses = actorUse.get(l.actor) || 0;
       if (shared.has(l.actor)) keys.add("joint");
       else if (many && uses <= 3 && uses === p.d) keys.add("rolegap");
@@ -587,7 +626,10 @@ export function missCandidates(timed, missing, matched = []) {
       const info = { role: shared.has(l.actor) ? l.actor : roleOf(l.actor) };
       const weight = k => MISS_SIGNS.find(x => x.key === k).w * factor(k);
       const sorted = [...keys].sort((a, b) => weight(b) - weight(a));
-      list.push({ line: l, score: sorted.reduce((a, k) => a + weight(k), 0), why: sorted.map(k => MISS_SIGNS.find(x => x.key === k).label(info)) });
+      const ctxKey = sorted.find(k => all[i].ctxByKey[k]);
+      const ctxLine = ctxKey ? all[i].ctxByKey[ctxKey] : null;
+      const ctx = ctxLine ? { kind: ctxKey, start: ctxLine.start, actor: ctxLine.actor, text: ctxLine.text } : null;
+      list.push({ line: l, ctx, score: sorted.reduce((a, k) => a + weight(k), 0), why: sorted.map(k => MISS_SIGNS.find(x => x.key === k).label(info)) });
     });
     return list.sort((a, b) => b.score - a.score);
   });
@@ -631,10 +673,21 @@ export function compareTally(r, tally, timed) {
   const gkey = ids => [...new Set(ids.map(id => canon.get(String(id)) || String(id)))].sort().join(",");
   const matched = people.filter(p => p.noted != null);
   const noteSum = rows.reduce((a, row) => a + row.n, 0);
+  const firstActor = timed && timed.length && !timed[0].isSign ? timed[0].actor : "";
+  const isFirstPerson = (p, each) => !!firstActor && ((p.actors || []).includes(firstActor) || (each && r.groups.some(g => g.members.some(m => m.telegram_id === p.telegram_id) && g.actors.includes(firstActor))));
   const sumOf = each => r.people.reduce((a, p) => a + p.lines, 0) + r.groups.reduce((a, g) => a + g.lines * (each ? g.members.length : 1), 0);
-  const fit = each => [matched.filter(p => p.noted === p.lines + (each ? p.joint : 0)).length, -Math.abs(noteSum - sumOf(each))];
-  const [mFit, mSum] = fit(true), [sFit, sSum] = fit(false);
-  const perMember = !groupRows.length && r.groups.length > 0 && (mFit > sFit || (mFit === sFit && mSum >= sSum));
+  const fit = each => {
+    let over = 0, hits = 0;
+    for (const p of matched) {
+      const exp = p.lines + (each ? p.joint : 0);
+      if (p.noted > exp) over += 1;
+      if (p.noted === exp) hits += 1;
+      else if (p.noted === exp - 1 && isFirstPerson(p, each)) hits += 0.5;
+    }
+    return [-over, hits, -Math.abs(noteSum - sumOf(each))];
+  };
+  const better = (a, b) => a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] >= b[2];
+  const perMember = !groupRows.length && r.groups.length > 0 && better(fit(true), fit(false));
   const expected = p => p.lines + (perMember ? p.joint : 0);
   const diffs = matched.filter(p => p.noted !== expected(p)).map(p => ({ p, was: p.noted, now: expected(p), d: expected(p) - p.noted }));
   const extra = people.filter(p => p.noted == null).map(p => ({ p, now: expected(p) }));
