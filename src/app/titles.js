@@ -22,8 +22,19 @@ function getView() {
     return saved === "table" || saved === "grid" ? saved : "stage";
   } catch (_) { return "stage"; }
 }
-function setView(v) {
-  try { localStorage.setItem(viewKey(), v); } catch (_) { }
+function prefsKey() { return `project_titles_prefs_${state.telegramId || "anon"}`; }
+function loadPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(prefsKey()) || "{}");
+    return {
+      filter: typeof raw.filter === "string" ? raw.filter : "all",
+      sort: typeof raw.sort === "string" ? raw.sort : "rank",
+      dir: raw.dir === "asc" ? "asc" : "desc",
+    };
+  } catch (_) { return { filter: "all", sort: "rank", dir: "desc" }; }
+}
+function savePrefs() {
+  try { localStorage.setItem(prefsKey(), JSON.stringify({ filter: titlesFilter, sort: tableSort, dir: sortDir })); } catch (_) { }
 }
 
 const detailsCache = new Map();
@@ -106,6 +117,22 @@ const TABLE_SORTS = {
 };
 function dubShare(t) { return t.reports_total ? (t.reports_done || 0) / t.reports_total : -1; }
 let tableSort = "rank";
+let sortDir = "desc";
+let titlesGenre = "";
+let spotlightId = null;
+let quickVoteMode = false;
+let heroCollapsed = false;
+let detachTitleKeys = null;
+
+function setView(v) {
+  try { localStorage.setItem(viewKey(), v); } catch (_) { }
+}
+
+function compareTitles(a, b) {
+  const fn = TABLE_SORTS[tableSort] || TABLE_SORTS.rank;
+  const cmp = fn(a, b);
+  return sortDir === "asc" ? -cmp : cmp;
+}
 
 function detailCellsHtml(det) {
   const loading = det === undefined;
@@ -115,8 +142,8 @@ function detailCellsHtml(det) {
   return `
     <td class="tt-kind">${kind && kind.length ? `${esc(kind[0])}${kind[1] ? `<span class="tt-sub">${esc(kind[1])}</span>` : ""}` : dash}</td>
     <td class="tt-num">${det && episodesText(det) ? esc(episodesText(det)) : dash}</td>
-    <td class="tt-studio">${det && det.studio ? esc(det.studio) : dash}</td>
-    <td class="tt-genres">${genres ? genres.slice(0, 3).map(g => `<span class="tt-genre">${esc(g)}</span>`).join("") + (genres.length > 3 ? `<span class="tt-dim">+${genres.length - 3}</span>` : "") : dash}</td>`;
+    <td class="tt-studio">${det && det.studio ? `<button type="button" class="tt-filter-link" data-pick-studio="${esc(det.studio)}" title="Фильтр по студии">${esc(det.studio)}</button>` : dash}</td>
+    <td class="tt-genres"><div class="tt-genre-row">${genres ? genres.slice(0, 2).map(g => `<button type="button" class="tt-genre${titlesGenre === g ? " on" : ""}" data-pick-genre="${esc(g)}" title="Фильтр по жанру">${esc(g)}</button>`).join("") + (genres.length > 2 ? `<span class="tt-dim">+${genres.length - 2}</span>` : "") : dash}</div></td>`;
 }
 
 function seriesWord(n) {
@@ -176,9 +203,9 @@ function titleRowHtml(t, rank) {
 function titlesTableHtml(titles) {
   const ranked = currentTitles.slice().sort(TABLE_SORTS.rank);
   const rankOf = new Map(ranked.map((t, i) => [t.id, i + 1]));
-  const rows = titles.slice().sort(TABLE_SORTS[tableSort] || TABLE_SORTS.rank);
+  const rows = titles.slice().sort(compareTitles);
   const th = (key, label, cls = "") => key
-    ? `<th class="${cls}${tableSort === key ? " sorted" : ""}" data-titles-sort="${key}">${label}</th>`
+    ? `<th class="${cls}${tableSort === key ? ` sorted${sortDir === "asc" ? " asc" : ""}` : ""}" data-titles-sort="${key}">${label}</th>`
     : `<th class="${cls}">${label}</th>`;
   return `
     <div class="tt-wrap">
@@ -198,8 +225,23 @@ const HERO_ICONS = {
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></svg>',
 };
 
+function heroList(titles) {
+  const ranked = titles.slice().sort(TABLE_SORTS.rank);
+  if (quickVoteMode) {
+    const unvoted = ranked.filter(t => !t.my_vote);
+    if (unvoted.length) return unvoted;
+  }
+  return ranked;
+}
+
 function heroTitle(titles) {
-  return titles.slice().sort(TABLE_SORTS.rank)[0] || null;
+  const pool = heroList(titles);
+  if (!pool.length) return null;
+  if (spotlightId != null) {
+    const picked = pool.find(t => t.id === spotlightId);
+    if (picked) return picked;
+  }
+  return pool[0];
 }
 
 function takeButtonHtml(t, card = false) {
@@ -209,10 +251,12 @@ function takeButtonHtml(t, card = false) {
     : `<button class="btn tl-take" data-take-title="${t.id}">⚑ Взять в работу</button>`;
 }
 
-function heroEyebrow(t) {
-  if (t.in_work) return "● В работе у команды";
-  if (!voteActivity(t)) return "Ждёт первых голосов";
-  return t.likes > t.dislikes ? "★ Лидер голосования" : "Пока впереди";
+function heroEyebrow(t, rank, isLeader) {
+  if (quickVoteMode && !t.my_vote) return `⚡ Быстрая оценка · #${rank}`;
+  if (isLeader) return t.in_work ? "★ Лидер · в работе у команды" : "★ Лидер голосования";
+  if (t.in_work) return `● В работе у команды · #${rank}`;
+  if (!voteActivity(t)) return `Ждёт первых голосов · #${rank}`;
+  return `Место #${rank} в сезоне`;
 }
 
 function myVoteText(t) {
@@ -221,21 +265,36 @@ function myVoteText(t) {
   return "Вы ещё не голосовали";
 }
 
-function heroBodyHtml(t, seasonName) {
+function heroBodyHtml(t, seasonName, pool) {
   const det = detailsCache.get(t.id);
   const posterSrc = imgProxy(t.poster_url);
   const pct = approvalPct(t);
   const total = voteActivity(t);
+  const ranked = currentTitles.slice().sort(TABLE_SORTS.rank);
+  const rank = ranked.findIndex(x => x.id === t.id) + 1;
+  const isLeader = t.id === leaderOf(currentTitles);
+  const idx = pool.findIndex(x => x.id === t.id);
   const meta = [seasonName, det && det.kind_label, det && det.studio, det && det.aired_on && det.aired_on.slice(0, 4)].filter(Boolean);
   const eps = episodesText(det);
+  const genres = det && Array.isArray(det.genres) ? det.genres.slice(0, 4) : [];
+  const unvotedCount = currentTitles.filter(x => !x.my_vote).length;
   return `
     <div class="tl-spot-bg"${posterSrc ? ` style="background-image:url('${posterSrc}')"` : ""}></div>
     <img class="tl-spot-ban" src="${titleArt(t.id, "banner", 1280)}" alt="">
     ${posterSrc ? `<img class="tl-spot-poster" ${hdPosterAttrs(t.id, t.poster_url, 150)} alt="" data-open-title-detail="${t.id}">` : `<span class="tl-spot-poster tt-poster-ph"></span>`}
     <div class="tl-spot-body">
-      <span class="tl-spot-eyebrow">${heroEyebrow(t)}</span>
+      <div class="tl-spot-eyebrow-row">
+        <span class="tl-spot-eyebrow">${heroEyebrow(t, rank, isLeader)}</span>
+        ${pool.length > 1 ? `<div class="tl-spot-nav">
+          <button type="button" class="tl-spot-step" data-hero-step="-1" title="Предыдущий тайтл (←)" aria-label="Предыдущий тайтл">‹</button>
+          <span class="tl-spot-pos">${idx + 1} / ${pool.length}</span>
+          <button type="button" class="tl-spot-step" data-hero-step="1" title="Следующий тайтл (→)" aria-label="Следующий тайтл">›</button>
+        </div>` : ""}
+        ${unvotedCount > 0 ? `<button type="button" class="tl-spot-qv${quickVoteMode ? " on" : ""}" data-hero-qv title="Листать только тайтлы без вашего голоса">${quickVoteMode ? `✓ Оценка: осталось ${unvotedCount}` : `⚡ Оценить (${unvotedCount})`}</button>` : ""}
+      </div>
       <h2 class="tl-spot-name" data-open-title-detail="${t.id}">${esc(t.name)}</h2>
       ${meta.length ? `<div class="tl-spot-meta">${meta.map(esc).join("<i></i>")}</div>` : ""}
+      ${genres.length ? `<div class="tl-spot-genres">${genres.map(g => `<button type="button" class="tl-spot-genre${titlesGenre === g ? " on" : ""}" data-pick-genre="${esc(g)}">${esc(g)}</button>`).join("")}</div>` : ""}
       ${det && det.description ? `<p class="tl-spot-desc">${esc(det.description)}</p>` : (det === undefined ? `<p class="tl-spot-desc"><span class="tt-loading"></span></p>` : "")}
       <div class="tl-spot-stats">
         ${eps ? `<span>${HERO_ICONS.play}${esc(eps)} эп.</span>` : ""}
@@ -263,23 +322,60 @@ function wireBanner(hero) {
 }
 
 function voteHeroHtml(titles, seasonName) {
+  const pool = heroList(titles);
   const t = heroTitle(titles);
   if (!t) return "";
-  return `<section class="tl-spot" data-hero data-hero-id="${t.id}">${heroBodyHtml(t, seasonName)}</section>`;
+  if (heroCollapsed || titlesQuery.trim() || titlesGenre) {
+    return `<div class="tl-spot-collapsed"><button type="button" class="tl-spot-toggle" data-hero-expand>Показать баннер сезона</button></div>`;
+  }
+  return `<section class="tl-spot" data-hero data-hero-id="${t.id}">${heroBodyHtml(t, seasonName, pool)}</section>`;
 }
 
 function wireHero(wrap, titles, seasonName) {
+  wrap.querySelector("[data-hero-expand]")?.addEventListener("click", () => {
+    heroCollapsed = false;
+    titlesQuery = "";
+    titlesGenre = "";
+    const inp = wrap.querySelector("[data-titles-search]");
+    if (inp) inp.value = "";
+    renderTitlesDynamic(wrap);
+  });
   const hero = wrap.querySelector("[data-hero]");
   if (!hero) return;
-  const redraw = () => {
-    const t = titles.find(x => x.id === Number(hero.dataset.heroId));
-    if (!t) return;
-    hero.innerHTML = heroBodyHtml(t, seasonName);
+  const bindInner = () => {
     wireVoteButtons(hero);
     wireBanner(hero);
+    hero.querySelectorAll("[data-hero-step]").forEach(b => b.addEventListener("click", () => {
+      const pool = heroList(titles);
+      if (pool.length < 2) return;
+      const cur = pool.findIndex(x => x.id === Number(hero.dataset.heroId));
+      const next = pool[(cur + Number(b.dataset.heroStep) + pool.length) % pool.length];
+      spotlightId = next.id;
+      redraw();
+    }));
+    hero.querySelector("[data-hero-qv]")?.addEventListener("click", () => {
+      quickVoteMode = !quickVoteMode;
+      const pool = heroList(titles);
+      if (pool.length) spotlightId = pool[0].id;
+      updateSummaryBar(wrap);
+      redraw();
+    });
+    hero.querySelectorAll("[data-pick-genre]").forEach(b => b.addEventListener("click", () => {
+      const g = b.dataset.pickGenre;
+      titlesGenre = titlesGenre === g ? "" : g;
+      renderTitlesDynamic(wrap);
+    }));
   };
-  wireBanner(hero);
-  hero._refresh = id => { if (Number(hero.dataset.heroId) === id) redraw(); };
+  const redraw = () => {
+    const pool = heroList(titles);
+    const t = heroTitle(titles);
+    if (!t) return;
+    hero.dataset.heroId = String(t.id);
+    hero.innerHTML = heroBodyHtml(t, seasonName, pool);
+    bindInner();
+  };
+  bindInner();
+  hero._refresh = id => { if (id == null || Number(hero.dataset.heroId) === id) redraw(); };
 }
 
 function votesWord(n) {
@@ -291,23 +387,28 @@ function votesWord(n) {
 
 function voteCardHtml(t, rank, isLeader, showWork = true) {
   const posterSrc = imgProxy(t.poster_url);
+  const det = detailsCache.get(t.id);
   const pct = approvalPct(t);
   const total = voteActivity(t);
-  // Меньше трёх голосов — процент ещё ничего не значит: полоска приглушена.
   const thin = total < 3;
   const barTitle = total ? `Одобрение ${pct}% · ${total} ${votesWord(total)}${thin ? ", пока мало голосов" : ""}` : "Голосов пока нет";
+  const genreBadge = det && Array.isArray(det.genres) && det.genres[0] ? det.genres[0] : "";
   return `
-    <div class="af-card${isLeader ? " lead" : ""}${t.in_work ? " in-work" : ""}" data-open-title-detail="${t.id}" data-af="${t.id}">
+    <div class="af-card${isLeader ? " lead" : ""}${t.in_work ? " in-work" : ""}${t.my_vote === 1 ? " is-liked" : t.my_vote === -1 ? " is-disliked" : ""}" data-open-title-detail="${t.id}" data-af="${t.id}">
       ${posterSrc ? `<img class="af-poster" ${hdPosterAttrs(t.id, t.poster_url, 320)} alt="" loading="lazy" decoding="async">` : `<div class="af-poster af-poster-ph">🎬</div>`}
       <div class="af-tags">${isLeader ? `<span class="af-tag lead">★ Лидер</span>` : ""}${t.in_work && showWork ? `<span class="af-tag work">● В работе</span>` : ""}${!t.in_work && !showWork ? `<span class="af-tag idle">Не в работе</span>` : ""}</div>
       ${isLeader ? "" : `<span class="af-rank">${rank}</span>`}
+      ${genreBadge ? `<span class="af-pbadge" data-card-genre="${t.id}">${esc(genreBadge)}</span>` : `<span class="af-pbadge" data-card-genre="${t.id}" hidden></span>`}
       <div class="af-body">
         <h3 class="af-name">${esc(t.name)}</h3>
-        <div class="af-meta" data-card-meta="${t.id}">${esc(cardMetaText(detailsCache.get(t.id)))}</div>
+        <div class="af-meta" data-card-meta="${t.id}">${esc(cardMetaText(det))}</div>
         ${dubProgressHtml(t)}
         ${roleVotesHtml(t.votes_by_role, "card")}
         <div class="af-votes${thin ? " thin" : ""}" title="${esc(barTitle)}">
-          <span class="af-bar"><i style="width:${pct ?? 0}%"></i></span>
+          <div class="af-score-col">
+            <span class="af-bar"><i style="width:${pct ?? 0}%"></i></span>
+            <small class="af-pct">${pct == null ? "—" : `${pct}%`}</small>
+          </div>
           <div class="vote-actions af-acts">
             <button class="vote-btn${t.my_vote === 1 ? " on-like" : ""}" data-vote-title="${t.id}" data-vote-choice="1" title="Нравится">${LIKE_ICON}<span>${t.likes}</span></button>
             <button class="vote-btn${t.my_vote === -1 ? " on-dislike" : ""}" data-vote-title="${t.id}" data-vote-choice="-1" title="Не нравится">${DISLIKE_ICON}<span>${t.dislikes}</span></button>
@@ -319,7 +420,7 @@ function voteCardHtml(t, rank, isLeader, showWork = true) {
 }
 
 function leaderOf(titles) {
-  const t = heroTitle(titles);
+  const t = titles.slice().sort(TABLE_SORTS.rank)[0];
   return t && voteActivity(t) && t.likes > t.dislikes ? t.id : null;
 }
 
@@ -360,10 +461,19 @@ async function castVote(titleId, choice, btn) {
       if (rc) rc.innerHTML = roleVotesHtml(t.votes_by_role, "table");
     }
     const hero = document.querySelector("#titles-grid [data-hero]");
-    if (hero && hero._refresh) hero._refresh(titleId);
+    if (quickVoteMode && r.my_vote !== 0 && hero && Number(hero.dataset.heroId) === titleId) {
+      const remaining = currentTitles.slice().sort(TABLE_SORTS.rank).filter(x => !x.my_vote);
+      if (remaining.length) {
+        spotlightId = remaining[0].id;
+      } else {
+        quickVoteMode = false;
+        spotlightId = null;
+        toast("Все тайтлы сезона оценены!", "success");
+      }
+    }
     const grid = document.querySelector("#titles-grid");
     if (grid && getView() === "stage") stage?.update(null);
-    else if (grid && getView() !== "table") renderTitlesBody(grid);
+    else if (grid) renderTitlesDynamic(grid);
     const sheet = btn.closest(".sheet");
     if (sheet) {
       setCount(sheet.querySelector(".td-stat-pill.like"), `👍 ${r.likes}`);
@@ -469,44 +579,103 @@ const FILTERS = {
 };
 let titlesFilter = "all";
 
+function seasonSummaryHtml() {
+  if (!currentTitles.length) return "";
+  const total = currentTitles.length;
+  const voted = currentTitles.filter(t => t.my_vote).length;
+  const unvoted = total - voted;
+  const repTotal = currentTitles.reduce((a, t) => a + (Number(t.reports_total) || 0), 0);
+  const repDone = currentTitles.reduce((a, t) => a + Math.min(Number(t.reports_done) || 0, Number(t.reports_total) || 0), 0);
+  const allVotes = currentTitles.reduce((a, t) => a + voteActivity(t), 0);
+  const repPct = repTotal ? Math.round((repDone / repTotal) * 100) : 0;
+  return `<div class="tl-summary">
+    ${repTotal ? `<span class="tl-sum-item tl-sum-prog" title="Суммарный прогресс озвучки по сезону">
+      <span class="tl-sum-bar"><i style="width:${repPct}%"></i></span>
+      <b>${repDone}/${repTotal}</b> серий готово
+    </span>` : ""}
+    <span class="tl-sum-item"><b>${allVotes}</b> ${votesWord(allVotes)} команды</span>
+    ${unvoted > 0
+      ? `<button type="button" class="tl-sum-cta${quickVoteMode ? " on" : ""}" data-sum-qv title="Открыть быструю оценку неоценённых тайтлов">⚡ Оценить оставшиеся <b>${unvoted}</b></button>`
+      : `<span class="tl-sum-item is-done">✓ Вы оценили все ${total}</span>`}
+  </div>`;
+}
+
+function genreCounts() {
+  const map = new Map();
+  for (const t of currentTitles) {
+    const det = detailsCache.get(t.id);
+    if (!det || !Array.isArray(det.genres)) continue;
+    for (const g of det.genres) map.set(g, (map.get(g) || 0) + 1);
+  }
+  return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ru"));
+}
+
+function syncGenreSelect(wrap) {
+  const sel = wrap.querySelector("[data-titles-genre-select]");
+  if (!sel) return;
+  const list = genreCounts();
+  sel.hidden = !list.length;
+  if (!list.length) return;
+  const html = `<option value="">Все жанры</option>${list.map(([g, n]) => `<option value="${esc(g)}">${esc(g)} (${n})</option>`).join("")}`;
+  if (sel.innerHTML !== html) sel.innerHTML = html;
+  sel.value = titlesGenre;
+}
+
 function toolbarHtml() {
   const chips = Object.entries(FILTERS).map(([key, f]) => {
     const n = currentTitles.filter(f.test).length;
     return `<button type="button" class="tl-filter${titlesFilter === key ? " on" : ""}" data-titles-filter="${key}">${f.label}<span>${n}</span></button>`;
   }).join("");
-  const sorts = [["rank", "по рейтингу"], ["votes", "по голосам"], ["approval", "по одобрению"], ["dub", "по озвучке"], ["name", "по названию"]];
+  const sorts = [
+    ["rank", "по рейтингу"],
+    ["votes", "по голосам"],
+    ["approval", "по одобрению"],
+    ["roles", "по ролям"],
+    ["dub", "по озвучке"],
+    ["name", "по названию"],
+  ];
+  const genres = genreCounts();
   return `
     <div class="tl-toolbar">
       <label class="board-search tl-search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-        <input type="search" data-titles-search placeholder="Название или оригинал" value="${esc(titlesQuery)}" autocomplete="off" aria-label="Поиск тайтла">
+        <input type="search" data-titles-search placeholder="Название, студия, жанр… (/)" value="${esc(titlesQuery)}" autocomplete="off" aria-label="Поиск тайтла">
       </label>
       <div class="tl-filters">${chips}</div>
-      <label class="tl-sort">Сортировка
-        <select data-titles-sort-select>${sorts.map(([k, l]) => `<option value="${k}"${tableSort === k ? " selected" : ""}>${l}</option>`).join("")}</select>
-      </label>
+      <div class="tl-sort-group">
+        <select class="tl-sel" data-titles-genre-select${genres.length ? "" : " hidden"} aria-label="Фильтр по жанру">
+          <option value="">Все жанры</option>
+          ${genres.map(([g, n]) => `<option value="${esc(g)}"${titlesGenre === g ? " selected" : ""}>${esc(g)} (${n})</option>`).join("")}
+        </select>
+        <select class="tl-sel" data-titles-sort-select aria-label="Сортировка">${sorts.map(([k, l]) => `<option value="${k}"${tableSort === k ? " selected" : ""}>${l}</option>`).join("")}</select>
+        <button type="button" class="tl-dir-btn" data-titles-dir title="${sortDir === "asc" ? "По возрастанию" : "По убыванию"}" aria-label="Направление сортировки">${sortDir === "asc" ? "↑" : "↓"}</button>
+      </div>
     </div>`;
 }
 
 let titlesQuery = "";
 
 function matchesQuery(t) {
+  const det = detailsCache.get(t.id);
+  if (titlesGenre && (!det || !Array.isArray(det.genres) || !det.genres.includes(titlesGenre))) return false;
   const q = titlesQuery.trim().toLowerCase().split("ё").join("е");
   if (!q) return true;
-  const det = detailsCache.get(t.id);
-  return [t.name, det && det.name_original].some(s => String(s || "").toLowerCase().split("ё").join("е").includes(q));
+  const fields = [t.name, det && det.name_original, det && det.studio, ...(det && Array.isArray(det.genres) ? det.genres : [])];
+  return fields.some(s => String(s || "").toLowerCase().split("ё").join("е").includes(q));
 }
 
 function visibleTitles() {
   const f = FILTERS[titlesFilter] || FILTERS.all;
-  return currentTitles.filter(t => f.test(t) && matchesQuery(t)).sort(TABLE_SORTS[tableSort] || TABLE_SORTS.rank);
+  return currentTitles.filter(t => f.test(t) && matchesQuery(t)).sort(compareTitles);
 }
 
 let stage = null;
 let stageSeq = 0;
 
 function emptyFilterText() {
-  return titlesQuery.trim() ? `По запросу «${titlesQuery.trim()}» тайтлов нет.` : "Под этот фильтр тайтлов нет.";
+  if (titlesQuery.trim()) return `По запросу «${titlesQuery.trim()}» тайтлов нет.`;
+  if (titlesGenre) return `В жанре «${titlesGenre}» тайтлов под этот фильтр нет.`;
+  return "Под этот фильтр тайтлов нет.";
 }
 
 function addNewEpisodeButton() {
@@ -583,25 +752,144 @@ async function renderStage(wrap) {
   }
 }
 
-function renderTitlesBody(wrap) {
+function updateSummaryBar(wrap) {
+  const host = $("#titles-body [data-tl-summary]");
+  if (!host) return;
+  host.innerHTML = seasonSummaryHtml();
+  host.querySelector("[data-sum-qv]")?.addEventListener("click", () => {
+    quickVoteMode = !quickVoteMode;
+    heroCollapsed = false;
+    const pool = heroList(currentTitles);
+    if (pool.length) spotlightId = pool[0].id;
+    renderTitlesDynamic(wrap);
+  });
+}
+
+function syncToolbarState(wrap) {
+  wrap.querySelectorAll("[data-titles-filter]").forEach(btn => {
+    const key = btn.dataset.titlesFilter;
+    const f = FILTERS[key];
+    btn.classList.toggle("on", titlesFilter === key);
+    const sp = btn.querySelector("span");
+    if (sp && f) sp.textContent = String(currentTitles.filter(f.test).length);
+  });
+  const sel = wrap.querySelector("[data-titles-sort-select]");
+  if (sel) sel.value = tableSort;
+  const dirBtn = wrap.querySelector("[data-titles-dir]");
+  if (dirBtn) {
+    dirBtn.textContent = sortDir === "asc" ? "↑" : "↓";
+    dirBtn.title = sortDir === "asc" ? "По возрастанию" : "По убыванию";
+  }
+  syncGenreSelect(wrap);
+}
+
+function renderTitlesDynamic(wrap) {
+  const heroHost = wrap.querySelector("[data-tl-hero]");
+  const bodyHost = wrap.querySelector("[data-tl-body]");
+  if (!heroHost || !bodyHost) { renderTitlesBody(wrap); return; }
   const view = getView();
-  $("#titles-body").classList.toggle("night-on", view === "stage");
-  if (view === "stage") return renderStage(wrap);
-  stageSeq++;
-  stage?.destroy();
-  stage = null;
-  $("#titles-body [data-new-episode]")?.remove();
+  updateSummaryBar(wrap);
+  syncToolbarState(wrap);
+  heroHost.innerHTML = voteHeroHtml(currentTitles, currentSeasonName);
+  wireHero(wrap, currentTitles, currentSeasonName);
   const shown = visibleTitles();
-  const empty = `<div class="tl-empty">${esc(emptyFilterText())}</div>`;
   const ranked = currentTitles.slice().sort(TABLE_SORTS.rank);
   const rankOf = new Map(ranked.map((t, i) => [t.id, i + 1]));
   const leader = leaderOf(currentTitles);
   const addCard = can("titles.create")
     ? `<button type="button" class="af-add" data-af-add><b>＋</b><span>Добавить тайтл</span><em>сезоны и тайтлы в «Управлении»</em></button>` : "";
-  wrap.innerHTML = voteHeroHtml(currentTitles, currentSeasonName) + toolbarHtml() + (!shown.length ? empty : view === "table"
+  const activeFilterPill = (titlesQuery.trim() || titlesGenre || titlesFilter !== "all")
+    ? `<div class="tl-active-bar"><span>Показано <b>${shown.length}</b> из ${currentTitles.length}</span>${titlesGenre ? `<button type="button" class="tl-active-chip" data-clear-genre>${esc(titlesGenre)} ✕</button>` : ""}<button type="button" class="tl-clear-all" data-clear-filters>Сбросить</button></div>`
+    : "";
+  const empty = `<div class="tl-empty">${esc(emptyFilterText())}<div style="margin-top:10px;"><button type="button" class="btn sm" data-clear-filters>Сбросить фильтры</button></div></div>`;
+  bodyHost.innerHTML = activeFilterPill + (!shown.length ? empty : view === "table"
     ? titlesTableHtml(shown)
     : `<div class="af-grid">${shown.map(t => voteCardHtml(t, rankOf.get(t.id), t.id === leader, shown.filter(x => x.in_work).length * 2 <= shown.length)).join("")}${addCard}</div>`);
-  wrap.querySelector("[data-af-add]")?.addEventListener("click", () => openSeasonsAdminSheet(() => loadTitlesTab()));
+  bodyHost.querySelector("[data-af-add]")?.addEventListener("click", () => openSeasonsAdminSheet(() => loadTitlesTab()));
+  bodyHost.querySelectorAll("[data-clear-genre]").forEach(b => b.addEventListener("click", () => {
+    titlesGenre = "";
+    renderTitlesDynamic(wrap);
+  }));
+  bodyHost.querySelectorAll("[data-clear-filters]").forEach(b => b.addEventListener("click", () => {
+    titlesFilter = "all";
+    titlesGenre = "";
+    titlesQuery = "";
+    savePrefs();
+    const inp = wrap.querySelector("[data-titles-search]");
+    if (inp) inp.value = "";
+    renderTitlesDynamic(wrap);
+  }));
+  bodyHost.querySelectorAll("[data-pick-genre]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    const g = b.dataset.pickGenre;
+    titlesGenre = titlesGenre === g ? "" : g;
+    renderTitlesDynamic(wrap);
+  }));
+  bodyHost.querySelectorAll("[data-pick-studio]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    titlesQuery = b.dataset.pickStudio;
+    const inp = wrap.querySelector("[data-titles-search]");
+    if (inp) inp.value = titlesQuery;
+    renderTitlesDynamic(wrap);
+  }));
+  bodyHost.querySelectorAll("[data-titles-sort]").forEach(th => {
+    th.addEventListener("click", () => {
+      const k = th.dataset.titlesSort;
+      if (tableSort === k) sortDir = sortDir === "desc" ? "asc" : "desc";
+      else { tableSort = k; sortDir = k === "name" ? "asc" : "desc"; }
+      savePrefs();
+      renderTitlesDynamic(wrap);
+    });
+  });
+  wireVoteButtons(bodyHost);
+}
+
+function attachTitleKeys(wrap) {
+  detachTitleKeys?.();
+  const ctl = new AbortController();
+  detachTitleKeys = () => ctl.abort();
+  document.addEventListener("keydown", ev => {
+    if (!wrap.isConnected || getView() === "stage") return;
+    const panel = wrap.closest(".tab-panel");
+    if (panel && !panel.classList.contains("active")) return;
+    if (document.querySelector(".overlay")) return;
+    const inField = !!ev.target.closest?.("input, textarea, select, [contenteditable]");
+    if (ev.key === "Escape" && (titlesQuery.trim() || titlesGenre)) {
+      ev.preventDefault();
+      titlesQuery = "";
+      titlesGenre = "";
+      const inp = wrap.querySelector("[data-titles-search]");
+      if (inp) { inp.value = ""; inp.blur(); }
+      renderTitlesDynamic(wrap);
+      return;
+    }
+    if (inField || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (ev.key === "/") {
+      const inp = wrap.querySelector("[data-titles-search]");
+      if (inp) { ev.preventDefault(); inp.focus(); inp.select(); }
+      return;
+    }
+    if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+      const hero = wrap.querySelector("[data-hero]");
+      if (!hero) return;
+      ev.preventDefault();
+      hero.querySelector(`[data-hero-step="${ev.key === "ArrowLeft" ? -1 : 1}"]`)?.click();
+    }
+  }, { signal: ctl.signal });
+}
+
+function renderTitlesBody(wrap) {
+  const view = getView();
+  $("#titles-body").classList.toggle("night-on", view === "stage");
+  if (view === "stage") {
+    detachTitleKeys?.();
+    return renderStage(wrap);
+  }
+  stageSeq++;
+  stage?.destroy();
+  stage = null;
+  $("#titles-body [data-new-episode]")?.remove();
+  wrap.innerHTML = `<div data-tl-hero></div>${toolbarHtml()}<div data-tl-body></div>`;
   if (rospisTitles.length) {
     const bar = document.createElement("div");
     bar.style.cssText = "margin:0 0 12px;";
@@ -610,11 +898,26 @@ function renderTitlesBody(wrap) {
     wrap.prepend(bar);
   }
   wrap.querySelectorAll("[data-titles-filter]").forEach(btn => {
-    btn.addEventListener("click", () => { titlesFilter = btn.dataset.titlesFilter; renderTitlesBody(wrap); });
+    btn.addEventListener("click", () => {
+      titlesFilter = btn.dataset.titlesFilter;
+      savePrefs();
+      renderTitlesDynamic(wrap);
+    });
+  });
+  wrap.querySelector("[data-titles-genre-select]")?.addEventListener("change", e => {
+    titlesGenre = e.target.value;
+    renderTitlesDynamic(wrap);
   });
   wrap.querySelector("[data-titles-sort-select]")?.addEventListener("change", e => {
     tableSort = e.target.value;
-    renderTitlesBody(wrap);
+    sortDir = tableSort === "name" ? "asc" : "desc";
+    savePrefs();
+    renderTitlesDynamic(wrap);
+  });
+  wrap.querySelector("[data-titles-dir]")?.addEventListener("click", () => {
+    sortDir = sortDir === "desc" ? "asc" : "desc";
+    savePrefs();
+    renderTitlesDynamic(wrap);
   });
   const search = wrap.querySelector("[data-titles-search]");
   if (search) {
@@ -625,20 +928,12 @@ function renderTitlesBody(wrap) {
       timer = setTimeout(() => {
         if (!search.isConnected || searchSeq !== titlesRequestSeq) return;
         titlesQuery = search.value;
-        renderTitlesBody(wrap);
-        const again = wrap.querySelector("[data-titles-search]");
-        if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
-      }, 160);
+        renderTitlesDynamic(wrap);
+      }, 120);
     });
   }
-  wireVoteButtons(wrap);
-  wireHero(wrap, currentTitles, currentSeasonName);
-  wrap.querySelectorAll("[data-titles-sort]").forEach(th => {
-    th.addEventListener("click", () => {
-      tableSort = th.dataset.titlesSort;
-      renderTitlesBody(wrap);
-    });
-  });
+  renderTitlesDynamic(wrap);
+  attachTitleKeys(wrap);
   const seq = titlesRequestSeq;
   const heroIds = [heroTitle(currentTitles)].filter(Boolean).map(t => t.id);
   loadDetails([...heroIds, ...currentTitles.map(t => t.id).filter(id => !heroIds.includes(id))], (id, det) => {
@@ -649,9 +944,29 @@ function renderTitlesBody(wrap) {
       row.querySelector(".tt-main").insertAdjacentHTML("afterend", detailCellsHtml(det));
       const orig = row.querySelector(".tt-original");
       if (orig && det && det.name_original) orig.textContent = det.name_original;
+      row.querySelectorAll("[data-pick-genre]").forEach(b => b.addEventListener("click", e => {
+        e.stopPropagation();
+        const g = b.dataset.pickGenre;
+        titlesGenre = titlesGenre === g ? "" : g;
+        renderTitlesDynamic(wrap);
+      }));
+      row.querySelectorAll("[data-pick-studio]").forEach(b => b.addEventListener("click", e => {
+        e.stopPropagation();
+        titlesQuery = b.dataset.pickStudio;
+        const inp = wrap.querySelector("[data-titles-search]");
+        if (inp) inp.value = titlesQuery;
+        renderTitlesDynamic(wrap);
+      }));
     }
     const meta = wrap.querySelector(`[data-card-meta="${id}"]`);
     if (meta) meta.textContent = cardMetaText(det);
+    const gBadge = wrap.querySelector(`[data-card-genre="${id}"]`);
+    if (gBadge) {
+      const firstGenre = det && Array.isArray(det.genres) && det.genres[0] ? det.genres[0] : "";
+      gBadge.textContent = firstGenre;
+      gBadge.hidden = !firstGenre;
+    }
+    syncGenreSelect(wrap);
     const hero = wrap.querySelector("[data-hero]");
     if (hero && hero._refresh) hero._refresh(id);
   });
@@ -677,8 +992,11 @@ function renderTitlesForSeason(seasons) {
         <button class="btn" id="titles-admin-btn"${can("titles.create") || can("titles.edit") || can("titles.delete") ? "" : " hidden"}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.6a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/></svg>Управление</button>
       </div>
     </div>
-    <div class="chip-row" style="padding:0 0 14px;">
-      ${seasons.map(s => `<button class="qchip${s.id === state.titleSeasonId ? " on" : ""}" data-season="${s.id}">${esc(s.name)}</button>`).join("")}
+    <div class="tl-season-bar">
+      <div class="chip-row">
+        ${seasons.map(s => `<button class="qchip${s.id === state.titleSeasonId ? " on" : ""}" data-season="${s.id}">${esc(s.name)}</button>`).join("")}
+      </div>
+      <div data-tl-summary></div>
     </div>
     <div id="titles-grid">${dialogSkeletonHtml(3)}</div>
   `;
@@ -720,8 +1038,15 @@ function renderTitlesForSeason(seasons) {
     }
     currentTitles = d.titles;
     currentSeasonName = (seasons.find(x => x.id === seasonId) || {}).name || "";
-    titlesFilter = "all";
+    const prefs = loadPrefs();
+    titlesFilter = FILTERS[prefs.filter] ? prefs.filter : "all";
+    tableSort = TABLE_SORTS[prefs.sort] ? prefs.sort : "rank";
+    sortDir = prefs.dir;
     titlesQuery = "";
+    titlesGenre = "";
+    spotlightId = null;
+    quickVoteMode = false;
+    heroCollapsed = false;
     renderTitlesBody(wrap);
   }).catch(e => {
     const wrap = $("#titles-grid");
