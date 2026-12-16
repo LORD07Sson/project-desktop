@@ -4641,16 +4641,34 @@ fn of_user_agent() -> String {
     lt_config_get()["onlinefix_cf_ua"].as_str().map(str::to_string).filter(|s| !s.is_empty()).unwrap_or_else(|| OF_UA.to_string())
 }
 
+fn cf_solver_data_dir(app: &tauri::AppHandle) -> PathBuf {
+    use tauri::Manager;
+    app.path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("project-desktop"))
+        .join("cf-solver-webview")
+}
+
+async fn close_and_wait(app: &tauri::AppHandle, label: &str) {
+    use tauri::Manager;
+    if let Some(existing) = app.get_webview_window(label) {
+        let _ = existing.close();
+        for _ in 0..20 {
+            if app.get_webview_window(label).is_none() { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn lt_onlinefix_solve_cf(app: tauri::AppHandle) -> Result<String, String> {
     use tauri::{Manager, WebviewWindowBuilder, WebviewUrl};
     let url: tauri::Url = "https://online-fix.me/".parse().map_err(|e| format!("Bad URL: {e:?}"))?;
-    if let Some(existing) = app.get_webview_window("lt-of-cf") {
-        let _ = existing.close();
-    }
+    close_and_wait(&app, "lt-of-cf").await;
     let win = WebviewWindowBuilder::new(&app, "lt-of-cf", WebviewUrl::External(url.clone()))
         .title("Online-Fix · пройдите проверку Cloudflare")
         .inner_size(960.0, 720.0)
+        .data_directory(cf_solver_data_dir(&app))
         .user_agent(OF_UA)
         .focused(true)
         .build()
@@ -4729,10 +4747,11 @@ pub async fn lt_cf_solve_url(app: tauri::AppHandle, url: String) -> Result<CfSol
     if !matches!(parsed.scheme(), "http" | "https") { return Err("Нужен http(s) URL".into()); }
     let host = parsed.host_str().ok_or("Не удалось определить домен")?.to_string();
     let label = "lt-cf-solver";
-    if let Some(existing) = app.get_webview_window(label) { let _ = existing.close(); }
+    close_and_wait(&app, label).await;
     let win = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed.clone()))
-        .title(format!("Пройдите проверку Cloudflare · {host}"))
+        .title(format!("Пройдите проверку · {host}"))
         .inner_size(960.0, 720.0)
+        .data_directory(cf_solver_data_dir(&app))
         .user_agent(OF_UA)
         .focused(true)
         .build()
