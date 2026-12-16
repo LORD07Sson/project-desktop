@@ -219,22 +219,41 @@ async function cfHeaderValue() {
   } catch { }
   return cfHeaderCache.value;
 }
-export function invalidateCfHeader() { cfHeaderCache = { ts: 0, value: "" }; }
+export function invalidateCfHeader() {
+  cfHeaderCache = { ts: 0, value: "" };
+  memo.clear();
+  openCacheDb().then(db => {
+    if (!db) return;
+    try { db.transaction(IDB_STORE, "readwrite").objectStore(IDB_STORE).clear(); } catch (_) { }
+  });
+}
 async function fastGet(path, q) {
+  const cf = await cfHeaderValue();
+  const extra = cf ? { "X-Catalog-CF": cf } : undefined;
   const tauri = window.__TAURI_INTERNALS__;
   if (tauri && !fastBroken) {
     const qs = q ? `?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== "" && v != null))}` : "";
     try {
       const headers = clientHeaders({});
-      const cf = await cfHeaderValue();
       if (cf) headers["X-Catalog-CF"] = cf;
       const r = await tauri.invoke("api_get_fast", { path: path + qs, headers });
       if (r.status === 200) return JSON.parse(r.body);
+      if (r.status !== 401 && r.status !== 426) {
+        let detail = `Ошибка ${r.status}`;
+        try {
+          const parsed = JSON.parse(r.body);
+          if (typeof parsed?.detail === "string" && parsed.detail) detail = parsed.detail;
+        } catch (_) { }
+        const err = new Error(detail);
+        err.status = r.status;
+        throw err;
+      }
     } catch (e) {
+      if (e && typeof e.status === "number") throw e;
       if (/not found|unknown|not allowed/i.test(String(e))) fastBroken = true;
     }
   }
-  return apiGet(path, q);
+  return apiGet(path, q, extra);
 }
 function ckey(path, q) {
   return `${path}?${JSON.stringify(q || {})}`;
@@ -510,13 +529,13 @@ function openZoom(list, start = 0) {
   document.body.append(ov);
 }
 
-async function openCfSolveDialog() {
+async function openCfSolveDialog(onChanged) {
   const existing = await invoke("lt_cf_list").catch(() => []);
   const wrap = document.createElement("div");
   wrap.className = "pc-cf-overlay";
   wrap.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;";
   const rows = existing.length
-    ? existing.map(h => `<li style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0"><span>${h}</span><button type="button" class="btn sm" data-cf-del="${h}">Удалить</button></li>`).join("")
+    ? existing.map(h => `<li style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0"><span>${esc(h)}</span><button type="button" class="btn sm" data-cf-del="${esc(h)}">Удалить</button></li>`).join("")
     : '<li class="muted">Пока ничего нет.</li>';
   wrap.innerHTML = `<div class="pc-cf-modal" style="background:var(--surface,#1a1a22);color:inherit;max-width:520px;width:100%;padding:20px;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);">
     <h3 style="margin:0 0 8px">Проверка Cloudflare</h3>
@@ -541,6 +560,7 @@ async function openCfSolveDialog() {
       invalidateCfHeader();
       toast(`CF пройден для ${r.host}`, "ok");
       close();
+      onChanged?.();
     } catch (err) {
       toast(String(err?.message || err), "error");
       e.currentTarget.disabled = false;
@@ -548,7 +568,7 @@ async function openCfSolveDialog() {
   });
   wrap.querySelectorAll("[data-cf-del]").forEach(b => b.addEventListener("click", async () => {
     const host = b.dataset.cfDel;
-    try { await invoke("lt_cf_clear", { host }); invalidateCfHeader(); b.closest("li").remove(); toast(`${host}: сброшено`, "ok"); }
+    try { await invoke("lt_cf_clear", { host }); invalidateCfHeader(); b.closest("li").remove(); toast(`${host}: сброшено`, "ok"); onChanged?.(); }
     catch (err) { toast(String(err?.message || err), "error"); }
   }));
   document.body.appendChild(wrap);
@@ -660,7 +680,14 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
 
   function tabClick(ev) {
     if (ev.target.closest("[data-pc-close]")) { cleanup(); onClose(); return true; }
-    if (ev.target.closest("[data-pc-cf]")) { openCfSolveDialog(); return true; }
+    if (ev.target.closest("[data-pc-cf]")) {
+      openCfSolveDialog(() => {
+        viewCache.clear();
+        const active = box.querySelector(".pc-tab.on")?.dataset.pcTab || "authors";
+        if (active === "releases") showReleases(); else if (active === "posts") showFeed(); else showAuthors();
+      });
+      return true;
+    }
     const sw = ev.target.closest("[data-pc-src]");
     if (sw) {
       const srcKeys = Object.keys(tabLabels.sources || {});

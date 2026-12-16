@@ -86,11 +86,12 @@ async function viaFallback(method, path, init, write) {
   }
 }
 
-export async function api(method, path, body) {
+export async function api(method, path, body, extraHeaders) {
   const headers = { "Content-Type": "application/json" };
   if (state.token) headers["X-Init-Data"] = state.token;
   if (appVersion) headers["X-App-Version"] = appVersion;
   addPreviewHeader(headers);
+  if (extraHeaders) Object.assign(headers, extraHeaders);
   const url = `${API_BASE}${path}`;
   const controller = new AbortController();
   const timeoutMs = /^\/titles\/\d+\/(?:take|nyaa-test|nyaa-browse)(?:\?|$)/.test(path) ? 45_000
@@ -419,12 +420,13 @@ export async function apiUpload(path, file, fields) {
 }
 
 const inflightGets = new Map();
-export function apiGet(path, params) {
+export function apiGet(path, params, extraHeaders) {
   const qs = params ? "?" + new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v != null)) : "";
-  const key = path + qs;
+  const urlPath = path + qs;
+  const key = extraHeaders ? `${urlPath}\0${JSON.stringify(extraHeaders)}` : urlPath;
   let p = inflightGets.get(key);
   if (!p) {
-    p = api("GET", key);
+    p = api("GET", urlPath, undefined, extraHeaders);
     inflightGets.set(key, p);
     const drop = () => { if (inflightGets.get(key) === p) inflightGets.delete(key); };
     p.then(drop, drop);
