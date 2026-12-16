@@ -292,13 +292,16 @@ function attachDropZone(body) {
 
   setLuatoolsDropHandler(paths => installPaths(paths, body));
 
-  body.addEventListener("paste", async e => {
+  body.addEventListener("paste", e => {
     if (!body.querySelector(".lt-drop-zone")) return;
     const ae = document.activeElement;
     if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable)) return;
     const text = e.clipboardData?.getData("text/plain") || "";
     if (!text.trim()) return;
-    if (await handlePastedText(text)) e.preventDefault();
+    const parsed = parsePasteText(text);
+    if (!parsed.pairs.length && !parsed.appIds.size) return;
+    e.preventDefault();
+    handlePastedText(text, parsed);
   });
 }
 
@@ -319,8 +322,8 @@ function parsePasteText(text) {
   return out;
 }
 
-async function handlePastedText(text) {
-  const parsed = parsePasteText(text);
+async function handlePastedText(text, preParsed = null) {
+  const parsed = preParsed || parsePasteText(text);
   if (parsed.pairs.length) {
     for (const p of parsed.pairs) {
       try {
@@ -3034,7 +3037,7 @@ function openManifestPairDialog() {
     </div>`;
     const finish = v => { wrap.remove(); resolve(v); };
     wrap.querySelector('[data-d="no"]').addEventListener("click", () => finish(null));
-    wrap.querySelector('[data-d="yes"]').addEventListener("click", async () => {
+    wrap.querySelector('[data-d="yes"]').addEventListener("click", e => withBusy(e.currentTarget, async () => {
       const depot = parseInt(wrap.querySelector("#lt-mp-depot").value.trim(), 10);
       const gid = wrap.querySelector("#lt-mp-gid").value.trim();
       const app = parseInt(wrap.querySelector("#lt-mp-app").value.trim(), 10) || 0;
@@ -3046,8 +3049,8 @@ function openManifestPairDialog() {
         });
         toast(`Готово: ${depot}_${gid}.manifest`, "ok");
         finish({ depot, gid, app });
-      } catch (e) { toast(errMsg(e), "error"); }
-    });
+      } catch (err) { toast(errMsg(err), "error"); }
+    }));
     wrap.addEventListener("click", e => { if (e.target === wrap) finish(null); });
     document.body.appendChild(wrap);
     setTimeout(() => wrap.querySelector("#lt-mp-depot")?.focus(), 30);
@@ -3224,7 +3227,7 @@ async function openDlcGeneratorDialog(preselect) {
     const extra = ids.filter(id => !have.has(String(id))).map(id => `addappid(${id}) -- DLC`).join("\n");
     if (!extra) { toast("Все DLC уже есть в lua", "info"); return; }
     const content = header + extra + "\n";
-    if (!await confirmAction(`Записать lua для ${appId}? Будет добавлено строк: ${ids.length - (ids.length - extra.split("\n").length)}`, "Записать")) return;
+    if (!await confirmAction(`Записать lua для ${appId}? Будет добавлено строк: ${extra.split("\n").length}`, "Записать")) return;
     try { await invoke("lt_write_lua", { appId, content }); toast("Lua обновлён", "ok"); }
     catch (err) { toast(errMsg(err), "error"); }
   }));
@@ -3367,6 +3370,7 @@ async function openOnlineFixDialog(preselect) {
   }));
   wrap.querySelector("#lt-of-apply").addEventListener("click", e => withBusy(e.currentTarget, async () => {
     const appId = parseInt(wrap.querySelector("#lt-of-app").value, 10);
+    if (!appId) { toast("Сначала добавьте игру через LuaProject", "warn"); return; }
     try {
       const path = await pickInputFile({ filters: [{ name: "Online-Fix", extensions: ["zip"] }] });
       if (!path) return;

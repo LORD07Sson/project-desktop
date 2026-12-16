@@ -438,12 +438,12 @@ export async function loadParser() {
       const v = input.value.trim();
       const norm = v ? normalizeInputUrl(v) : "";
       if (!norm || prewarmSent.has(norm)) return;
+      if (prewarmSent.size >= 100) prewarmSent.clear();
       prewarmSent.add(norm);
-      const referer = typeof cookieOrigin === "string" && cookieOrigin ? cookieOrigin : null;
       fetch(`${API_BASE}/parser/analyze/prewarm`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...clientHeaders() },
-        body: JSON.stringify({ url: norm, ...(referer ? { referer } : {}) }),
+        body: JSON.stringify({ url: norm }),
       }).catch(() => {});
     }, 900);
   });

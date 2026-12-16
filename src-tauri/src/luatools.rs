@@ -332,7 +332,8 @@ fn parse_vdf_depot_keys(text: &str) -> Vec<(u64, String)> {
             }
             k += 1;
         }
-        let block = &text[block_start..k.saturating_sub(1)];
+        let block_end = if depth == 0 { k.saturating_sub(1) } else { bytes.len() };
+        let block = &text[block_start..block_end];
         if let Some(depot_id) = id {
             if let Some(key_hex) = extract_vdf_decryption_key(block) {
                 if seen.insert(depot_id) {
@@ -2602,6 +2603,7 @@ pub async fn lt_fetch_missing_all(
         cache_key: String,
     }
     let mut tasks: Vec<FetchTask> = Vec::new();
+    let mut queued: std::collections::HashSet<(u64, String)> = std::collections::HashSet::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if !name.ends_with(".lua") { continue; }
@@ -2612,6 +2614,7 @@ pub async fn lt_fetch_missing_all(
         for (depot, gid) in manifest_pins(&lua) {
             let dest = dir.join(format!("{depot}_{gid}.manifest"));
             if dest.exists() { out.present += 1; continue; }
+            if !queued.insert((depot, gid.clone())) { continue; }
             out.missing += 1;
             tasks.push(FetchTask {
                 app_id, depot, gid: gid.clone(), dest,
@@ -2644,6 +2647,7 @@ pub async fn lt_fetch_missing_all(
                     Some(b) => {
                         let tmp = t.dest.with_extension("part");
                         if std::fs::write(&tmp, &b).and_then(|_| std::fs::rename(&tmp, &t.dest)).is_ok() {
+                            stamp_now(&t.dest);
                             if let Some(ref hdrs) = cache_headers {
                                 let ck = t.cache_key.clone();
                                 let dp = t.dest.to_string_lossy().into_owned();
@@ -4797,6 +4801,25 @@ fn extract_between<'a>(hay: &'a str, start: &str, end: &str) -> Option<&'a str> 
     Some(&hay[s..s + j])
 }
 
+fn floor_char_boundary(s: &str, mut i: usize) -> usize {
+    i = i.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) { i -= 1; }
+    i
+}
+
+fn ceil_char_boundary(s: &str, mut i: usize) -> usize {
+    i = i.min(s.len());
+    while i < s.len() && !s.is_char_boundary(i) { i += 1; }
+    i
+}
+
+fn is_cf_challenge(cf_mitigated: bool, body: &str) -> bool {
+    cf_mitigated
+        || body.contains("Just a moment")
+        || body.contains("cf-browser-verification")
+        || body.contains("challenges.cloudflare.com")
+}
+
 #[tauri::command]
 pub async fn lt_onlinefix_search(query: String) -> Result<Vec<OnlineFixCandidate>, String> {
     let q = query.trim();
@@ -4812,11 +4835,16 @@ pub async fn lt_onlinefix_search(query: String) -> Result<Vec<OnlineFixCandidate
         .header("Referer", "https://online-fix.me/");
     if let Some(ck) = of_cookie_header() { req = req.header("Cookie", ck); }
     let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() { return Err(format!("HTTP {}", resp.status().as_u16())); }
+    let status = resp.status();
+    let cf_mitigated = resp.headers().get("cf-mitigated")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.eq_ignore_ascii_case("challenge"))
+        .unwrap_or(false);
     let body = resp.text().await.map_err(|e| e.to_string())?;
-    if body.contains("Just a moment") || body.contains("cf-browser-verification") {
+    if is_cf_challenge(cf_mitigated, &body) {
         return Err("CF_CHALLENGE".into());
     }
+    if !status.is_success() { return Err(format!("HTTP {}", status.as_u16())); }
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut cursor = 0;
@@ -4841,7 +4869,9 @@ pub async fn lt_onlinefix_search(query: String) -> Result<Vec<OnlineFixCandidate
         }
         if title.is_empty() { continue; }
         let image = {
-            let ctx = &body[abs.saturating_sub(600)..(end + 600).min(body.len())];
+            let lo = floor_char_boundary(&body, abs.saturating_sub(600));
+            let hi = ceil_char_boundary(&body, (end + 600).min(body.len()));
+            let ctx = &body[lo..hi];
             ctx.find("src=\"").and_then(|p| {
                 let s = p + "src=\"".len();
                 ctx[s..].find('"').map(|e| ctx[s..s + e].to_string())
@@ -4891,11 +4921,16 @@ pub async fn lt_onlinefix_page(url: String) -> Result<OnlineFixPage, String> {
         .header("Referer", "https://online-fix.me/");
     if let Some(ck) = of_cookie_header() { req = req.header("Cookie", ck); }
     let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() { return Err(format!("HTTP {}", resp.status().as_u16())); }
+    let status = resp.status();
+    let cf_mitigated = resp.headers().get("cf-mitigated")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.eq_ignore_ascii_case("challenge"))
+        .unwrap_or(false);
     let body = resp.text().await.map_err(|e| e.to_string())?;
-    if body.contains("Just a moment") || body.contains("cf-browser-verification") {
+    if is_cf_challenge(cf_mitigated, &body) {
         return Err("CF_CHALLENGE".into());
     }
+    if !status.is_success() { return Err(format!("HTTP {}", status.as_u16())); }
 
     let title = extract_between(&body, "<meta property=\"og:title\" content=\"", "\"")
         .map(html_decode)
@@ -4903,13 +4938,16 @@ pub async fn lt_onlinefix_page(url: String) -> Result<OnlineFixPage, String> {
         .unwrap_or_default();
     let image = extract_between(&body, "<meta property=\"og:image\" content=\"", "\"").map(String::from);
 
+    let body_low = body.to_lowercase();
     let text_search = |needle: &str| -> Option<String> {
-        let low = body.to_ascii_lowercase();
-        let pos = low.find(&needle.to_ascii_lowercase())?;
-        let end = body[pos..].find(['<', '\n']).unwrap_or(120);
-        let slice = &body[pos..(pos + end).min(body.len())];
+        let low_pos = body_low.find(&needle.to_lowercase())?;
+        let char_idx = body_low[..low_pos].chars().count();
+        let pos = body.char_indices().nth(char_idx).map(|(b, _)| b)?;
+        let rest = &body[pos..];
+        let end = rest.find(['<', '\n']).unwrap_or_else(|| ceil_char_boundary(rest, 120.min(rest.len())));
+        let slice = &rest[..end];
         let text = strip_tags(slice);
-        let text = text.trim_start_matches(|c: char| !c.is_ascii_alphanumeric()).to_string();
+        let text = text.trim_start_matches(|c: char| !c.is_alphanumeric()).to_string();
         let parts: Vec<&str> = text.splitn(2, ':').collect();
         let v = if parts.len() == 2 { parts[1].trim().to_string() } else { text.trim().to_string() };
         if v.is_empty() { None } else { Some(v) }
@@ -4949,7 +4987,7 @@ pub async fn lt_onlinefix_page(url: String) -> Result<OnlineFixPage, String> {
                 seen_urls.insert(link.to_string());
                 links.push(OnlineFixLink { label: (*label).to_string(), url: link.to_string() });
             }
-            from = be;
+            from = be.max(abs + 1);
         }
     }
 
