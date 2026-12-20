@@ -356,17 +356,24 @@ pub fn unity_set(root: &Path, enable: bool) -> Result<(), String> {
     fs::write(&cfg_path, out.join("\r\n") + "\r\n").map_err(|e| e.to_string())
 }
 
-pub fn unity_clear(root: &Path) -> Result<(), String> {
-    let bep = root.join("BepInEx");
-    let has_other_plugins = fs::read_dir(bep.join("plugins"))
-        .ok()
-        .map(|rd| {
+fn has_foreign_plugins(bep: &Path) -> bool {
+    let ours = ["xunity.autotranslator", "xunity.resourceredirector", &TMP_FONT_PLUGIN_DIR.to_ascii_lowercase()];
+    let foreign_in = |dir: PathBuf, plugins: bool| {
+        fs::read_dir(dir).ok().is_some_and(|rd| {
             rd.flatten().any(|e| {
                 let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-                name != "xunity.autotranslator" && name != "xunity.resourceredirector" && name != TMP_FONT_PLUGIN_DIR.to_ascii_lowercase()
+                let is_dir = e.path().is_dir();
+                let code = is_dir || name.ends_with(".dll");
+                code && !(plugins && is_dir && ours.contains(&name.as_str()))
             })
         })
-        .unwrap_or(false);
+    };
+    foreign_in(bep.join("plugins"), true) || foreign_in(bep.join("patchers"), false)
+}
+
+pub fn unity_clear(root: &Path) -> Result<(), String> {
+    let bep = root.join("BepInEx");
+    let has_other_plugins = has_foreign_plugins(&bep);
     if bep.join(UNITY_MARKER).is_file() && !has_other_plugins {
         let _ = fs::remove_dir_all(&bep);
         // .NET для IL2CPP ставит тоже BepInEx. Чужую папку dotnet не трогаем.
@@ -380,11 +387,15 @@ pub fn unity_clear(root: &Path) -> Result<(), String> {
         for f in ["doorstop_config.ini", ".doorstop_version"] {
             let _ = fs::remove_file(root.join(f));
         }
+        if fs::read_to_string(root.join("changelog.txt")).is_ok_and(|t| t.contains("BepInEx") || t.contains("Doorstop")) {
+            let _ = fs::remove_file(root.join("changelog.txt"));
+        }
         let _ = fs::remove_dir_all(root.join("doorstop_libs"));
         remove_tmp_fonts(root);
     } else {
         remove_tmp_fonts(root);
         let _ = fs::remove_dir_all(bep.join("plugins").join(TMP_FONT_PLUGIN_DIR));
+        let _ = fs::remove_file(bep.join("plugins").join("README (AutoTranslator).md"));
         let _ = fs::remove_dir_all(bep.join("plugins").join("XUnity.AutoTranslator"));
         let _ = fs::remove_file(bep.join("config").join("AutoTranslatorConfig.ini"));
         let _ = fs::remove_dir_all(bep.join("Translation").join("ru"));
@@ -684,6 +695,9 @@ pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Pat
             .map_err(|e| e.to_string())??;
     }
 
+    if !root.join("BepInEx").join(UNITY_MARKER).is_file() && root.join("doorstop_config.ini").is_file() && !has_foreign_plugins(&root.join("BepInEx")) {
+        let _ = fs::write(root.join("BepInEx").join(UNITY_MARKER), if il2cpp { "1" } else { BEP5_VERSION });
+    }
     write_xunity_config(root)?;
     let _ = install_tmp_font(client, &cache, root, il2cpp).await;
     let _ = unity_set(root, true);
