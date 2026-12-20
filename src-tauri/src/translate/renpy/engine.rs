@@ -9818,7 +9818,7 @@ fn load_extracted_data(game: &Path) -> (Vec<ExtractedItem>, Vec<crate::translate
     let p = game.join(RENPY_TL_STRINGS);
     if let Ok(text) = std::fs::read_to_string(&p) {
         if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
-            if parsed.version < 4 {
+            if parsed.version < 5 {
                 return (Vec::new(), Vec::new());
             }
             let items = if !parsed.items.is_empty() {

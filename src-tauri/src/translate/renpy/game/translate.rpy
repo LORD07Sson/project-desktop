@@ -451,6 +451,12 @@ init -1999 python:
                     walk_state["sprites"] = {}
                     walk_state["scene"] = u" ".join(parts)
                 elif isinstance(stmt, ast.Show):
+                    spec = (getattr(stmt, "imspec", None) or ((),))[0] or ()
+                    if len(spec) > 1 and to_text(spec[0]) == u"text":
+                        shown = []
+                        extract_sl_expr(u" ".join(to_text(x) for x in spec[1:]), shown)
+                        for s in shown:
+                            add(s, u"", u"say")
                     parts = imspec_parts(stmt)
                     if parts:
                         walk_state["sprites"][parts[0]] = u" ".join(parts[1:])
@@ -644,7 +650,7 @@ init -1999 python:
         try:
             tmp_path = strings_path + ".tmp"
             with io.open(tmp_path, "w", encoding="utf-8") as f:
-                f.write(to_text(json.dumps({"version": 4, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
+                f.write(to_text(json.dumps({"version": 5, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
             if os.path.exists(strings_path):
                 try:
                     os.remove(strings_path)
