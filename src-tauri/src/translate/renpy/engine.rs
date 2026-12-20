@@ -468,7 +468,7 @@ pub(crate) fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, c
     }
 }
 
-fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char>) -> String {
+fn fix_named_third_person_gender(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
     if game_genders.is_empty() {
         return text.to_string();
     }
@@ -499,6 +499,7 @@ fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char
             if g == 'F' {
                 out = keep_female_name_ru(&out, &rn);
                 out = crate::translate::renpy::gender::said_by_name(&out, &rn);
+                out = crate::translate::renpy::gender::named_subject(orig, &out, k, &rn);
             }
             if out.contains(&rn) && !crate::translate::renpy::gender::name_is_not_subject(&out, &rn) {
                 out = adjust_pronoun_clauses(&out, &[rn.as_str()], g == 'F');
@@ -11625,6 +11626,12 @@ fn fix_sense_ru(orig: &str, text: &str) -> String {
     if lone_harder {
         swaps.extend([("сложнее", "сильнее"), ("тяжелее", "сильнее"), ("труднее", "сильнее")]);
     }
+    if has(&["miss", "missed"]) {
+        swaps.extend([("скучалась по", "скучала по"), ("скучался по", "скучал по")]);
+    }
+    if has(&["owe"]) {
+        swaps.extend([("не нужно ничего мне должен", "не нужно мне ничего задолжать"), ("не нужно ничего мне должна", "не нужно мне ничего задолжать")]);
+    }
     if phrase(&["cheers"], "to") {
         swaps.extend([("привет", "за"), ("ура", "за")]);
     } else if words == ["cheers"] {
@@ -12475,12 +12482,13 @@ pub(crate) fn polish_line_full(
     fixed = fix_listener_gender(orig, &fixed, listener);
     fixed = crate::translate::renpy::gender::fix_female_words(orig, &fixed, gender, listener);
     fixed = crate::translate::renpy::gender::fix_partner_ru(orig, &fixed, gender, listener);
-    fixed = fix_named_third_person_gender(&fixed, game_genders);
+    fixed = fix_named_third_person_gender(orig, &fixed, game_genders);
     if kind == "say" {
         fixed = crate::translate::renpy::gender::agree_more(orig, &fixed, gender, listener);
         fixed = crate::translate::renpy::gender::agree_chain(&fixed, gender, listener);
         fixed = crate::translate::renpy::gender::agree_clauses(&fixed, gender, listener);
         fixed = crate::translate::renpy::gender::agree_list(&fixed, gender, listener);
+        fixed = crate::translate::renpy::gender::agree_rest(orig, &fixed, gender, listener);
     }
     if kind == "menu" {
         fixed = fix_menu_choice(orig, &fixed);
