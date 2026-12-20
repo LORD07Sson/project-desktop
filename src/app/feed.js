@@ -17,6 +17,10 @@ let feedGen = 0;
 let baseEvents = [];
 const actorTids = new Map();
 
+function rememberTeam(names) {
+  for (const [key, name] of names || []) if (/^\d+$/.test(key) && name) actorTids.set(name, Number(key));
+}
+
 function rememberActors(events) {
   for (const e of events || []) if (e.actor && e.actor_telegram_id) actorTids.set(e.actor, e.actor_telegram_id);
 }
@@ -323,7 +327,7 @@ function summaryHtml(events) {
 }
 
 function personOptions(events) {
-  const names = [...new Set(events.map(e => e.actor).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
+  const names = [...new Set([...actorTids.keys(), ...events.map(e => e.actor)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
   return `<option value="">Все люди</option>${names.map(n => `<option value="${esc(n)}"${person === n ? " selected" : ""}>${esc(n)}</option>`).join("")}`;
 }
 
@@ -364,7 +368,9 @@ export async function loadFeed() {
   tabSkeleton(root, dialogSkeletonHtml(6));
   let d;
   try {
-    [d] = await Promise.all([apiGet("/feed", feedParams(0)), ensureUsers(), loadPeopleNames()]);
+    const [, , team] = await Promise.all([null, ensureUsers(), loadPeopleNames()]);
+    rememberTeam(team);
+    d = await apiGet("/feed", feedParams(0));
     humanizeEvents(d?.events);
     rememberActors(d?.events);
   } catch (e) {
