@@ -86,6 +86,18 @@ fn branch_ancestors(parent_of: &HashMap<(&str, &str, u32), u32>, f: &str, s: &st
     res
 }
 
+fn is_thought_speaker(who: &str) -> bool {
+    matches!(who.to_ascii_lowercase().as_str(), "thinking" | "thought" | "thoughts" | "your thoughts" | "mc thoughts")
+}
+
+fn thought_addresses_someone(text: &str) -> bool {
+    !text.contains("[mc]")
+        && !text.contains("[name]")
+        && text
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(|w| w.eq_ignore_ascii_case("you") || w.eq_ignore_ascii_case("your") || w.eq_ignore_ascii_case("yourself"))
+}
+
 pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String> {
     const WINDOW: usize = 3;
     const EXT_WINDOW: usize = 8;
@@ -102,7 +114,7 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
             continue;
         }
         let w = entry.w.trim();
-        if !w.is_empty() {
+        if !w.is_empty() && !is_thought_speaker(w) {
             speaker_set.insert(w.to_string());
             *say_counts.entry(w).or_insert(0) += 1;
             total_say += 1;
@@ -142,6 +154,11 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
         if entry.k != "say" || entry.x != 0 || entry.th != 0 || who.is_empty() {
             continue;
         }
+        let thought = is_thought_speaker(who);
+        if thought && !thought_addresses_someone(&entry.t) {
+            continue;
+        }
+        let who = if thought && !main_hero.is_empty() { main_hero.as_str() } else { who };
         let voc: Vec<&&String> = names
             .iter()
             .filter(|n| !n.eq_ignore_ascii_case(who) && is_vocative_name(&entry.t, n))
@@ -248,7 +265,7 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
                 if ej.k == "say" && ej.th == 0 {
                     if anc.contains(&ej.b) || allow_back_b == Some(ej.b) {
                         let w = ej.w.trim();
-                        if !w.is_empty() {
+                        if !w.is_empty() && !is_thought_speaker(w) {
                             seen += 1;
                             if w != who {
                                 others.insert(w);
@@ -273,7 +290,7 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
                             && branch_ancestors(&parent_of, f, s, ej.b).contains(&b));
                     if fwd_ok {
                         let w = ej.w.trim();
-                        if !w.is_empty() {
+                        if !w.is_empty() && !is_thought_speaker(w) {
                             seen += 1;
                             if w != who {
                                 others.insert(w);
@@ -288,6 +305,13 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
             }
             (others, prev_other, next_other)
         };
+
+        if !main_hero.is_empty() && !who.eq_ignore_ascii_case(&main_hero) {
+            if let Some(reply) = scan_window(EXT_WINDOW).2 {
+                out[i] = reply.to_string();
+                continue;
+            }
+        }
 
         let (mut others, mut prev_other, mut next_other) = scan_window(WINDOW);
         if others.is_empty() {
@@ -377,6 +401,14 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
         }
         if !changed {
             break;
+        }
+    }
+
+    for (i, _, next_other, ..) in &multi {
+        if out[*i].is_empty() {
+            if let Some(n) = next_other {
+                out[*i] = n.clone();
+            }
         }
     }
 
