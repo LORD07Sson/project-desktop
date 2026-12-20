@@ -2016,7 +2016,7 @@ body.watch-open #app-screen { pointer-events: none; }
 .ap-wait[hidden] { display: none; }
 .ap-wait span { width: 44px; height: 44px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .12); border-top-color: var(--gold); animation: wm-spin .8s linear infinite; }
 .ap-wait b { font-weight: 600; }
-.ap-wait.err span { display: none; }
+.ap-wait.err span, .ap-wait.pick span { display: none; }
 .ap-wait.err b { color: #ff9d8f; }
 
 .ap-seek { position: relative; height: 22px; display: flex; align-items: center; cursor: pointer; touch-action: none; }

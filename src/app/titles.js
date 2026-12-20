@@ -740,7 +740,7 @@ async function renderStage(wrap) {
           const d = await apiGet(`/public/titles/${t.id}`);
           if (!d.shiki_id) { toast("Для этого тайтла плеер пока недоступен", "error"); return; }
           const { openAnimePlayer } = await import("./player-anime.js");
-          openAnimePlayer({ shikiId: d.shiki_id, name: d.name || t.name });
+          openAnimePlayer({ shikiId: d.shiki_id, name: d.name || t.name, pick: true });
         } catch (e) {
           toast(`Не удалось открыть плеер: ${e.message}`, "error");
         }

@@ -60,7 +60,7 @@ const IN_TAURI = "__TAURI_INTERNALS__" in window;
 
 import { track } from "./telemetry.js";
 
-export async function openAnimePlayer({ shikiId, name }) {
+export async function openAnimePlayer({ shikiId, name, pick = false }) {
   closeAnimePlayer();
   const root = document.createElement("section");
   root.className = "ap-root";
@@ -140,8 +140,18 @@ export async function openAnimePlayer({ shikiId, name }) {
   if (!series.series_id || !series.episodes.length) return fail("Для этого тайтла пока нет серий.");
   P.series = series;
   const mem = readMem(shikiId);
+  const start = Math.max(0, series.episodes.findIndex(e => e.id === mem.episodeId));
+  if (pick) {
+    P.picking = true;
+    P.episodeIdx = start;
+    renderEpisodes();
+    root.classList.add("panel-open", "show-ui");
+    setWait("Выберите серию в списке справа");
+    $r("[data-ap-wait]").classList.add("pick");
+    return;
+  }
   renderEpisodes();
-  goEpisode(Math.max(0, series.episodes.findIndex(e => e.id === mem.episodeId)));
+  goEpisode(start);
 }
 
 const $r = sel => P.root.querySelector(sel);
@@ -225,7 +235,13 @@ async function goEpisode(idx) {
   if (!P || !P.series) return;
   const eps = P.series.episodes;
   if (idx < 0 || idx >= eps.length) return;
-  saveProgress();
+  if (P.picking) {
+    P.picking = false;
+    P.root.classList.remove("panel-open");
+    $r("[data-ap-wait]").classList.remove("pick");
+  } else {
+    saveProgress();
+  }
   hideNextCard();
   P.episodeIdx = idx;
   P.nextCancelled = false;
@@ -496,6 +512,7 @@ function saveProgress() {
 
 function togglePlay() {
   const v = P.video;
+  if (P.picking) { goEpisode(P.episodeIdx); return; }
   if (!v.src) return;
   if (v.paused) { v.play(); flash(I.play); } else { v.pause(); flash(I.pause); }
 }
