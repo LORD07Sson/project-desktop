@@ -1449,6 +1449,25 @@ pub(crate) fn agree_rest(orig: &str, text: &str, speaker: char, listener: char) 
                 }
             }
         }
+        if matches!(word.as_str(), "какой" | "такой") {
+            let pronoun = next.and_then(|m| if low[m] == "же" { next_of(&toks, m) } else { Some(m) }).filter(|&m| matches!(low[m].as_str(), "ты" | "я"));
+            if let Some(p) = pronoun {
+                let known = if low[p] == "я" { speaker } else if singular { listener } else { 'U' };
+                if let Some(a) = next_of(&toks, p) {
+                    let adjective = known != 'M' && feminine_adj(&low[a]) && ends(&toks, a);
+                    let essence = known == 'F' && word == "какой" && low[a] == "есть";
+                    if adjective || essence {
+                        put(&mut toks, n, if word == "какой" { "какая" } else { "такая" });
+                    }
+                    if essence && n > 1 && low[n - 1] == "такой" && low[n - 2].starts_with("нрави") {
+                        put(&mut toks, n - 1, "то");
+                        if matches!(low[n - 2].as_str(), "нравился" | "нравилась") {
+                            put(&mut toks, n - 2, "нравилось");
+                        }
+                    }
+                }
+            }
+        }
         if matches!(word.as_str(), "обещал" | "обещала") && next.is_none() && n > 0 && (low[n - 1] == "как" || n > 1 && low[n - 1] == "и" && low[n - 2] == "как") {
             let who = if en.contains("as promised") || en.contains("as i promised") {
                 speaker
