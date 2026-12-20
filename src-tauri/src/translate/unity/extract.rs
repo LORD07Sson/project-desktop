@@ -6,11 +6,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 const MIN_LEN: usize = 6;
+const QUOTED_MIN_LEN: usize = 5;
+const TABLE_MIN_LEN: usize = 2;
 const MAX_LEN: usize = 4000;
 const CHUNK: usize = 16 << 20;
 const CACHE_FILE: &str = "extracted.txt";
 const CACHE_KEY: &str = "extracted.key";
-const CACHE_VERSION: &str = "8";
+const CACHE_VERSION: &str = "9";
 
 fn is_serialized_name(name: &str) -> bool {
     name.ends_with(".assets") || name.starts_with("level") && name[5..].chars().all(|c| c.is_ascii_digit()) && name.len() > 5
@@ -140,9 +142,41 @@ fn strip_placeholders(s: &str) -> String {
     out
 }
 
+fn quoted_word(t: &str) -> bool {
+    let Some(inner) = t.strip_prefix('"').and_then(|x| x.strip_suffix('"')) else { return false };
+    let plain = strip_tags(inner);
+    let first = plain.chars().find(|c| c.is_alphabetic());
+    (plain.ends_with(['.', '!', '?', '…', '~', '❤', '*']) || first.is_some_and(char::is_uppercase))
+        && plain.chars().filter(char::is_ascii_alphabetic).count() >= 2
+        && !plain.chars().any(|c| c.is_whitespace() || c.is_control() || c.is_ascii_digit() || matches!(c, '_' | '/' | '\\' | '=' | '{' | '}' | '"'))
+        && plain.chars().all(|c| !c.is_alphabetic() || c.is_ascii())
+}
+
+fn accept_table(s: &str) -> bool {
+    let t = s.trim().trim_end_matches('\0');
+    if t.len() > MAX_LEN || t.chars().any(|c| c == '\u{fffd}' || c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+        return false;
+    }
+    let low = t.to_ascii_lowercase();
+    if ["assets/", "cab-", "unity.", "unityengine."].iter().any(|p| low.starts_with(p))
+        || low.ends_with(".bundle")
+        || !low.contains(' ') && strip_tags(&low).contains('_')
+        || t == "SmartFormatTag"
+    {
+        return false;
+    }
+    let plain = strip_placeholders(&strip_tags(t));
+    let ascii = plain.chars().filter(char::is_ascii_alphabetic).count();
+    let other = plain.chars().filter(|c| c.is_alphabetic() && !c.is_ascii()).count();
+    ascii >= 2 && other * 10 <= ascii
+}
+
 fn accept(s: &str) -> bool {
     let t = s.trim();
-    if t.len() < MIN_LEN || !t.contains(' ') {
+    if !t.contains(' ') {
+        return (QUOTED_MIN_LEN..=MAX_LEN).contains(&t.len()) && quoted_word(t);
+    }
+    if t.len() < MIN_LEN {
         return false;
     }
     let body = strip_placeholders(&strip_tags(t));
@@ -202,6 +236,7 @@ struct Scanner {
     out: Vec<String>,
     seen: HashSet<String>,
     code: bool,
+    table: bool,
 }
 
 impl Scanner {
@@ -216,12 +251,13 @@ impl Scanner {
         let mut i = ((4 - (base % 4) as usize) % 4) as usize;
         while i + 4 <= buf.len() {
             let len = u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]) as usize;
-            if (MIN_LEN..=MAX_LEN).contains(&len) && i + 4 + len <= buf.len() && (i >= old || i + 4 + len > old) {
+            let min = if self.table { TABLE_MIN_LEN } else { QUOTED_MIN_LEN };
+            if (min..=MAX_LEN).contains(&len) && i + 4 + len <= buf.len() && (i >= old || i + 4 + len > old) {
                 let body = &buf[i + 4..i + 4 + len];
                 let b0 = body[0];
                 if (0x20..0x7f).contains(&b0) || b0 >= 0xc2 {
                     if let Ok(s) = std::str::from_utf8(body) {
-                        if accept(s) {
+                        if if self.table { accept_table(s) } else { accept(s) } {
                             let s = s.trim_end_matches('\0').to_string();
                             if self.seen.insert(s.clone()) {
                                 self.out.push(s);
@@ -575,13 +611,13 @@ fn scan_il2cpp(path: &Path, sc: &mut Scanner) -> Option<()> {
     }
     let h = |i: usize| le_u32(&b, 8 + i * 4).map(|v| v as usize);
     let (o, s, d, ds) = (h(0)?, h(1)?, h(2)?, h(3)?);
-    if s % 8 == 0 && literal_table(&b, o, 8, s / 8, d, ds, &mut Scanner { out: Vec::new(), seen: HashSet::new(), code: false }) {
+    if s % 8 == 0 && literal_table(&b, o, 8, s / 8, d, ds, &mut Scanner { out: Vec::new(), seen: HashSet::new(), code: false, table: false }) {
         literal_table(&b, o, 8, s / 8, d, ds, sc);
         return Some(());
     }
     let (o, s, c, d, ds, _dc) = (h(0)?, h(1)?, h(2)?, h(3)?, h(4)?, h(5)?);
     for esize in [8usize, 4] {
-        if c > 0 && s == c * esize && literal_table(&b, o, esize, c, d, ds, &mut Scanner { out: Vec::new(), seen: HashSet::new(), code: false }) {
+        if c > 0 && s == c * esize && literal_table(&b, o, esize, c, d, ds, &mut Scanner { out: Vec::new(), seen: HashSet::new(), code: false, table: false }) {
             literal_table(&b, o, esize, c, d, ds, sc);
             return Some(());
         }
@@ -590,7 +626,7 @@ fn scan_il2cpp(path: &Path, sc: &mut Scanner) -> Option<()> {
 }
 
 fn scan_file(path: &Path, data: &Path) -> Vec<String> {
-    let mut sc = Scanner { out: Vec::new(), seen: HashSet::new(), code: false };
+    let mut sc = Scanner { out: Vec::new(), seen: HashSet::new(), code: false, table: false };
     match classify(path, data) {
         Some(Source::Text) => {
             let _ = scan_text(path, &mut sc);
@@ -612,6 +648,7 @@ fn scan_file(path: &Path, data: &Path) -> Vec<String> {
     let mut sig = [0u8; 8];
     let is_bundle = fs::File::open(path).and_then(|mut f| f.read_exact(&mut sig)).is_ok() && &sig == b"UnityFS\0";
     if is_bundle {
+        sc.table = name.starts_with("localization-string-tables-") && (name.contains("english") || name.contains("(en"));
         let _ = scan_bundle(path, &mut sc);
     } else if is_serialized_name(&name) || name.starts_with("sharedassets") || name == "resources.assets" {
         let _ = scan_plain(path, &mut sc);
