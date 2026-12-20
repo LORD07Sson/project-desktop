@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.1.0")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -34,6 +34,16 @@ namespace PdTmpFont
         static readonly Dictionary<int, string> last = new Dictionary<int, string>();
         static readonly StringBuilder buffer = new StringBuilder();
         static bool logFull;
+        static string mapPath;
+        static string seenPath;
+        static DateTime mapTime;
+        static Dictionary<string, string> map = new Dictionary<string, string>();
+        static readonly HashSet<string> unknown = new HashSet<string>();
+        static readonly StringBuilder seenBuffer = new StringBuilder();
+        Type uguiType;
+        float nextApply;
+        float nextMapCheck;
+        float nextPatchTry;
 
         void Awake()
         {
@@ -42,6 +52,9 @@ namespace PdTmpFont
             {
                 Directory.CreateDirectory(tlDir);
                 logPath = Path.Combine(tlDir, "script.log");
+                mapPath = Path.Combine(tlDir, "ru.tsv");
+                seenPath = Path.Combine(tlDir, "seen.log");
+                LoadMap();
                 logFull = File.Exists(logPath) && new FileInfo(logPath).Length > LogLimit;
             }
             catch
@@ -70,6 +83,26 @@ namespace PdTmpFont
             {
                 nextFlush = Time.realtimeSinceStartup + 1f;
                 Flush(false);
+            }
+            if (!patched && Time.realtimeSinceStartup >= nextPatchTry)
+            {
+                nextPatchTry = Time.realtimeSinceStartup + 1f;
+                if (textType == null) textType = FindType("TMPro.TMP_Text");
+                if (textType != null || Time.realtimeSinceStartup > 20f)
+                {
+                    patched = true;
+                    PatchSetters();
+                }
+            }
+            if (Time.realtimeSinceStartup >= nextMapCheck)
+            {
+                nextMapCheck = Time.realtimeSinceStartup + 3f;
+                LoadMap();
+            }
+            if (Time.realtimeSinceStartup >= nextApply)
+            {
+                nextApply = Time.realtimeSinceStartup + 0.5f;
+                try { ApplyAll(); } catch (Exception e) { Logger.LogWarning(e.Message); nextApply += 30f; }
             }
             if (failed || Time.realtimeSinceStartup < nextScan) return;
             scans++;
@@ -102,11 +135,6 @@ namespace PdTmpFont
             {
                 fontType = FindType("TMPro.TMP_FontAsset");
                 textType = FindType("TMPro.TMP_Text");
-            }
-            if (!patched)
-            {
-                patched = true;
-                PatchSetters();
             }
             if (fontType == null)
             {
@@ -143,15 +171,26 @@ namespace PdTmpFont
                 failed = true;
                 return false;
             }
+            UnityEngine.Object pick = null;
+            var best = -1;
             foreach (var a in bundle.LoadAllAssets())
             {
-                if (a != null && fontType.IsInstanceOfType(a))
+                if (a == null || !fontType.IsInstanceOfType(a)) continue;
+                string why;
+                var score = (NeedsHelp(a, out why) ? 0 : 2) + (a.name.ToLowerInvariant().Contains("arial") ? 1 : 0);
+                Logger.LogInfo("Bundle font " + a.name + " score " + score + (why != null ? " (" + why + ")" : ""));
+                if (score > best)
                 {
-                    ours = a;
-                    UnityEngine.Object.DontDestroyOnLoad(ours);
-                    Logger.LogInfo("Loaded font " + ours.name);
-                    return true;
+                    best = score;
+                    pick = a;
                 }
+            }
+            if (pick != null)
+            {
+                ours = pick;
+                UnityEngine.Object.DontDestroyOnLoad(ours);
+                Logger.LogInfo("Loaded font " + ours.name);
+                return true;
             }
             Logger.LogWarning("No TMP font in bundle " + bundlePath);
             failed = true;
@@ -272,7 +311,6 @@ namespace PdTmpFont
 
         void PatchSetters()
         {
-            if (logFull) return;
             var harmony = new Harmony("pd.tmpfont");
             var prefix = new HarmonyMethod(typeof(Plugin).GetMethod("TextPrefix", BindingFlags.Static | BindingFlags.NonPublic)) { priority = Priority.First };
             var targets = new List<MethodBase>();
@@ -323,15 +361,123 @@ namespace PdTmpFont
             return p;
         }
 
-        static void TextPrefix(object __instance, string __0)
+        static void LoadMap()
         {
             try
             {
-                if (logFull) return;
+                if (mapPath == null || !File.Exists(mapPath)) return;
+                var t = File.GetLastWriteTime(mapPath);
+                if (t == mapTime) return;
+                mapTime = t;
+                var next = new Dictionary<string, string>();
+                foreach (var line in File.ReadAllLines(mapPath, Encoding.UTF8))
+                {
+                    var tab = line.IndexOf('\t');
+                    if (tab <= 0) continue;
+                    var k = Unescape(line.Substring(0, tab));
+                    var v = Unescape(line.Substring(tab + 1));
+                    if (v.Length > 0) next[k] = v;
+                }
+                map = next;
+                unknown.Clear();
+            }
+            catch
+            {
+            }
+        }
+
+        static string Unescape(string s)
+        {
+            if (s.IndexOf('\\') < 0) return s;
+            var sb = new StringBuilder(s.Length);
+            for (var i = 0; i < s.Length; i++)
+            {
+                var c = s[i];
+                if (c == '\\' && i + 1 < s.Length)
+                {
+                    var n = s[++i];
+                    sb.Append(n == 'n' ? '\n' : n == 't' ? '\t' : n == 'r' ? '\r' : n);
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString();
+        }
+
+        static string Lookup(string text)
+        {
+            if (string.IsNullOrEmpty(text) || map.Count == 0) return null;
+            string v;
+            if (map.TryGetValue(text, out v)) return v;
+            var trimmed = text.Trim();
+            if (trimmed.Length == 0 || trimmed.Length == text.Length && text.IndexOf('\r') < 0) return null;
+            var clean = trimmed.Replace("\r", "");
+            if (!map.TryGetValue(clean, out v)) return null;
+            var lead = text.Substring(0, text.IndexOf(trimmed, StringComparison.Ordinal));
+            return lead + v + text.Substring(lead.Length + trimmed.Length);
+        }
+
+        static void NoteUnknown(string text)
+        {
+            if (seenPath == null || text.Length < 2 || text.Length > 2000 || HasCyrillic(text) || unknown.Count > 20000) return;
+            var letters = 0;
+            foreach (var ch in text) if (ch < 128 && char.IsLetter(ch)) letters++;
+            if (letters < 2 || !unknown.Add(text)) return;
+            seenBuffer.Append(text.Replace("\\", "\\\\").Replace("\r", "").Replace("\n", "\\n")).Append('\n');
+        }
+
+        void ApplyAll()
+        {
+            if (map.Count == 0 && seenPath == null) return;
+            if (uguiType == null) uguiType = FindType("UnityEngine.UI.Text");
+            foreach (var t in new[] { textType, uguiType })
+            {
+                if (t == null) continue;
+                var prop = t.GetProperty("text", BindingFlags.Instance | BindingFlags.Public);
+                if (prop == null) continue;
+                foreach (var o in UnityEngine.Object.FindObjectsOfType(t))
+                {
+                    string cur;
+                    try { cur = prop.GetValue(o, null) as string; } catch { continue; }
+                    if (string.IsNullOrEmpty(cur)) continue;
+                    var tr = Lookup(cur);
+                    if (tr != null)
+                    {
+                        if (tr != cur) try { prop.SetValue(o, tr, null); } catch { }
+                    }
+                    else
+                    {
+                        NoteUnknown(cur);
+                    }
+                }
+            }
+            if (seenBuffer.Length > 0)
+            {
+                try
+                {
+                    File.AppendAllText(seenPath, seenBuffer.ToString(), new UTF8Encoding(false));
+                    seenBuffer.Length = 0;
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        static void TextPrefix(object __instance, ref string __0)
+        {
+            try
+            {
                 var c = __instance as Component;
                 if (c == null) return;
                 var text = __0 ?? "";
                 if (HasCyrillic(text)) return;
+                var tr = Lookup(text);
+                if (tr != null) __0 = tr;
+                else NoteUnknown(text);
+                if (logFull) return;
                 var id = c.GetInstanceID();
                 string prev;
                 if (last.TryGetValue(id, out prev) && prev == text) return;

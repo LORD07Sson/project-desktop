@@ -798,6 +798,54 @@ pub fn unity_read_script(root: &Path) -> Vec<(String, String)> {
     out
 }
 
+pub fn unity_read_seen(root: &Path) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(unity_work_dir(root).join("seen.log")) else { return Vec::new() };
+    text.lines()
+        .map(|l| {
+            let mut out = String::with_capacity(l.len());
+            let mut chars = l.chars();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    match chars.next() {
+                        Some('n') => out.push('\n'),
+                        Some(o) => out.push(o),
+                        None => {}
+                    }
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        })
+        .filter(|l| !l.trim().is_empty())
+        .collect()
+}
+
+pub fn unity_write_plugin_map(root: &Path, ru: &HashMap<String, String>, seed_pairs: &[(String, String)]) -> Result<usize, String> {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('\r', "").replace('\n', "\\n").replace('\t', "\\t");
+    let mut all: HashMap<&str, &str> = HashMap::new();
+    for (k, v) in ru {
+        if !v.trim().is_empty() && v.trim() != k.trim() {
+            all.insert(k, v);
+        }
+    }
+    for (k, v) in seed_pairs {
+        if !k.is_empty() && !v.is_empty() {
+            all.insert(k, v);
+        }
+    }
+    let mut lines: Vec<String> = all.iter().map(|(k, v)| format!("{}\t{}", esc(k), esc(v))).collect();
+    lines.sort();
+    let dir = unity_work_dir(root);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join("ru.tsv.tmp");
+    fs::write(&tmp, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+    let target = dir.join("ru.tsv");
+    let _ = fs::remove_file(&target);
+    fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
+    Ok(lines.len())
+}
+
 pub fn unity_tl_key(raw: &str) -> String {
     raw.replace("\\n", "\n")
 }

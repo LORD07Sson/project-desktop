@@ -11951,7 +11951,8 @@ pub async fn lt_renpy_tl_start(
                     })
                     .await
                     .unwrap_or_default();
-                    for t in strings.iter().chain(extracted.iter()) {
+                    let seen_on_screen = crate::translate::unity::unity_read_seen(&root);
+                    for t in strings.iter().chain(seen_on_screen.iter()).chain(extracted.iter()) {
                         if is_translatable_line(t) && have.insert(t.clone()) {
                             items.push(ExtractedItem { t: t.clone(), w: String::new(), k: plain_line_kind(t).into(), e: String::new(), c: String::new() });
                         }
@@ -11979,7 +11980,10 @@ pub async fn lt_renpy_tl_start(
                         }
                     }
                     let root_w = root.clone();
-                    tauri::async_runtime::spawn_blocking(move || crate::translate::unity::unity_write_translations(&root_w, &ru, &seed_pairs))
+                    tauri::async_runtime::spawn_blocking(move || {
+                        crate::translate::unity::unity_write_plugin_map(&root_w, &ru, &seed_pairs)?;
+                        crate::translate::unity::unity_write_translations(&root_w, &ru, &seed_pairs)
+                    })
                     .await
                     .map_err(|e| e.to_string())?
                 }
