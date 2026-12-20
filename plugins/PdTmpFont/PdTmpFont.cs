@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.3.0")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.3.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -185,16 +185,54 @@ namespace PdTmpFont
             return false;
         }
 
+        static readonly string[] OsFiles = { "segoeui.ttf", "arial.ttf", "tahoma.ttf", "verdana.ttf", "calibri.ttf" };
+
+        bool FromFile(MethodInfo byPath)
+        {
+            var ps = byPath.GetParameters();
+            var dir = Path.Combine(Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows", "Fonts");
+            foreach (var file in OsFiles)
+            {
+                var path = Path.Combine(dir, file);
+                if (!File.Exists(path)) continue;
+                try
+                {
+                    var args = new object[ps.Length];
+                    args[0] = path;
+                    args[1] = 0;
+                    args[2] = 90;
+                    args[3] = 9;
+                    object mode;
+                    try { mode = Enum.Parse(ps[4].ParameterType, "SDFAA"); } catch { mode = Enum.ToObject(ps[4].ParameterType, 4165); }
+                    args[4] = mode;
+                    args[5] = 1024;
+                    args[6] = 1024;
+                    for (var i = 7; i < ps.Length; i++) args[i] = ps[i].IsOptional ? ps[i].DefaultValue : null;
+                    var f = byPath.Invoke(null, args) as UnityEngine.Object;
+                    if (f != null && string.IsNullOrEmpty(f.name)) f.name = Path.GetFileNameWithoutExtension(file) + " SDF (PD)";
+                    if (Usable(f, "file " + file)) return true;
+                }
+                catch (Exception e)
+                {
+                    Logger.LogInfo("CreateFontAsset(" + file + ") failed: " + (e.InnerException ?? e).Message);
+                }
+            }
+            return false;
+        }
+
         bool FromOs()
         {
-            MethodInfo byName = null, byFont = null;
+            MethodInfo byName = null, byFont = null, byPath = null;
             foreach (var m in fontType.GetMethods(BindingFlags.Static | BindingFlags.Public))
             {
                 if (m.Name != "CreateFontAsset") continue;
                 var ps = m.GetParameters();
                 if (ps.Length >= 2 && ps[0].ParameterType == typeof(string) && ps[1].ParameterType == typeof(string)) byName = m;
-                else if (ps.Length >= 1 && ps[0].ParameterType == typeof(Font) && byFont == null) byFont = m;
+                else if (ps.Length >= 7 && ps[0].ParameterType == typeof(string) && ps[1].ParameterType == typeof(int) && ps[4].ParameterType.IsEnum) byPath = m;
+                else if (ps.Length >= 1 && ps[0].ParameterType.Name == "Font" && byFont == null) byFont = m;
             }
+            Logger.LogInfo("CreateFontAsset variants: file=" + (byPath != null) + " family=" + (byName != null) + " font=" + (byFont != null));
+            if (byPath != null && FromFile(byPath)) return true;
             foreach (var family in OsFonts)
             {
                 if (byName != null)
