@@ -268,6 +268,10 @@ fn drops_you(orig: &str) -> bool {
     })
 }
 
+fn dates(words: &[String], at: usize) -> bool {
+    matches!(words[at].as_str(), "тот" | "этот" | "весь") && words.get(at + 1).is_some_and(|w| matches!(w.as_str(), "же" | "день" | "вечер" | "год" | "раз"))
+}
+
 pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> String {
     if text.contains('«') {
         return text.to_string();
@@ -297,8 +301,8 @@ pub(crate) fn fix_far_first_person(orig: &str, text: &str, female: bool) -> Stri
         let low: Vec<String> = words.iter().map(|&j| toks[j].0.to_lowercase()).collect();
         let me = low.iter().position(|w| w == "я");
         let self_lead = myself && me.is_none() && low.first().is_some_and(|w| w == "сам" || w == "сама");
-        let other = low.iter().position(|w| {
-            !(w == "сам" && (me.is_some() || self_lead)) && (OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
+        let other = low.iter().enumerate().position(|(n, w)| {
+            !(w == "сам" && (me.is_some() || self_lead)) && !dates(&low, n) && (OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
         });
         let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
         for (k, &j) in words.iter().enumerate() {
@@ -474,8 +478,8 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
         let asks = sentence_asks(&toks, end);
         let dropped = drops && (asks || awake);
         let ty = low.iter().position(|w| w == "ты");
-        let other = low.iter().position(|w| {
-            w != "ты" && !(w == "сам" && ty.is_some()) && (w == "я" || OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
+        let other = low.iter().enumerate().position(|(n, w)| {
+            w != "ты" && !(w == "сам" && ty.is_some()) && !dates(&low, n) && (w == "я" || OTHER_SUBJECT.contains(&w.as_str()) || w.starts_with('['))
         });
         let closes = toks.get(end).is_none_or(|t| !matches!(t.0.as_str(), "«" | "\""));
         for (k, &j) in words.iter().enumerate() {
@@ -598,6 +602,584 @@ pub(crate) fn fix_far_second_person(orig: &str, text: &str, female: bool) -> Str
         return text.to_string();
     }
     toks.into_iter().map(|(s, _)| s).collect()
+}
+
+const LINKS: &[&str] = &[
+    "очень", "такой", "такая", "таким", "немного", "немножко", "слишком", "более", "самым", "вполне", "довольно", "совсем", "как", "будто", "какой-то",
+    "каким-то", "просто", "действительно", "по-настоящему", "ещё", "уже", "не", "всегда", "пожалуйста", "же", "так", "чуть", "иногда", "крайне",
+    "настолько", "тоже", "самая", "самый", "на", "самом", "деле", "правда", "себя",
+];
+
+const SHORT_PAIRS: &[(&str, &str)] = &[
+    ("готов", "готова"), ("уверен", "уверена"), ("осторожен", "осторожна"), ("внимателен", "внимательна"), ("вежлив", "вежлива"),
+    ("нежен", "нежна"), ("честен", "честна"), ("добр", "добра"), ("спокоен", "спокойна"), ("аккуратен", "аккуратна"),
+    ("свободен", "свободна"), ("терпелив", "терпелива"), ("снисходителен", "снисходительна"), ("щедр", "щедра"), ("здоров", "здорова"),
+];
+
+fn stem(word: &str) -> String {
+    word.chars().take(word.chars().count().saturating_sub(2)).collect()
+}
+
+pub(crate) fn fem_full(low: &str) -> Option<String> {
+    if low.chars().count() < 4 || matches!(low, "герой" | "гений" | "изгой" | "плейбой" | "ковбой" | "конвой" | "покой" | "строй") {
+        return None;
+    }
+    let base = stem(low);
+    if base.ends_with(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я']) {
+        None
+    } else if low.ends_with("ый") || low.ends_with("ой") || low.ends_with("ий") && base.ends_with(['ж', 'ш', 'щ', 'ч', 'к', 'г', 'х']) {
+        Some(format!("{base}ая"))
+    } else if low.ends_with("ний") {
+        Some(format!("{base}яя"))
+    } else {
+        None
+    }
+}
+
+fn fem_instrumental(low: &str) -> Option<String> {
+    if low.chars().count() < 4 {
+        return None;
+    }
+    let base = stem(low);
+    if low.ends_with("ым") || low.ends_with("им") && base.ends_with(['к', 'г', 'х']) {
+        Some(format!("{base}ой"))
+    } else if low.ends_with("им") {
+        Some(format!("{base}ей"))
+    } else {
+        None
+    }
+}
+
+fn plural_en(orig: &str) -> bool {
+    let low = orig.to_ascii_lowercase();
+    low.split(|c: char| !c.is_ascii_alphabetic()).any(|w| matches!(w, "all" | "both" | "guys" | "girls" | "everyone" | "everybody" | "ladies")) || low.contains("you two")
+}
+
+pub(crate) fn agree_more(orig: &str, text: &str, speaker: char, listener: char) -> String {
+    let mut toks = split(text);
+    let mut changed = false;
+    let words: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].1 == Kind::Word).collect();
+    let low: Vec<String> = words
+        .iter()
+        .map(|&i| {
+            let w = toks[i].0.to_lowercase();
+            match w.rsplit_once('-') {
+                Some((head, tail)) if head.chars().next().is_some_and(|c| tail.starts_with(c)) => tail.to_string(),
+                _ => w,
+            }
+        })
+        .collect();
+    let gap = |toks: &[(String, Kind)], a: usize, b: usize| toks[a + 1..b].iter().any(|t| t.1 == Kind::Break);
+    let next_of = |toks: &[(String, Kind)], n: usize| (n + 1 < words.len() && !gap(toks, words[n], words[n + 1])).then_some(n + 1);
+    let ends = |toks: &[(String, Kind)], n: usize| {
+        let quoted = toks[words[n] + 1..].iter().find(|t| !t.0.trim().is_empty()).is_some_and(|t| matches!(t.0.as_str(), "«" | "\""));
+        !quoted && next_of(toks, n).is_none_or(|m| {
+            matches!(low[m].as_str(), "и" | "а" | "но" | "чем" | "чтобы" | "для" | "из-за" | "из" | "от" | "сегодня" | "сейчас")
+                || toks[words[m]].0.starts_with(|c: char| c.is_uppercase() || c == '[')
+        })
+    };
+    let singular = !plural_en(orig);
+    let en_low = orig.to_ascii_lowercase();
+    let sorry = en_low.contains("sorry") || en_low.contains("forgive") || en_low.contains("apolog");
+    let mut put = |toks: &mut Vec<(String, Kind)>, n: usize, new: &str| {
+        let old = toks[words[n]].0.clone();
+        let tail = old.rsplit('-').next().unwrap_or(&old);
+        let head = &old[..old.len() - tail.len()];
+        let fixed = if tail.starts_with(char::is_uppercase) { upper_first(new) } else { new.to_string() };
+        if tail.to_lowercase() != new {
+            toks[words[n]].0 = format!("{head}{fixed}");
+            changed = true;
+        }
+    };
+    for n in 0..words.len() {
+        let word = low[n].as_str();
+        if singular && matches!(listener, 'M' | 'F') && word == "будь" {
+            let mut at = next_of(&toks, n);
+            while let Some(m) = at {
+                let cur = low[m].clone();
+                if let Some(pair) = SHORT_PAIRS.iter().find(|p| p.0 == cur || p.1 == cur) {
+                    put(&mut toks, m, if listener == 'F' { pair.1 } else { pair.0 });
+                } else if let Some(fem) = fem_instrumental(&cur).filter(|_| listener == 'F' && ends(&toks, m)) {
+                    put(&mut toks, m, &fem);
+                } else if !LINKS.contains(&cur.as_str()) && cur != "и" {
+                    break;
+                }
+                at = next_of(&toks, m);
+            }
+        }
+        if singular && listener == 'F' {
+            let ty_back = (1..=4).any(|d| {
+                n >= d && low[n - d] == "ты" && (n - d + 1..n).all(|k| LINKS.contains(&low[k].as_str())) && !gap(&toks, words[n - d], words[n])
+            });
+            if ty_back && matches!(word, "такой" | "такая") {
+                if let Some(m) = next_of(&toks, n) {
+                    let cur = low[m].clone();
+                    if matches!(cur.as_str(), "милашка" | "умница" | "прелесть" | "лапочка" | "неряха") {
+                        put(&mut toks, n, "такая");
+                    } else if let Some(fem) = fem_full(&cur).filter(|_| ends(&toks, m)) {
+                        put(&mut toks, n, "такая");
+                        put(&mut toks, m, &fem);
+                    } else if cur.ends_with("ая") && ends(&toks, m) {
+                        put(&mut toks, n, "такая");
+                    }
+                }
+            } else if ty_back && next_of(&toks, n).is_some_and(|m| toks[words[m]].0.starts_with(char::is_uppercase)) {
+                if let Some(fem) = fem_full(word) {
+                    put(&mut toks, n, &fem);
+                }
+            }
+        }
+        let reflexive = next_of(&toks, n).is_some_and(|m| low[m] == "себя");
+        let linking = match word {
+            "выглядела" | "казалась" | "была" | "стала" | "осталась" | "оказалась" => true,
+            "чувствовала" => reflexive,
+            "выглядишь" | "кажешься" | "становишься" => singular && listener == 'F',
+            "чувствуешь" => reflexive && singular && listener == 'F',
+            "выгляжу" | "кажусь" | "становлюсь" => speaker == 'F',
+            "чувствую" => reflexive && speaker == 'F',
+            _ => false,
+        };
+        if linking {
+            let mut chain: Vec<(usize, String)> = Vec::new();
+            let mut at = next_of(&toks, n);
+            let mut last = None;
+            while let Some(m) = at {
+                let cur = low[m].as_str();
+                if cur == "таким" {
+                    chain.push((m, "такой".to_string()));
+                } else if let Some(fem) = fem_instrumental(cur) {
+                    chain.push((m, fem));
+                    last = Some(m);
+                } else if !LINKS.contains(&cur) && cur != "и" {
+                    break;
+                }
+                at = next_of(&toks, m);
+            }
+            if last.is_some_and(|m| ends(&toks, m)) {
+                for (m, fem) in chain {
+                    put(&mut toks, m, &fem);
+                }
+            }
+        }
+        if sorry && matches!(speaker, 'M' | 'F') && matches!(word, "прости" | "извини" | "простите" | "извините") {
+            if let Some(that) = (n + 1..words.len().min(n + 3)).find(|&m| low[m] == "что") {
+                let mut at = next_of(&toks, that);
+                while let Some(m) = at {
+                    let cur = low[m].clone();
+                    if matches!(cur.as_str(), "ты" | "он" | "она" | "вы" | "мы" | "они" | "это") {
+                        break;
+                    }
+                    if ["л", "ла", "лся", "лась"].iter().any(|e| cur.ends_with(e)) {
+                        if let Some(rep) = adjust_past_verb_gender_ru(&cur, speaker == 'F') {
+                            put(&mut toks, m, &rep);
+                        }
+                        break;
+                    }
+                    at = next_of(&toks, m);
+                }
+            }
+        }
+        if let Some(m) = next_of(&toks, n) {
+            match (word, low[m].as_str()) {
+                ("должна", "был") => put(&mut toks, m, "была"),
+                ("был", "должна") => put(&mut toks, n, "была"),
+                ("была", "должен") => put(&mut toks, m, "должна"),
+                _ => {}
+            }
+        }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
+pub(crate) fn agree_chain(text: &str, speaker: char, listener: char) -> String {
+    const SKIP: &[&str] = &[
+        "не", "теперь", "снова", "опять", "потом", "затем", "тогда", "ещё", "уже", "даже", "тоже", "также", "просто", "сразу", "так", "же", "всё", "все",
+        "вдруг", "только", "сам", "сама", "вчера", "сегодня", "наконец", "чуть", "почти", "лучше", "сказать", "это",
+    ];
+    const JOIN: &[&str] = &["и", "а", "но", "да", "или"];
+    const SUB: &[&str] = &["что", "когда", "чтобы", "если", "пока", "где", "который", "которая", "которую", "которое", "которые", "которого", "которой", "которым"];
+    const OTHER: &[&str] = &["он", "она", "оно", "они", "мы", "вы", "кто", "никто", "спасибо", "как"];
+    let mut toks = split(text);
+    let mut changed = false;
+    let low: Vec<String> = toks.iter().map(|t| t.0.to_lowercase()).collect();
+    let past = |word: &str| [(true, 'M'), (false, 'F')].into_iter().find(|&(female, _)| is_past_dir(word, female)).map(|p| p.1);
+    let mut subject: Option<char> = None;
+    let mut chain: Vec<usize> = Vec::new();
+    let mut joined = false;
+    let mut comma = false;
+    let mut subordinate = false;
+    let mut clause_sub = false;
+    let mut earlier = false;
+    let mut object_of = false;
+    let mut settle = |toks: &mut Vec<(String, Kind)>, chain: &mut Vec<usize>, who: Option<char>| {
+        let genders: Vec<char> = chain.iter().filter_map(|&i| past(&toks[i].0.to_lowercase())).collect();
+        if genders.iter().any(|g| *g != genders[0]) {
+            let known = match who {
+                Some('я') => speaker,
+                _ => listener,
+            };
+            let want = if matches!(known, 'M' | 'F') { known } else { genders[0] };
+            for &i in chain.iter() {
+                let word = toks[i].0.clone();
+                if past(&word.to_lowercase()).is_some_and(|g| g != want) {
+                    if let Some(new) = adjust_past_verb_gender_ru(&word, want == 'F') {
+                        toks[i].0 = if word.starts_with(char::is_uppercase) { upper_first(&new) } else { new };
+                        changed = true;
+                        if matches!(word.to_lowercase().as_str(), "был" | "была") {
+                            let tail = toks[i + 1..].iter_mut().take_while(|t| t.1 != Kind::Break).filter(|t| t.1 == Kind::Word).take(4);
+                            for t in tail {
+                                if let Some(short) = crate::translate::renpy::engine::adjust_short_pred_gender_ru(&t.0, want == 'F') {
+                                    t.0 = short;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        chain.clear();
+    };
+    for i in 0..toks.len() {
+        if toks[i].1 == Kind::Break {
+            if matches!(toks[i].0.as_str(), "«" | "»" | "\"" | "“" | "”" | "„") {
+                continue;
+            }
+            if matches!(toks[i].0.as_str(), "," | "—" | "–") {
+                comma = true;
+                clause_sub = false;
+            } else {
+                settle(&mut toks, &mut chain, subject);
+                (subject, joined, comma, clause_sub, earlier, subordinate, object_of) = (None, false, false, false, false, false, false);
+            }
+            continue;
+        }
+        if toks[i].1 != Kind::Word {
+            continue;
+        }
+        let word = low[i].as_str();
+        if object_of && word != "что" && !SKIP.contains(&word) {
+            object_of = false;
+            let ends = toks[i + 1..].iter().find(|t| matches!(t.1, Kind::Word | Kind::Break)).is_none_or(|t| t.1 == Kind::Break);
+            if past(word).is_some() && ends {
+                chain.push(i);
+                continue;
+            }
+            settle(&mut toks, &mut chain, subject);
+            subject = None;
+        }
+        if word == "ты" || word == "я" {
+            settle(&mut toks, &mut chain, subject);
+            subordinate = clause_sub;
+            subject = (!(subordinate && earlier)).then(|| if word == "я" { 'я' } else { 'т' });
+            earlier = true;
+            joined = false;
+            comma = false;
+        } else if OTHER.contains(&word) {
+            settle(&mut toks, &mut chain, subject);
+            subject = None;
+        } else if SUB.contains(&word) {
+            clause_sub = true;
+            if matches!(word, "которого" | "которую") && subject.is_some() && !chain.is_empty() {
+                object_of = true;
+            } else if word.starts_with("котор") || word == "что" && low[..i].iter().rev().find(|w| w.chars().any(char::is_alphabetic)).is_some_and(|w| matches!(w.as_str(), "того" | "тот" | "такого")) {
+                settle(&mut toks, &mut chain, subject);
+                subject = None;
+            }
+        } else if JOIN.contains(&word) {
+            joined = true;
+        } else if past(word).is_some() {
+            earlier = true;
+            let named = toks[i + 1..]
+                .iter()
+                .take_while(|t| t.1 != Kind::Break)
+                .find(|t| t.1 == Kind::Word)
+                .is_some_and(|t| t.0.starts_with(char::is_uppercase));
+            if !named && subject.is_some() && (chain.is_empty() || joined || comma && !subordinate) {
+                chain.push(i);
+                joined = false;
+                comma = false;
+            } else {
+                settle(&mut toks, &mut chain, subject);
+                subject = None;
+            }
+        } else if word == "это" {
+            subordinate = false;
+            let copula = low[i + 1..].iter().find(|w| w.chars().any(char::is_alphabetic)).is_some_and(|w| w.starts_with("был") || w.starts_with("оказал"));
+            if copula {
+                settle(&mut toks, &mut chain, subject);
+                subject = None;
+            }
+        } else if !SKIP.contains(&word) {
+            joined = false;
+            comma = false;
+        }
+    }
+    settle(&mut toks, &mut chain, subject);
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
+pub(crate) fn agree_clauses(text: &str, speaker: char, listener: char) -> String {
+    const HARMLESS: &[&str] = &[
+        "не", "ни", "бы", "б", "же", "ли", "ведь", "уже", "ещё", "еще", "тоже", "даже", "просто", "так", "только", "всё", "все", "сам", "вчера", "сегодня", "наконец", "чуть", "почти", "никогда",
+        "всегда", "очень", "тут", "там", "здесь", "раньше", "сейчас", "правда", "действительно", "вообще", "совсем", "совершенно", "случайно", "немного", "вряд", "меня", "мне", "тебя", "тебе",
+        "вас", "вам", "нас", "нам", "себя", "себе", "это", "этого", "этому", "то", "того", "тому", "ничего", "чего-то", "что-то", "чем-нибудь", "что-нибудь", "чего-нибудь", "многого", "сразу",
+        "снова", "опять", "теперь", "потом", "тогда", "заранее", "правильно", "однажды", "особо", "похоже", "кажется", "понятия", "сильно", "быстро", "долго", "точно", "наверное", "буду",
+        "будешь", "до", "сих", "пор", "раз", "самом", "деле",
+    ];
+    const PREP: &[&str] = &["в", "во", "на", "до", "к", "ко", "с", "со", "за", "для", "без", "о", "об", "от", "у", "по", "из", "про", "при", "под", "над", "перед"];
+    const LINK: &[&str] = &[
+        "и", "а", "но", "да", "или", "что", "чтобы", "почему", "как", "будто", "словно", "чем", "чего", "когда", "поэтому", "если", "пока", "потому", "сколько", "которые", "которую", "которых",
+        "которого", "которым",
+    ];
+    const OTHER: &[&str] = &["он", "она", "оно", "они", "мы", "вы", "кто", "кто-то", "никто", "спасибо", "него", "неё", "нее", "них"];
+    const RELATIVE: &[&str] = &["который", "которая", "которое"];
+    const OBJECT: &[&str] = &["меня", "мне", "тебя", "тебе", "нас", "нам", "вас", "вам", "это"];
+    const AFTER: &[&str] = &[
+        "меня", "мне", "тебя", "тебе", "вас", "вам", "это", "этого", "то", "всё", "все", "весь", "всю", "что", "что-то", "как", "когда", "если", "чтобы", "здесь", "там", "так", "тогда",
+        "сегодня", "раньше", "один", "был", "в", "во", "на", "до", "к", "ко", "с", "со", "за", "для", "без", "о", "об", "от", "у", "по", "из", "про", "ни", "ничего",
+    ];
+    let mut toks = split(text);
+    let low: Vec<String> = toks.iter().map(|t| t.0.to_lowercase()).collect();
+    let short = |w: &str| w != "один" && !w.starts_with("нуж") && !["ый", "ий", "ой", "ым", "им", "ая", "ые", "ие", "ы", "и"].iter().any(|end| w.ends_with(end));
+    let female = |i: usize| low[i].chars().count() > 2 && short(&low[i]) && (is_past_dir(&low[i], true) || crate::translate::renpy::engine::adjust_short_pred_gender_ru(&low[i], true).is_some());
+    let predicate = |i: usize| female(i) || short(&low[i]) && (is_past_dir(&low[i], false) || crate::translate::renpy::engine::adjust_short_pred_gender_ru(&low[i], false).is_some());
+    let mut who: Option<bool> = None;
+    let (mut noun, mut verb, mut object, mut blocked, mut relative, mut which, mut quoted, mut changed) = (false, false, false, false, false, false, false, false);
+    let (mut phrase, mut gap) = (0u8, 0usize);
+    let (mut switched, mut after_comma, mut was_be) = (false, false, false);
+    let (mut joined_by_and, mut previous) = (false, "");
+    let mut complement = false;
+    let mut first: Option<bool> = None;
+    for i in 0..toks.len() {
+        if toks[i].1 == Kind::Break {
+            match toks[i].0.as_str() {
+                "«" | "„" | "“" => quoted = true,
+                "»" | "”" => quoted = false,
+                "\"" => quoted = !quoted,
+                mark => {
+                    if !matches!(mark, "," | "—" | "–") || relative {
+                        who = None;
+                        relative = false;
+                    }
+                    after_comma = matches!(mark, "," | "—" | "–");
+                    if !after_comma {
+                        first = None;
+                    }
+                    switched &= after_comma;
+                    (noun, verb, object, blocked, which, phrase, gap, was_be) = (false, false, false, false, false, 0, 0, false);
+                }
+            }
+            continue;
+        }
+        if toks[i].1 != Kind::Word || quoted {
+            continue;
+        }
+        let word = low[i].as_str();
+        let next: Vec<usize> = (i + 1..toks.len()).take_while(|&j| toks[j].1 != Kind::Break).filter(|&j| toks[j].1 == Kind::Word).take(2).collect();
+        let before = previous;
+        previous = word;
+        if word == "что" {
+            let mut back = low[..i].iter().rev().filter(|w| w.chars().any(char::is_alphabetic));
+            complement = back.next().is_some_and(|w| w == "то") && back.next().is_some_and(|w| PREP.contains(&w.as_str()));
+        }
+        if after_comma && switched && matches!(word, "и" | "а" | "но" | "поэтому") {
+            who = None;
+        }
+        after_comma = false;
+        if word == "что" && matches!(before, "того" | "тот" | "такого") {
+            who = None;
+        }
+        let ends = next.is_empty();
+        let seen_as = match before {
+            "меня" => speaker,
+            "тебя" => listener,
+            _ => 'U',
+        };
+        if word == "таким" && ends && seen_as == 'F' {
+            toks[i].0 = "такой".to_string();
+            changed = true;
+            continue;
+        }
+        let feminine_noun = next.first().is_some_and(|&j| matches!(low[j].as_str(), "женщина" | "девушка" | "девочка"));
+        if who.map(|me| if me { speaker } else { listener }) == Some('F') && !blocked {
+            let new = if word == "такой" && ends && low[..i].iter().any(|w| w == "кто") {
+                Some("такая".to_string())
+            } else if word.ends_with("ым") && matches!(before, "буду" | "будешь") {
+                Some(format!("{}ой", &word[..word.len() - "ым".len()]))
+            } else if feminine_noun && ["ый", "ий", "ой"].iter().any(|end| word.ends_with(end)) {
+                fem_full(word)
+            } else if was_be && ["ен", "ён", "ан", "ят", "ыт"].iter().any(|end| word.ends_with(end)) {
+                Some(format!("{word}а"))
+            } else {
+                None
+            };
+            if let Some(new) = new {
+                toks[i].0 = if toks[i].0.starts_with(char::is_uppercase) { upper_first(&new) } else { new };
+                changed = true;
+                continue;
+            }
+        }
+        if word == "я" || word == "ты" {
+            let me = word == "я";
+            switched |= who.is_some_and(|earlier| earlier != me);
+            who = Some(me);
+            first = first.or(who);
+            relative = which;
+            (noun, verb, object, phrase, gap) = (false, false, false, 0, 0);
+        } else if OTHER.contains(&word) {
+            who = None;
+        } else if RELATIVE.contains(&word) && !PREP.contains(&before) {
+            blocked = true;
+            which = true;
+        } else if LINK.contains(&word) {
+            if word == "поэтому" {
+                who = first;
+            }
+            which |= word.starts_with("котор");
+            joined_by_and = matches!(word, "и" | "а");
+            (noun, verb, object, phrase, gap) = (false, false, false, 0, 0);
+        } else if predicate(i) && phrase < 2 {
+            phrase = 0;
+            let asked = match next[..] {
+                [a, b] if low[a] == "ли" && (low[b] == "я" || low[b] == "ты") => Some(low[b] == "я"),
+                _ => None,
+            };
+            let subject = asked.or(who);
+            let known = subject.map(|me| if me { speaker } else { listener });
+            let copula = verb && word == "был";
+            let about_this = before == "это" && (word.starts_with("долж") || word.starts_with("был"));
+            let something_was = word == "был" && next.first().is_some_and(|&j| !low[j].ends_with("ть") && !low[j].ends_with("ться") && !AFTER.contains(&low[j].as_str()) && !["ен", "ён", "ан", "ят", "ыт", "ом", "ым", "ой", "ей", "очень", "ли", "рядом", "одна", "бы"].iter().any(|end| low[j].ends_with(end)));
+            let owner_follows = next.iter().any(|&j| matches!(low[j].as_str(), "мой" | "твой" | "наш" | "ваш"));
+            if known == Some('F') && !noun && !blocked && !about_this && !something_was && !owner_follows && (!verb || copula) {
+                let open = asked.is_some()
+                    || next.first().is_none_or(|&j| {
+                        let after = low[j].as_str();
+                        AFTER.contains(&after) || after.ends_with("ть") || after.ends_with("ться") || !object && (gap == 0 && (joined_by_and || complement) || !toks[j].0.starts_with(char::is_uppercase))
+                    });
+                if open && female(i) {
+                    let old = toks[i].0.clone();
+                    let new = crate::translate::renpy::engine::adjust_short_pred_gender_ru(&old, true).or_else(|| adjust_past_verb_gender_ru(&old, true));
+                    if let Some(new) = new {
+                        toks[i].0 = if old.starts_with(char::is_uppercase) { upper_first(&new) } else { new };
+                        changed = true;
+                        was_be = matches!(word, "был");
+                        if let Some(&j) = next.first().filter(|&&j| low[j] == "один") {
+                            toks[j].0 = "одна".to_string();
+                        }
+                    }
+                }
+            } else if noun && !verb && ["л", "ла", "лся", "лась"].iter().any(|end| word.ends_with(end)) {
+                who = None;
+            }
+            verb = true;
+        } else {
+            object |= OBJECT.contains(&word);
+            gap += 1;
+            if PREP.contains(&word) {
+                phrase = 2;
+            } else if HARMLESS.contains(&word) {
+                phrase = phrase.saturating_sub(1);
+            } else if phrase > 0 {
+                phrase -= 1;
+            } else if !verb {
+                noun = true;
+            }
+        }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
+pub(crate) fn said_by_name(text: &str, name: &str) -> String {
+    const SPOKE: &[&str] = &["сказал", "говорил", "рассказал", "рассказывал", "задумал", "придумал", "сделал", "спросил", "ответил", "написал"];
+    const BETWEEN: &[&str] = &["же", "уже", "однажды", "тогда", "именно", "вчера", "мне", "тебе"];
+    if !text.contains(name) {
+        return text.to_string();
+    }
+    let mut toks = split(text);
+    let words: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].1 == Kind::Word).collect();
+    let mut changed = false;
+    for n in 1..words.len() {
+        let verb = words[n - 1];
+        if toks[words[n]].0 != name || !SPOKE.contains(&toks[verb].0.to_lowercase().as_str()) {
+            continue;
+        }
+        let mut before = words[..n - 1].iter().rev().map(|&i| toks[i].0.to_lowercase()).skip_while(|w| BETWEEN.contains(&w.as_str()));
+        if before.next().is_some_and(|w| w == "что" || w == "это") && before.next().is_none_or(|w| w != "то") {
+            toks[verb].0.push('а');
+            changed = true;
+        }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
+pub(crate) fn agree_list(text: &str, speaker: char, listener: char) -> String {
+    const FILLER: &[&str] = &["и", "а", "же", "ещё", "очень", "такая", "такой", "самая", "самый"];
+    const NOT_QUALITY: &[&str] = &["мой", "твой", "свой", "какой", "другой"];
+    let mut toks = split(text);
+    let low: Vec<String> = toks.iter().map(|t| t.0.to_lowercase()).collect();
+    let mut changed = false;
+    let mut i = 0;
+    while i < toks.len() {
+        let known = match low[i].as_str() {
+            "ты" => listener,
+            "я" => speaker,
+            _ => 'U',
+        };
+        if known != 'F' {
+            i += 1;
+            continue;
+        }
+        let mut list = Vec::new();
+        let (mut takes_noun, mut closed) = (false, true);
+        let mut j = i + 1;
+        while j < toks.len() {
+            let word = low[j].as_str();
+            if toks[j].1 == Kind::Break {
+                if matches!(word, "." | "!" | "?" | "…" | ";" | ":") {
+                    break;
+                }
+                takes_noun = false;
+            } else if toks[j].1 == Kind::Word && !FILLER.contains(&word) {
+                let quality = !NOT_QUALITY.contains(&word) && (matches!(word, "мил" | "мила" | "милы") || word.chars().count() > 3 && ["ый", "ий", "ой", "ая", "яя"].iter().any(|end| word.ends_with(end)));
+                if quality {
+                    list.push(j);
+                    takes_noun = word.starts_with("достой") || word.starts_with("полн");
+                } else if takes_noun {
+                    takes_noun = false;
+                } else {
+                    closed = toks[..j].iter().rev().find(|t| t.1 != Kind::Other).is_some_and(|t| t.1 == Kind::Break);
+                    break;
+                }
+            }
+            j += 1;
+        }
+        if list.len() >= 3 && closed {
+            for k in list {
+                let new = if matches!(low[k].as_str(), "мил" | "милы") { Some("мила".to_string()) } else { fem_full(&low[k]) };
+                if let Some(new) = new {
+                    toks[k].0 = if toks[k].0.starts_with(char::is_uppercase) { upper_first(&new) } else { new };
+                    changed = true;
+                }
+            }
+        }
+        i = j.max(i + 1);
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
 }
 
 fn upper_first(s: &str) -> String {
@@ -800,7 +1382,8 @@ pub(crate) fn name_is_not_subject(text: &str, name: &str) -> bool {
     let words: Vec<String> = word_idxs.iter().map(|&i| toks[i].0.clone()).collect();
     words.iter().enumerate().filter(|(_, w)| w.as_str() == name).any(|(pos, _)| {
         let tok_i = word_idxs[pos];
-        let prev = pos.checked_sub(1).map(|p| words[p].to_lowercase()).unwrap_or_default();
+        let glued = pos.checked_sub(1).is_some_and(|p| toks[word_idxs[p] + 1..tok_i].iter().all(|t| t.0.trim().is_empty()));
+        let prev = pos.checked_sub(1).filter(|&p| glued && !(p == 0 && words[p] == "И")).map(|p| words[p].to_lowercase()).unwrap_or_default();
         let next = words.get(pos + 1).map(|w| w.to_lowercase()).unwrap_or_default();
         let prev_punct = toks[..tok_i].iter().rev().find(|t| !t.0.trim().is_empty()).map(|t| t.0.as_str()).unwrap_or("");
         let next_punct = toks[tok_i + 1..].iter().find(|t| !t.0.trim().is_empty()).map(|t| t.0.as_str()).unwrap_or("");

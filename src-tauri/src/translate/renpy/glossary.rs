@@ -94,7 +94,7 @@ pub(crate) fn build_titled_surname_glossary(items: &[ExtractedItem], existing: &
                 .split(['\'', '’'])
                 .next()
                 .unwrap_or("");
-            if s_raw.len() < 4 || STOP_NEXT.contains(&s_raw) {
+            if s_raw.len() < 4 || STOP_NEXT.contains(&s_raw) || names_dict().contains_key(s_raw) {
                 continue;
             }
             let mut chs = s_raw.chars();

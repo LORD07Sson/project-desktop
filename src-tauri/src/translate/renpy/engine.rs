@@ -496,12 +496,53 @@ fn fix_named_third_person_gender(text: &str, game_genders: &HashMap<String, char
             }
         }
         if let Some(rn) = ru_name {
+            if g == 'F' {
+                out = keep_female_name_ru(&out, &rn);
+                out = crate::translate::renpy::gender::said_by_name(&out, &rn);
+            }
             if out.contains(&rn) && !crate::translate::renpy::gender::name_is_not_subject(&out, &rn) {
                 out = adjust_pronoun_clauses(&out, &[rn.as_str()], g == 'F');
             }
         }
     }
     out
+}
+
+fn keep_female_name_ru(text: &str, name: &str) -> String {
+    let (stem, endings): (&str, &[&str]) = match name.strip_suffix('й') {
+        Some(stem) => (stem, &["я", "ю", "ем", "е"]),
+        None if name.ends_with(['б', 'в', 'г', 'д', 'ж', 'з', 'к', 'л', 'м', 'н', 'п', 'р', 'с', 'т', 'ф', 'х', 'ц', 'ч', 'ш', 'щ']) => (name, &["ом", "ым"]),
+        None => return text.to_string(),
+    };
+    if !text.contains(stem) {
+        return text.to_string();
+    }
+    crate::translate::renpy::gender::split(text)
+        .into_iter()
+        .map(|(tok, _)| match tok.strip_prefix(stem) {
+            Some(end) if endings.contains(&end) => name.to_string(),
+            _ => tok,
+        })
+        .collect()
+}
+
+fn feminine_label(ru: &str) -> Option<String> {
+    const ROLES: &[(&str, &str)] = &[
+        ("житель", "жительница"), ("незнакомец", "незнакомка"), ("торговец", "торговка"), ("крестьянин", "крестьянка"),
+        ("горожанин", "горожанка"), ("гражданин", "гражданка"), ("ученик", "ученица"), ("учитель", "учительница"),
+        ("работник", "работница"), ("слуга", "служанка"), ("зритель", "зрительница"), ("посетитель", "посетительница"),
+        ("продавец", "продавщица"), ("монах", "монахиня"), ("наёмник", "наёмница"), ("разбойник", "разбойница"),
+    ];
+    let mut words: Vec<String> = ru.split(' ').map(str::to_string).collect();
+    let at = words.iter().position(|w| ROLES.iter().any(|r| r.0 == w.to_lowercase()))?;
+    let role = ROLES.iter().find(|r| r.0 == words[at].to_lowercase())?;
+    words[at] = match_case(&words[at], role.1);
+    for word in words.iter_mut().take(at) {
+        if let Some(fem) = crate::translate::renpy::gender::fem_full(&word.to_lowercase()) {
+            *word = match_case(word, &fem);
+        }
+    }
+    Some(words.join(" "))
 }
 
 pub(crate) fn speaker_gender(who: &str) -> char {
@@ -572,7 +613,7 @@ pub(crate) fn speaker_gender(who: &str) -> char {
     'U'
 }
 
-fn adjust_short_pred_gender_ru(word: &str, female: bool) -> Option<String> {
+pub(crate) fn adjust_short_pred_gender_ru(word: &str, female: bool) -> Option<String> {
     let low = word.to_lowercase();
     const SHORT_PRED: &[(&str, &str)] = &[
         ("готов", "готова"), ("рад", "рада"), ("должен", "должна"),
@@ -4474,24 +4515,7 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         }
     }
     if orig.contains("- ") && s.contains('-') {
-        let mut rebuilt = String::with_capacity(s.len() + 8);
-        let chars: Vec<char> = s.chars().collect();
-        let mut idx = 0;
-        while idx < chars.len() {
-            if chars[idx] == '-'
-                && idx > 0
-                && is_cyrillic_char(chars[idx - 1])
-                && chars.get(idx + 1) == Some(&' ')
-                && chars.get(idx + 2).is_some()
-            {
-                rebuilt.push_str(" — ");
-                idx += 2;
-                continue;
-            }
-            rebuilt.push(chars[idx]);
-            idx += 1;
-        }
-        s = rebuilt;
+        s = space_cut_dashes(&s);
         if s.contains('-') {
             const HYPHEN_PARTICLES: &[&str] = &[
                 "то", "либо", "нибудь", "ка", "таки", "де", "с", "же", "ли", "бы", "за", "под",
@@ -5357,8 +5381,17 @@ fn fix_intonation_ru(orig: &str, text: &str) -> String {
         }
         out
     };
-    if orig_no_tags.trim_end().ends_with('~') && !s.trim_end().ends_with('~') {
-        s.push('~');
+    let extra = s.trim_end();
+    if orig.trim_end().ends_with('}') && extra.strip_suffix('~').is_some_and(|head| head.ends_with('}')) {
+        s.truncate(extra.len() - 1);
+    }
+    if orig_no_tags.trim_end().ends_with('~') && !crate::translate::renpy::gender::strip_tags(&s).trim_end().ends_with('~') {
+        let mut at = s.trim_end().len();
+        while s[..at].ends_with('}') {
+            let Some(open) = s[..at].rfind('{') else { break };
+            at = s[..open].trim_end().len();
+        }
+        s.insert(at, '~');
     }
     let o_alpha: Vec<char> = orig_no_tags.chars().filter(|c| c.is_ascii_alphabetic()).collect();
     if o_alpha.len() >= 6 && o_alpha.iter().all(|c| c.is_uppercase()) {
@@ -6820,8 +6853,9 @@ fn normalize_en_tokens(text: &str, tokens: &mut Vec<String>) -> String {
                 }
             }
 
-            if let Some(moan) = match_moan_en(&low) {
-                let ru = if is_cap { capitalize_first(moan) } else { moan.to_string() };
+            let noise = match_moan_en(&low).map(str::to_string).or_else(|| mumble(&low));
+            if let Some(moan) = noise {
+                let ru = if is_cap { capitalize_first(&moan) } else { moan };
                 let idx = tokens.len();
                 tokens.push(ru);
                 out.push_str(&format!("⟦{idx}⟧"));
@@ -8196,6 +8230,11 @@ fn vocative_gender(en: &str, speaker: &str, game_genders: &HashMap<String, char>
             .filter(|w| !w.is_empty())
             .collect();
         let mut stripped = 0usize;
+        let called_master = words.last().is_some_and(|w| w.rsplit('-').next() == Some("Master"))
+            && !words.iter().rev().nth(1).is_some_and(|w| matches!(w.to_ascii_lowercase().as_str(), "the" | "a" | "my" | "your" | "his" | "her" | "our" | "their"));
+        if called_master && me != "master" {
+            return Some('M');
+        }
         while words.len() > 1 && stripped < 2 && LEAD.contains(&words[0].to_ascii_lowercase().as_str()) {
             words.remove(0);
             stripped += 1;
@@ -8841,8 +8880,6 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
             ("oh you're horny", "оу, ты хорни"),
             ("you're horny", "ты хорни"),
             ("are you horny", "ты хорни"),
-            ("so horny", "так хорни"),
-            ("feeling horny", "накрыло хорни"),
         ];
         for &(from, ru) in NSFW_SHIELDS {
             s = shield_en_phrase(&s, tokens, from, ru);
@@ -11307,6 +11344,22 @@ fn keep_master_title_ru(orig: &str, text: &str) -> String {
         .collect()
 }
 
+fn space_cut_dashes(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut idx = 0;
+    while idx < chars.len() {
+        if chars[idx] == '-' && idx > 0 && is_cyrillic_char(chars[idx - 1]) && chars.get(idx + 1) == Some(&' ') && chars.get(idx + 2).is_some() {
+            out.push_str(" — ");
+            idx += 2;
+            continue;
+        }
+        out.push(chars[idx]);
+        idx += 1;
+    }
+    out
+}
+
 fn shrink_grown_ru(orig: &str, text: &str) -> String {
     let mut out = text.to_string();
     while out.contains("останавливайся, ещё, ещё") {
@@ -11332,51 +11385,175 @@ fn shrink_grown_ru(orig: &str, text: &str) -> String {
     chars.into_iter().collect()
 }
 
-const SPELLED_WORDS: &[(&str, &str, &str)] = &[
-    ("harder", "хардир", "сильнее"), ("human", "хуман", "человек"), ("sowy", "соуви", "прости"), ("cof", "cof", "кх"),
-    ("masgter", "masgter", "мафтег"), ("masgter", "мастер", "мафтег"), ("masgter", "масгтер", "мафтег"), ("masgter", "владелец", "мафтег"),
-    ("manmgter", "manmgter", "мааамфтег"), ("manmgter", "манмгтер", "мааамфтег"),
-    ("sonmwy", "sonmwy", "пгофти"), ("sonmwy", "скороmwy", "пгофти"),
-    ("lnmn", "lnmn", "мм"), ("hnmn", "hnmn", "хнмн"), ("gaghnmn", "gaghnmn", "гагхнмн"),
-];
+const MUFFLE: &[&str] = &["nm", "mn", "gm", "mg", "ghn"];
 
-fn fix_spelled_words_ru(orig: &str, text: &str) -> String {
-    let squeeze = |w: &str| {
-        let mut c: Vec<char> = w.to_lowercase().chars().collect();
-        c.dedup();
-        c.into_iter().collect::<String>()
-    };
-    let en: Vec<String> = crate::translate::renpy::gender::strip_tags(orig).split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).map(squeeze).collect();
-    let text = if en.windows(3).any(|w| w[0] == "just" && w[1] == "the" && w[2] == "tip") {
-        text.replace("просто совет", "только кончик")
-    } else {
-        text.to_string()
-    };
-    let text = if en.iter().any(|w| w == "upnm") { text.replace("W-Wooke uupnm", "п-пгофнулфя") } else { text };
-    let command = en.windows(3).any(|w| matches!(w[0].as_str(), "s" | "is") && w[1] == "an" && w[2] == "order");
-    let text = if command { text.replace("ЗАКАЗ", "ПРИКАЗ").replace("Заказ", "Приказ").replace("заказ", "приказ") } else { text };
-    if !SPELLED_WORDS.iter().any(|f| en.iter().any(|w| w == f.0)) {
-        return text;
+fn clean_word(form: &str, garbled: &str) -> Option<String> {
+    let mut single: Vec<char> = form.chars().collect();
+    single.dedup();
+    let squeezed = [Some(form.to_string()), collapse_runs(form, 2), collapse_runs(form, 1), Some(single.into_iter().collect())];
+    if squeezed.iter().flatten().any(|w| names_dict().contains_key(w.as_str())) {
+        return None;
     }
-    crate::translate::renpy::gender::split(&text)
+    squeezed
         .into_iter()
-        .map(|(tok, _)| {
-            let tail = tok.rsplit('-').next().unwrap_or_default();
-            match SPELLED_WORDS.iter().find(|f| f.1 == squeeze(tail) && en.iter().any(|w| w == f.0)) {
-                Some(f) => {
-                    let head = &tok[..tok.len() - tail.len()];
-                    let word = match_case(tail, f.2);
-                    if head.is_empty() {
-                        word
-                    } else {
-                        let letter: String = word.chars().take(1).collect();
-                        format!("{}-{}", letter.to_uppercase(), word.to_lowercase())
-                    }
-                }
-                None => tok,
-            }
+        .flatten()
+        .find(|w| {
+            w != garbled
+                && !["aa", "uu", "ii", "yy", "hh"].iter().any(|d| w.contains(d))
+                && (w == "up" || (w.len() >= 4 || matches!(w.as_str(), "you" | "now" | "all" | "cum")) && base_dict().contains_key(w.as_str()))
+        })
+}
+
+struct Garbled {
+    clean: String,
+    lisped: bool,
+    hum: String,
+}
+
+fn degarble(low: &str) -> Option<Garbled> {
+    if low.len() < 4 || !low.is_ascii() || base_dict().contains_key(low) || names_dict().contains_key(low) || mumble(low.trim_start_matches(['w', 'y'])).is_some() {
+        return None;
+    }
+    let plain = |clean: String| Garbled { clean, lisped: false, hum: String::new() };
+    let lisped = |clean: String| Garbled { clean, lisped: true, hum: String::new() };
+    if let Some(word) = clean_word(low, low) {
+        return Some(plain(word));
+    }
+    let particle = (3..low.len() - 1)
+        .filter(|&cut| low[cut..].chars().all(|c| HUM.contains(c)) && MUFFLE.iter().any(|m| low[cut..].contains(m)))
+        .any(|cut| clean_word(&low[..cut], low).as_deref() == Some("up"));
+    if particle {
+        return Some(plain("up".to_string()));
+    }
+    let hummed = (3..low.len() - 1)
+        .filter(|&cut| {
+            let tail = &low[cut..];
+            tail.chars().all(|c| HUM.contains(c)) && (tail.contains('m') || tail.starts_with("hn") || tail.starts_with("gn"))
+        })
+        .find_map(|cut| clean_word(&low[..cut], low).map(|clean| Garbled { clean, lisped: false, hum: low[cut..].to_string() }));
+    if hummed.is_some() {
+        return hummed;
+    }
+    let mut stems: Vec<String> = vec![low.to_string()];
+    for extra in ["gg", "nm", "mn", "g"] {
+        if let Some(at) = low.get(1..low.len() - 1).and_then(|inner| inner.find(extra)) {
+            stems.push(format!("{}{}", &low[..at + 1], &low[at + 1 + extra.len()..]));
+        }
+    }
+    if let Some(word) = stems.iter().skip(1).find_map(|stem| clean_word(stem, low)) {
+        return Some(lisped(word));
+    }
+    stems.iter().filter(|stem| stem.contains('w')).find_map(|stem| {
+        let mut single: Vec<char> = stem.chars().collect();
+        single.dedup();
+        let single: String = single.into_iter().collect();
+        clean_word(&single.replace('w', "rr"), low).map(lisped)
+    })
+}
+
+fn clean_word_ru(word: &str) -> Option<String> {
+    let fixed = match word {
+        "master" => "мастер",
+        "mistress" => "госпожа",
+        "sorry" => "прости",
+        "come" => "давай",
+        "mast" => "мастер",
+        "wait" => "подожди",
+        _ => return sound_word(word).or_else(|| base_dict().get(word).map(|ru| ru.to_string())),
+    };
+    Some(fixed.to_string())
+}
+
+fn spelled_in_cyrillic(en: &str, ru: &str) -> bool {
+    let skeleton = |letters: Vec<char>| {
+        let mut out: Vec<char> = letters.into_iter().filter(|c| "бвгдзклмнпрстф".contains(*c)).collect();
+        out.dedup();
+        out
+    };
+    let en_letters = en
+        .chars()
+        .filter_map(|c| "bcdfgklmnprstvwz".find(c).and_then(|i| "бкдфгклмнпрстввз".chars().nth(i)))
+        .collect();
+    let want = skeleton(en_letters);
+    let first = en.chars().next().zip(ru.chars().next()).is_some_and(|(e, r)| sounds_alike(e, r));
+    first && want.len() >= 2 && skeleton(ru.to_lowercase().chars().collect()) == want
+}
+
+fn half_said(word: &str, hum: &str) -> String {
+    let vowels: Vec<usize> = word.char_indices().filter(|(_, c)| "аеёиоуыэюя".contains(*c)).map(|(i, c)| i + c.len_utf8()).collect();
+    let head = vowels.get(1).map_or(word, |&end| &word[..end]);
+    let end = if hum.contains(['g', 'h']) { "мх" } else { "мм" };
+    format!("{head}{end}")
+}
+
+fn muffle_ru(word: &str) -> String {
+    word.chars()
+        .map(|c| match c {
+            'р' => 'г',
+            'Р' => 'Г',
+            'с' => 'ф',
+            'С' => 'Ф',
+            other => other,
         })
         .collect()
+}
+
+fn single_letters(word: &str) -> String {
+    let mut letters: Vec<char> = word.chars().collect();
+    letters.dedup();
+    letters.into_iter().collect()
+}
+
+fn fix_garbled_words_ru(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let plain = crate::translate::renpy::gender::strip_tags(orig).to_ascii_lowercase();
+    let found: Vec<(String, Garbled)> = plain
+        .split_inclusive(|c: char| !c.is_ascii_alphabetic())
+        .filter(|piece| !piece.ends_with(['-', '—']))
+        .map(|piece| piece.trim_end_matches(|c: char| !c.is_ascii_alphabetic()))
+        .filter_map(|w| degarble(w).map(|garbled| (w.to_string(), garbled)))
+        .filter(|(_, garbled)| !game_genders.contains_key(garbled.clean.as_str()))
+        .collect();
+    if found.is_empty() {
+        return text.to_string();
+    }
+    let gag = found.iter().any(|f| f.1.lisped);
+    let mut toks: Vec<String> = crate::translate::renpy::gender::split(text).into_iter().map(|t| t.0).collect();
+    for i in 0..toks.len() {
+        let tail = toks[i].rsplit('-').next().unwrap_or_default().to_string();
+        let low = tail.to_lowercase();
+        if low.is_empty() {
+            continue;
+        }
+        let hit = found.iter().find(|(word, garbled)| {
+            let (clean, gagged) = (&garbled.clean, &garbled.lisped);
+            low == *word
+                || (low.chars().all(is_cyrillic_char) && spelled_in_cyrillic(word, &low) && (gag || !garbled.hum.is_empty() || clean_word_ru(clean).is_none_or(|ru| single_letters(&ru) != single_letters(&low))))
+                || (*gagged && (clean_word_ru(clean).as_deref() == Some(low.as_str()) || base_dict().get(clean.as_str()) == Some(&low.as_str())))
+        });
+        let Some((_, garbled)) = hit else { continue };
+        let clean = &garbled.clean;
+        if clean == "up" {
+            toks[i].clear();
+            if i > 0 && toks[i - 1].trim().is_empty() {
+                toks[i - 1].clear();
+            }
+            continue;
+        }
+        let Some(ru) = clean_word_ru(clean) else { continue };
+        let ru = if gag && garbled.hum.is_empty() { muffle_ru(&ru) } else { ru };
+        let ru = if garbled.hum.is_empty() { ru } else { half_said(&ru, &garbled.hum) };
+        let word = match_case(&tail, &ru);
+        let head = &toks[i][..toks[i].len() - tail.len()];
+        let same_start = word.to_lowercase().chars().next() == low.chars().next();
+        toks[i] = if head.is_empty() || same_start {
+            format!("{head}{word}")
+        } else {
+            let letter: String = word.chars().take(1).collect();
+            let shouted = tail.len() > 1 && !tail.chars().any(char::is_lowercase);
+            format!("{}-{}", letter.to_uppercase(), if shouted { word.to_uppercase() } else { word.to_lowercase() })
+        };
+    }
+    toks.concat()
 }
 
 const LONE_WRONG: &[(&str, &str, &str)] = &[
@@ -11389,23 +11566,146 @@ const LONE_WRONG: &[(&str, &str, &str)] = &[
     ("same", "жиза", "я тоже"), ("tissues", "ткани", "салфетки"), ("mentalizing", "ментализация", "настраиваюсь"),
     ("practice", "упражняться", "тренировка"), ("finished", "законченный", "кончено"), ("stoop", "наклониться", "хватит"),
     ("good", "хороший", "хорошо"), ("holy", "святой", "ничего себе"), ("normal", "нормальный", "нормально"),
-    ("pop", "поп", "хлоп"), ("huff", "раздражение", "пф"), ("fuc", "фук", "бля"),
+    ("pop", "поп", "хлоп"), ("huff", "раздражение", "пф"), ("fuc", "фук", "бля"), ("everyone", "каждый", "все"),
+    ("harder", "сложнее", "сильнее"), ("harder", "тяжелее", "сильнее"), ("draw", "рисовать", "ничья"), ("lose", "терять", "поражение"),
 ];
 
 fn fix_lone_word_ru(orig: &str, text: &str) -> String {
     let en = crate::translate::renpy::gender::strip_tags(orig);
     let word = en.trim_matches(|c: char| !c.is_alphabetic()).to_ascii_lowercase();
-    let Some(entry) = LONE_WRONG.iter().find(|e| e.0 == word) else {
+    if !LONE_WRONG.iter().any(|e| e.0 == word) {
         return text.to_string();
-    };
+    }
     crate::translate::renpy::gender::split(text)
         .into_iter()
         .map(|(tok, _)| {
             let core = tok.trim_matches('-');
-            if core.to_lowercase() == entry.1 {
-                tok.replacen(core, &match_case(core, entry.2), 1)
-            } else {
-                tok
+            match LONE_WRONG.iter().find(|e| e.0 == word && core.to_lowercase() == e.1) {
+                Some(entry) => tok.replacen(core, &match_case(core, entry.2), 1),
+                None => tok,
+            }
+        })
+        .collect()
+}
+
+fn fix_sense_ru(orig: &str, text: &str) -> String {
+    let en = crate::translate::renpy::gender::strip_tags(orig).to_ascii_lowercase().replace('\u{2019}', "'");
+    let words: Vec<&str> = en.split(|c: char| !(c.is_ascii_alphabetic() || c == '\'')).filter(|w| !w.is_empty()).collect();
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    let phrase = |a: &[&str], b: &str| words.windows(2).any(|w| a.contains(&w[0]) && w[1] == b);
+    let mut swaps: Vec<(&str, &str)> = Vec::new();
+    if phrase(&["the", "your", "my", "his"], "tip") {
+        swaps.extend([
+            ("подсказка", "кончик"), ("чаевые", "кончик"), ("наконечник", "кончик"), ("кончик вошла", "кончик вошёл"),
+            ("кончик могут", "кончик может"), ("кончик не вошли", "кончик не вошёл"), ("просто совет", "только кончик"),
+        ]);
+    }
+    if has(&["move", "moves", "moving", "moved"]) && !has(&["in", "to", "into", "house", "town", "city", "here", "since", "apartment"]) {
+        swaps.extend([
+            ("переехал", "пошевелился"), ("переехала", "пошевелилась"), ("переезжает", "двигается"), ("переезжаешь", "двигаешься"),
+            ("переезжай", "двигайся"), ("переехать", "двигаться"), ("переезжаю", "двигаюсь"),
+        ]);
+    }
+    if has(&["cum", "cumming", "fall"]) && has(&["going", "about", "gonna"]) {
+        swaps.extend([
+            ("когда собираешься кончить", "когда вот-вот кончишь"), ("когда ты собираешься кончить", "когда ты вот-вот кончишь"),
+            ("уже собираешься кончить", "уже вот-вот кончишь"),
+            ("собираюсь кончить", "сейчас кончу"), ("собираешься кончить", "сейчас кончишь"), ("собирается кончить", "сейчас кончит"),
+            ("собираемся кончить", "сейчас кончим"), ("собираюсь упасть", "сейчас упаду"), ("собираешься упасть", "сейчас упадёшь"),
+            ("собирается упасть", "сейчас упадёт"), ("собираемся упасть", "сейчас упадём"),
+        ]);
+    }
+    if words.windows(3).any(|w| matches!(w[0], "that's" | "it's" | "is") && w[1] == "an" && w[2] == "order") {
+        swaps.push(("заказ", "приказ"));
+    }
+    let lone_harder = en.split(['.', '!', '?', ',', '~', '…']).any(|part| {
+        let said: Vec<&str> = part.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| w.len() > 1 && mumble(w).is_none()).collect();
+        said == ["harder"]
+    });
+    if lone_harder {
+        swaps.extend([("сложнее", "сильнее"), ("тяжелее", "сильнее"), ("труднее", "сильнее")]);
+    }
+    if phrase(&["cheers"], "to") {
+        swaps.extend([("привет", "за"), ("ура", "за")]);
+    } else if words == ["cheers"] {
+        swaps.extend([("привет", "ваше здоровье"), ("аплодисменты", "ваше здоровье")]);
+    }
+    let mut out = text.to_string();
+    for (bad, good) in swaps {
+        let mut from = 0;
+        loop {
+            let low = out.to_lowercase();
+            if low.len() != out.len() {
+                break;
+            }
+            let Some(at) = low.get(from..).and_then(|rest| rest.find(bad)).map(|i| i + from) else { break };
+            let end = at + bad.len();
+            let glued = out[..at].ends_with(char::is_alphabetic) || out[end..].starts_with(char::is_alphabetic);
+            if glued {
+                from = end;
+                continue;
+            }
+            let new = match_case(&out[at..end], good);
+            out.replace_range(at..end, &new);
+            from = at + new.len();
+        }
+    }
+    out
+}
+
+fn fix_titled_name_ru(text: &str) -> String {
+    if !text.contains("Мисс ") && !text.contains("Леди ") {
+        return text.to_string();
+    }
+    let mut toks = crate::translate::renpy::gender::split(text);
+    let words: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].1 == crate::translate::renpy::gender::Kind::Word).collect();
+    for n in 1..words.len() {
+        let title = toks[words[n]].0.clone();
+        if !matches!(title.as_str(), "Мисс" | "Леди") || toks[words[n - 1] + 1..words[n]].iter().any(|t| !t.0.trim().is_empty()) {
+            continue;
+        }
+        let prep = toks[words[n - 1]].0.to_lowercase();
+        let case = match prep.as_str() {
+            "у" | "без" | "для" | "из-за" | "от" | "до" => 0,
+            "к" | "ко" | "о" | "об" => 1,
+            "с" | "со" => 2,
+            _ => continue,
+        };
+        let Some(&at) = words.get(n + 1) else { continue };
+        let name = toks[at].0.clone();
+        let Some(stem) = name.strip_suffix('а') else { continue };
+        let soft = stem.ends_with(['г', 'к', 'х', 'ж', 'ч', 'ш', 'щ']);
+        let end = match case {
+            0 if soft => "и",
+            0 => "ы",
+            1 => "е",
+            _ => "ой",
+        };
+        toks[at].0 = format!("{stem}{end}");
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
+fn unify_name_spelling_ru(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let fold = |s: &str| s.to_lowercase().replace('э', "е").replace('ё', "йо");
+    let names: Vec<&str> = orig
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| w.len() > 2 && w.starts_with(|c: char| c.is_ascii_uppercase()) && game_genders.contains_key(&w.to_ascii_lowercase()))
+        .filter_map(|w| names_dict().get(w).map(|v| v.0))
+        .collect();
+    if names.is_empty() {
+        return text.to_string();
+    }
+    crate::translate::renpy::gender::split(text)
+        .into_iter()
+        .map(|(tok, _)| {
+            if !tok.starts_with(char::is_uppercase) {
+                return tok;
+            }
+            let low = fold(&tok);
+            match names.iter().find(|n| !tok.starts_with(**n) && low == fold(n)) {
+                Some(name) => (*name).to_string(),
+                None => tok,
             }
         })
         .collect()
@@ -11471,47 +11771,7 @@ fn tidy_commas_ru(orig: &str, text: &str) -> String {
     out.into_iter().collect()
 }
 
-fn fix_stutter_ru(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
-    let en: Vec<char> = orig.to_ascii_lowercase().chars().collect();
-    let stuttered = (1..en.len()).filter(|&i| {
-        en[i] == '-'
-            && [1, 2].iter().any(|&n| {
-                i >= n
-                    && (i == n || !en[i - n - 1].is_ascii_alphabetic())
-                    && en[i - n..i].iter().all(char::is_ascii_alphabetic)
-                    && en.get(i + 1..i + 1 + n) == Some(&en[i - n..i])
-            })
-    });
-    let words: Vec<String> = stuttered.map(|i| en[i + 1..].iter().take_while(|c| c.is_ascii_alphabetic()).collect()).collect();
-    if words.is_empty() {
-        return text.to_string();
-    }
-    let named = words.iter().any(|w| w.len() > 2 && game_genders.contains_key(w.as_str()));
-    let mut chars: Vec<char> = text.chars().collect();
-    let cyr_upper = |c: char| matches!(c, '\u{0410}'..='\u{042f}' | '\u{0401}');
-    for i in 1..chars.len().saturating_sub(2) {
-        let lone = chars[i] == '-' && cyr_upper(chars[i - 1]) && (i == 1 || !chars[i - 2].is_alphabetic());
-        if !lone || !cyr_upper(chars[i + 1]) || !chars[i + 2].is_lowercase() || chars[i + 1] == chars[i - 1] {
-            continue;
-        }
-        let word: String = chars[i + 1..].iter().take_while(|c| c.is_alphabetic()).collect();
-        let name = named || crate::translate::renpy::dict::names_dict().values().any(|v| v.0 == word);
-        let (old, new) = (chars[i - 1], chars[i + 1]);
-        let mut first = i - 1;
-        while first >= 2 && chars[first - 1] == '-' && chars[first - 2] == old {
-            first -= 2;
-        }
-        for j in (first..i).step_by(2) {
-            chars[j] = if j == first || name { new } else { new.to_lowercase().next().unwrap_or(new) };
-        }
-        if !name {
-            chars[i + 1] = chars[i + 1].to_lowercase().next().unwrap_or(chars[i + 1]);
-        }
-    }
-    chars.into_iter().collect()
-}
-
-fn tidy_ru(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+fn tidy_ru(orig: &str, text: &str) -> String {
     let low = orig.to_ascii_lowercase();
     let mut out = text.replace(", \u{42f} ", ", \u{44f} ").replace("; \u{42f} ", "; \u{44f} ");
     if low.contains("hiccup") {
@@ -11526,7 +11786,7 @@ fn tidy_ru(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> Stri
     if orig.contains("Iris") {
         out = out.replace("Айрис", "Ирис");
     }
-    tidy_commas_ru(orig, &fix_stutter_ru(orig, &out, game_genders))
+    tidy_commas_ru(orig, &out)
 }
 
 fn drop_spelled_dont_ru(orig: &str, text: &str) -> String {
@@ -11556,6 +11816,619 @@ fn drop_spelled_dont_ru(orig: &str, text: &str) -> String {
         }
     }
     toks.concat()
+}
+
+const VOWELS: &str = "aou";
+const HUM: &str = "hgnm";
+
+fn translit(c: char) -> char {
+    match c {
+        'a' => 'а',
+        'o' => 'о',
+        'u' => 'у',
+        'i' => 'и',
+        'h' => 'х',
+        'g' => 'г',
+        'n' => 'н',
+        'm' => 'м',
+        other => other,
+    }
+}
+
+fn translit_capped(letters: &[char]) -> String {
+    let mut out: Vec<char> = Vec::with_capacity(letters.len());
+    for &c in letters {
+        let t = translit(c);
+        if out.iter().rev().take_while(|&&p| p == t).count() < 3 {
+            out.push(t);
+        }
+    }
+    out.into_iter().collect()
+}
+
+fn mumble(low: &str) -> Option<String> {
+    let b: Vec<char> = low.chars().collect();
+    if b.len() < 3 || !b.iter().all(|&c| VOWELS.contains(c) || HUM.contains(c)) || b.iter().all(|&c| matches!(c, 'g' | 'h')) || base_dict().contains_key(low) {
+        return None;
+    }
+    let hum = |c: char| HUM.contains(c);
+    let lead = hum(b[0]) && hum(b[1]);
+    let run = b.windows(3).any(|w| w.iter().all(|&c| hum(c)));
+    let closed = ["hnm", "nm", "hmn", "mn", "gm", "hn", "nhm"]
+        .iter()
+        .any(|t| low.len() > t.len() && low.ends_with(t) && VOWELS.contains(b[b.len() - t.len() - 1]));
+    if !(lead || run || closed) {
+        return None;
+    }
+    let mut head = usize::from(matches!(b[0], 'h' | 'g') && VOWELS.contains(b[1]));
+    while head < b.len() && VOWELS.contains(b[head]) {
+        head += 1;
+    }
+    let rest = &b[head..];
+    if head > 0 {
+        let voiced = rest.iter().all(|&c| matches!(c, 'g' | 'h')) || rest.first() == Some(&'h') && rest.iter().all(|&c| matches!(c, 'h' | 'n'));
+        let tail = if voiced { translit_capped(rest) } else if rest.is_empty() { String::new() } else { "мм".to_string() };
+        return Some(format!("{}{tail}", translit_capped(&b[..head])));
+    }
+    if matches!(b[0], 'h' | 'n') && b.contains(&'n') && b.contains(&'g') && b.iter().all(|&c| matches!(c, 'h' | 'n' | 'g')) {
+        return Some("хнгх".to_string());
+    }
+    let short = b.len() <= 3;
+    Some(
+        match b[0] {
+            'h' if short => "хм",
+            'h' => "хмм",
+            'g' if short => "гм",
+            'g' => "гмм",
+            _ if b.contains(&'g') => "мнгх",
+            _ if short => "мм",
+            _ => "ммм",
+        }
+        .to_string(),
+    )
+}
+
+fn scream(low: &str) -> Option<String> {
+    let b: Vec<char> = low.chars().collect();
+    if b.len() < 4 || base_dict().contains_key(low) {
+        return None;
+    }
+    if b[0] == 'h' && low.contains("ii") && b.iter().all(|&c| "hiamng".contains(c)) {
+        return Some(if b[1..].iter().all(|&c| c == 'i') { "иии".to_string() } else { translit_capped(&b) });
+    }
+    if matches!(b[0], 'a' | 'u') && low.contains("gh") && b.iter().all(|&c| "uagh".contains(c)) {
+        return Some(translit_capped(&b));
+    }
+    None
+}
+
+fn sound_word(low: &str) -> Option<String> {
+    let mut squeezed: Vec<char> = low.chars().collect();
+    squeezed.dedup();
+    let squeezed: String = squeezed.into_iter().collect();
+    let fixed = match squeezed.as_str() {
+        "yawn" if low != "yawn" => "уаах",
+        "yawnm" => "уаахмм",
+        "slurp" | "schlurp" | "lurp" => "хлюп",
+        "gulp" | "glup" => "глоть",
+        "cough" => "кхе",
+        "cof" => "кх",
+        "sob" => "всхлип",
+        "snif" => "шмыг",
+        "nom" => "ням",
+        "hic" => "ик",
+        "fufu" => "фуфу",
+        s if s.replacen('w', "", 1).strip_prefix("yes").is_some_and(|tail| tail.contains(['m', 'n']) && tail.chars().all(|c| HUM.contains(c))) => "даамм",
+        _ => {
+            let hummed = low.len() >= 3 && low.chars().all(|c| c == 'l' || HUM.contains(c)) && (low.contains("nm") || low.contains("mn"));
+            return mumble(low).or_else(|| scream(low)).or_else(|| hummed.then(|| "мм".to_string()));
+        }
+    };
+    Some(fixed.to_string())
+}
+
+fn split_tags(s: &str) -> Vec<(bool, &str)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    let mut open: Option<(usize, char)> = None;
+    for (i, c) in s.char_indices() {
+        match (open, c) {
+            (None, '{' | '[') => {
+                if i > from {
+                    out.push((false, &s[from..i]));
+                }
+                open = Some((i, if c == '{' { '}' } else { ']' }));
+            }
+            (Some((at, close)), _) if c == close => {
+                out.push((true, &s[at..i + 1]));
+                from = i + 1;
+                open = None;
+            }
+            _ => {}
+        }
+    }
+    let rest = open.map_or(from, |(at, _)| at);
+    if rest < s.len() {
+        out.push((false, &s[rest..]));
+    }
+    out
+}
+
+fn words(s: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    for (i, c) in s.char_indices() {
+        match (start, c.is_alphabetic() || c == '\'') {
+            (None, true) => start = Some(i),
+            (Some(at), false) => {
+                out.push((at, &s[at..i]));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(at) = start {
+        out.push((at, &s[at..]));
+    }
+    out
+}
+
+fn upper_first(word: &str) -> String {
+    let mut it = word.chars();
+    it.next().map(|c| c.to_uppercase().chain(it).collect()).unwrap_or_default()
+}
+
+fn cased(like: &str, word: &str) -> String {
+    let letters: Vec<char> = like.chars().filter(|c| c.is_alphabetic()).collect();
+    if letters.first().is_some_and(|c| c.is_uppercase()) {
+        upper_first(word)
+    } else {
+        word.to_string()
+    }
+}
+
+fn replace_words(piece: &str, picks: &[(usize, usize, String)]) -> String {
+    let mut out = String::with_capacity(piece.len());
+    let mut pos = 0;
+    for (at, len, new) in picks {
+        out.push_str(&piece[pos..*at]);
+        out.push_str(new);
+        pos = at + len;
+    }
+    out.push_str(&piece[pos..]);
+    out
+}
+
+fn heard_in(en_low: &str, ru: &str) -> bool {
+    let mut en: Vec<char> = en_low.chars().collect();
+    en.dedup();
+    let mut said: Vec<char> = ru.to_lowercase().chars().filter(|c| c.is_alphabetic() && !matches!(c, 'ь' | 'ъ')).collect();
+    said.dedup();
+    heard_from(&said, &en, false)
+}
+
+fn heard_from(said: &[char], en: &[char], missed: bool) -> bool {
+    let Some((&c, rest)) = said.split_first() else {
+        return true;
+    };
+    let from = match c {
+        'а' => "a", 'б' => "b", 'в' => "vw", 'г' => "gh", 'д' => "d", 'е' => "eia", 'ё' => "oy", 'ж' => "jz", 'з' => "zs", 'и' => "iey", 'й' => "yi",
+        'к' => "ckq", 'л' => "l", 'м' => "m", 'н' => "n", 'о' => "oa", 'п' => "p", 'р' => "r", 'с' => "sc", 'т' => "t", 'у' => "uow", 'ф' => "fp",
+        'х' => "hk", 'ц' => "tsc", 'ч' => "c", 'ш' | 'щ' => "s", 'ы' => "yi", 'э' => "ea", 'ю' => "uyi", 'я' => "ayi", _ => "",
+    };
+    en.iter().enumerate().any(|(i, h)| from.contains(*h) && heard_from(rest, &en[i + 1..], missed)) || (!missed && "аеёиоуыэюя".contains(c) && heard_from(rest, en, true))
+}
+
+fn fix_noises(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let en: Vec<&str> = split_tags(orig).into_iter().filter(|p| !p.0 && p.1.chars().any(char::is_alphabetic)).map(|p| p.1).collect();
+    let ru = split_tags(text);
+    let spoken = ru.iter().filter(|p| !p.0 && p.1.chars().any(char::is_alphabetic)).count();
+    let aligned = spoken == en.len();
+    let mut leftovers: HashMap<String, String> = en
+        .iter()
+        .flat_map(|p| words(p))
+        .filter_map(|(_, w)| {
+            let low = w.to_ascii_lowercase();
+            mumble(&low).map(|m| (low, m))
+        })
+        .flat_map(|(low, m)| [(low.chars().map(translit).collect::<String>(), m.clone()), (low, m)])
+        .collect();
+    if leftovers.values().any(|m| m == "ммм") && !leftovers.values().any(|m| m == "мм") {
+        leftovers.insert("мм".to_string(), "ммм".to_string());
+    }
+    let mut at_piece = 0;
+    let mut out = String::with_capacity(text.len());
+    for (tag, piece) in ru {
+        if tag || !piece.chars().any(char::is_alphabetic) {
+            out.push_str(piece);
+            continue;
+        }
+        let ours = words(piece);
+        let theirs = if aligned && !en[at_piece].contains('*') { words(en[at_piece]) } else { Vec::new() };
+        at_piece += 1;
+        let moaned = aligned && en[at_piece - 1].contains('~');
+        let noises: Vec<String> = theirs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, w))| {
+                let low = w.to_ascii_lowercase();
+                sound_word(&low).or_else(|| {
+                    let unknown = moaned && muffled_latin(w, game_genders) && degarble(&low).is_none() && !(5..=low.len()).any(|n| low.get(..n).is_some_and(is_in_base_dict_or_inflected));
+                    let said = ours.get(i).filter(|_| unknown && ours.len() == theirs.len())?.1;
+                    Some(if heard_in(&low, said) { leftovers.get(&said.to_lowercase()).cloned().unwrap_or_else(|| said.to_string()) } else { muffled_ru(&low) })
+                })
+            })
+            .collect();
+        let picks: Vec<(usize, usize, String)> = if !noises.is_empty() && noises.len() == theirs.len() && noises.len() == ours.len() {
+            ours.iter().zip(&noises).map(|(&(at, w), n)| (at, w.len(), cased(w, n))).collect()
+        } else {
+            ours.iter().filter_map(|&(at, w)| leftovers.get(&w.to_lowercase()).map(|m| (at, w.len(), cased(w, m)))).collect()
+        };
+        out.push_str(&replace_words(piece, &picks));
+    }
+    out
+}
+
+fn stutter_heads(orig: &str) -> Vec<(String, String)> {
+    let chars: Vec<char> = orig.chars().collect();
+    let mut out = Vec::new();
+    for i in 1..chars.len() {
+        if chars[i] != '-' {
+            continue;
+        }
+        for n in [1, 2] {
+            if i < n || (i > n && chars[i - n - 1].is_ascii_alphabetic()) || !chars[i - n..i].iter().all(char::is_ascii_alphabetic) {
+                continue;
+            }
+            let head: String = chars[i - n..i].iter().collect::<String>().to_ascii_lowercase();
+            let word: String = chars[i + 1..].iter().skip_while(|&&c| c == '{' || c == '}' || c == 'w').take_while(|c| c.is_ascii_alphabetic()).collect();
+            let chained = chars.get(i + 1 + word.len()) == Some(&'-') && chars.get(i + 2 + word.len()).is_some_and(|c| c.is_alphabetic());
+            if !chained && word.len() >= n && word.to_ascii_lowercase().starts_with(&head) {
+                out.push((head, word));
+            }
+        }
+    }
+    out
+}
+
+fn sounds_alike(en: char, ru: char) -> bool {
+    let ru = ru.to_lowercase().next().unwrap_or(ru);
+    let found = match en.to_ascii_lowercase() {
+        'a' => "аэя",
+        'b' => "б",
+        'c' => "ксцч",
+        'd' => "д",
+        'e' => "эеи",
+        'f' => "ф",
+        'g' => "гд",
+        'h' => "хгэа",
+        'i' => "иа",
+        'j' => "джяй",
+        'k' => "к",
+        'l' => "л",
+        'm' => "м",
+        'n' => "н",
+        'o' => "о",
+        'p' => "пф",
+        'r' => "р",
+        's' => "сш",
+        't' => "тс",
+        'u' => "ую",
+        'v' => "в",
+        'w' => "ув",
+        'y' => "яюйе",
+        'z' => "з",
+        _ => "",
+    };
+    found.contains(ru)
+}
+
+fn is_name(en_word: &str, ru_word: &str, game_genders: &HashMap<String, char>) -> bool {
+    let (Some(a), Some(b)) = (en_word.chars().next(), ru_word.chars().next()) else { return false };
+    if !a.is_ascii_uppercase() || !sounds_alike(a, b) {
+        return false;
+    }
+    if en_word.len() > 2 && game_genders.contains_key(&en_word.to_ascii_lowercase()) {
+        return true;
+    }
+    let ru = upper_first(&ru_word.to_lowercase());
+    names_dict().get(upper_first(&en_word.to_ascii_lowercase()).as_str()).is_some_and(|v| v.0 == ru)
+}
+
+fn same_letter(a: char, b: char) -> bool {
+    let fold = |c: char| c.to_lowercase().next().map(|c| if c == 'ё' { 'е' } else { c });
+    fold(a) == fold(b)
+}
+
+fn fix_stutter_letters(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let stutters = stutter_heads(orig);
+    if stutters.is_empty() {
+        return text.to_string();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    let mut at = 1;
+    let mut seen = 0;
+    while at < chars.len() {
+        let i = at;
+        at += 1;
+        if chars[i] != '-' {
+            continue;
+        }
+        let latin = chars[i - 1].is_ascii_alphabetic();
+        let width = if latin && i >= 2 && chars[i - 2].is_ascii_alphabetic() { 2 } else { 1 };
+        if i < width || !chars[i - 1].is_alphabetic() || (i > width && chars[i - width - 1].is_alphabetic()) {
+            continue;
+        }
+        let head: String = chars[i - width..i].iter().collect::<String>().to_lowercase();
+        if latin && !stutters.iter().any(|s| s.0 == head) {
+            continue;
+        }
+        let mut j = i + 1;
+        while j < chars.len() && chars[j] == '{' {
+            while j < chars.len() && chars[j] != '}' {
+                j += 1;
+            }
+            j += 1;
+        }
+        if j >= chars.len() || !is_cyrillic_char(chars[j]) {
+            continue;
+        }
+        let word: String = chars[j..].iter().take_while(|c| c.is_alphabetic()).collect();
+        let low = word.to_lowercase();
+        if ["ранг", "событи", "сцен", "образ", "кей", "луч"].iter().any(|s| low.starts_with(s)) {
+            continue;
+        }
+        let chained = chars.get(j + word.chars().count()) == Some(&'-');
+        let name = match stutters.get(seen) {
+            Some(s) => is_name(&s.1, &word, game_genders),
+            None => stutters.iter().any(|s| is_name(&s.1, &word, game_genders)),
+        };
+        seen += usize::from(!chained);
+        if name {
+            chars[j] = chars[j].to_uppercase().next().unwrap_or(chars[j]);
+        }
+        if width == 1 && !latin && same_letter(chars[i - 1], chars[j]) {
+            continue;
+        }
+        let new = chars[j].to_lowercase().next().unwrap_or(chars[j]);
+        let big = chars[i - width].is_uppercase();
+        let mut put = if big { new.to_uppercase().next().unwrap_or(new) } else { new };
+        let mut first = i - width;
+        while first >= width + 1 && chars[first - 1] == '-' && chars[first - width - 1..first - 1].iter().collect::<String>().to_lowercase() == head {
+            first -= width + 1;
+            put = if chars[first].is_uppercase() { new.to_uppercase().next().unwrap_or(new) } else { new };
+        }
+        if big && !name && !chars.get(j + 1).is_some_and(|c| c.is_uppercase()) {
+            chars[j] = new;
+        }
+        let repeats = (i - width - first) / (width + 1) + 1;
+        let mut fill = Vec::with_capacity(repeats * 2);
+        for k in 0..repeats {
+            fill.push(if k == 0 { put } else { new });
+            if k + 1 < repeats {
+                fill.push('-');
+            }
+        }
+        at = first + fill.len() + 1;
+        chars.splice(first..i, fill);
+    }
+    chars.into_iter().collect()
+}
+
+fn segments(s: &str) -> Vec<(usize, &str)> {
+    let mut cuts = vec![0];
+    let mut tag = String::new();
+    let mut in_tag = false;
+    let mut stop = false;
+    for (i, c) in s.char_indices() {
+        if in_tag {
+            if c == '}' {
+                in_tag = false;
+                if tag == "w" || tag == "p" || tag == "nw" || tag.starts_with("w=") || tag.starts_with("p=") {
+                    cuts.push(i + 1);
+                }
+            } else {
+                tag.push(c);
+            }
+            continue;
+        }
+        if c == '{' {
+            in_tag = true;
+            tag.clear();
+            continue;
+        }
+        if stop && c.is_whitespace() {
+            cuts.push(i);
+        }
+        stop = matches!(c, '.' | '!' | '?' | '…' | '~');
+    }
+    cuts.push(s.len());
+    let spoken = |part: &str| split_tags(part).iter().any(|p| !p.0 && p.1.chars().any(char::is_alphabetic));
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let mut from = 0;
+    for cut in cuts.into_iter().skip(1) {
+        if cut > from && spoken(&s[from..cut]) {
+            out.push((from, cut));
+            from = cut;
+        }
+    }
+    if let Some(last) = out.last_mut() {
+        last.1 = s.len();
+    }
+    out.into_iter().map(|(a, b)| (a, &s[a..b])).collect()
+}
+
+fn stutter_segment(en: &str, ru: &str, game_genders: &HashMap<String, char>) -> Option<(usize, usize, String)> {
+    let repeats = detect_en_leading_stutter(en);
+    if repeats == 0 {
+        return None;
+    }
+    let mut skip = false;
+    let (at, _) = ru.char_indices().find(|&(_, c)| {
+        if skip {
+            skip = c != '}';
+            return false;
+        }
+        skip = c == '{';
+        !skip && !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | '«' | '*')
+    })?;
+    let word: String = ru[at..].chars().take_while(|&c| is_cyrillic_char(c)).collect();
+    if word.is_empty() {
+        return None;
+    }
+    let after = &ru[at + word.len()..];
+    if after.starts_with('-') && after[1..].starts_with(char::is_alphabetic) {
+        return None;
+    }
+    let next: String = after.chars().skip_while(|c| !c.is_alphabetic()).take_while(|c| c.is_alphabetic()).collect();
+    if next.to_lowercase() == word.to_lowercase() {
+        return None;
+    }
+    let en_word = stutter_heads(en).into_iter().next().map(|s| s.1).unwrap_or_default();
+    let mut it = word.chars();
+    let first = it.next()?;
+    let rest = it.as_str();
+    let caps = !rest.is_empty() && first.is_uppercase() && rest.chars().all(|c| c.is_uppercase());
+    let big = first.is_uppercase();
+    let low = first.to_lowercase().to_string();
+    let lead = if big { first.to_string() } else { low.clone() };
+    let body = if caps || is_name(&en_word, &word, game_genders) { word.clone() } else { format!("{low}{rest}") };
+    let mid = if caps { first.to_string() } else { low };
+    let extra = if repeats >= 2 { format!("{mid}-") } else { String::new() };
+    Some((at, word.len(), format!("{lead}-{extra}{body}")))
+}
+
+fn restore_stutters(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let en = segments(orig);
+    let ru = segments(text);
+    if en.len() != ru.len() || ru.is_empty() {
+        return text.to_string();
+    }
+    let picks: Vec<(usize, usize, String)> = en
+        .iter()
+        .zip(&ru)
+        .filter_map(|(a, b)| stutter_segment(a.1, b.1, game_genders).map(|(at, len, new)| (b.0 + at, len, new)))
+        .collect();
+    replace_words(text, &picks)
+}
+
+fn stretch_vowel(orig: &str, text: &str) -> String {
+    let single = |s: &str| {
+        let found: Vec<String> = split_tags(s).into_iter().filter(|p| !p.0).flat_map(|p| words(p.1)).map(|w| w.1.to_string()).collect();
+        (found.len() == 1).then(|| found[0].clone())
+    };
+    let (Some(en), Some(ru)) = (single(orig), single(text)) else {
+        return text.to_string();
+    };
+    let chars: Vec<char> = en.to_ascii_lowercase().chars().collect();
+    let Some(long) = chars.windows(3).find(|w| w[0] == w[1] && w[1] == w[2] && "aeiou".contains(w[0])).map(|w| w[0]) else {
+        return text.to_string();
+    };
+    let want = match long {
+        'a' => 'а',
+        'e' => 'е',
+        'i' => 'и',
+        'o' => 'о',
+        _ => 'у',
+    };
+    let low: Vec<char> = ru.to_lowercase().chars().collect();
+    if low.windows(3).any(|w| w[0] == w[1] && w[1] == w[2]) || low.iter().filter(|&&c| c == want).count() != 1 {
+        return text.to_string();
+    }
+    let Some(found) = ru.chars().find(|c| c.to_lowercase().next() == Some(want)) else {
+        return text.to_string();
+    };
+    let shout = ru.chars().all(|c| !c.is_lowercase()) && ru.chars().count() > 1;
+    let add = if shout { found.to_string() } else { want.to_string() };
+    text.replacen(&ru, &ru.replacen(found, &format!("{found}{add}{add}"), 1), 1)
+}
+
+fn polish_sounds(orig: &str, text: &str, kind: &str, game_genders: &HashMap<String, char>) -> String {
+    let spoken = kind != "ui" && kind != "menu";
+    let out = if spoken { fix_noises(orig, text, game_genders) } else { text.to_string() };
+    let out = fix_stutter_letters(orig, &out, game_genders);
+    if !spoken {
+        return out;
+    }
+    let out = fix_muffled_latin(orig, &out, game_genders);
+    let out = restore_stutters(orig, &out, game_genders);
+    stretch_vowel(orig, &out)
+}
+
+fn muffled_latin(word: &str, game_genders: &HashMap<String, char>) -> bool {
+    const PAIRS: &[&str] = &["gm", "hm", "hn", "mh", "mn", "nm", "gn", "mg", "nh", "hg", "mf"];
+    let low = word.to_ascii_lowercase();
+    if word.len() < 3 || word.len() <= 4 && word.chars().all(|c| c.is_ascii_uppercase()) && !low.chars().all(|c| HUM.contains(c)) {
+        return false;
+    }
+    if base_dict().contains_key(low.as_str()) || names_dict().contains_key(low.as_str()) || game_genders.contains_key(&low) {
+        return false;
+    }
+    let voiceless = !low.chars().any(|c| "aeiouy".contains(c)) && low.chars().any(|c| "mnh".contains(c));
+    voiceless || PAIRS.iter().any(|pair| low.contains(pair))
+}
+
+fn muffled_ru(word: &str) -> String {
+    let mut out: Vec<char> = Vec::with_capacity(word.len() + 4);
+    for c in word.to_ascii_lowercase().replace("ts", "ц").replace("ya", "я").replace("yu", "ю").chars() {
+        let ru = match c {
+            'a' => "а", 'b' => "б", 'c' | 'k' | 'q' => "к", 'd' => "д", 'e' => "е", 'f' => "ф", 'g' => "г", 'h' => "х",
+            'i' => "и", 'j' => "дж", 'l' => "л", 'm' => "м", 'n' => "н", 'o' => "о", 'p' => "п", 'r' => "р", 's' => "с",
+            't' => "т", 'u' => "у", 'v' | 'w' => "в", 'x' => "кс", 'y' => "й", 'z' => "з", 'ц' => "ц", 'я' => "я", 'ю' => "ю", _ => "",
+        };
+        for letter in ru.chars() {
+            if out.iter().rev().take_while(|&&p| p == letter).count() < 3 {
+                out.push(letter);
+            }
+        }
+    }
+    let out: String = out.into_iter().collect();
+    if word.len() > 1 && word.chars().all(|c| c.is_ascii_uppercase()) {
+        out.to_uppercase()
+    } else if word.starts_with(|c: char| c.is_ascii_uppercase()) {
+        upper_first(&out)
+    } else {
+        out
+    }
+}
+
+fn fix_muffled_latin(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let plain = crate::translate::renpy::gender::strip_tags(orig);
+    let said: Vec<&str> = plain.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| muffled_latin(w, game_genders)).collect();
+    if said.is_empty() || orig.contains('@') || orig.contains("://") || orig.contains(".com") {
+        return text.to_string();
+    }
+    split_tags(text)
+        .into_iter()
+        .map(|(tag, piece)| {
+            if tag {
+                return piece.to_string();
+            }
+            let mut out = String::with_capacity(piece.len() * 2);
+            let mut word = String::new();
+            for c in piece.chars().map(Some).chain([None]) {
+                match c {
+                    Some(c) if c.is_ascii_alphabetic() => word.push(c),
+                    _ => {
+                        if said.iter().any(|w| w.eq_ignore_ascii_case(&word)) {
+                            let head = out.strip_suffix('-').and_then(|rest| rest.chars().next_back()).filter(|h| word.chars().next().is_some_and(|f| f.eq_ignore_ascii_case(h)));
+                            if let Some(head) = head {
+                                out.truncate(out.len() - head.len_utf8() - 1);
+                                out.push_str(&muffled_ru(&head.to_string()));
+                                out.push('-');
+                            }
+                            out.push_str(&muffled_ru(&word));
+                        } else {
+                            out.push_str(&word);
+                        }
+                        word.clear();
+                        out.extend(c);
+                    }
+                }
+            }
+            out
+        })
+        .collect()
 }
 
 pub(crate) fn polish_line_full(
@@ -11603,6 +12476,12 @@ pub(crate) fn polish_line_full(
     fixed = crate::translate::renpy::gender::fix_female_words(orig, &fixed, gender, listener);
     fixed = crate::translate::renpy::gender::fix_partner_ru(orig, &fixed, gender, listener);
     fixed = fix_named_third_person_gender(&fixed, game_genders);
+    if kind == "say" {
+        fixed = crate::translate::renpy::gender::agree_more(orig, &fixed, gender, listener);
+        fixed = crate::translate::renpy::gender::agree_chain(&fixed, gender, listener);
+        fixed = crate::translate::renpy::gender::agree_clauses(&fixed, gender, listener);
+        fixed = crate::translate::renpy::gender::agree_list(&fixed, gender, listener);
+    }
     if kind == "menu" {
         fixed = fix_menu_choice(orig, &fixed);
     }
@@ -11625,6 +12504,12 @@ pub(crate) fn polish_line_full(
             .replace("позвони мне [", "называй меня [")
             .replace("Позвони мне [", "Называй меня [");
     }
+    if kind == "say" && colloquial && address_reg == AddressRegister::Ty && mixes_ty_vy(orig, &fixed) {
+        let one = crate::translate::renpy::address::finish_one(orig, &crate::translate::renpy::address::finish_ty(&fixed, listener), listener);
+        if !mixes_ty_vy(orig, &one) {
+            fixed = one;
+        }
+    }
     fixed = crate::translate::renpy::address::fix_pair(orig, &fixed);
     fixed = apply_game_terms_ru(orig, &fixed, speaker, game_terms);
     if colloquial {
@@ -11640,11 +12525,35 @@ pub(crate) fn polish_line_full(
         fixed = fixed.replace("Твоё здоровье", "Ваше здоровье").replace("твоё здоровье", "ваше здоровье");
     }
     let fixed = drop_spelled_dont_ru(orig, &keep_master_title_ru(orig, &fixed));
-    let fixed = fix_spelled_words_ru(orig, &fixed);
+    let fixed = fix_garbled_words_ru(orig, &fixed, game_genders);
     let fixed = fix_lone_word_ru(orig, &fixed);
     let fixed = fix_who_moo_ru(orig, &fixed);
-    let fixed = tidy_ru(orig, &fixed, game_genders);
-    copy_question_runs(orig, &shrink_grown_ru(orig, &fixed))
+    let fixed = fix_sense_ru(orig, &fixed);
+    let fixed = fix_titled_name_ru(&fixed);
+    let fixed = unify_name_spelling_ru(orig, &fixed, game_genders);
+    let fixed = tidy_ru(orig, &fixed);
+    let fixed = copy_question_runs(orig, &shrink_grown_ru(orig, &fixed));
+    let sounded = polish_sounds(orig, &fixed, kind, game_genders);
+    if sounded == fixed {
+        return sounded;
+    }
+    let sounded = shrink_grown_ru(orig, &sounded);
+    if orig.contains("- ") {
+        space_cut_dashes(&sounded)
+    } else {
+        sounded
+    }
+}
+
+fn mixes_ty_vy(orig: &str, text: &str) -> bool {
+    let en = en_lower(orig);
+    if en.split(|c: char| !c.is_ascii_alphabetic()).any(|w| matches!(w, "all" | "both" | "guys" | "girls" | "everyone" | "everybody" | "ladies")) || en.contains("you two") {
+        return false;
+    }
+    let low = text.to_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !is_cyrillic_char(c)).collect();
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    has(&["ты", "тебя", "тебе", "тобой", "твой", "твоя", "твоё", "твои"]) && has(&["вы", "вас", "вам", "вами", "ваш", "ваша", "ваше", "ваши"])
 }
 
 /// «?????» вместо скрытого имени Google иногда удлиняет до «??????»: длины копируем из английского.
@@ -12356,6 +13265,15 @@ async fn translate_items_pipeline(
                 &sp_c,
                 col_c,
             );
+            for name in script.iter().filter(|e| e.k == "say").map(|e| e.w.as_str()).collect::<HashSet<_>>() {
+                if resolve_speaker_gender(name, &gg_c) == 'F' {
+                    if let Some(label) = final_ru.get_mut(name) {
+                        if let Some(fem) = feminine_label(label) {
+                            *label = fem;
+                        }
+                    }
+                }
+            }
             let _ = write_json_atomic(&ru_path, &final_ru);
             let _ = write_json_atomic(&at_path, &at_map);
         })

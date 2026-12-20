@@ -20,14 +20,15 @@ enum Signal {
     NextLine,
     Called,
     Couple,
+    Told,
 }
 
 impl Signal {
-    const ALL: [Signal; 5] = [Signal::AboutSelf, Signal::Nearby, Signal::NextLine, Signal::Called, Signal::Couple];
+    const ALL: [Signal; 6] = [Signal::AboutSelf, Signal::Nearby, Signal::NextLine, Signal::Called, Signal::Couple, Signal::Told];
 
     fn trust(self) -> f64 {
         match self {
-            Signal::AboutSelf | Signal::Nearby => 0.91,
+            Signal::AboutSelf | Signal::Nearby | Signal::Told => 0.91,
             Signal::NextLine => 0.86,
             Signal::Called => 0.84,
             Signal::Couple => 0.75,
@@ -41,6 +42,7 @@ impl Signal {
             Signal::NextLine => "«он/она» в следующей реплике",
             Signal::Called => "так обращаются",
             Signal::Couple => "муж, жена, пара",
+            Signal::Told => "«ты такая» в разговоре",
         }
     }
 }
@@ -56,6 +58,7 @@ pub struct HeroGuess {
     /// 0–100
     pub sure: u32,
     pub signals: Vec<String>,
+    pub against_dictionary: bool,
 }
 
 const SELF_F: &[&str] = &["girl", "woman", "lady", "mother", "mom", "sister", "daughter", "queen", "princess", "waitress", "actress", "lesbian", "bitch", "slut"];
@@ -68,6 +71,9 @@ const CALL_F: &[&str] = &[
 const CALL_M: &[&str] = &[
     "man", "dude", "bro", "brother", "sir", "mister", "mr", "buddy", "lord", "dad", "daddy", "father", "son", "boy", "king", "pal", "grandpa", "uncle", "handsome", "bastard", "dickhead",
 ];
+const TOLD_F: &[&str] = &["woman", "mother", "mom", "daughter", "sister", "wife"];
+const TOLD_M: &[&str] = &["man", "father", "dad", "son", "brother", "husband"];
+const THOUGHTS: &[&str] = &["thinking", "thoughts", "your thoughts", "narrator"];
 const NOT_NAMES: &[&str] = &["the", "dr", "officer", "doctor", "agent", "captain", "professor", "instructor", "sergeant", "mr", "mrs", "ms", "miss", "lord", "lady", "king", "queen"];
 
 struct Tok {
@@ -168,6 +174,23 @@ fn called(toks: &[Tok], words: &[&str]) -> bool {
     (0..toks.len()).any(|i| toks[i].closes && words.contains(&toks[i].low.as_str()) && (toks[i].opens || (i > 0 && toks[i - 1].opens)))
 }
 
+fn told(toks: &[Tok], nouns: &[&str]) -> bool {
+    (0..toks.len()).any(|i| {
+        let next = toks.get(i + 1).map_or("", |t| t.low.as_str());
+        let at = match toks[i].low.as_str() {
+            "you're" => i + 1,
+            "you" if next == "are" => i + 2,
+            "are" if next == "you" => i + 2,
+            _ => return false,
+        };
+        let determiner = toks.get(at).is_some_and(|t| matches!(t.low.as_str(), "a" | "an" | "the" | "such" | "her" | "his" | "my") || t.low.ends_with("'s"));
+        determiner
+            && (at + 1..at + 4).any(|j| {
+                toks.get(j).is_some_and(|t| t.closes && nouns.contains(&t.low.as_str())) && !toks[i..j].iter().any(|t| t.closes || t.low == "not")
+            })
+    })
+}
+
 fn plain(name: &str) -> String {
     strip_tags(name).trim().to_string()
 }
@@ -217,6 +240,14 @@ fn collect(script: &[ScriptEntry]) -> (HashMap<String, usize>, HashMap<String, V
                     }
                 }
             }
+            let heard: HashSet<&str> = near.iter().copied().filter(|n| !THOUGHTS.contains(&n.to_lowercase().as_str())).collect();
+            if let (1, Some(to), false) = (heard.len(), heard.iter().next(), THOUGHTS.contains(&speaker.to_lowercase().as_str())) {
+                for (sex, nouns) in [('F', TOLD_F), ('M', TOLD_M)] {
+                    if told(line, nouns) {
+                        add(to, sex, Signal::Told);
+                    }
+                }
+            }
         }
         let mentioned: Vec<(usize, &String)> = line.iter().enumerate().filter_map(|(j, t)| named(t).map(|n| (j, n))).collect();
         let Some(&(at, name)) = mentioned.first() else { continue };
@@ -245,8 +276,22 @@ fn collect(script: &[ScriptEntry]) -> (HashMap<String, usize>, HashMap<String, V
     (lines, votes)
 }
 
+fn contradicted(votes: Option<&Votes>, by_name: char) -> Option<char> {
+    let other = match by_name {
+        'F' => 'M',
+        'M' => 'F',
+        _ => return None,
+    };
+    let v = votes?;
+    let direct: usize = [Signal::Called, Signal::Told].iter().filter_map(|&s| v.get(&(other, s))).sum();
+    (direct >= 2 && !v.keys().any(|&(sex, _)| sex == by_name)).then_some(other)
+}
+
 /// Пол и уверенность 0..1. `by_name` — пол из словаря имён, 'U' — неизвестно.
 fn judge(votes: Option<&Votes>, by_name: char) -> (char, f64) {
+    if let Some(sex) = contradicted(votes, by_name) {
+        return (sex, Signal::Told.trust());
+    }
     let mut score = match by_name {
         'F' => 2.6,
         'M' => -2.6,
@@ -263,7 +308,11 @@ fn judge(votes: Option<&Votes>, by_name: char) -> (char, f64) {
             }
         }
     }
-    let sure = 1.0 / (1.0 + (-score.abs()).exp());
+    let mut sure = 1.0 / (1.0 + (-score.abs()).exp());
+    let lean = if score > 0.0 { 'F' } else { 'M' };
+    if by_name == 'U' && votes.is_some_and(|v| !v.is_empty() && v.keys().all(|&(sex, signal)| sex == lean && signal == Signal::AboutSelf)) {
+        sure = sure.max(Signal::AboutSelf.trust());
+    }
     if score > 1e-9 {
         ('F', sure)
     } else if score < -1e-9 {
@@ -291,7 +340,7 @@ pub(crate) fn heroes(script: &[ScriptEntry], name_gender: impl Fn(&str) -> char)
                     signals.push(format!("{}: Ж {} / М {}", signal.label(), n('F'), n('M')));
                 }
             }
-            HeroGuess { name, lines, gender: sex.to_string(), sure: (sure * 100.0).floor() as u32, signals }
+            HeroGuess { name, lines, gender: sex.to_string(), sure: (sure * 100.0).floor() as u32, signals, against_dictionary: contradicted(v, by_name).is_some() }
         })
         .collect();
     out.sort_by(|a, b| b.lines.cmp(&a.lines).then_with(|| a.name.cmp(&b.name)));
@@ -302,7 +351,7 @@ pub(crate) fn heroes(script: &[ScriptEntry], name_gender: impl Fn(&str) -> char)
 pub(crate) fn add_sure_genders(genders: &mut HashMap<String, char>, script: &[ScriptEntry], name_gender: impl Fn(&str) -> char) {
     for hero in heroes(script, &name_gender) {
         let sex = hero.gender.chars().next().unwrap_or('U');
-        if sex != 'U' && f64::from(hero.sure) >= SURE * 100.0 && name_gender(&hero.name) == 'U' {
+        if sex != 'U' && f64::from(hero.sure) >= SURE * 100.0 && (name_gender(&hero.name) == 'U' || hero.against_dictionary) {
             genders.entry(hero.name.to_ascii_lowercase()).or_insert(sex);
         }
     }

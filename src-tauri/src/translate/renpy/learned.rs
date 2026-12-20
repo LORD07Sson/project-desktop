@@ -999,6 +999,12 @@ fn stage_direction(en: &str) -> Option<&'static str> {
         "cheering" | "cheers" => "радостные крики",
         "phew" => "фух",
         "snivel" | "snivels" => "шмыгает носом",
+        "gulp" | "gulps" | "glup" => "сглатывает",
+        "sniff" | "sniffs" | "snif" => "шмыгает",
+        "hic" | "hiccup" => "икает",
+        "sip" | "sips" => "отпивает",
+        "knock" | "knock knock" => "тук-тук",
+        "breathing" | "breathes" => "дышит",
         "sob" | "sobs" => "всхлипывает",
         "sobbing" => "рыдает",
         "yawn" | "yawns" => "зевает",
@@ -1025,6 +1031,10 @@ fn star_spans(s: &str) -> Vec<(usize, usize)> {
 
 /// Звук или действие в звёздочках: «*Сопля*» → «*шмыгает носом*».
 fn fix_stage_directions(orig: &str, text: &str) -> String {
+    let marks_only = orig.contains('*') && orig.split('*').skip(1).all(|after| !after.starts_with(char::is_alphabetic));
+    if marks_only {
+        return fix_marked_actions(orig, text);
+    }
     let en = star_spans(orig);
     let ru = star_spans(text);
     if en.is_empty() || en.len() != ru.len() {
@@ -1065,11 +1075,50 @@ fn fix_stage_directions(orig: &str, text: &str) -> String {
     out
 }
 
+fn marked_word(head: &str) -> &str {
+    let body = head.trim_end_matches(['.', '…', '~', '!']);
+    let at = body.char_indices().rev().take_while(|(_, c)| c.is_alphabetic() || *c == '-').last().map_or(body.len(), |(i, _)| i);
+    &body[at..]
+}
+
+fn fix_marked_actions(orig: &str, text: &str) -> String {
+    let en: Vec<&str> = orig.split('*').collect();
+    let ru: Vec<&str> = text.split('*').collect();
+    if en.len() != ru.len() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    for (i, part) in ru.iter().enumerate() {
+        if i > 0 {
+            out.push('*');
+        }
+        let word = en.get(i).filter(|_| i + 1 < ru.len()).map_or("", |head| marked_word(head));
+        let found = marked_word(part);
+        match stage_direction(&word.to_lowercase()) {
+            Some(v) if !found.is_empty() => {
+                let at = found.as_ptr() as usize - part.as_ptr() as usize;
+                out.push_str(&part[..at]);
+                let upper = found.chars().next().is_some_and(char::is_uppercase);
+                out.push_str(&if upper { capitalize(v) } else { v.to_string() });
+                out.push_str(&part[at + found.len()..]);
+            }
+            _ => out.push_str(part),
+        }
+    }
+    out
+}
+
 /// Пункт меню — действие, а не приказ.
 fn menu_choice(orig: &str) -> Option<&'static str> {
     let key = orig.trim().trim_end_matches(['.', '!', '…']).to_lowercase();
     Some(match key.as_str() {
         "say nothing" => "Промолчать",
+        "go back" => "Назад",
+        "sit" => "Сесть",
+        "enter" => "Войти",
+        "approach" => "Подойти",
+        "show" => "Показать",
+        "update" => "Обновить",
         "joke" | "funny response" => "Отшутиться",
         "flirt" | "be flirty" | "flirty response" => "Пофлиртовать",
         "tease her" => "Поддразнить её",
@@ -1209,8 +1258,8 @@ fn fix_cut_off(orig: &str, text: &str) -> String {
     let end = strip(text);
     let (head, tags) = text.split_at(end);
     let body = head.trim_end();
-    let base = body.trim_end_matches(['.', '…', '-']);
-    if base.len() == body.len() || !base.trim_end().chars().last().is_some_and(|c| c.is_alphabetic() || c == ']' || c == '}') {
+    let base = body.trim_end_matches(['.', '…', '-', '?', '!']);
+    if body.ends_with('—') || !base.trim_end().chars().last().is_some_and(|c| c.is_alphabetic() || c == ']' || c == '}') {
         return text.to_string();
     }
     format!("{}—{}", base.trim_end(), tags)

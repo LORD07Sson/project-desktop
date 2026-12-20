@@ -308,8 +308,18 @@ pub(crate) fn infer_listeners_from_script(script: &[ScriptEntry]) -> Vec<String>
 
         if !main_hero.is_empty() && !who.eq_ignore_ascii_case(&main_hero) {
             if let Some(reply) = scan_window(EXT_WINDOW).2 {
-                out[i] = reply.to_string();
-                continue;
+                let aside = script[i + 1..]
+                    .iter()
+                    .find(|e| e.f == entry.f && e.s == entry.s && e.k == "say" && e.th == 0 && e.w.trim() == reply)
+                    .is_some_and(|e| e.t.split(|c: char| !c.is_alphanumeric()).any(|w| w == who) && !is_vocative_name(&e.t, who));
+                if !aside || entry.t.contains('[') {
+                    out[i] = reply.to_string();
+                    continue;
+                }
+                if let Some(prev) = scan_window(WINDOW).1 {
+                    out[i] = prev.to_string();
+                    continue;
+                }
             }
         }
 
