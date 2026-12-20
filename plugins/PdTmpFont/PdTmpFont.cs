@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.6")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.11")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -770,15 +770,15 @@ namespace PdTmpFont
             var single = o.GetType().GetMethod("GetPreferredValues", new[] { typeof(string) });
             if (width < 1f || single == null) return;
             fits[id] = new KeyValuePair<string, bool>(word, true);
+            var points = Convert.ToSingle(size);
             float before;
             if (sizes.TryGetValue(id, out before))
             {
+                points = before;
                 Assign(o, "fontSize", before);
-                if (autoSized.Remove(id)) Assign(o, "enableAutoSizing", true);
+                if (autoSized.Remove(id)) { Assign(o, "enableAutoSizing", true); auto = true; }
                 sizes.Remove(id);
-                return;
             }
-            var points = Convert.ToSingle(size);
             var full = points;
             if (auto)
             {
@@ -789,14 +789,37 @@ namespace PdTmpFont
             }
             var overflow = o.GetType().GetProperty("overflowMode", All);
             if (overflow != null) Assign(o, "overflowMode", Enum.ToObject(overflow.PropertyType, 0));
-            var next = full;
-            while (next > full * 0.6f && ((Vector2)single.Invoke(o, new object[] { word })).x > width * 1.6f)
-            {
-                next -= full * 0.05f;
-                Assign(o, "fontSize", next);
-            }
+            var words = SiblingWords(c, o.GetType());
+            var group = words.Count > 1;
+            if (!group) words.Add(word);
+            var longest = 0f;
+            foreach (var w in words) longest = Math.Max(longest, ((Vector2)single.Invoke(o, new object[] { w })).x);
+            var limit = width * (group ? 1.05f : auto ? 1.1f : 1.6f);
+            var next = longest > limit ? full * Math.Max(0.6f, limit / longest) : full;
+            Assign(o, "fontSize", next);
             sizes[id] = points;
             if (checks++ < 300) Logger.LogInfo("Word " + PathOf(c) + " " + word + " box " + width + " auto " + auto + " size " + points + " -> " + next);
+        }
+
+        static List<string> SiblingWords(Component c, Type type)
+        {
+            var words = new List<string>();
+            var parent = c.transform.parent;
+            var grand = parent == null ? null : parent.parent;
+            if (grand == null) return words;
+            for (var i = 0; i < grand.childCount; i++)
+            {
+                var child = grand.GetChild(i);
+                if (!child.gameObject.activeInHierarchy) continue;
+                var label = child.Find(c.name);
+                if (label == null) continue;
+                var other = label.GetComponent(c.GetType());
+                var text = other == null ? null : Member(other, "text") as string;
+                if (string.IsNullOrEmpty(text)) continue;
+                text = (Lookup(text) ?? text).Trim();
+                if (IsSingleRussianWord(text)) words.Add(text);
+            }
+            return words;
         }
 
         void Rebuild(RectTransform rect)
