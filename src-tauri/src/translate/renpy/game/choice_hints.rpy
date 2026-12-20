@@ -49,8 +49,6 @@ init 999 python hide:
     REPLAY_END = re.compile(r'\brenpy\.end_replay\s*\(')
     DAILY_FLAG = re.compile(r'(?:^|_)daily(?:_|$)', re.I)
     RNG_CALL = re.compile(r'\b(?:renpy\.)?random\.(?:randint|randrange|choice|random|uniform)\s*\(', re.I)
-    CG_CALL = re.compile(r'\b(?:renpy\.movie_cutscene|unlock_(?:cg|gallery|scene))\s*\(', re.I)
-    CG_IMG = re.compile(r'(?:^|[_-])(?:cg|h_?scene|lewd|sex|nsfw|kiss|gallery|anim|video\w*|movie\w*)(?:[_-]|\d|$)', re.I)
     RESTART_CALL = re.compile(r'\b(?:renpy\.full_restart|MainMenu)\s*\(', re.I)
     PY_FLOW = re.compile(r'\brenpy\.(jump|call)\s*\(\s*["\']([A-Za-z_]\w*)["\']\s*\)')
     METHOD_DELTA = re.compile(r'\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\(\s*([+-]?)\s*(\d+(?:\.\d+)?)\s*\)')
@@ -64,7 +62,7 @@ init 999 python hide:
     NEW_WORD = u"новое"
     NEW_COLOR = u"#ffd23f"
     MONEY = re.compile(r'\b(give|add|gain|take|spend|remove|pay)_?(money|gold|coins?)\s*\(\s*(\d+)', re.I)
-    SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest|^v\d+s\d+|^ep?\d+|^ch\d+|progress|once$|^profit|\d|count|visited|(?:^|_)days?(?:$|_(?:num|number|idx|index|no))|(?:^|_)weeks?$|amount$|^temp)', re.I)
+    SKIP_NAME = re.compile(r'(time|day_night|counter|rand|^_|^[ijk]$|^mission|^quest|^v\d+s\d+|^ep?\d+|^ch\d+|progress|once$|^profit|\d|count|visited|(?:^|_)days?(?:$|_(?:num|number|idx|index|no))|(?:^|_)weeks?$|amount$|^temp|notify|stack|_id$|day_pass)', re.I)
     # points["alexa"] += 1 / stats.love -= 2
     KEYED = re.compile(r'^\s*\$?\s*[A-Za-z_][\w\.]*\[\s*["\']([^"\']+)["\']\s*\]\s*([-+])=\s*(.+?)\s*$')
     # x = x + 1
@@ -93,10 +91,10 @@ init 999 python hide:
     DEV_CODE = re.compile(r'\s*\((?:d|ep?|v|ch|s)\d+[\w ]*\)\s*$', re.I)
     NOTE_DELTA = re.compile(u'^([^+\\-−\\d][^+\\-−]{0,29}?)\\s*([+\\-−])\\s*(\\d+)\\s*$')
     # Where a branch leads, judged by the label names the author used.
-    LEWD = re.compile(r'(?:^|_)(lewd|sex|nsfw|h_?scene|xxx|bj|blowjob|fuck)(?:_|\d|$)', re.I)
+    LEWD = re.compile(r'(?:^|_)(lewd|sex|nsfw|h_?scene|xxx|bj|blow(?:job)?|boob[a-z]*|(?:hand|foot|tit)job|paizuri|creampie|orgasm|fuck)(?:_|\d|$)', re.I)
     # Game endings only: "harem_ending" or "visit_igor_ending" just close a scene.
     ENDING = re.compile(r'^(ending|end_?game|game_?end)|(?:^|_)(good|bad|true|secret|normal|best|worst)_?end(ing)?(?:_|\d|$)|(?:^|_)(finale|epilogue)(?:_|\d|$)', re.I)
-    LEWD_WORD = u"сцена"
+    LEWD_WORD = u"+секс"
     END_WORD = u"концовка"
     # A flag set now that the story checks later: jasmine_disappointed = True
     LATER = re.compile(r'^\s*\$?\s*([A-Za-z_]\w*)\s*=\s*(True|False|1)\s*$')
@@ -408,6 +406,13 @@ init 999 python hide:
             name = character_name(words[0])
             if name and (not ru or not re.search(u'[A-Za-z]', name)):
                 return name
+        if ru and len(words) == 2 and len(words[0]) >= 3 and words[1].lower() in RU_WORDS:
+            ensure_char_names()
+            head = words[0].lower()
+            if head not in char_names and head not in RU_WORDS:
+                full = [k for k in char_names if k and k.replace(u" ", u"").startswith(head)]
+                if len(full) == 1:
+                    return character_name(full[0]) + u" " + RU_WORDS[words[1].lower()]
         points = len(words) > 1 and words[-1].lower() in (u"points", u"pts", u"point")
         if points:
             words = words[:-1]
@@ -1027,8 +1032,6 @@ init 999 python hide:
             if REPLAY_END.search(s):
                 add(out, (EXIT_WORD, EXIT_COLOR))
                 continue
-            if CG_CALL.search(s):
-                add(out, (LEWD_WORD, u"#f08ac0"))
             pf = PY_FLOW.search(s)
             if pf and jumps is not None:
                 jumps.append((pf.group(1), pf.group(2)))
@@ -1279,15 +1282,6 @@ init 999 python hide:
                 walk(sub, depth - 1, seen, out, budget, sub_env)
         return is_jump
 
-    def is_movie_img(names):
-        try:
-            d = renpy.display.image.images.get(tuple(names))
-            if d is not None and type(d).__name__ in ("Movie", "Animation"):
-                return True
-        except Exception:
-            pass
-        return False
-
     def walk(block, depth, seen, out, budget, env):
         for node in block or ():
             if budget[0] <= 0:
@@ -1316,7 +1310,7 @@ init 999 python hide:
             elif isinstance(node, (ast.Scene, ast.Show)):
                 imspec = getattr(node, "imspec", None)
                 iname = u"_".join(imspec[0]) if imspec and imspec[0] else u""
-                if iname and (CG_IMG.search(iname) or is_movie_img(imspec[0])):
+                if iname and LEWD.search(iname):
                     add(out, (LEWD_WORD, u"#f08ac0"))
             elif isinstance(node, ast.Menu):
                 add(out, (SUBMENU_WORD, SUBMENU_COLOR))
@@ -1497,9 +1491,11 @@ init 999 python hide:
         m = markup(hints, locked)
         return (u"  {size=-6}{font=DejaVuSans.ttf}" + m + u"{/font}{/size}") if m else u""
 
+    ITEM_HINT = re.compile(u"^\\S+ (?:item|предмет)\\b", re.I | re.U)
+
     def markup(hints, locked=None):
-        if opt("pd_hints_compact"):
-            hints = [h for h in hints if h[0][:1] in (u"+", MINUS) or h[0] in (DANGER, END_WORD, FIGHT_WORD, NEW_WORD, RNG_WORD)]
+        if not opt("pd_hints_all"):
+            hints = [h for h in hints if (h[0][:1] in (u"+", MINUS) and not ITEM_HINT.match(h[0])) or h[0] in (DANGER, END_WORD, FIGHT_WORD, NEW_WORD, RNG_WORD)]
         if opt("pd_hints_bright"):
             swap = {GOOD: u"#3dff7a", BADC: u"#ff4d4d"}
             hints = [(t, swap.get(c, c)) for t, c in hints]
@@ -1507,7 +1503,7 @@ init 999 python hide:
             hints = list(hints) + [(locked, u"#9a9a9a")]
         if not russian():
             en = {DANGER: u"danger", ACHIEVE_WORD: u"achievement", GOLD_WORD: u"gold", COIN_WORD: u"coins", CASH_WORD: u"money",
-                  LEWD_WORD: u"scene", END_WORD: u"ending", LATER_WORD: u"remembered", AFFECTS_WORD: u"affects later",
+                  LEWD_WORD: u"+sex", END_WORD: u"ending", LATER_WORD: u"remembered", AFFECTS_WORD: u"affects later",
                   DAILY_WORD: u"daily", SUBMENU_WORD: u"more choices", BRANCH_WORD: u"branch",
                   EXIT_WORD: u"ends scene", LOOP_WORD: u"returns to menu", DIALOG_WORD: u"dialogue only",
                   CHOSEN_WORD: u"chosen before", LOCK_WORD: u"needs", LOCK_ANY: u"locked", FIGHT_WORD: u"fight",
@@ -4093,8 +4089,8 @@ screen pd_tab_settings():
                             textbutton (_pd_ui("Вкл (F9)", "On (F9)") if pd_tl_on else _pd_ui("Выкл (F9)", "Off (F9)")) style "pd_button" action Function(store._pd_tl_toggle) selected pd_tl_on
                             textbutton (_pd_ui("Шрифт: кириллица", "Font: Cyrillic") if pd_tl_cyr else _pd_ui("Шрифт игры", "Game font")) style "pd_button" action Function(store._pd_tl_toggle_font) selected pd_tl_cyr
                             textbutton _pd_ui("Обновить словарь", "Reload dict") style "pd_button" action Function(store._pd_tl_reload)
-            use pd_toggle_row("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True, "+1 персонаж, −1 мораль, деньги, достижения, сцены", "+1 character, −1 morality, money, achievements, scenes")
-            use pd_toggle_row("pd_hints_compact", "Коротко: только цифры", "Compact: numbers only", False, "Без названий параметров", "Without stat names")
+            use pd_toggle_row("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True, "+1 персонаж, −1 мораль, деньги, секс, концовки", "+1 character, −1 morality, money, sex, endings")
+            use pd_toggle_row("pd_hints_all", "Все пометки", "Every note", False, "Ещё квесты, ветки, предметы и прочие мелочи", "Also quests, branches, items and other small things")
             use pd_toggle_row("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True, "Серым, с тем, чего не хватает", "Greyed out, with what is missing")
             use pd_toggle_row("pd_hints_unlock_all", "Разблокировать закрытые варианты", "Unlock locked choices", False, "Делает серые варианты кликабельными (чит)", "Makes greyed-out choices clickable (cheat)")
             use pd_toggle_row("pd_hints_no_timer", "Останавливать таймер в выборах", "Pause timers during choices", False, "Чтобы успевать читать подсказки на выборах с таймером", "Gives you time to read hints on timed choices")
