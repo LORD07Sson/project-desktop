@@ -1019,6 +1019,7 @@ fn star_spans(s: &str) -> Vec<(usize, usize)> {
         .chunks(2)
         .map(|p| (p[0] + 1, p[1]))
         .filter(|&(a, b)| !s[a..b].trim().is_empty() && s[a..b].chars().count() <= 40)
+        .filter(|&(a, b)| !(s[a..b].starts_with(char::is_whitespace) && s[..a - 1].ends_with(char::is_alphabetic)))
         .collect()
 }
 

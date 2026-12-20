@@ -11346,13 +11346,15 @@ fn fix_spelled_words_ru(orig: &str, text: &str) -> String {
         c.dedup();
         c.into_iter().collect::<String>()
     };
-    let en: Vec<String> = orig.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).map(squeeze).collect();
+    let en: Vec<String> = crate::translate::renpy::gender::strip_tags(orig).split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).map(squeeze).collect();
     let text = if en.windows(3).any(|w| w[0] == "just" && w[1] == "the" && w[2] == "tip") {
         text.replace("просто совет", "только кончик")
     } else {
         text.to_string()
     };
     let text = if en.iter().any(|w| w == "upnm") { text.replace("W-Wooke uupnm", "п-пгофнулфя") } else { text };
+    let command = en.windows(3).any(|w| matches!(w[0].as_str(), "s" | "is") && w[1] == "an" && w[2] == "order");
+    let text = if command { text.replace("ЗАКАЗ", "ПРИКАЗ").replace("Заказ", "Приказ").replace("заказ", "приказ") } else { text };
     if !SPELLED_WORDS.iter().any(|f| en.iter().any(|w| w == f.0)) {
         return text;
     }
@@ -11375,6 +11377,215 @@ fn fix_spelled_words_ru(orig: &str, text: &str) -> String {
             }
         })
         .collect()
+}
+
+const LONE_WRONG: &[(&str, &str, &str)] = &[
+    ("anyone", "любой", "кто-нибудь"), ("anything", "что-либо", "что угодно"), ("training", "обучение", "тренировка"),
+    ("honest", "честный", "честно"), ("undestood", "непонятно", "понятно"), ("close", "закрыто", "близко"),
+    ("sake", "ради", "саке"), ("released", "выпущенный", "освободить"), ("seeya", "сия", "увидимся"),
+    ("ute", "тьфу", "уту"), ("scare", "пугать", "напугать"), ("scared", "испуганный", "страшно"),
+    ("bites", "укусы", "кусает"), ("create", "создавать", "создать"), ("impossible", "невозможный", "невозможно"),
+    ("annoying", "раздражающий", "бесит"), ("fault", "неисправность", "вина"), ("ask", "просить", "спрашивать"),
+    ("same", "жиза", "я тоже"), ("tissues", "ткани", "салфетки"), ("mentalizing", "ментализация", "настраиваюсь"),
+    ("practice", "упражняться", "тренировка"), ("finished", "законченный", "кончено"), ("stoop", "наклониться", "хватит"),
+    ("good", "хороший", "хорошо"), ("holy", "святой", "ничего себе"), ("normal", "нормальный", "нормально"),
+    ("pop", "поп", "хлоп"), ("huff", "раздражение", "пф"), ("fuc", "фук", "бля"),
+];
+
+fn fix_lone_word_ru(orig: &str, text: &str) -> String {
+    let en = crate::translate::renpy::gender::strip_tags(orig);
+    let word = en.trim_matches(|c: char| !c.is_alphabetic()).to_ascii_lowercase();
+    let Some(entry) = LONE_WRONG.iter().find(|e| e.0 == word) else {
+        return text.to_string();
+    };
+    crate::translate::renpy::gender::split(text)
+        .into_iter()
+        .map(|(tok, _)| {
+            let core = tok.trim_matches('-');
+            if core.to_lowercase() == entry.1 {
+                tok.replacen(core, &match_case(core, entry.2), 1)
+            } else {
+                tok
+            }
+        })
+        .collect()
+}
+
+fn replace_around_tags(raw: &str, new: &str) -> String {
+    let mut chars: Vec<(usize, char)> = Vec::new();
+    let mut depth = 0;
+    for (i, c) in raw.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' if depth > 0 => depth -= 1,
+            _ if depth == 0 => chars.push((i, c)),
+            _ => {}
+        }
+    }
+    let old_words: Vec<&[(usize, char)]> = chars.split(|p| p.1.is_whitespace()).filter(|w| !w.is_empty()).collect();
+    let new_words: Vec<Vec<char>> = new.split_whitespace().map(|w| w.chars().collect()).collect();
+    let pairs: Vec<(&[(usize, char)], Vec<char>)> = if old_words.len() == new_words.len() {
+        old_words.into_iter().zip(new_words).collect()
+    } else {
+        let start = chars.iter().position(|p| !p.1.is_whitespace()).unwrap_or(0);
+        let end = chars.iter().rposition(|p| !p.1.is_whitespace()).map_or(0, |e| e + 1);
+        vec![(&chars[start..end], new.chars().collect())]
+    };
+    let same = |a: char, b: char| a == b || a.is_whitespace() && b.is_whitespace();
+    let mut removed = std::collections::HashSet::new();
+    let mut inserted: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
+    for (old, new) in pairs {
+        let prefix = old.iter().zip(&new).take_while(|(a, b)| same(a.1, **b)).count();
+        let limit = old.len().min(new.len()) - prefix;
+        let suffix = old.iter().rev().zip(new.iter().rev()).take(limit).take_while(|(a, b)| same(a.1, **b)).count();
+        let cut = &old[prefix..old.len() - suffix];
+        let middle: String = new[prefix..new.len() - suffix].iter().collect();
+        removed.extend(cut.iter().map(|p| p.0));
+        let at = match cut.first() {
+            Some(p) => Some(p.0),
+            None if prefix > 0 => Some(old[prefix - 1].0 + old[prefix - 1].1.len_utf8()),
+            None => old.first().map(|p| p.0),
+        };
+        if let Some(at) = at.filter(|_| !middle.is_empty()) {
+            inserted.entry(at).or_default().push_str(&middle);
+        }
+    }
+    let mut out = String::new();
+    for (i, c) in raw.char_indices() {
+        if let Some(part) = inserted.get(&i) {
+            out.push_str(part);
+        }
+        if !removed.contains(&i) {
+            out.push(c);
+        }
+    }
+    if let Some(part) = inserted.get(&raw.len()) {
+        out.push_str(part);
+    }
+    out
+}
+
+fn fix_known_line_ru(orig: &str, text: &str) -> String {
+    let squash = |s: &str| crate::translate::renpy::gender::strip_tags(s).split_whitespace().collect::<Vec<_>>().join(" ");
+    let en = squash(orig);
+    let ru = squash(text);
+    let text = match crate::translate::renpy::dict::line_fixes().get(&(en.as_str(), ru.as_str())) {
+        Some(right) => replace_around_tags(text, right),
+        None => text.to_string(),
+    };
+    let words: Vec<String> = en.split(|c: char| !c.is_ascii_alphabetic()).map(str::to_ascii_lowercase).collect();
+    let who = words.iter().any(|w| w == "who");
+    let mooh = words.iter().any(|w| w.starts_with("moo"));
+    if !who && !mooh {
+        return text;
+    }
+    crate::translate::renpy::gender::split(&text)
+        .into_iter()
+        .map(|(tok, _)| match tok.trim_matches('-') {
+            "ВОЗ" if who => tok.replacen("ВОЗ", "Кто", 1),
+            "Мух" if mooh => tok.replacen("Мух", "Му-у", 1),
+            _ => tok,
+        })
+        .collect()
+}
+
+fn tidy_commas_ru(orig: &str, text: &str) -> String {
+    let en = crate::translate::renpy::gender::strip_tags(orig).split_whitespace().collect::<Vec<_>>().join(" ");
+    if en.contains(" ,") || en.contains(",,") {
+        return text.to_string();
+    }
+    let mut out: Vec<char> = Vec::with_capacity(text.len());
+    let mut seen: Option<(usize, char)> = None;
+    let (mut in_tag, mut gap, mut skip_space) = (false, false, false);
+    for c in text.chars() {
+        if in_tag || c == '{' {
+            in_tag = c != '}';
+            out.push(c);
+            continue;
+        }
+        if c.is_whitespace() {
+            if !std::mem::take(&mut skip_space) || c != ' ' {
+                gap = true;
+                out.push(c);
+            }
+            continue;
+        }
+        skip_space = false;
+        if c == ',' {
+            if let Some((end, last)) = seen {
+                if gap || last == ',' {
+                    skip_space = gap;
+                    if !",.!?\u{2026}~\u{2014}:;".contains(last) {
+                        out.insert(end, ',');
+                        seen = Some((end + 1, ','));
+                    }
+                    continue;
+                }
+            }
+        }
+        out.push(c);
+        seen = Some((out.len(), c));
+        gap = false;
+    }
+    out.into_iter().collect()
+}
+
+fn fix_stutter_ru(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let en: Vec<char> = orig.to_ascii_lowercase().chars().collect();
+    let stuttered = (1..en.len()).filter(|&i| {
+        en[i] == '-'
+            && [1, 2].iter().any(|&n| {
+                i >= n
+                    && (i == n || !en[i - n - 1].is_ascii_alphabetic())
+                    && en[i - n..i].iter().all(char::is_ascii_alphabetic)
+                    && en.get(i + 1..i + 1 + n) == Some(&en[i - n..i])
+            })
+    });
+    let words: Vec<String> = stuttered.map(|i| en[i + 1..].iter().take_while(|c| c.is_ascii_alphabetic()).collect()).collect();
+    if words.is_empty() {
+        return text.to_string();
+    }
+    let named = words.iter().any(|w| w.len() > 2 && game_genders.contains_key(w.as_str()));
+    let mut chars: Vec<char> = text.chars().collect();
+    let cyr_upper = |c: char| matches!(c, '\u{0410}'..='\u{042f}' | '\u{0401}');
+    for i in 1..chars.len().saturating_sub(2) {
+        let lone = chars[i] == '-' && cyr_upper(chars[i - 1]) && (i == 1 || !chars[i - 2].is_alphabetic());
+        if !lone || !cyr_upper(chars[i + 1]) || !chars[i + 2].is_lowercase() || chars[i + 1] == chars[i - 1] {
+            continue;
+        }
+        let word: String = chars[i + 1..].iter().take_while(|c| c.is_alphabetic()).collect();
+        let name = named || crate::translate::renpy::dict::names_dict().values().any(|v| v.0 == word);
+        let (old, new) = (chars[i - 1], chars[i + 1]);
+        let mut first = i - 1;
+        while first >= 2 && chars[first - 1] == '-' && chars[first - 2] == old {
+            first -= 2;
+        }
+        for j in (first..i).step_by(2) {
+            chars[j] = if j == first || name { new } else { new.to_lowercase().next().unwrap_or(new) };
+        }
+        if !name {
+            chars[i + 1] = chars[i + 1].to_lowercase().next().unwrap_or(chars[i + 1]);
+        }
+    }
+    chars.into_iter().collect()
+}
+
+fn tidy_ru(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let low = orig.to_ascii_lowercase();
+    let mut out = text.replace(", \u{42f} ", ", \u{44f} ").replace("; \u{42f} ", "; \u{44f} ");
+    if low.contains("hiccup") {
+        out = out.replace("Иккинг", "Ик").replace("иккинг", "ик");
+    }
+    if low.contains("snif") {
+        out = out.replace("Сниф", "Шмыг").replace("сниф", "шмыг");
+    }
+    if low.contains("h-event") {
+        out = out.replace("Ч-Событи", "H-событи").replace("Ч-событи", "H-событи");
+    }
+    if orig.contains("Iris") {
+        out = out.replace("Айрис", "Ирис");
+    }
+    tidy_commas_ru(orig, &fix_stutter_ru(orig, &out, game_genders))
 }
 
 fn drop_spelled_dont_ru(orig: &str, text: &str) -> String {
@@ -11489,6 +11700,9 @@ pub(crate) fn polish_line_full(
     }
     let fixed = drop_spelled_dont_ru(orig, &keep_master_title_ru(orig, &fixed));
     let fixed = fix_spelled_words_ru(orig, &fixed);
+    let fixed = fix_lone_word_ru(orig, &fixed);
+    let fixed = fix_known_line_ru(orig, &fixed);
+    let fixed = tidy_ru(orig, &fixed, game_genders);
     copy_question_runs(orig, &shrink_grown_ru(orig, &fixed))
 }
 
