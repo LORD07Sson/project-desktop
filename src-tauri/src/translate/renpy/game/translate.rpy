@@ -1,10 +1,12 @@
 init -1999 python:
     def _pd_tl_run_extract(early_exit):
+        import ast as pyast
         import io
         import json
         import os
         import re
         import store
+        import tokenize
 
         try:
             text_type = unicode
@@ -16,6 +18,7 @@ init -1999 python:
         extract_flag = os.path.join(game_dir, "zz_pd_translate.extract")
 
         re_latin = re.compile(r"[A-Za-z]")
+        re_two_latin = re.compile(r"[A-Za-z]{2}")
         re_cyrillic = re.compile(u"[\u0410-\u042f\u0430-\u044f\u0401\u0451]")
         # Русская буква внутри английского слова («Оh?») — опечатка автора, а не готовый перевод.
         re_lookalike = re.compile(u"(?<![\u0400-\u04ff])[\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0430\u0435\u043e\u0440\u0441\u0443\u0445]+(?=[A-Za-z])|(?<=[A-Za-z])[\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0430\u0435\u043e\u0440\u0441\u0443\u0445]+(?![\u0400-\u04ff])")
@@ -631,6 +634,59 @@ init -1999 python:
             roots = [x[1] for x in by_file[fn]]
             walk_block(roots, fn, 0, 0)
 
+        def code_literals(src):
+            try:
+                for tok in tokenize.generate_tokens(io.StringIO(to_text(src)).readline):
+                    if tok[0] != tokenize.STRING:
+                        continue
+                    quoted = tok[1]
+                    body = quoted.lstrip("rRuUfFbB")
+                    prefix = quoted[:len(quoted) - len(body)].lower()
+                    if "f" in prefix:
+                        if "{" in body:
+                            continue
+                        quoted = prefix.replace("f", "") + body
+                    try:
+                        val = pyast.literal_eval(quoted)
+                    except Exception:
+                        continue
+                    if not isinstance(val, (str, text_type)):
+                        continue
+                    val = to_text(val)
+                    plain = re_interp.sub(u"", re_tag.sub(u" ", val)).strip()
+                    if u" " in plain and re_two_latin.search(plain) and not plain.startswith(u"<"):
+                        add(val, u"", u"ui")
+            except Exception:
+                pass
+
+        def node_values(node):
+            for cls in type(node).__mro__:
+                slots = cls.__dict__.get("__slots__", ())
+                for name in (slots,) if isinstance(slots, str) else slots:
+                    if name not in ("__dict__", "__weakref__"):
+                        yield getattr(node, name, None)
+            for val in list(getattr(node, "__dict__", {}).values()):
+                yield val
+
+        scanned = set()
+        pending = [x[2] for x in filtered_stmts]
+        while pending:
+            node = pending.pop()
+            if node is None or id(node) in scanned:
+                continue
+            scanned.add(id(node))
+            kind = type(node).__name__
+            if kind == "PyExpr":
+                code_literals(node)
+            elif kind == "PyCode":
+                code_literals(getattr(node, "source", u""))
+            elif (type(node).__module__ or "").startswith(("renpy.ast", "renpy.sl2", "renpy.atl", "renpy.parameter")):
+                pending.extend(node_values(node))
+            elif isinstance(node, tuple) or hasattr(node, "append"):
+                pending.extend(node)
+            elif hasattr(node, "keys") and hasattr(node, "values"):
+                pending.extend(node.values())
+
         for nm in char_names.values():
             add(nm, u"", u"name")
             if u"{" in nm and u"}" in nm:
@@ -650,7 +706,7 @@ init -1999 python:
         try:
             tmp_path = strings_path + ".tmp"
             with io.open(tmp_path, "w", encoding="utf-8") as f:
-                f.write(to_text(json.dumps({"version": 5, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
+                f.write(to_text(json.dumps({"version": 6, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
             if os.path.exists(strings_path):
                 try:
                     os.remove(strings_path)
@@ -1928,6 +1984,33 @@ init 998 python hide:
         return res
 
     config.replace_text = _pd_replace_text
+
+    _text_cls = renpy.text.text.Text
+    _orig_set_text = getattr(_text_cls, "_pd_orig_set_text", None) or _text_cls.set_text
+    _text_cls._pd_orig_set_text = _orig_set_text
+
+    def _pd_whole_text(v):
+        if not isinstance(v, (str, text_type)):
+            return v
+        t = _to_text(v)
+        if u"{" not in t:
+            return v
+        hit = TL_MAP.get(t)
+        return v if hit is None else hit
+
+    def _pd_set_text(self, text, *args, **kwargs):
+        if not getattr(persistent, "pd_tl_off", False) and not isinstance(self, renpy.display.behavior.Input):
+            try:
+                _maybe_reload_tl()
+                if hasattr(text, "append"):
+                    text = [_pd_whole_text(x) for x in text]
+                else:
+                    text = _pd_whole_text(text)
+            except Exception:
+                pass
+        return _orig_set_text(self, text, *args, **kwargs)
+
+    _text_cls.set_text = _pd_set_text
 
     def _pd_tl_toggle():
         persistent.pd_tl_off = not bool(getattr(persistent, "pd_tl_off", False))
