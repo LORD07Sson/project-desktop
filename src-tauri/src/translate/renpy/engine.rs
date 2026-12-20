@@ -11269,8 +11269,17 @@ const MASTER_FORMS: &[(&str, &str)] = &[
 ];
 
 fn keep_master_title_ru(orig: &str, text: &str) -> String {
-    let words: Vec<&str> = orig.split(|c: char| !(c.is_ascii_alphabetic() || c == '\'')).collect();
-    if !words.iter().any(|w| *w == "Master" || *w == "Master's")
+    let words: Vec<String> = orig
+        .split(|c: char| !(c.is_ascii_alphabetic() || c == '\''))
+        .map(|w| {
+            let mut c: Vec<char> = w.chars().collect();
+            if c.windows(3).any(|r| r[0] == r[1] && r[1] == r[2]) {
+                c.dedup();
+            }
+            c.into_iter().collect()
+        })
+        .collect();
+    if !words.iter().any(|w| w == "Master" || w == "Master's")
         || words.iter().any(|w| matches!(w.to_ascii_lowercase().as_str(), "owner" | "teacher" | "lord" | "host" | "sir"))
     {
         return text.to_string();
@@ -11321,6 +11330,51 @@ fn shrink_grown_ru(orig: &str, text: &str) -> String {
         i += 1;
     }
     chars.into_iter().collect()
+}
+
+const SPELLED_WORDS: &[(&str, &str, &str)] = &[
+    ("harder", "хардир", "сильнее"), ("human", "хуман", "человек"), ("sowy", "соуви", "прости"), ("cof", "cof", "кх"),
+    ("masgter", "masgter", "мафтег"), ("masgter", "мастер", "мафтег"), ("masgter", "масгтер", "мафтег"), ("masgter", "владелец", "мафтег"),
+    ("manmgter", "manmgter", "мааамфтег"), ("manmgter", "манмгтер", "мааамфтег"),
+    ("sonmwy", "sonmwy", "пгофти"), ("sonmwy", "скороmwy", "пгофти"),
+    ("lnmn", "lnmn", "мм"), ("hnmn", "hnmn", "хнмн"), ("gaghnmn", "gaghnmn", "гагхнмн"),
+];
+
+fn fix_spelled_words_ru(orig: &str, text: &str) -> String {
+    let squeeze = |w: &str| {
+        let mut c: Vec<char> = w.to_lowercase().chars().collect();
+        c.dedup();
+        c.into_iter().collect::<String>()
+    };
+    let en: Vec<String> = orig.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).map(squeeze).collect();
+    let text = if en.windows(3).any(|w| w[0] == "just" && w[1] == "the" && w[2] == "tip") {
+        text.replace("просто совет", "только кончик")
+    } else {
+        text.to_string()
+    };
+    let text = if en.iter().any(|w| w == "upnm") { text.replace("W-Wooke uupnm", "п-пгофнулфя") } else { text };
+    if !SPELLED_WORDS.iter().any(|f| en.iter().any(|w| w == f.0)) {
+        return text;
+    }
+    crate::translate::renpy::gender::split(&text)
+        .into_iter()
+        .map(|(tok, _)| {
+            let tail = tok.rsplit('-').next().unwrap_or_default();
+            match SPELLED_WORDS.iter().find(|f| f.1 == squeeze(tail) && en.iter().any(|w| w == f.0)) {
+                Some(f) => {
+                    let head = &tok[..tok.len() - tail.len()];
+                    let word = match_case(tail, f.2);
+                    if head.is_empty() {
+                        word
+                    } else {
+                        let letter: String = word.chars().take(1).collect();
+                        format!("{}-{}", letter.to_uppercase(), word.to_lowercase())
+                    }
+                }
+                None => tok,
+            }
+        })
+        .collect()
 }
 
 fn drop_spelled_dont_ru(orig: &str, text: &str) -> String {
@@ -11434,6 +11488,7 @@ pub(crate) fn polish_line_full(
         fixed = fixed.replace("Твоё здоровье", "Ваше здоровье").replace("твоё здоровье", "ваше здоровье");
     }
     let fixed = drop_spelled_dont_ru(orig, &keep_master_title_ru(orig, &fixed));
+    let fixed = fix_spelled_words_ru(orig, &fixed);
     copy_question_runs(orig, &shrink_grown_ru(orig, &fixed))
 }
 
