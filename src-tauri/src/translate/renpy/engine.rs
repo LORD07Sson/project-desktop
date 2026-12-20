@@ -3286,7 +3286,7 @@ fn translation_is_suspect(orig: &str, tr: &str) -> bool {
     let mut en_run = 0usize;
     let mut in_tag = false;
     let mut word = String::new();
-    for c in t.chars() {
+    for c in shield_angle_tags(t, &mut Vec::new()).chars() {
         if c == '{' || c == '[' {
             in_tag = true;
             word.clear();
@@ -10334,6 +10334,86 @@ fn state_from_disk(game: &Path) -> RenpyTlState {
     }
 }
 
+fn unity_seed_pairs(app: &AppHandle) -> Vec<(String, String)> {
+    let mut seed_pairs: Vec<(String, String)> = load_overrides(app).into_iter().collect();
+    seed_pairs.extend(load_glossary(app).into_iter().filter(|g| !g.auto).map(|g| (g.src, g.dst)));
+    for key_ui in [
+        "Start", "New Game", "Continue", "Load", "Save", "Options", "Settings",
+        "Preferences", "Back", "Return", "Quit", "Exit", "Yes", "No", "Cancel",
+        "Confirm", "Close", "Apply", "Reset", "Default", "Defaults", "On", "Off",
+        "Enabled", "Disabled", "Gallery", "Music", "Help", "About", "Credits",
+        "Extras", "History", "Skip", "Auto", "Main Menu", "Fullscreen", "Window",
+        "Display", "Audio", "Sound Volume", "Music Volume", "Voice Volume", "Mute All",
+    ] {
+        if let Some(ru_ui) = builtin_ui_lookup(key_ui) {
+            seed_pairs.push((key_ui.to_string(), ru_ui.to_string()));
+        }
+    }
+    seed_pairs
+}
+
+fn unity_live(app: &AppHandle, root: &Path) {
+    static RUNNING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let key = job_key(root);
+    let running = RUNNING.get_or_init(|| Mutex::new(HashSet::new()));
+    if !running.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+        return;
+    }
+    let app = app.clone();
+    let root = root.to_path_buf();
+    tauri::async_runtime::spawn(async move {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(25))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        let work = crate::translate::unity::unity_work_dir(&root);
+        let mut tried: HashSet<String> = HashSet::new();
+        let mut stamp = None;
+        while root.join("BepInEx").is_dir() {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let busy = jobs_map()
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&key).map(|t| t.running.load(Ordering::Relaxed)))
+                .unwrap_or(false);
+            let now = std::fs::metadata(work.join("seen.log")).and_then(|m| m.modified()).ok();
+            if busy || now == stamp {
+                continue;
+            }
+            stamp = now;
+            let ru_path = work.join(RENPY_TL_RU);
+            let known = read_json_map(&ru_path);
+            let fresh: Vec<String> = crate::translate::unity::unity_read_seen(&root)
+                .into_iter()
+                .filter(|s| !s.contains('\u{200b}') && !known.contains_key(s) && is_translatable_line(s) && tried.insert(s.clone()))
+                .collect();
+            if fresh.is_empty() {
+                continue;
+            }
+            let cfg = load_config(&app);
+            let tracker = Arc::new(JobTracker::new("unity", "Unity"));
+            let terms = Arc::new(load_game_terms(&work));
+            let genders = Arc::new(load_game_genders(&work));
+            let (done, tm_updates) =
+                translate_plain_strings(&app, &client, &cfg, &fresh, &tracker, &format!("live:{key}"), terms, genders).await;
+            if let Some(tp) = tm_path(&app) {
+                merge_and_save_tm(&tp, &tm_updates);
+            }
+            if done.is_empty() {
+                continue;
+            }
+            let mut ru = read_json_map(&ru_path);
+            ru.extend(done);
+            if let Err(e) = write_json_atomic(&ru_path, &ru)
+                .and_then(|_| crate::translate::unity::unity_write_plugin_map(&root, &ru, &unity_seed_pairs(&app)).map(|_| ()))
+            {
+                log::warn!("unity live: {e}");
+            }
+        }
+        RUNNING.get_or_init(|| Mutex::new(HashSet::new())).lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+    });
+}
+
 #[tauri::command]
 pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<RenpyTlState, String> {
     let (_root, eng) = resolve_engine(&app, app_id, path)?;
@@ -10388,6 +10468,9 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
         crate::translate::GameEngine::Unity { root, .. } => {
             let key = job_key(&root);
             let (enabled, translated, total) = crate::translate::unity::unity_state(&root);
+            if enabled {
+                unity_live(&app, &root);
+            }
             if let Ok(map) = jobs_map().lock() {
                 if let Some(tracker) = map.get(&key) {
                     if tracker.running.load(Ordering::Relaxed) || tracker.error.lock().ok().and_then(|e| e.clone()).is_some() {
@@ -11965,20 +12048,7 @@ pub async fn lt_renpy_tl_start(
                         .collect();
                     translate_items_pipeline(app_bg.clone(), key_bg.clone(), tracker_bg.clone(), cfg.clone(), vec![(work.clone(), items, script)], false).await?;
                     let ru = read_json_map(&work.join(RENPY_TL_RU));
-                    let mut seed_pairs: Vec<(String, String)> = load_overrides(&app_bg).into_iter().collect();
-                    seed_pairs.extend(load_glossary(&app_bg).into_iter().filter(|g| !g.auto).map(|g| (g.src, g.dst)));
-                    for key_ui in [
-                        "Start", "New Game", "Continue", "Load", "Save", "Options", "Settings",
-                        "Preferences", "Back", "Return", "Quit", "Exit", "Yes", "No", "Cancel",
-                        "Confirm", "Close", "Apply", "Reset", "Default", "Defaults", "On", "Off",
-                        "Enabled", "Disabled", "Gallery", "Music", "Help", "About", "Credits",
-                        "Extras", "History", "Skip", "Auto", "Main Menu", "Fullscreen", "Window",
-                        "Display", "Audio", "Sound Volume", "Music Volume", "Voice Volume", "Mute All",
-                    ] {
-                        if let Some(ru_ui) = builtin_ui_lookup(key_ui) {
-                            seed_pairs.push((key_ui.to_string(), ru_ui.to_string()));
-                        }
-                    }
+                    let seed_pairs = unity_seed_pairs(&app_bg);
                     let root_w = root.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         crate::translate::unity::unity_write_plugin_map(&root_w, &ru, &seed_pairs)?;
@@ -11988,6 +12058,9 @@ pub async fn lt_renpy_tl_start(
                     .map_err(|e| e.to_string())?
                 }
                 .await;
+                if res.is_ok() {
+                    unity_live(&app_bg, &root);
+                }
                 match res {
                     Ok(cnt) => {
                         tracker_bg.total.store(cnt, Ordering::Relaxed);

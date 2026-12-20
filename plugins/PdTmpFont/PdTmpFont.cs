@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.3.1")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -144,6 +144,12 @@ namespace PdTmpFont
                 if (!NeedsHelp(f, out why))
                 {
                     Logger.LogInfo("Keep font " + f.name);
+                    continue;
+                }
+                if (why.StartsWith("wide", StringComparison.Ordinal) && FitCyrillic(f))
+                {
+                    Logger.LogInfo("Fitted Cyrillic of " + f.name);
+                    changed = true;
                     continue;
                 }
                 if (AddFallback(f))
@@ -304,28 +310,64 @@ namespace PdTmpFont
             return false;
         }
 
+        MethodInfo hasCharacter;
+
         bool HasChar(UnityEngine.Object f, char c)
         {
-            foreach (var m in fontType.GetMethods(BindingFlags.Instance | BindingFlags.Public))
+            if (hasCharacter == null)
             {
-                if (m.Name != "HasCharacter") continue;
-                var ps = m.GetParameters();
-                if (ps.Length == 0) continue;
-                object first;
-                if (ps[0].ParameterType == typeof(int)) first = (int)c;
-                else if (ps[0].ParameterType == typeof(char)) first = c;
-                else continue;
-                var args = new object[ps.Length];
-                args[0] = first;
-                for (var i = 1; i < ps.Length; i++)
+                foreach (var m in fontType.GetMethods(BindingFlags.Instance | BindingFlags.Public))
                 {
-                    if (ps[i].ParameterType != typeof(bool)) { args = null; break; }
-                    args[i] = i == ps.Length - 1 && ps.Length >= 3;
+                    if (m.Name != "HasCharacter") continue;
+                    var ps = m.GetParameters();
+                    if (ps.Length == 0 || ps[0].ParameterType != typeof(int) && ps[0].ParameterType != typeof(char)) continue;
+                    var flags = true;
+                    for (var i = 1; i < ps.Length; i++) flags &= ps[i].ParameterType == typeof(bool);
+                    if (flags && (hasCharacter == null || ps.Length > hasCharacter.GetParameters().Length)) hasCharacter = m;
                 }
-                if (args == null) continue;
-                try { return (bool)m.Invoke(f, args); } catch { return false; }
+                if (hasCharacter == null) return false;
             }
-            return false;
+            var pars = hasCharacter.GetParameters();
+            var args = new object[pars.Length];
+            args[0] = pars[0].ParameterType == typeof(int) ? (object)(int)c : c;
+            for (var i = 1; i < pars.Length; i++) args[i] = i == pars.Length - 1 && pars.Length >= 3;
+            try { return (bool)hasCharacter.Invoke(f, args); } catch { return false; }
+        }
+
+        bool FitCyrillic(UnityEngine.Object f)
+        {
+            for (var c = 0x400; c <= 0x45F; c++) HasChar(f, (char)c);
+            var lookup = Member(f, "characterLookupTable") as IDictionary;
+            if (lookup == null || !lookup.Contains((uint)'o')) return false;
+            var latin = Member(Member(lookup[(uint)'o'], "glyph"), "metrics");
+            var gap = Number(latin, "horizontalAdvance") - Number(latin, "width");
+            if (gap <= 0f) gap = Number(latin, "horizontalAdvance") * 0.1f;
+            var changed = 0;
+            for (var c = 0x400; c <= 0x45F; c++)
+            {
+                if (!lookup.Contains((uint)c)) continue;
+                var glyph = Member(lookup[(uint)c], "glyph");
+                var metrics = Member(glyph, "metrics");
+                var width = Number(metrics, "width");
+                if (width <= 0f || Number(metrics, "horizontalAdvance") <= width + gap * 1.5f) continue;
+                Assign(metrics, "horizontalBearingX", gap / 2f);
+                Assign(metrics, "horizontalAdvance", width + gap);
+                Assign(glyph, "metrics", metrics);
+                changed++;
+            }
+            return changed > 0;
+        }
+
+        static float Number(object o, string name)
+        {
+            var v = Member(o, name);
+            return v is float n ? n : 0f;
+        }
+
+        static void Assign(object o, string name, object value)
+        {
+            var p = o.GetType().GetProperty(name, All);
+            if (p != null && p.CanWrite) p.SetValue(o, value, null);
         }
 
         static object Member(object o, string name)

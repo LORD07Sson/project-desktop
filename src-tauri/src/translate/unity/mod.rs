@@ -552,17 +552,18 @@ IgnoreWhitespaceInDialogue=True\r\n\
 IgnoreWhitespaceInNGUI=True\r\n\
 MinDialogueChars=20\r\n\
 ForceSplitTextAfterCharacters=0\r\n\
-EnableUIResizing=True\r\n\
-ForceUIResizing=True\r\n\
-ResizeUILineSpacingScale=0.88\r\n\
+EnableUIResizing=False\r\n\
+ForceUIResizing=False\r\n\
 EnableBatching=True\r\n\
 UseStaticTranslations=True\r\n\
-OverrideFont=Arial\r\n\
 HandleRichText=True\r\n\
 HtmlEntityPreprocessing=True\r\n";
     let cfg_path = cfg_dir.join("AutoTranslatorConfig.ini");
     if !cfg_path.is_file() {
         fs::write(&cfg_path, ini).map_err(|e| e.to_string())?;
+    }
+    for (key, value) in [("OverrideFont", ""), ("EnableUIResizing", "False"), ("ForceUIResizing", "False"), ("ResizeUILineSpacingScale", "")] {
+        set_ini_key(&cfg_path, "Behaviour", key, value)?;
     }
     let regex_txt = "\
 r:\"^Page (\\d+|[AQ])$\"=Страница $1\r\n\
