@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.0")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -608,6 +608,8 @@ namespace PdTmpFont
                     try { cur = prop.GetValue(o, null) as string; } catch { continue; }
                     if (string.IsNullOrEmpty(cur)) continue;
                     var tr = Lookup(cur);
+                    if (IsSingleRussianWord(tr ?? cur)) NoWrap(o);
+                    else if (HasCyrillic(tr ?? cur)) Fit(o, tr ?? cur);
                     if (tr != null)
                     {
                         if (tr != cur) try { prop.SetValue(o, tr, null); } catch { }
@@ -628,6 +630,89 @@ namespace PdTmpFont
                 catch
                 {
                 }
+            }
+        }
+
+        static bool IsSingleRussianWord(string s)
+        {
+            s = s.Trim();
+            if (s.Length == 0 || s.Length > 32 || !HasCyrillic(s)) return false;
+            foreach (var c in s)
+            {
+                if (char.IsWhiteSpace(c)) return false;
+            }
+            return true;
+        }
+
+        static void NoWrap(object o)
+        {
+            var t = o.GetType();
+            var mode = t.GetProperty("textWrappingMode", All);
+            if (mode != null)
+            {
+                Assign(o, "textWrappingMode", Enum.ToObject(mode.PropertyType, 0));
+                return;
+            }
+            Assign(o, "enableWordWrapping", false);
+            var overflow = t.GetProperty("horizontalOverflow", All);
+            if (overflow != null) Assign(o, "horizontalOverflow", Enum.ToObject(overflow.PropertyType, 1));
+        }
+
+        readonly Dictionary<int, KeyValuePair<string, bool>> fits = new Dictionary<int, KeyValuePair<string, bool>>();
+        MethodInfo rebuild;
+
+        void Fit(UnityEngine.Object o, string text)
+        {
+            var c = o as Component;
+            if (c == null) return;
+            var rect = c.transform as RectTransform;
+            if (rect == null) return;
+            var id = c.GetInstanceID();
+            KeyValuePair<string, bool> state;
+            if (!fits.TryGetValue(id, out state) || state.Key != text)
+            {
+                fits[id] = new KeyValuePair<string, bool>(text, false);
+                Rebuild(rect);
+                return;
+            }
+            if (state.Value) return;
+            fits[id] = new KeyValuePair<string, bool>(text, true);
+            var preferred = Number(o, "preferredHeight");
+            var height = rect.rect.height;
+            var size = Member(o, "fontSize");
+            if (size == null) return;
+            var points = Convert.ToSingle(size);
+            if (height < points || preferred <= height * 1.02f) return;
+            if (Member(o, "enableAutoSizing") is bool auto)
+            {
+                if (auto) return;
+                Assign(o, "fontSizeMax", points);
+                Assign(o, "fontSizeMin", points * 0.55f);
+                Assign(o, "enableAutoSizing", true);
+            }
+            else if (Member(o, "resizeTextForBestFit") is bool best)
+            {
+                if (best) return;
+                Assign(o, "resizeTextMaxSize", (int)points);
+                Assign(o, "resizeTextMinSize", (int)(points * 0.55f));
+                Assign(o, "resizeTextForBestFit", true);
+            }
+            else return;
+            Logger.LogInfo("Fit " + PathOf(c) + " " + preferred + " > " + height + " size " + points);
+        }
+
+        void Rebuild(RectTransform rect)
+        {
+            if (rebuild == null)
+            {
+                var t = FindType("UnityEngine.UI.LayoutRebuilder");
+                if (t != null) rebuild = t.GetMethod("MarkLayoutForRebuild", BindingFlags.Static | BindingFlags.Public);
+                if (rebuild == null) return;
+            }
+            var depth = 0;
+            for (var r = rect; r != null && depth < 4; r = r.parent as RectTransform, depth++)
+            {
+                try { rebuild.Invoke(null, new object[] { r }); } catch { }
             }
         }
 
