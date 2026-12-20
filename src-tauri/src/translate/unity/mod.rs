@@ -85,7 +85,7 @@ fn tmp_font_bundle(root: &Path) -> Option<&'static str> {
         2019 | 2020 => "arialuni_sdf_u2019",
         2021 => "arialuni_sdf_u2021",
         2022 | 2023 => "arialuni_sdf_u2022",
-        _ => "arialuni_sdf_u6000",
+        _ => return None,
     })
 }
 
@@ -134,7 +134,16 @@ fn install_tmp_font_plugin(root: &Path, bundle: &str) -> Result<(), String> {
 }
 
 async fn install_tmp_font(client: &reqwest::Client, cache: &Path, root: &Path, il2cpp: bool) -> Result<(), String> {
-    let Some(bundle) = tmp_font_bundle(root) else { return Ok(()) };
+    let ini = root.join("BepInEx").join("config").join("AutoTranslatorConfig.ini");
+    if !il2cpp {
+        if ini_value(&ini, "OverrideFontTextMeshPro").is_some_and(|v| v.starts_with(TMP_FONT_PREFIX)) {
+            set_ini_key(&ini, "Behaviour", "OverrideFontTextMeshPro", "")?;
+        }
+    }
+    let Some(bundle) = tmp_font_bundle(root) else {
+        remove_tmp_fonts(root);
+        return if il2cpp { Ok(()) } else { install_tmp_font_plugin(root, "") };
+    };
     if !root.join(bundle).is_file() {
         let zip_name = format!("{bundle}.zip");
         let zip_path = download_cached(client, cache, &zip_name, &format!("{TMP_FONT_URL}/{zip_name}")).await?;
@@ -144,18 +153,11 @@ async fn install_tmp_font(client: &reqwest::Client, cache: &Path, root: &Path, i
             .await
             .map_err(|e| e.to_string())??;
     }
-    if !root.join(bundle).is_file() {
-        return Ok(());
-    }
-    let ini = root.join("BepInEx").join("config").join("AutoTranslatorConfig.ini");
+    let have = root.join(bundle).is_file();
     if il2cpp {
-        return set_ini_key(&ini, "Behaviour", "OverrideFontTextMeshPro", bundle);
+        return if have { set_ini_key(&ini, "Behaviour", "OverrideFontTextMeshPro", bundle) } else { Ok(()) };
     }
-    install_tmp_font_plugin(root, bundle)?;
-    if ini_value(&ini, "OverrideFontTextMeshPro").is_some_and(|v| v.starts_with(TMP_FONT_PREFIX)) {
-        set_ini_key(&ini, "Behaviour", "OverrideFontTextMeshPro", "")?;
-    }
-    Ok(())
+    install_tmp_font_plugin(root, if have { bundle } else { "" })
 }
 
 fn place_proxy(root: &Path, fresh: bool) -> Result<(), String> {
@@ -699,7 +701,12 @@ pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Pat
         let _ = fs::write(root.join("BepInEx").join(UNITY_MARKER), if il2cpp { "1" } else { BEP5_VERSION });
     }
     write_xunity_config(root)?;
-    let _ = install_tmp_font(client, &cache, root, il2cpp).await;
+    if let Err(e) = install_tmp_font(client, &cache, root, il2cpp).await {
+        if !il2cpp {
+            install_tmp_font_plugin(root, "")?;
+        }
+        log::warn!("tmp font: {e}");
+    }
     let _ = unity_set(root, true);
     Ok(())
 }

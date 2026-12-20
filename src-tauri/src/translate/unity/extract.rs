@@ -10,7 +10,7 @@ const MAX_LEN: usize = 4000;
 const CHUNK: usize = 16 << 20;
 const CACHE_FILE: &str = "extracted.txt";
 const CACHE_KEY: &str = "extracted.key";
-const CACHE_VERSION: &str = "7";
+const CACHE_VERSION: &str = "8";
 
 fn is_serialized_name(name: &str) -> bool {
     name.ends_with(".assets") || name.starts_with("level") && name[5..].chars().all(|c| c.is_ascii_digit()) && name.len() > 5
@@ -119,12 +119,34 @@ fn strip_tags(s: &str) -> String {
     out
 }
 
+fn strip_placeholders(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i + 1..];
+        match tail.find('}') {
+            Some(j) if j > 0 && j <= 40 && tail[..j].chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '0'..='9')) => {
+                out.push('X');
+                rest = &tail[j + 1..];
+            }
+            _ => {
+                out.push('{');
+                rest = tail;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn accept(s: &str) -> bool {
     let t = s.trim();
     if t.len() < MIN_LEN || !t.contains(' ') {
         return false;
     }
-    if t.chars().any(|c| matches!(c, '{' | '}' | '\\' | '_' | '\u{0}'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{7f}' | '\u{fffd}')) {
+    let body = strip_placeholders(&strip_tags(t));
+    if body.chars().any(|c| matches!(c, '{' | '}' | '\\' | '_' | '\u{0}'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{7f}' | '\u{fffd}')) {
         return false;
     }
     let low = t.to_ascii_lowercase();

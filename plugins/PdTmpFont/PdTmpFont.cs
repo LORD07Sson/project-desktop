@@ -4,13 +4,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.2.0")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -38,6 +39,8 @@ namespace PdTmpFont
         static string seenPath;
         static DateTime mapTime;
         static Dictionary<string, string> map = new Dictionary<string, string>();
+        static List<KeyValuePair<Regex, string>> templates = new List<KeyValuePair<Regex, string>>();
+        static readonly Regex Placeholder = new Regex(@"\{([A-Za-z_][A-Za-z0-9_.:]{0,39})\}");
         static readonly HashSet<string> unknown = new HashSet<string>();
         static readonly StringBuilder seenBuffer = new StringBuilder();
         Type uguiType;
@@ -64,17 +67,7 @@ namespace PdTmpFont
             var dir = Path.GetDirectoryName(Info.Location);
             var cfg = Path.Combine(dir, "PdTmpFont.txt");
             var name = File.Exists(cfg) ? File.ReadAllText(cfg).Trim() : "";
-            if (name.Length == 0)
-            {
-                failed = true;
-                return;
-            }
             bundlePath = Path.Combine(Paths.GameRootPath, name);
-            if (!File.Exists(bundlePath))
-            {
-                Logger.LogWarning("Font bundle not found: " + bundlePath);
-                failed = true;
-            }
         }
 
         void Update()
@@ -162,37 +155,91 @@ namespace PdTmpFont
             if (changed && textType != null) Refresh();
         }
 
-        bool LoadOurs()
+        static readonly string[] OsFonts = { "Segoe UI", "Arial", "Tahoma", "Verdana", "Calibri" };
+
+        bool Usable(UnityEngine.Object f, string from)
         {
-            var bundle = AssetBundle.LoadFromFile(bundlePath);
-            if (bundle == null)
+            if (f == null) return false;
+            string why;
+            if (NeedsHelp(f, out why))
             {
-                Logger.LogWarning("Cannot load font bundle " + bundlePath);
-                failed = true;
+                Logger.LogInfo("Skip font " + f.name + " from " + from + " (" + why + ")");
                 return false;
             }
-            UnityEngine.Object pick = null;
-            var best = -1;
+            ours = f;
+            ours.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            Logger.LogInfo("Loaded font " + f.name + " from " + from);
+            return true;
+        }
+
+        bool FromBundle()
+        {
+            if (string.IsNullOrEmpty(bundlePath) || !File.Exists(bundlePath)) return false;
+            AssetBundle bundle = null;
+            try { bundle = AssetBundle.LoadFromFile(bundlePath); } catch { }
+            if (bundle == null) return false;
             foreach (var a in bundle.LoadAllAssets())
             {
-                if (a == null || !fontType.IsInstanceOfType(a)) continue;
-                string why;
-                var score = (NeedsHelp(a, out why) ? 0 : 2) + (a.name.ToLowerInvariant().Contains("arial") ? 1 : 0);
-                Logger.LogInfo("Bundle font " + a.name + " score " + score + (why != null ? " (" + why + ")" : ""));
-                if (score > best)
+                if (a != null && fontType.IsInstanceOfType(a) && Usable(a, "bundle")) return true;
+            }
+            return false;
+        }
+
+        bool FromOs()
+        {
+            MethodInfo byName = null, byFont = null;
+            foreach (var m in fontType.GetMethods(BindingFlags.Static | BindingFlags.Public))
+            {
+                if (m.Name != "CreateFontAsset") continue;
+                var ps = m.GetParameters();
+                if (ps.Length >= 2 && ps[0].ParameterType == typeof(string) && ps[1].ParameterType == typeof(string)) byName = m;
+                else if (ps.Length >= 1 && ps[0].ParameterType == typeof(Font) && byFont == null) byFont = m;
+            }
+            foreach (var family in OsFonts)
+            {
+                if (byName != null)
                 {
-                    best = score;
-                    pick = a;
+                    try
+                    {
+                        var args = new object[byName.GetParameters().Length];
+                        args[0] = family;
+                        args[1] = "Regular";
+                        for (var i = 2; i < args.Length; i++)
+                        {
+                            var p = byName.GetParameters()[i];
+                            args[i] = p.IsOptional ? p.DefaultValue : (p.ParameterType == typeof(int) ? (object)90 : null);
+                        }
+                        if (Usable(byName.Invoke(null, args) as UnityEngine.Object, "OS " + family)) return true;
+                    }
+                    catch (Exception e)
+                    {
+                        Logger.LogInfo("CreateFontAsset(" + family + ") failed: " + (e.InnerException ?? e).Message);
+                    }
+                }
+                if (byFont != null)
+                {
+                    try
+                    {
+                        var font = Font.CreateDynamicFontFromOSFont(family, 90);
+                        var ps = byFont.GetParameters();
+                        var args = new object[ps.Length];
+                        args[0] = font;
+                        for (var i = 1; i < args.Length; i++) args[i] = ps[i].IsOptional ? ps[i].DefaultValue : null;
+                        if (Usable(byFont.Invoke(null, args) as UnityEngine.Object, "OS font " + family)) return true;
+                    }
+                    catch (Exception e)
+                    {
+                        Logger.LogInfo("CreateFontAsset(Font " + family + ") failed: " + (e.InnerException ?? e).Message);
+                    }
                 }
             }
-            if (pick != null)
-            {
-                ours = pick;
-                UnityEngine.Object.DontDestroyOnLoad(ours);
-                Logger.LogInfo("Loaded font " + ours.name);
-                return true;
-            }
-            Logger.LogWarning("No TMP font in bundle " + bundlePath);
+            return false;
+        }
+
+        bool LoadOurs()
+        {
+            if (FromBundle() || FromOs()) return true;
+            Logger.LogWarning("No TMP font with Cyrillic found");
             failed = true;
             return false;
         }
@@ -378,7 +425,23 @@ namespace PdTmpFont
                     var v = Unescape(line.Substring(tab + 1));
                     if (v.Length > 0) next[k] = v;
                 }
+                var tpl = new List<KeyValuePair<Regex, string>>();
+                foreach (var kv in next)
+                {
+                    if (kv.Key.IndexOf('{') < 0 || !Placeholder.IsMatch(kv.Key)) continue;
+                    var sb = new StringBuilder("^");
+                    var pos = 0;
+                    foreach (Match m in Placeholder.Matches(kv.Key))
+                    {
+                        sb.Append(Regex.Escape(kv.Key.Substring(pos, m.Index - pos)));
+                        sb.Append("(?<").Append(m.Groups[1].Value.Replace('.', '_').Replace(':', '_')).Append(">.+?)");
+                        pos = m.Index + m.Length;
+                    }
+                    sb.Append(Regex.Escape(kv.Key.Substring(pos))).Append('$');
+                    try { tpl.Add(new KeyValuePair<Regex, string>(new Regex(sb.ToString(), RegexOptions.Singleline), kv.Value)); } catch { }
+                }
                 map = next;
+                templates = tpl;
                 unknown.Clear();
             }
             catch
@@ -411,6 +474,19 @@ namespace PdTmpFont
             if (string.IsNullOrEmpty(text) || map.Count == 0) return null;
             string v;
             if (map.TryGetValue(text, out v)) return v;
+            if (templates.Count > 0 && !unknown.Contains(text))
+            {
+                foreach (var t in templates)
+                {
+                    var m = t.Key.Match(text);
+                    if (!m.Success) continue;
+                    return Placeholder.Replace(t.Value, ph =>
+                    {
+                        var g = m.Groups[ph.Groups[1].Value.Replace('.', '_').Replace(':', '_')];
+                        return g.Success ? g.Value : ph.Value;
+                    });
+                }
+            }
             var trimmed = text.Trim();
             if (trimmed.Length == 0 || trimmed.Length == text.Length && text.IndexOf('\r') < 0) return null;
             var clean = trimmed.Replace("\r", "");
@@ -422,9 +498,18 @@ namespace PdTmpFont
         static void NoteUnknown(string text)
         {
             if (seenPath == null || text.Length < 2 || text.Length > 2000 || HasCyrillic(text) || unknown.Count > 20000) return;
-            var letters = 0;
-            foreach (var ch in text) if (ch < 128 && char.IsLetter(ch)) letters++;
-            if (letters < 2 || !unknown.Add(text)) return;
+            int letters = 0, other = 0, depth = 0;
+            foreach (var ch in text)
+            {
+                if (ch == '<') depth++;
+                else if (ch == '>' && depth > 0) depth--;
+                else if (depth == 0 && char.IsLetter(ch))
+                {
+                    if (ch < 128) letters++;
+                    else other++;
+                }
+            }
+            if (letters < 2 || other * 10 > letters || !unknown.Add(text)) return;
             seenBuffer.Append(text.Replace("\\", "\\\\").Replace("\r", "").Replace("\n", "\\n")).Append('\n');
         }
 
