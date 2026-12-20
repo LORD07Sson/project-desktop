@@ -40,12 +40,12 @@ init -1999 python:
         )
         re_sl_str = re.compile(r'^(?:_\(\s*)?(["\'])((?:\\.|(?!\1).)+)\1\s*\)?$')
         re_str_val = re.compile(r'^(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\1\s*\)?$')
-        re_char_call = re.compile(r'(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])([^"\']*)\2|([A-Za-z_]\w*))')
+        re_char_call = re.compile(r'(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])((?:\\.|(?!\2)[^\\])*)\2|([A-Za-z_]\w*))')
         re_char_image = re.compile(r'\bimage\s*=\s*(["\'])([^"\']+)\1')
         re_char_dyn = re.compile(r'\bdynamic\s*=\s*True\b')
         re_char_paren = re.compile(r'\bwhat_prefix\s*=\s*(["\'])\s*\(')
         re_py_assign_str = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*\)?\s*$', re.M)
-        re_py_assign_char = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])([^"\']*)\3|([A-Za-z_]\w*))', re.M)
+        re_py_assign_char = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])((?:\\.|(?!\3)[^\\])*)\3|([A-Za-z_]\w*))', re.M)
         re_py_char_rename = re.compile(r'^\s*([A-Za-z_]\w*)\.name\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*\)?\s*$', re.M)
         re_interp_name = re.compile(r'\[([A-Za-z_]\w*)\]')
         placeholder_names = set((
@@ -221,7 +221,7 @@ init -1999 python:
                         mc = re_char_call.search(src)
                         if mc:
                             is_d = bool(mc.group(1)) or bool(re_char_dyn.search(src))
-                            ref = (mc.group(3) if mc.group(3) is not None else (mc.group(4) or u"")).strip()
+                            ref = (unescape_py(mc.group(3)) if mc.group(3) is not None else (mc.group(4) or u"")).strip()
                             if u"[" in ref and u"]" in ref:
                                 is_d = True
                             raw_char_refs[vn] = ref
@@ -243,7 +243,7 @@ init -1999 python:
                     for mc in re_py_assign_char.finditer(src):
                         vn = mc.group(1)
                         is_d = bool(mc.group(2)) or bool(re_char_dyn.search(src))
-                        ref = (mc.group(4) if mc.group(4) is not None else (mc.group(5) or u"")).strip()
+                        ref = (unescape_py(mc.group(4)) if mc.group(4) is not None else (mc.group(5) or u"")).strip()
                         if u"[" in ref and u"]" in ref:
                             is_d = True
                         if vn and ref and (vn not in raw_char_refs or (is_placeholder_name(raw_char_refs[vn]) and not is_placeholder_name(ref))):
@@ -706,7 +706,7 @@ init -1999 python:
         try:
             tmp_path = strings_path + ".tmp"
             with io.open(tmp_path, "w", encoding="utf-8") as f:
-                f.write(to_text(json.dumps({"version": 6, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
+                f.write(to_text(json.dumps({"version": 7, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
             if os.path.exists(strings_path):
                 try:
                     os.remove(strings_path)
@@ -2018,6 +2018,10 @@ init 998 python hide:
 
     _text_cls.set_text = _pd_set_text
 
+    def _pd_notify(ru, latin):
+        game_font = getattr(persistent, "pd_tl_off", False) or getattr(persistent, "pd_tl_keep_font", False)
+        renpy.notify(latin if game_font else ru)
+
     def _pd_tl_toggle():
         persistent.pd_tl_off = not bool(getattr(persistent, "pd_tl_off", False))
         if not persistent.pd_tl_off:
@@ -2028,14 +2032,14 @@ init 998 python hide:
             renpy.save_persistent()
         except Exception:
             pass
-        renpy.notify(u"\u041f\u0435\u0440\u0435\u0432\u043e\u0434 RU: \u0412\u042b\u041a\u041b" if persistent.pd_tl_off else (u"\u041f\u0435\u0440\u0435\u0432\u043e\u0434 RU: \u0412\u041a\u041b (%d)" % TL_META["translated"]))
+        _pd_notify(u"\u041f\u0435\u0440\u0435\u0432\u043e\u0434 RU: \u0412\u041a\u041b (%d)" % TL_META["translated"], u"RU: OFF" if persistent.pd_tl_off else u"RU: ON (%d)" % TL_META["translated"])
         renpy.restart_interaction()
 
     def _pd_tl_reload():
         _load_meta_count()
         _load_tl()
         _apply_font()
-        renpy.notify(u"Словарь обновлён: %d строк" % TL_META["translated"])
+        _pd_notify(u"Словарь обновлён: %d строк" % TL_META["translated"], u"RU reload: %d" % TL_META["translated"])
         renpy.restart_interaction()
 
     def _pd_tl_toggle_font():
@@ -2045,7 +2049,7 @@ init 998 python hide:
             renpy.save_persistent()
         except Exception:
             pass
-        renpy.notify(u"Шрифт игры" if persistent.pd_tl_keep_font else u"Шрифт: авто-кириллица")
+        _pd_notify(u"Шрифт: авто-кириллица", u"Font: game")
         renpy.restart_interaction()
 
     def _pd_tl_stats():

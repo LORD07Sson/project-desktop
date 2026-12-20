@@ -880,6 +880,53 @@ pub(crate) fn add_titled_speakers(genders: &mut HashMap<String, char>, script: &
     }
 }
 
+pub(crate) fn unmask_speakers(script: &mut [ScriptEntry]) -> HashMap<String, String> {
+    const INTROS: [&str; 5] = ["i'm ", "i am ", "my name is ", "my name's ", "call me "];
+    let hidden = |who: &str| {
+        let low = who.to_ascii_lowercase();
+        low.contains('?') || ["mysterious", "unknown", "stranger", "voice"].iter().any(|h| low.contains(h))
+    };
+    let speakers: HashSet<String> = script.iter().map(|e| strip_tags(&e.w).trim().to_string()).collect();
+    let mut local: HashMap<(String, String), HashSet<String>> = HashMap::new();
+    let mut global: HashMap<String, HashSet<String>> = HashMap::new();
+    for e in script.iter().filter(|e| e.k == "say" && hidden(&e.w)) {
+        let text = strip_tags(&e.t).replace('\u{2019}', "'");
+        let low = text.to_ascii_lowercase();
+        for intro in INTROS {
+            for (at, _) in low.match_indices(intro) {
+                if low[..at].ends_with(|c: char| c.is_ascii_alphabetic()) {
+                    continue;
+                }
+                let rest = text[at + intro.len()..].trim_start();
+                let name: String = rest.chars().take_while(|c| c.is_alphabetic()).collect();
+                if rest[name.len()..].starts_with('\'') || hidden(&name) || !speakers.contains(&name) {
+                    continue;
+                }
+                local.entry((e.v.clone(), e.s.clone())).or_default().insert(name.clone());
+                global.entry(e.v.clone()).or_default().insert(name);
+            }
+        }
+    }
+    let only = |set: Option<&HashSet<String>>| set.filter(|s| s.len() == 1).and_then(|s| s.iter().next().cloned());
+    let mut by_text: HashMap<String, Option<String>> = HashMap::new();
+    for e in script.iter_mut().filter(|e| e.k == "say") {
+        let found = if hidden(&e.w) {
+            only(local.get(&(e.v.clone(), e.s.clone())))
+                .or_else(|| if e.w.chars().all(|c| c == '?') { None } else { only(global.get(&e.v)) })
+        } else {
+            None
+        };
+        by_text
+            .entry(e.t.clone())
+            .and_modify(|n| if *n != found { *n = None })
+            .or_insert_with(|| found.clone());
+        if let Some(name) = found {
+            e.w = name;
+        }
+    }
+    by_text.into_iter().filter_map(|(t, n)| n.map(|n| (t, n))).collect()
+}
+
 pub(crate) fn strip_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut depth = 0usize;

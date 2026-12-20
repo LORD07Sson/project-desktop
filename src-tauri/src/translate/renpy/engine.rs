@@ -9818,7 +9818,7 @@ fn load_extracted_data(game: &Path) -> (Vec<ExtractedItem>, Vec<crate::translate
     let p = game.join(RENPY_TL_STRINGS);
     if let Ok(text) = std::fs::read_to_string(&p) {
         if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
-            if parsed.version < 6 {
+            if parsed.version < 7 {
                 return (Vec::new(), Vec::new());
             }
             let items = if !parsed.items.is_empty() {
@@ -11546,7 +11546,7 @@ async fn translate_items_pipeline(
     emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
 
     let mut all_strings_for_gl = Vec::new();
-    for (game_bg, items, script) in per_dir {
+    for (game_bg, mut items, mut script) in per_dir {
         if tracker_bg.cancel.load(Ordering::Relaxed) {
             break;
         }
@@ -11562,6 +11562,12 @@ async fn translate_items_pipeline(
             .unwrap_or_default()
         };
 
+        let unmasked = crate::translate::renpy::gender::unmask_speakers(&mut script);
+        for it in &mut items {
+            if let Some(name) = unmasked.get(&it.t) {
+                it.w = name.clone();
+            }
+        }
         remember_heroes(&script);
         let mut gg_map = load_game_genders(&game_bg);
         let game_terms = Arc::new(load_game_terms(&game_bg));
