@@ -5278,8 +5278,14 @@ fn fix_intonation_ru(orig: &str, text: &str) -> String {
         ("*Румянец*", "*Краснеет*"),
         ("*Кашель*", "*Кашляет*"),
     ] {
-        if s.contains(bad) {
-            s = s.replace(bad, good);
+        let mut from = 0;
+        while let Some(at) = s[from..].find(bad).map(|i| i + from) {
+            if s[..at].ends_with(char::is_alphabetic) {
+                from = at + bad.len();
+            } else {
+                s.replace_range(at..at + bad.len(), good);
+                from = at + good.len();
+            }
         }
     }
 
@@ -5317,7 +5323,7 @@ fn fix_intonation_ru(orig: &str, text: &str) -> String {
                 let mut out = String::with_capacity(s.len() + 4);
                 let mut rest = s.as_str();
                 while let Some(idx) = rest.find(ru_word) {
-                    let left_ok = !prev_is_letter(&out, &rest[..idx]);
+                    let left_ok = !prev_is_letter(&out, &rest[..idx]) && !rest[..idx].ends_with('-');
                     let after = &rest[idx + ru_word.len()..];
                     let right_ok = !after.chars().next().map(is_cyrillic_char).unwrap_or(false);
                     if left_ok && right_ok {
@@ -11187,6 +11193,165 @@ pub fn lt_renpy_tl_edit(
 }
 
 #[allow(clippy::too_many_arguments)]
+const LONE_ACTIONS: &[(&str, &str, &str)] = &[
+    ("yawn", "зевнул", "зевнула"), ("yawm", "зевнул", "зевнула"), ("yawnm", "зевнул", "зевнула"), ("yawmn", "зевнул", "зевнула"), ("stare", "уставился", "уставилась"),
+    ("lick", "лизнул", "лизнула"), ("sniff", "принюхался", "принюхалась"), ("snif", "принюхался", "принюхалась"),
+    ("sob", "всхлипнул", "всхлипнула"), ("gasp", "ахнул", "ахнула"),
+];
+const LONE_ODD: &[(&str, &str)] = &[("ghg", "гхг"), ("glup", "глоть"), ("zip", "вжик"), ("ahemn", "кхм")];
+const LONE_SOUNDS: &[(&str, &str)] = &[("slurp", "хлюп"), ("sniff", "шмыг"), ("gasp", "ах"), ("bark", "гав"), ("lick", "лизь"), ("hump", "хмф")];
+const LONE_ORDERS: &[(&str, &str)] = &[
+    ("relax", "расслабься"), ("speak", "говори"), ("talk", "говори"), ("watch", "гляди"), ("look", "гляди"), ("listen", "слушай"), ("stop", "прекрати"),
+    ("wake up", "проснись"), ("get up", "вставай"), ("stand up", "встань"), ("sit", "садись"), ("sit down", "садись"), ("calm down", "успокойся"),
+    ("hurry", "поторопись"), ("hurry up", "поторопись"), ("run", "беги"), ("wait", "подожди"), ("rest", "отдохни"), ("eat", "ешь"), ("drink", "пей"),
+    ("fight", "дерись"), ("train", "тренируйся"), ("dodge", "уворачивайся"), ("explain", "объясни"), ("leave", "уходи"), ("breathe", "дыши"),
+    ("smile", "улыбнись"), ("focus", "сосредоточься"), ("continue", "продолжай"), ("cum", "кончай"), ("strip", "раздевайся"), ("kneel", "на колени"),
+];
+
+fn fix_lone_verb_ru(orig: &str, kind: &str, text: &str, gender: char) -> String {
+    let en = crate::translate::renpy::gender::strip_tags(orig);
+    let en = en.trim();
+    let en_core = en.trim_matches(|c: char| !c.is_alphabetic());
+    let mut word = String::new();
+    let chars: Vec<char> = en_core.to_ascii_lowercase().chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let run = chars[i..].iter().take_while(|&&c| c == chars[i]).count();
+        word.extend(std::iter::repeat_n(chars[i], if run >= 3 { 1 } else { run }));
+        i += run;
+    }
+    let ru = crate::translate::renpy::gender::strip_tags(text);
+    let ru = ru.trim_matches(|c: char| !c.is_alphabetic()).to_string();
+    if word.is_empty() || ru.is_empty() || ru.split_whitespace().count() > 2 {
+        return text.to_string();
+    }
+    let low_ru = ru.to_lowercase();
+    let infinitive = ["ть", "ться", "чь"].iter().any(|e| low_ru.ends_with(e));
+    let starred = en.ends_with('*');
+    let question = en.ends_with('?');
+    let fragment = en.starts_with('-') || en.ends_with(['-', '—']);
+    let find = |list: &[(&str, &'static str)]| list.iter().find(|p| p.0 == word).map(|p| p.1);
+    let mut squeezed: Vec<char> = word.chars().collect();
+    squeezed.dedup();
+    let squeezed: String = squeezed.into_iter().collect();
+    let action = LONE_ACTIONS.iter().find(|a| (a.0 == word || a.0.starts_with("yaw") && a.0 == squeezed) && (starred || a.0.starts_with("yaw") || a.0 == "stare")).map(|a| if gender == 'F' { a.2 } else { a.1 });
+    let new = if kind == "menu" || kind == "ui" {
+        (word == "peep" && infinitive).then_some("подглядеть")
+    } else if action.is_some() && !question {
+        action
+    } else if starred && find(LONE_ODD).is_some() {
+        find(LONE_ODD)
+    } else if !infinitive {
+        None
+    } else if let Some(sound) = find(LONE_SOUNDS) {
+        Some(sound)
+    } else if kind == "narr" {
+        find(&[("win", "победа"), ("lose", "поражение"), ("draw", "ничья")])
+    } else if question {
+        find(&[("miss", "мисс"), ("treat", "угощение")])
+    } else if kind == "say" && !fragment && en.starts_with(char::is_uppercase) {
+        find(LONE_ORDERS)
+    } else {
+        None
+    };
+    match new {
+        Some(new) => text.replacen(&ru, &match_case(en_core, new), 1),
+        None => text.to_string(),
+    }
+}
+
+const MASTER_FORMS: &[(&str, &str)] = &[
+    ("господин", "мастер"), ("господина", "мастера"), ("господину", "мастеру"), ("господином", "мастером"), ("господине", "мастере"),
+    ("владелец", "мастер"), ("владельца", "мастера"), ("владельцу", "мастеру"), ("владельцем", "мастером"), ("владельце", "мастере"),
+    ("хозяин", "мастер"), ("хозяина", "мастера"), ("хозяину", "мастеру"), ("хозяином", "мастером"), ("хозяине", "мастере"),
+    ("учитель", "мастер"), ("учителя", "мастера"), ("учителю", "мастеру"), ("учителем", "мастером"), ("учителе", "мастере"),
+    ("повелитель", "мастер"), ("повелителя", "мастера"), ("повелителю", "мастеру"), ("повелителем", "мастером"), ("повелителе", "мастере"),
+];
+
+fn keep_master_title_ru(orig: &str, text: &str) -> String {
+    let words: Vec<&str> = orig.split(|c: char| !(c.is_ascii_alphabetic() || c == '\'')).collect();
+    if !words.iter().any(|w| *w == "Master" || *w == "Master's")
+        || words.iter().any(|w| matches!(w.to_ascii_lowercase().as_str(), "owner" | "teacher" | "lord" | "host" | "sir"))
+    {
+        return text.to_string();
+    }
+    crate::translate::renpy::gender::split(text)
+        .into_iter()
+        .map(|(tok, _)| {
+            let low = tok.to_lowercase();
+            let tail = low.rsplit('-').next().unwrap_or_default();
+            match MASTER_FORMS.iter().find(|f| f.0 == tail) {
+                Some(f) => {
+                    let head = &tok[..tok.len() - tail.len()];
+                    let word = match_case(&tok[head.len()..], f.1);
+                    if head.chars().count() == 2 && head.ends_with('-') {
+                        let letter: String = word.chars().take(1).collect();
+                        let upper = head.starts_with(char::is_uppercase);
+                        format!("{}-{}", if upper { letter.to_uppercase() } else { letter.to_lowercase() }, word.to_lowercase())
+                    } else {
+                        format!("{head}{word}")
+                    }
+                }
+                None => tok,
+            }
+        })
+        .collect()
+}
+
+fn shrink_grown_ru(orig: &str, text: &str) -> String {
+    let mut out = text.to_string();
+    while out.contains("останавливайся, ещё, ещё") {
+        out = out.replace("останавливайся, ещё, ещё", "останавливайся, ещё");
+    }
+    let same = |a: char, b: char| a.to_lowercase().eq(b.to_lowercase());
+    let grown = |c: &[char]| {
+        c.len() >= 7 && c[0].is_alphabetic() && !"аеёиоуыэюяaeiouy".contains(c[0].to_ascii_lowercase()) && [1, 3, 5].iter().all(|&k| c[k] == '-' && same(c[k + 1], c[0]))
+    };
+    if orig.chars().collect::<Vec<_>>().windows(5).any(|c| c[0].is_alphabetic() && c[1] == '-' && c[3] == '-' && same(c[2], c[0]) && same(c[4], c[0])) {
+        return out;
+    }
+    let mut chars: Vec<char> = out.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if grown(&chars[i..]) {
+            while i + 4 < chars.len() && chars[i + 3] == '-' && same(chars[i + 2], chars[i]) && same(chars[i + 4], chars[i]) {
+                chars.drain(i + 2..i + 4);
+            }
+        }
+        i += 1;
+    }
+    chars.into_iter().collect()
+}
+
+fn drop_spelled_dont_ru(orig: &str, text: &str) -> String {
+    if !orig.to_ascii_lowercase().replace('\u{2019}', "'").contains("oon't") {
+        return text.to_string();
+    }
+    let mut toks: Vec<String> = crate::translate::renpy::gender::split(text).into_iter().map(|t| t.0).collect();
+    for i in 0..toks.len() {
+        let low = toks[i].to_lowercase();
+        let mut last = low.rsplit('-').next().unwrap_or_default().chars();
+        let spelled = last.next() == Some('д') && last.next_back() == Some('н') && {
+            let middle = last.as_str();
+            !middle.is_empty() && middle.chars().all(|c| c == 'о' || c == 'у')
+        };
+        let next = (i + 1..toks.len()).find(|&j| !toks[j].trim().is_empty());
+        let Some(j) = next.filter(|&j| spelled && toks[j].to_lowercase() == "не") else { continue };
+        let upper = toks[i].starts_with(char::is_uppercase);
+        let stutter = low.contains('-');
+        toks[j] = match (stutter, upper) {
+            (true, true) => "Н-не".to_string(),
+            (true, false) => "н-не".to_string(),
+            (false, true) => "Не".to_string(),
+            (false, false) => "не".to_string(),
+        };
+        for t in &mut toks[i..j] {
+            t.clear();
+        }
+    }
+    toks.concat()
+}
+
 pub(crate) fn polish_line_full(
     orig: &str,
     hit: &str,
@@ -11219,6 +11384,7 @@ pub(crate) fn polish_line_full(
     if kind == "menu" && address_reg == AddressRegister::Ty && colloquial && !has_plural_or_formal_en(orig) && en_lower(orig).split(|c: char| !c.is_ascii_alphabetic()).any(|w| matches!(w, "you" | "your")) {
         fixed = crate::translate::renpy::address::finish_ty(&apply_mood_ru(orig, &fixed, mood, colloquial, true, listener), listener);
     }
+    fixed = fix_lone_verb_ru(orig, kind, &fixed, gender);
     if gender == 'F' {
         fixed = fix_female_first_person(&fixed);
         fixed = crate::translate::renpy::gender::fix_far_first_person(orig, &fixed, true);
@@ -11229,6 +11395,7 @@ pub(crate) fn polish_line_full(
     fixed = crate::translate::renpy::gender::singular_after_ty(&fixed, listener);
     fixed = fix_listener_gender(orig, &fixed, listener);
     fixed = crate::translate::renpy::gender::fix_female_words(orig, &fixed, gender, listener);
+    fixed = crate::translate::renpy::gender::fix_partner_ru(orig, &fixed, gender, listener);
     fixed = fix_named_third_person_gender(&fixed, game_genders);
     if kind == "menu" {
         fixed = fix_menu_choice(orig, &fixed);
@@ -11266,7 +11433,8 @@ pub(crate) fn polish_line_full(
     if contains_en_word(&en_lower(orig), "cheers") {
         fixed = fixed.replace("Твоё здоровье", "Ваше здоровье").replace("твоё здоровье", "ваше здоровье");
     }
-    copy_question_runs(orig, &fixed)
+    let fixed = drop_spelled_dont_ru(orig, &keep_master_title_ru(orig, &fixed));
+    copy_question_runs(orig, &shrink_grown_ru(orig, &fixed))
 }
 
 /// «?????» вместо скрытого имени Google иногда удлиняет до «??????»: длины копируем из английского.
@@ -11710,6 +11878,8 @@ async fn translate_items_pipeline(
                         fixed = fix_dialogue_imperatives(s, &fixed);
                     }
                     fixed = crate::translate::renpy::terms::fix_forms(s, &fixed, &game_terms);
+                    fixed = fix_lone_verb_ru(s, &item.k, &fixed, gender);
+                    fixed = keep_master_title_ru(s, &fixed);
                     ru_map.insert(s.clone(), fixed);
                     cached_count += 1;
                 } else if ready {

@@ -824,7 +824,7 @@ pub(crate) fn apply_character_flavor_ru(orig: &str, text: &str, mood: LineMood, 
             ] {
                 s = replace_ru_phrase(&s, from, to);
             }
-            if !s.to_lowercase().contains("только не останавливайся") {
+            if !["только не останавливайся", "останавливайся, ещё"].iter().any(|d| s.to_lowercase().contains(d)) {
                 if s.contains("Не останавливайся") {
                     s = replace_ru_phrase(&s, "Не останавливайся", ["Только не останавливайся", "Не останавливайся, ещё"][h]);
                 } else if s.contains("не останавливайся") {

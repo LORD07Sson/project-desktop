@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::translate::renpy::script::ScriptEntry;
-use crate::translate::renpy::engine::{adjust_past_verb_gender_ru, is_past_verb_only_ru, resolve_speaker_gender, singularize_pl_short_pred_ru};
+use crate::translate::renpy::engine::{adjust_past_verb_gender_ru, is_past_verb_only_ru, match_case, resolve_speaker_gender, singularize_pl_short_pred_ru};
 
 /// Слова, которые бывают подлежащим вместо «я».
 pub(crate) const OTHER_SUBJECT: &[&str] = &[
@@ -996,6 +996,83 @@ pub(crate) fn fix_female_words(orig: &str, text: &str, speaker: char, listener: 
             toks[i].0 = one;
             changed = true;
         }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
+fn feminine_modifier(word: &str, genitive: bool) -> Option<String> {
+    let low = word.to_lowercase();
+    let fixed = match low.as_str() {
+        "мой" => "моя",
+        "твой" => "твоя",
+        "свой" => "своя",
+        "один" => "одна",
+        "моим" | "моему" => "моей",
+        "твоим" | "твоему" => "твоей",
+        "своим" | "своему" => "своей",
+        "моего" => if genitive { "моей" } else { "мою" },
+        "твоего" => if genitive { "твоей" } else { "твою" },
+        "своего" => if genitive { "своей" } else { "свою" },
+        _ => {
+            let n = low.chars().count();
+            let cut = |k: usize| low.chars().take(n.saturating_sub(k)).collect::<String>();
+            return if n >= 4 && (low.ends_with("ый") || low.ends_with("ий") || low.ends_with("ой")) {
+                Some(match_case(word, &format!("{}ая", cut(2))))
+            } else if n >= 4 && (low.ends_with("ым") || low.ends_with("им") || low.ends_with("ому")) {
+                Some(match_case(word, &format!("{}ой", cut(if low.ends_with("ому") { 3 } else { 2 }))))
+            } else if n >= 5 && low.ends_with("ого") {
+                Some(match_case(word, &format!("{}{}", cut(3), if genitive { "ой" } else { "ую" })))
+            } else {
+                None
+            };
+        }
+    };
+    Some(match_case(word, fixed))
+}
+
+pub(crate) fn fix_partner_ru(orig: &str, text: &str, speaker: char, listener: char) -> String {
+    let low = strip_tags(orig).to_ascii_lowercase().replace('\u{2019}', "'");
+    let en: Vec<&str> = low.split(|c: char| !(c.is_ascii_alphabetic() || c == '\'')).filter(|w| !w.is_empty()).collect();
+    let herself = speaker == 'F' && ["i'm your partner", "i am your partner", "i could be your partner", "i can be your partner", "me his partner", "me your partner"].iter().any(|p| low.contains(p));
+    if !en.iter().any(|w| *w == "partner") || !herself && en.iter().any(|w| matches!(*w, "he" | "him" | "his" | "he's")) {
+        return text.to_string();
+    }
+    let about_her = ["she's", "she is"].iter().any(|p| low.split(['.', '!', '?']).any(|part| part.find(p).is_some_and(|at| part[at..].contains("partner"))));
+    let to_her = listener == 'F' && speaker != 'F' && (low.contains("my partner") || low.contains("my first") || speaker == 'M' && en.as_slice() == ["partner"])
+        || speaker == 'M' && listener != 'M' && low.contains("my first");
+    if !about_her && !to_her && !herself {
+        return text.to_string();
+    }
+    let mut toks = split(text);
+    let mut changed = false;
+    for i in 0..toks.len() {
+        let word = toks[i].0.to_lowercase().replace('ё', "е");
+        if toks[i].1 != Kind::Word || !matches!(word.as_str(), "партнер" | "партнера" | "партнеру" | "партнером" | "партнере") {
+            continue;
+        }
+        let back: Vec<usize> = (0..i).rev().filter(|&j| toks[j].1 == Kind::Word).take(4).collect();
+        let head = back.iter().map(|&j| toks[j].0.to_lowercase()).find(|w| feminine_modifier(w, false).is_none()).unwrap_or_default();
+        let genitive = matches!(head.as_str(), "у" | "для" | "от" | "без" | "из" | "до");
+        let one = match word.as_str() {
+            "партнер" => "партнёрша",
+            "партнера" => if genitive { "партнёрши" } else { "партнёршу" },
+            "партнером" => "партнёршей",
+            _ => "партнёрше",
+        };
+        toks[i].0 = match_case(&toks[i].0, one);
+        if word == "партнер" {
+            if let Some(j) = (0..i).rev().find(|&j| toks[j].0.to_lowercase() == "появился") {
+                toks[j].0 = match_case(&toks[j].0, "появилась");
+            }
+        }
+        for j in back {
+            let Some(fixed) = feminine_modifier(&toks[j].0, genitive) else { break };
+            toks[j].0 = fixed;
+        }
+        changed = true;
     }
     if !changed {
         return text.to_string();
