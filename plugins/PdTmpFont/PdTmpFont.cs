@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.5")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.6")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -610,7 +610,7 @@ namespace PdTmpFont
                     var tr = Lookup(cur);
                     var component = o as Component;
                     if (component != null && !HasCyrillic(cur)) originals[component.GetInstanceID()] = cur;
-                    if (IsSingleRussianWord(tr ?? cur)) NoWrap(o);
+                    if (IsSingleRussianWord(tr ?? cur)) FitWord(o, (tr ?? cur).Trim());
                     else if (HasCyrillic(tr ?? cur)) Fit(o, tr ?? cur);
                     if (tr != null)
                     {
@@ -754,6 +754,49 @@ namespace PdTmpFont
         static Vector2 Measure(MethodInfo measure, object o, string text, float width)
         {
             return (Vector2)measure.Invoke(o, new object[] { text, width, 0f });
+        }
+
+        void FitWord(UnityEngine.Object o, string word)
+        {
+            NoWrap(o);
+            var c = o as Component;
+            var rect = c == null ? null : c.transform as RectTransform;
+            var size = Member(o, "fontSize");
+            if (rect == null || size == null || !(Member(o, "enableAutoSizing") is bool auto)) return;
+            var id = c.GetInstanceID();
+            KeyValuePair<string, bool> state;
+            if (fits.TryGetValue(id, out state) && state.Key == word) return;
+            var width = rect.rect.width;
+            var single = o.GetType().GetMethod("GetPreferredValues", new[] { typeof(string) });
+            if (width < 1f || single == null) return;
+            fits[id] = new KeyValuePair<string, bool>(word, true);
+            float before;
+            if (sizes.TryGetValue(id, out before))
+            {
+                Assign(o, "fontSize", before);
+                if (autoSized.Remove(id)) Assign(o, "enableAutoSizing", true);
+                sizes.Remove(id);
+                return;
+            }
+            var points = Convert.ToSingle(size);
+            var full = points;
+            if (auto)
+            {
+                full = Math.Max(points, Math.Min(Number(o, "fontSizeMax"), points * 1.35f));
+                Assign(o, "enableAutoSizing", false);
+                Assign(o, "fontSize", full);
+                autoSized.Add(id);
+            }
+            var overflow = o.GetType().GetProperty("overflowMode", All);
+            if (overflow != null) Assign(o, "overflowMode", Enum.ToObject(overflow.PropertyType, 0));
+            var next = full;
+            while (next > full * 0.6f && ((Vector2)single.Invoke(o, new object[] { word })).x > width * 1.6f)
+            {
+                next -= full * 0.05f;
+                Assign(o, "fontSize", next);
+            }
+            sizes[id] = points;
+            if (checks++ < 300) Logger.LogInfo("Word " + PathOf(c) + " " + word + " box " + width + " auto " + auto + " size " + points + " -> " + next);
         }
 
         void Rebuild(RectTransform rect)
