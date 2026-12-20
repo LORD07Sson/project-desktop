@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager};
 
+mod extract;
+pub use extract::unity_extract_strings;
+
 const UNITY_MARKER: &str = ".pd_unity_tl";
 const BEP5_VERSION: &str = "5.4.23.6";
 const PROXY_NAMES: [&str; 2] = ["winhttp.dll", "version.dll"];
@@ -827,6 +830,15 @@ pub fn unity_write_translations(root: &Path, ru: &HashMap<String, String>, seed_
                 count += 1;
             }
             out.push(tl_line(&k, &value));
+        }
+    }
+    let mut extra: Vec<(&String, &String)> = ru.iter().filter(|(k, v)| !v.trim().is_empty() && v.trim() != k.trim()).collect();
+    extra.sort();
+    for (k, v) in extra {
+        let key = escape(k);
+        if seen.insert(key.clone()) {
+            out.push(tl_line(&key, &escape(v)));
+            count += 1;
         }
     }
     for (k, v) in seed_pairs {

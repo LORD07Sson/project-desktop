@@ -3158,6 +3158,7 @@ dependencies = [
  "futures-util",
  "keyring",
  "log",
+ "lz4_flex",
  "notify",
  "repak",
  "reqwest 0.12.28",

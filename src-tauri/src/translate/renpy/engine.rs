@@ -11931,8 +11931,14 @@ pub async fn lt_renpy_tl_start(
                             items.push(ExtractedItem { t: t.clone(), w: w.clone(), k: "say".into(), e: String::new(), c: String::new() });
                         }
                     }
-                    for t in &strings {
-                        if have.insert(t.clone()) {
+                    let extracted = tauri::async_runtime::spawn_blocking({
+                        let (r, w) = (root.clone(), work.clone());
+                        move || crate::translate::unity::unity_extract_strings(&r, &w)
+                    })
+                    .await
+                    .unwrap_or_default();
+                    for t in strings.iter().chain(extracted.iter()) {
+                        if is_translatable_line(t) && have.insert(t.clone()) {
                             items.push(ExtractedItem { t: t.clone(), w: String::new(), k: plain_line_kind(t).into(), e: String::new(), c: String::new() });
                         }
                     }
