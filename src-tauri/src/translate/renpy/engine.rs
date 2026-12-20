@@ -11396,6 +11396,480 @@ async fn translate_plain_strings(
     (final_ru, tm_updates)
 }
 
+async fn translate_items_pipeline(
+    app_bg: AppHandle,
+    key_bg: String,
+    tracker_bg: Arc<JobTracker>,
+    cfg: RenpyTlConfig,
+    per_dir: Vec<(PathBuf, Vec<ExtractedItem>, Vec<crate::translate::renpy::script::ScriptEntry>)>,
+    force_extract: bool,
+) -> Result<(), String> {
+    let total_all: usize = per_dir.iter().map(|(_, v, _)| v.len()).sum();
+    if total_all == 0 {
+        return Err("Не удалось извлечь английские строки. Запустите игру один раз с включённым переводом и попробуйте снова.".into());
+    }
+
+    let tm_file = tm_path(&app_bg);
+    let tm_map = tauri::async_runtime::spawn_blocking({
+        let tp = tm_file.clone();
+        move || tp.as_deref().map(read_json_map).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    let shared_tm = Arc::new(Mutex::new(tm_map));
+    let new_tm = Arc::new(Mutex::new(HashMap::<String, String>::new()));
+    let glossary = load_glossary(&app_bg);
+    let overrides = load_overrides(&app_bg);
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(25))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+
+    tracker_bg.total.store(total_all, Ordering::Relaxed);
+    *tracker_bg.started_at.lock().unwrap() = Instant::now();
+    *tracker_bg.phase.lock().unwrap() = "translating".into();
+    emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+
+    let mut all_strings_for_gl = Vec::new();
+    for (game_bg, items, script) in per_dir {
+        if tracker_bg.cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let ru_path = game_bg.join(RENPY_TL_RU);
+        let mut ru_map = if force_extract {
+            HashMap::new()
+        } else {
+            tauri::async_runtime::spawn_blocking({
+                let rp = ru_path.clone();
+                move || read_json_map(&rp)
+            })
+            .await
+            .unwrap_or_default()
+        };
+
+        remember_heroes(&script);
+        let mut gg_map = load_game_genders(&game_bg);
+        let game_terms = Arc::new(load_game_terms(&game_bg));
+        for (k, t) in game_terms.iter() {
+            if let Some(ch) = t.gender.trim().chars().next().map(|c| c.to_ascii_uppercase()) {
+                if matches!(ch, 'F' | 'M') {
+                    gg_map.entry(k.to_ascii_lowercase()).or_insert(ch);
+                }
+            }
+        }
+        crate::translate::renpy::gender::add_titled_speakers(&mut gg_map, &script, speaker_gender);
+        crate::translate::renpy::passport::add_sure_genders(&mut gg_map, &script, speaker_gender);
+        crate::translate::renpy::gender::add_heroine_names(&mut gg_map, items.iter().map(|it| it.w.as_str()), speaker_gender);
+        crate::translate::renpy::gender::add_hero(&mut gg_map, &script);
+        let game_genders = Arc::new(gg_map);
+        let game_voices = load_game_voices(&game_bg);
+        let game_edits = match crate::translate::renpy::edits::load_game_edits(&app_bg, &game_bg) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let edit_index = crate::translate::renpy::edits::EditIndex::build(&game_edits);
+        let (s_moods, s_listeners, dynamic_moods, scene_nsfw_flags, listener_names) = if !script.is_empty() {
+            let sm = crate::translate::renpy::script::infer_dynamic_moods_from_script(&script);
+            let sn = crate::translate::renpy::script::infer_scene_nsfw_from_script(&script);
+            let sl = crate::translate::renpy::script::infer_listeners_from_script(&script);
+            let dm = crate::translate::renpy::script::project_moods_to_items(&items, &script, &sm);
+            let ns = crate::translate::renpy::script::project_nsfw_to_items(&items, &script, &sn);
+            let ln = crate::translate::renpy::script::project_listeners_to_items(&items, &script, &sl);
+            (sm, sl, dm, ns, ln)
+        } else {
+            (
+                Vec::new(),
+                Vec::new(),
+                infer_dynamic_moods(&items),
+                infer_scene_nsfw(&items),
+                infer_listeners(&items),
+            )
+        };
+        let speaker_profiles = Arc::new(infer_speaker_profiles(&items, &scene_nsfw_flags, &game_voices.profiles));
+        let listener_flags = infer_listener_genders(&items, &listener_names, &game_genders);
+        let address_regs = infer_address_registers(&items, &listener_names, &game_voices.address);
+        let game_glossary = build_titled_surname_glossary(&items, &glossary);
+        let mut todo: Vec<TodoItem> = Vec::new();
+        let mut cached_count = 0usize;
+        {
+            let tm_guard = shared_tm.lock().unwrap();
+            for (item_idx, item) in items.iter().enumerate() {
+                let s = &item.t;
+                if !is_translatable_line(s) {
+                    cached_count += 1;
+                    continue;
+                }
+                let gender = resolve_speaker_gender(&item.w, &game_genders);
+                let mood = dynamic_moods[item_idx];
+                let scene_nsfw = scene_nsfw_flags[item_idx];
+                let listener = listener_flags[item_idx];
+                let source = crate::translate::renpy::terms::hint_source(s, &game_terms);
+                let hinted = matches!(source, std::borrow::Cow::Owned(_));
+                let ready = ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty());
+                if let Some(ov_hit) = overrides.get(s) {
+                    ru_map.insert(s.clone(), ov_hit.clone());
+                    cached_count += 1;
+                } else if let Some(ed_hit) = edit_index.lookup_any(s) {
+                    ru_map.insert(s.clone(), ed_hit.to_string());
+                    cached_count += 1;
+                } else if let Some(gl_hit) = glossary_exact_match(s, &game_glossary) {
+                    ru_map.insert(s.clone(), gl_hit.to_string());
+                    cached_count += 1;
+                } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {
+                    ru_map.insert(s.clone(), builtin_ui_lookup(s).unwrap().to_string());
+                    cached_count += 1;
+                } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
+                    ru_map.insert(s.clone(), phrase_hit);
+                    cached_count += 1;
+                } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && english_left(hit).is_empty()) {
+                    let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
+                    let fixed = polish_line_full(
+                        s,
+                        hit,
+                        &item.k,
+                        mood,
+                        gender,
+                        listener,
+                        &item.w,
+                        address_regs[item_idx],
+                        spk_prof,
+                        &game_genders,
+                        &game_terms,
+                        cfg.colloquial,
+                    );
+                    ru_map.insert(s.clone(), fixed);
+                    cached_count += 1;
+                } else if let Some(auto_gl) = glossary_exact_match_filtered(s, &game_glossary, true).filter(|_| !hinted) {
+                    let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
+                    let fixed = polish_line_full(
+                        s,
+                        auto_gl,
+                        &item.k,
+                        mood,
+                        gender,
+                        listener,
+                        &item.w,
+                        address_regs[item_idx],
+                        spk_prof,
+                        &game_genders,
+                        &game_terms,
+                        cfg.colloquial,
+                    );
+                    ru_map.insert(s.clone(), fixed);
+                    cached_count += 1;
+                } else if let Some(name_hit) = name_dict_lookup(s) {
+                    ru_map.insert(s.clone(), crate::translate::renpy::terms::fix_forms(s, &name_hit, &game_terms));
+                    cached_count += 1;
+                } else if let Some(base_hit) = base_dict_lookup(s).filter(|_| !hinted) {
+                    let mut fixed = postprocess_ru(s, &base_hit, cfg.colloquial);
+                    if item.k == "say" && cfg.colloquial {
+                        fixed = fix_dialogue_imperatives(s, &fixed);
+                    }
+                    fixed = crate::translate::renpy::terms::fix_forms(s, &fixed, &game_terms);
+                    ru_map.insert(s.clone(), fixed);
+                    cached_count += 1;
+                } else if ready {
+                    if let Some(prev_ru) = ru_map.get(s).cloned() {
+                        let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
+                        let fixed = polish_line_full(
+                            s,
+                            &prev_ru,
+                            &item.k,
+                            mood,
+                            gender,
+                            listener,
+                            &item.w,
+                            address_regs[item_idx],
+                            spk_prof,
+                            &game_genders,
+                            &game_terms,
+                            cfg.colloquial,
+                        );
+                        ru_map.insert(s.clone(), fixed);
+                    }
+                    cached_count += 1;
+                } else {
+                    let (mut shielded, mut tokens) = shield_text(&source);
+                    shielded = shield_glossary(&shielded, &mut tokens, &game_glossary);
+                    shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw);
+                    todo.push(TodoItem {
+                        orig: s.clone(),
+                        source: source.to_string(),
+                        shielded,
+                        tokens,
+                        gender,
+                        listener,
+                        mood,
+                        kind: item.k.clone(),
+                        speaker: item.w.clone(),
+                        address_reg: address_regs[item_idx],
+                        scene_nsfw,
+                    });
+                }
+            }
+        }
+        if cfg.auto_glossary {
+            all_strings_for_gl.extend(items.into_iter().map(|it| it.t));
+        }
+
+        tracker_bg.cached.fetch_add(cached_count, Ordering::Relaxed);
+        tracker_bg.translated.fetch_add(cached_count, Ordering::Relaxed);
+        if cached_count > 0 {
+            let _ = write_json_atomic(&ru_path, &ru_map);
+        }
+        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+
+        if todo.is_empty() {
+            *tracker_bg.phase.lock().unwrap_or_else(|e| e.into_inner()) = "finalizing".into();
+            emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+            let at_path = game_bg.join(crate::translate::renpy::edits::RENPY_TL_AT);
+            let tm_snap = shared_tm.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let ov_c = overrides.clone();
+            let gl_c = game_glossary.clone();
+            let gg_c = game_genders.clone();
+            let gt_c = game_terms.clone();
+            let sp_c = speaker_profiles.clone();
+            let addr_c = game_voices.address.clone();
+            let col_c = cfg.colloquial;
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let at_map = crate::translate::renpy::edits::build_ru_and_at_maps(
+                    &script,
+                    &s_moods,
+                    &s_listeners,
+                    &ov_c,
+                    &edit_index,
+                    &gl_c,
+                    &tm_snap,
+                    &mut ru_map,
+                    &gg_c,
+                    &gt_c,
+                    &addr_c,
+                    &sp_c,
+                    col_c,
+                );
+                let _ = write_json_atomic(&ru_path, &ru_map);
+                let _ = write_json_atomic(&at_path, &at_map);
+            })
+            .await;
+            continue;
+        }
+
+        let batches = build_batches(todo, MAX_BATCH_ITEMS);
+        let shared_ru = Arc::new(Mutex::new(ru_map));
+        let batches_done = Arc::new(AtomicUsize::new(0));
+        let sem = Arc::new(tokio::sync::Semaphore::new(cfg.workers));
+        let mut handles = Vec::with_capacity(batches.len());
+
+        for (bidx, batch) in batches.into_iter().enumerate() {
+            if tracker_bg.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let Ok(permit) = sem.clone().acquire_owned().await else { break };
+            let client_c = client.clone();
+            let cfg_c = cfg.clone();
+            let tracker_c = tracker_bg.clone();
+            let ru_c = shared_ru.clone();
+            let tm_c = shared_tm.clone();
+            let new_tm_c = new_tm.clone();
+            let done_c = batches_done.clone();
+            let rp_c = ru_path.clone();
+            let gg_c = game_genders.clone();
+            let gt_c = game_terms.clone();
+            let sp_c = speaker_profiles.clone();
+            let app_c = app_bg.clone();
+            let key_c = key_bg.clone();
+
+            let h = tauri::async_runtime::spawn(async move {
+                let _permit = permit;
+                if tracker_c.cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let shielded_lines: Vec<String> = batch.iter().map(|it| it.shielded.clone()).collect();
+                match translate_batch_with_retry(&client_c, &shielded_lines, &cfg_c, bidx, &tracker_c.cancel).await {
+                    Ok(translated_lines) => {
+                        let count = batch.len();
+                        let mut finals: Vec<(String, String, String, String, bool)> = Vec::with_capacity(count);
+                        let mut skipped = 0usize;
+                        for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
+                            let dropped_tok = |raw: &str| {
+                                (0..it.tokens.len()).any(|idx| !raw.contains(&format!("⟦{idx}⟧")))
+                            };
+                            let mut raw_tr = tr;
+                            let mut candidate = unshield_text(&raw_tr, &it.tokens, &it.orig);
+                            if (translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr))
+                                && !tracker_c.cancel.load(Ordering::Relaxed)
+                            {
+                                let single = [it.shielded.clone()];
+                                if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 1).await {
+                                    if let Some(first) = retried.into_iter().next() {
+                                        let alt = unshield_text(&first, &it.tokens, &it.orig);
+                                        if !translation_is_suspect(&it.orig, &alt) && !dropped_tok(&first) {
+                                            raw_tr = first;
+                                            candidate = alt;
+                                        }
+                                    }
+                                }
+                            }
+                            if !tracker_c.cancel.load(Ordering::Relaxed) {
+                                if let Some(mended) = mend_english_left(&client_c, &it, &raw_tr, bidx + 1).await {
+                                    candidate = unshield_text(&mended, &it.tokens, &it.orig);
+                                    raw_tr = mended;
+                                }
+                            }
+                            if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
+                                skipped += 1;
+                                continue;
+                            }
+                            if !tracker_c.cancel.load(Ordering::Relaxed) {
+                                let leftover = find_untranslated_common_en(&it.orig, &candidate);
+                                if !leftover.is_empty() {
+                                    let retry_src = lowercase_en_words(&it.shielded, &leftover);
+                                    if retry_src != it.shielded {
+                                        let single = [retry_src];
+                                        if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 2).await {
+                                            if let Some(first) = retried.into_iter().next() {
+                                                let alt = unshield_text(&first, &it.tokens, &it.orig);
+                                                if !translation_is_suspect(&it.orig, &alt)
+                                                    && !dropped_tok(&first)
+                                                    && find_untranslated_common_en(&it.orig, &alt).len() < leftover.len()
+                                                {
+                                                    candidate = restore_lead_cap_ru(&it.orig, &alt);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            let save_to_tm = candidate != it.orig && it.kind != "menu" && it.gender == 'U' && !it.scene_nsfw;
+                            let tm_val = postprocess_ru(&it.orig, &candidate, false);
+                            let spk_prof = sp_c.get(&it.speaker.trim().to_ascii_lowercase());
+                            let polished = polish_line_full(
+                                &it.orig,
+                                &tm_val,
+                                &it.kind,
+                                it.mood,
+                                it.gender,
+                                it.listener,
+                                &it.speaker,
+                                it.address_reg,
+                                spk_prof,
+                                &gg_c,
+                                &gt_c,
+                                cfg_c.colloquial,
+                            );
+                            finals.push((it.orig, it.source, tm_val, polished, save_to_tm));
+                        }
+                        let ok_count = finals.len();
+                        {
+                            let mut rm = ru_c.lock().unwrap_or_else(|e| e.into_inner());
+                            let mut tm = tm_c.lock().unwrap_or_else(|e| e.into_inner());
+                            let mut ntm = new_tm_c.lock().unwrap_or_else(|e| e.into_inner());
+                            for (orig, source, tm_val, polished, save_to_tm) in finals {
+                                if save_to_tm {
+                                    tm.insert(source.clone(), tm_val.clone());
+                                    ntm.insert(source, tm_val);
+                                }
+                                rm.insert(orig, polished);
+                            }
+                        }
+                        if ok_count > 0 {
+                            tracker_c.translated.fetch_add(ok_count, Ordering::Relaxed);
+                            tracker_c.newly_done.fetch_add(ok_count, Ordering::Relaxed);
+                        }
+                        if skipped > 0 {
+                            tracker_c.failed.fetch_add(skipped, Ordering::Relaxed);
+                        }
+                    }
+                    Err(e) => {
+                        if e != "cancelled" {
+                            tracker_c.failed.fetch_add(batch.len(), Ordering::Relaxed);
+                        }
+                    }
+                }
+                let finished = done_c.fetch_add(1, Ordering::Relaxed) + 1;
+                if finished % 6 == 0 {
+                    let snapshot_map = ru_c.lock().unwrap().clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        let _ = write_json_atomic(&rp_c, &snapshot_map);
+                    })
+                    .await;
+                }
+                emit_progress(&app_c, &key_c, &tracker_c.snapshot(true));
+            });
+            handles.push(h);
+        }
+
+        for h in handles {
+            let _ = h.await;
+        }
+
+        *tracker_bg.phase.lock().unwrap_or_else(|e| e.into_inner()) = "finalizing".into();
+        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+        let mut final_ru = shared_ru.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let at_path = game_bg.join(crate::translate::renpy::edits::RENPY_TL_AT);
+        let tm_snap = shared_tm.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let ov_c = overrides.clone();
+        let gl_c = game_glossary.clone();
+        let gg_c = game_genders.clone();
+        let gt_c = game_terms.clone();
+        let sp_c = speaker_profiles.clone();
+        let addr_c = game_voices.address.clone();
+        let col_c = cfg.colloquial;
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let at_map = crate::translate::renpy::edits::build_ru_and_at_maps(
+                &script,
+                &s_moods,
+                &s_listeners,
+                &ov_c,
+                &edit_index,
+                &gl_c,
+                &tm_snap,
+                &mut final_ru,
+                &gg_c,
+                &gt_c,
+                &addr_c,
+                &sp_c,
+                col_c,
+            );
+            let _ = write_json_atomic(&ru_path, &final_ru);
+            let _ = write_json_atomic(&at_path, &at_map);
+        })
+        .await;
+    }
+
+    let tm_updates = new_tm.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(tp) = tm_file {
+            merge_and_save_tm(&tp, &tm_updates);
+        }
+    })
+    .await;
+
+    let cancelled = tracker_bg.cancel.load(Ordering::Relaxed);
+    if !cancelled && cfg.auto_glossary && !all_strings_for_gl.is_empty() {
+        let _ = auto_learn_glossary(&app_bg, &client, &cfg, &all_strings_for_gl, &tracker_bg.cancel).await;
+    }
+    if !cancelled && tracker_bg.translated.load(Ordering::Relaxed) == 0 && tracker_bg.failed.load(Ordering::Relaxed) > 0 {
+        return Err("Не удалось перевести строки (ошибка сети или лимит Google)".into());
+    }
+    Ok(())
+}
+
+fn finish_job(app: &AppHandle, key: &str, tracker: &Arc<JobTracker>, res: Result<(), String>) {
+    match res {
+        Ok(()) => {
+            let cancelled = tracker.cancel.load(Ordering::Relaxed);
+            *tracker.phase.lock().unwrap_or_else(|e| e.into_inner()) = if cancelled { "cancelled".into() } else { "done".into() };
+        }
+        Err(e) => {
+            *tracker.phase.lock().unwrap_or_else(|e| e.into_inner()) = "error".into();
+            *tracker.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+        }
+    }
+    tracker.running.store(false, Ordering::Relaxed);
+    emit_progress(app, key, &tracker.snapshot(true));
+}
+
 #[tauri::command]
 pub async fn lt_renpy_tl_start(
     app: AppHandle,
@@ -11447,17 +11921,29 @@ pub async fn lt_renpy_tl_start(
                         emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
                         let _ = auto_learn_glossary(&app_bg, &client, &cfg, &strings, &tracker_bg.cancel).await;
                     }
-                    let (ru, tm_updates) = translate_plain_strings(
-                        &app_bg,
-                        &client,
-                        &cfg,
-                        &strings,
-                        &tracker_bg,
-                        &key_bg,
-                        Arc::new(load_game_terms(&root)),
-                        Arc::new(load_game_genders(&root)),
-                    )
-                    .await;
+                    let work = crate::translate::unity::unity_work_dir(&root);
+                    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+                    let dialogue = crate::translate::unity::unity_read_script(&root);
+                    let mut have = HashSet::new();
+                    let mut items: Vec<ExtractedItem> = Vec::new();
+                    for (t, w) in &dialogue {
+                        if is_translatable_line(t) && have.insert(t.clone()) {
+                            items.push(ExtractedItem { t: t.clone(), w: w.clone(), k: "say".into(), e: String::new(), c: String::new() });
+                        }
+                    }
+                    for t in &strings {
+                        if have.insert(t.clone()) {
+                            items.push(ExtractedItem { t: t.clone(), w: String::new(), k: plain_line_kind(t).into(), e: String::new(), c: String::new() });
+                        }
+                    }
+                    let script: Vec<crate::translate::renpy::script::ScriptEntry> = dialogue
+                        .iter()
+                        .filter_map(|(t, w)| {
+                            serde_json::from_value(serde_json::json!({ "t": t, "w": w, "v": w, "k": if w.is_empty() { "narr" } else { "say" } })).ok()
+                        })
+                        .collect();
+                    translate_items_pipeline(app_bg.clone(), key_bg.clone(), tracker_bg.clone(), cfg.clone(), vec![(work.clone(), items, script)], false).await?;
+                    let ru = read_json_map(&work.join(RENPY_TL_RU));
                     let mut seed_pairs: Vec<(String, String)> = load_overrides(&app_bg).into_iter().collect();
                     seed_pairs.extend(load_glossary(&app_bg).into_iter().filter(|g| !g.auto).map(|g| (g.src, g.dst)));
                     for key_ui in [
@@ -11473,13 +11959,7 @@ pub async fn lt_renpy_tl_start(
                         }
                     }
                     let root_w = root.clone();
-                    let tm_file = tm_path(&app_bg);
-                    tauri::async_runtime::spawn_blocking(move || {
-                        if let Some(tp) = tm_file {
-                            merge_and_save_tm(&tp, &tm_updates);
-                        }
-                        crate::translate::unity::unity_write_translations(&root_w, &ru, &seed_pairs)
-                    })
+                    tauri::async_runtime::spawn_blocking(move || crate::translate::unity::unity_write_translations(&root_w, &ru, &seed_pairs))
                     .await
                     .map_err(|e| e.to_string())?
                 }
@@ -11681,469 +12161,8 @@ pub async fn lt_renpy_tl_start(
         .await
         .unwrap_or_default();
 
-        let total_all: usize = per_dir.iter().map(|(_, v, _)| v.len()).sum();
-        if total_all == 0 {
-            *tracker_bg.phase.lock().unwrap() = "error".into();
-            *tracker_bg.error.lock().unwrap() = Some("Не удалось извлечь английские строки. Запустите игру один раз с включённым переводом и попробуйте снова.".into());
-            tracker_bg.running.store(false, Ordering::Relaxed);
-            emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
-            return;
-        }
-
-        let tm_file = tm_path(&app_bg);
-        let tm_map = tauri::async_runtime::spawn_blocking({
-            let tp = tm_file.clone();
-            move || tp.as_deref().map(read_json_map).unwrap_or_default()
-        })
-        .await
-        .unwrap_or_default();
-        let shared_tm = Arc::new(Mutex::new(tm_map));
-        let new_tm = Arc::new(Mutex::new(HashMap::<String, String>::new()));
-        let glossary = load_glossary(&app_bg);
-        let overrides = load_overrides(&app_bg);
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(25))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
-
-        tracker_bg.total.store(total_all, Ordering::Relaxed);
-        *tracker_bg.started_at.lock().unwrap() = Instant::now();
-        *tracker_bg.phase.lock().unwrap() = "translating".into();
-        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
-
-        let mut all_strings_for_gl = Vec::new();
-        for (game_bg, items, script) in per_dir {
-            if tracker_bg.cancel.load(Ordering::Relaxed) {
-                break;
-            }
-            let ru_path = game_bg.join(RENPY_TL_RU);
-            let mut ru_map = if force_extract {
-                HashMap::new()
-            } else {
-                tauri::async_runtime::spawn_blocking({
-                    let rp = ru_path.clone();
-                    move || read_json_map(&rp)
-                })
-                .await
-                .unwrap_or_default()
-            };
-
-            remember_heroes(&script);
-            let mut gg_map = load_game_genders(&game_bg);
-            let game_terms = Arc::new(load_game_terms(&game_bg));
-            for (k, t) in game_terms.iter() {
-                if let Some(ch) = t.gender.trim().chars().next().map(|c| c.to_ascii_uppercase()) {
-                    if matches!(ch, 'F' | 'M') {
-                        gg_map.entry(k.to_ascii_lowercase()).or_insert(ch);
-                    }
-                }
-            }
-            crate::translate::renpy::gender::add_titled_speakers(&mut gg_map, &script, speaker_gender);
-            crate::translate::renpy::passport::add_sure_genders(&mut gg_map, &script, speaker_gender);
-            crate::translate::renpy::gender::add_heroine_names(&mut gg_map, items.iter().map(|it| it.w.as_str()), speaker_gender);
-            crate::translate::renpy::gender::add_hero(&mut gg_map, &script);
-            let game_genders = Arc::new(gg_map);
-            let game_voices = load_game_voices(&game_bg);
-            let game_edits = match crate::translate::renpy::edits::load_game_edits(&app_bg, &game_bg) {
-                Ok(v) => v,
-                Err(e) => {
-                    *tracker_bg.phase.lock().unwrap() = "error".into();
-                    *tracker_bg.error.lock().unwrap() = Some(e);
-                    tracker_bg.running.store(false, Ordering::Relaxed);
-                    emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
-                    return;
-                }
-            };
-            let edit_index = crate::translate::renpy::edits::EditIndex::build(&game_edits);
-            let (s_moods, s_listeners, dynamic_moods, scene_nsfw_flags, listener_names) = if !script.is_empty() {
-                let sm = crate::translate::renpy::script::infer_dynamic_moods_from_script(&script);
-                let sn = crate::translate::renpy::script::infer_scene_nsfw_from_script(&script);
-                let sl = crate::translate::renpy::script::infer_listeners_from_script(&script);
-                let dm = crate::translate::renpy::script::project_moods_to_items(&items, &script, &sm);
-                let ns = crate::translate::renpy::script::project_nsfw_to_items(&items, &script, &sn);
-                let ln = crate::translate::renpy::script::project_listeners_to_items(&items, &script, &sl);
-                (sm, sl, dm, ns, ln)
-            } else {
-                (
-                    Vec::new(),
-                    Vec::new(),
-                    infer_dynamic_moods(&items),
-                    infer_scene_nsfw(&items),
-                    infer_listeners(&items),
-                )
-            };
-            let speaker_profiles = Arc::new(infer_speaker_profiles(&items, &scene_nsfw_flags, &game_voices.profiles));
-            let listener_flags = infer_listener_genders(&items, &listener_names, &game_genders);
-            let address_regs = infer_address_registers(&items, &listener_names, &game_voices.address);
-            let game_glossary = build_titled_surname_glossary(&items, &glossary);
-            let mut todo: Vec<TodoItem> = Vec::new();
-            let mut cached_count = 0usize;
-            {
-                let tm_guard = shared_tm.lock().unwrap();
-                for (item_idx, item) in items.iter().enumerate() {
-                    let s = &item.t;
-                    if !is_translatable_line(s) {
-                        cached_count += 1;
-                        continue;
-                    }
-                    let gender = resolve_speaker_gender(&item.w, &game_genders);
-                    let mood = dynamic_moods[item_idx];
-                    let scene_nsfw = scene_nsfw_flags[item_idx];
-                    let listener = listener_flags[item_idx];
-                    let source = crate::translate::renpy::terms::hint_source(s, &game_terms);
-                    let hinted = matches!(source, std::borrow::Cow::Owned(_));
-                    let ready = ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty());
-                    if let Some(ov_hit) = overrides.get(s) {
-                        ru_map.insert(s.clone(), ov_hit.clone());
-                        cached_count += 1;
-                    } else if let Some(ed_hit) = edit_index.lookup_any(s) {
-                        ru_map.insert(s.clone(), ed_hit.to_string());
-                        cached_count += 1;
-                    } else if let Some(gl_hit) = glossary_exact_match(s, &game_glossary) {
-                        ru_map.insert(s.clone(), gl_hit.to_string());
-                        cached_count += 1;
-                    } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {
-                        ru_map.insert(s.clone(), builtin_ui_lookup(s).unwrap().to_string());
-                        cached_count += 1;
-                    } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
-                        ru_map.insert(s.clone(), phrase_hit);
-                        cached_count += 1;
-                    } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && english_left(hit).is_empty()) {
-                        let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
-                        let fixed = polish_line_full(
-                            s,
-                            hit,
-                            &item.k,
-                            mood,
-                            gender,
-                            listener,
-                            &item.w,
-                            address_regs[item_idx],
-                            spk_prof,
-                            &game_genders,
-                            &game_terms,
-                            cfg.colloquial,
-                        );
-                        ru_map.insert(s.clone(), fixed);
-                        cached_count += 1;
-                    } else if let Some(auto_gl) = glossary_exact_match_filtered(s, &game_glossary, true).filter(|_| !hinted) {
-                        let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
-                        let fixed = polish_line_full(
-                            s,
-                            auto_gl,
-                            &item.k,
-                            mood,
-                            gender,
-                            listener,
-                            &item.w,
-                            address_regs[item_idx],
-                            spk_prof,
-                            &game_genders,
-                            &game_terms,
-                            cfg.colloquial,
-                        );
-                        ru_map.insert(s.clone(), fixed);
-                        cached_count += 1;
-                    } else if let Some(name_hit) = name_dict_lookup(s) {
-                        ru_map.insert(s.clone(), crate::translate::renpy::terms::fix_forms(s, &name_hit, &game_terms));
-                        cached_count += 1;
-                    } else if let Some(base_hit) = base_dict_lookup(s).filter(|_| !hinted) {
-                        let mut fixed = postprocess_ru(s, &base_hit, cfg.colloquial);
-                        if item.k == "say" && cfg.colloquial {
-                            fixed = fix_dialogue_imperatives(s, &fixed);
-                        }
-                        fixed = crate::translate::renpy::terms::fix_forms(s, &fixed, &game_terms);
-                        ru_map.insert(s.clone(), fixed);
-                        cached_count += 1;
-                    } else if ready {
-                        if let Some(prev_ru) = ru_map.get(s).cloned() {
-                            let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
-                            let fixed = polish_line_full(
-                                s,
-                                &prev_ru,
-                                &item.k,
-                                mood,
-                                gender,
-                                listener,
-                                &item.w,
-                                address_regs[item_idx],
-                                spk_prof,
-                                &game_genders,
-                                &game_terms,
-                                cfg.colloquial,
-                            );
-                            ru_map.insert(s.clone(), fixed);
-                        }
-                        cached_count += 1;
-                    } else {
-                        let (mut shielded, mut tokens) = shield_text(&source);
-                        shielded = shield_glossary(&shielded, &mut tokens, &game_glossary);
-                        shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw);
-                        todo.push(TodoItem {
-                            orig: s.clone(),
-                            source: source.to_string(),
-                            shielded,
-                            tokens,
-                            gender,
-                            listener,
-                            mood,
-                            kind: item.k.clone(),
-                            speaker: item.w.clone(),
-                            address_reg: address_regs[item_idx],
-                            scene_nsfw,
-                        });
-                    }
-                }
-            }
-            if cfg.auto_glossary {
-                all_strings_for_gl.extend(items.into_iter().map(|it| it.t));
-            }
-
-            tracker_bg.cached.fetch_add(cached_count, Ordering::Relaxed);
-            tracker_bg.translated.fetch_add(cached_count, Ordering::Relaxed);
-            if cached_count > 0 {
-                let _ = write_json_atomic(&ru_path, &ru_map);
-            }
-            emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
-
-            if todo.is_empty() {
-                *tracker_bg.phase.lock().unwrap_or_else(|e| e.into_inner()) = "finalizing".into();
-                emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
-                let at_path = game_bg.join(crate::translate::renpy::edits::RENPY_TL_AT);
-                let tm_snap = shared_tm.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                let ov_c = overrides.clone();
-                let gl_c = game_glossary.clone();
-                let gg_c = game_genders.clone();
-                let gt_c = game_terms.clone();
-                let sp_c = speaker_profiles.clone();
-                let addr_c = game_voices.address.clone();
-                let col_c = cfg.colloquial;
-                let _ = tauri::async_runtime::spawn_blocking(move || {
-                    let at_map = crate::translate::renpy::edits::build_ru_and_at_maps(
-                        &script,
-                        &s_moods,
-                        &s_listeners,
-                        &ov_c,
-                        &edit_index,
-                        &gl_c,
-                        &tm_snap,
-                        &mut ru_map,
-                        &gg_c,
-                        &gt_c,
-                        &addr_c,
-                        &sp_c,
-                        col_c,
-                    );
-                    let _ = write_json_atomic(&ru_path, &ru_map);
-                    let _ = write_json_atomic(&at_path, &at_map);
-                })
-                .await;
-                continue;
-            }
-
-            let batches = build_batches(todo, MAX_BATCH_ITEMS);
-            let shared_ru = Arc::new(Mutex::new(ru_map));
-            let batches_done = Arc::new(AtomicUsize::new(0));
-            let sem = Arc::new(tokio::sync::Semaphore::new(cfg.workers));
-            let mut handles = Vec::with_capacity(batches.len());
-
-            for (bidx, batch) in batches.into_iter().enumerate() {
-                if tracker_bg.cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                let Ok(permit) = sem.clone().acquire_owned().await else { break };
-                let client_c = client.clone();
-                let cfg_c = cfg.clone();
-                let tracker_c = tracker_bg.clone();
-                let ru_c = shared_ru.clone();
-                let tm_c = shared_tm.clone();
-                let new_tm_c = new_tm.clone();
-                let done_c = batches_done.clone();
-                let rp_c = ru_path.clone();
-                let gg_c = game_genders.clone();
-                let gt_c = game_terms.clone();
-                let sp_c = speaker_profiles.clone();
-                let app_c = app_bg.clone();
-                let key_c = key_bg.clone();
-
-                let h = tauri::async_runtime::spawn(async move {
-                    let _permit = permit;
-                    if tracker_c.cancel.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let shielded_lines: Vec<String> = batch.iter().map(|it| it.shielded.clone()).collect();
-                    match translate_batch_with_retry(&client_c, &shielded_lines, &cfg_c, bidx, &tracker_c.cancel).await {
-                        Ok(translated_lines) => {
-                            let count = batch.len();
-                            let mut finals: Vec<(String, String, String, String, bool)> = Vec::with_capacity(count);
-                            let mut skipped = 0usize;
-                            for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
-                                let dropped_tok = |raw: &str| {
-                                    (0..it.tokens.len()).any(|idx| !raw.contains(&format!("⟦{idx}⟧")))
-                                };
-                                let mut raw_tr = tr;
-                                let mut candidate = unshield_text(&raw_tr, &it.tokens, &it.orig);
-                                if (translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr))
-                                    && !tracker_c.cancel.load(Ordering::Relaxed)
-                                {
-                                    let single = [it.shielded.clone()];
-                                    if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 1).await {
-                                        if let Some(first) = retried.into_iter().next() {
-                                            let alt = unshield_text(&first, &it.tokens, &it.orig);
-                                            if !translation_is_suspect(&it.orig, &alt) && !dropped_tok(&first) {
-                                                raw_tr = first;
-                                                candidate = alt;
-                                            }
-                                        }
-                                    }
-                                }
-                                if !tracker_c.cancel.load(Ordering::Relaxed) {
-                                    if let Some(mended) = mend_english_left(&client_c, &it, &raw_tr, bidx + 1).await {
-                                        candidate = unshield_text(&mended, &it.tokens, &it.orig);
-                                        raw_tr = mended;
-                                    }
-                                }
-                                if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
-                                    skipped += 1;
-                                    continue;
-                                }
-                                if !tracker_c.cancel.load(Ordering::Relaxed) {
-                                    let leftover = find_untranslated_common_en(&it.orig, &candidate);
-                                    if !leftover.is_empty() {
-                                        let retry_src = lowercase_en_words(&it.shielded, &leftover);
-                                        if retry_src != it.shielded {
-                                            let single = [retry_src];
-                                            if let Ok(retried) = translate_batch_google(&client_c, &single, bidx + 2).await {
-                                                if let Some(first) = retried.into_iter().next() {
-                                                    let alt = unshield_text(&first, &it.tokens, &it.orig);
-                                                    if !translation_is_suspect(&it.orig, &alt)
-                                                        && !dropped_tok(&first)
-                                                        && find_untranslated_common_en(&it.orig, &alt).len() < leftover.len()
-                                                    {
-                                                        candidate = restore_lead_cap_ru(&it.orig, &alt);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                let save_to_tm = candidate != it.orig && it.kind != "menu" && it.gender == 'U' && !it.scene_nsfw;
-                                let tm_val = postprocess_ru(&it.orig, &candidate, false);
-                                let spk_prof = sp_c.get(&it.speaker.trim().to_ascii_lowercase());
-                                let polished = polish_line_full(
-                                    &it.orig,
-                                    &tm_val,
-                                    &it.kind,
-                                    it.mood,
-                                    it.gender,
-                                    it.listener,
-                                    &it.speaker,
-                                    it.address_reg,
-                                    spk_prof,
-                                    &gg_c,
-                                    &gt_c,
-                                    cfg_c.colloquial,
-                                );
-                                finals.push((it.orig, it.source, tm_val, polished, save_to_tm));
-                            }
-                            let ok_count = finals.len();
-                            {
-                                let mut rm = ru_c.lock().unwrap_or_else(|e| e.into_inner());
-                                let mut tm = tm_c.lock().unwrap_or_else(|e| e.into_inner());
-                                let mut ntm = new_tm_c.lock().unwrap_or_else(|e| e.into_inner());
-                                for (orig, source, tm_val, polished, save_to_tm) in finals {
-                                    if save_to_tm {
-                                        tm.insert(source.clone(), tm_val.clone());
-                                        ntm.insert(source, tm_val);
-                                    }
-                                    rm.insert(orig, polished);
-                                }
-                            }
-                            if ok_count > 0 {
-                                tracker_c.translated.fetch_add(ok_count, Ordering::Relaxed);
-                                tracker_c.newly_done.fetch_add(ok_count, Ordering::Relaxed);
-                            }
-                            if skipped > 0 {
-                                tracker_c.failed.fetch_add(skipped, Ordering::Relaxed);
-                            }
-                        }
-                        Err(e) => {
-                            if e != "cancelled" {
-                                tracker_c.failed.fetch_add(batch.len(), Ordering::Relaxed);
-                            }
-                        }
-                    }
-                    let finished = done_c.fetch_add(1, Ordering::Relaxed) + 1;
-                    if finished % 6 == 0 {
-                        let snapshot_map = ru_c.lock().unwrap().clone();
-                        let _ = tauri::async_runtime::spawn_blocking(move || {
-                            let _ = write_json_atomic(&rp_c, &snapshot_map);
-                        })
-                        .await;
-                    }
-                    emit_progress(&app_c, &key_c, &tracker_c.snapshot(true));
-                });
-                handles.push(h);
-            }
-
-            for h in handles {
-                let _ = h.await;
-            }
-
-            *tracker_bg.phase.lock().unwrap_or_else(|e| e.into_inner()) = "finalizing".into();
-            emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
-            let mut final_ru = shared_ru.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let at_path = game_bg.join(crate::translate::renpy::edits::RENPY_TL_AT);
-            let tm_snap = shared_tm.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let ov_c = overrides.clone();
-            let gl_c = game_glossary.clone();
-            let gg_c = game_genders.clone();
-            let gt_c = game_terms.clone();
-            let sp_c = speaker_profiles.clone();
-            let addr_c = game_voices.address.clone();
-            let col_c = cfg.colloquial;
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                let at_map = crate::translate::renpy::edits::build_ru_and_at_maps(
-                    &script,
-                    &s_moods,
-                    &s_listeners,
-                    &ov_c,
-                    &edit_index,
-                    &gl_c,
-                    &tm_snap,
-                    &mut final_ru,
-                    &gg_c,
-                    &gt_c,
-                    &addr_c,
-                    &sp_c,
-                    col_c,
-                );
-                let _ = write_json_atomic(&ru_path, &final_ru);
-                let _ = write_json_atomic(&at_path, &at_map);
-            })
-            .await;
-        }
-
-        let tm_updates = new_tm.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            if let Some(tp) = tm_file {
-                merge_and_save_tm(&tp, &tm_updates);
-            }
-        })
-        .await;
-
-        let cancelled = tracker_bg.cancel.load(Ordering::Relaxed);
-        if !cancelled && cfg.auto_glossary && !all_strings_for_gl.is_empty() {
-            let _ = auto_learn_glossary(&app_bg, &client, &cfg, &all_strings_for_gl, &tracker_bg.cancel).await;
-        }
-        if !cancelled && tracker_bg.translated.load(Ordering::Relaxed) == 0 && tracker_bg.failed.load(Ordering::Relaxed) > 0 {
-            *tracker_bg.phase.lock().unwrap_or_else(|e| e.into_inner()) = "error".into();
-            *tracker_bg.error.lock().unwrap_or_else(|e| e.into_inner()) = Some("Не удалось перевести строки (ошибка сети или лимит Google)".into());
-        } else {
-            *tracker_bg.phase.lock().unwrap_or_else(|e| e.into_inner()) = if cancelled { "cancelled".into() } else { "done".into() };
-        }
-        tracker_bg.running.store(false, Ordering::Relaxed);
-        emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(true));
+        let res = translate_items_pipeline(app_bg.clone(), key_bg.clone(), tracker_bg.clone(), cfg, per_dir, force_extract).await;
+        finish_job(&app_bg, &key_bg, &tracker_bg, res);
     });
 
             Ok(initial)

@@ -687,6 +687,114 @@ pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Pat
     Ok(())
 }
 
+pub fn unity_work_dir(root: &Path) -> PathBuf {
+    root.join("BepInEx").join("Translation").join("ru").join("pd")
+}
+
+struct ScriptEvent {
+    frame: i64,
+    order: usize,
+    path: String,
+    text: String,
+}
+
+fn words(s: &str) -> usize {
+    s.split_whitespace().count()
+}
+
+fn looks_like_name(s: &str) -> bool {
+    let t = s.trim();
+    let n = words(t);
+    (1..=3).contains(&n)
+        && t.chars().count() <= 30
+        && t.chars().next().is_some_and(char::is_uppercase)
+        && !t.ends_with(['.', '!', '?', ',', ':', '…'])
+}
+
+fn read_script_events(path: &Path) -> Vec<ScriptEvent> {
+    let Ok(text) = fs::read_to_string(path) else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut offset = 0i64;
+    let mut max_seen = 0i64;
+    for line in text.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let (Some(f), Some(p), Some(t)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        let Ok(raw) = f.parse::<i64>() else { continue };
+        if raw + 10_000 < max_seen {
+            offset += max_seen + 100_000;
+            max_seen = 0;
+        }
+        max_seen = max_seen.max(raw);
+        let mut txt = String::with_capacity(t.len());
+        let mut chars = t.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('n') => txt.push('\n'),
+                    Some(o) => txt.push(o),
+                    None => {}
+                }
+            } else {
+                txt.push(c);
+            }
+        }
+        out.push(ScriptEvent { frame: raw + offset, order: out.len(), path: p.to_string(), text: txt });
+    }
+    out
+}
+
+pub fn unity_read_script(root: &Path) -> Vec<(String, String)> {
+    let events = read_script_events(&unity_work_dir(root).join("script.log"));
+    let mut long_by_path: HashMap<&str, usize> = HashMap::new();
+    for e in &events {
+        if words(&e.text) >= 4 {
+            *long_by_path.entry(e.path.as_str()).or_default() += 1;
+        }
+    }
+    let Some((dialogue, _)) = long_by_path.iter().filter(|(_, n)| **n >= 3).max_by_key(|(p, n)| (**n, std::cmp::Reverse(**p))) else {
+        return Vec::new();
+    };
+    let dialogue = dialogue.to_string();
+    let dialogue_frames: Vec<i64> = events.iter().filter(|e| e.path == dialogue && !e.text.trim().is_empty()).map(|e| e.frame).collect();
+    let near = |f: i64| {
+        let i = dialogue_frames.partition_point(|&d| d < f - 3);
+        dialogue_frames.get(i).is_some_and(|&d| d <= f + 3)
+    };
+    let mut stats: HashMap<&str, (usize, usize, usize)> = HashMap::new();
+    for e in events.iter().filter(|e| e.path != dialogue) {
+        let st = stats.entry(e.path.as_str()).or_default();
+        st.0 += 1;
+        if e.text.trim().is_empty() || looks_like_name(&e.text) {
+            st.1 += 1;
+        }
+        if !e.text.trim().is_empty() && near(e.frame) {
+            st.2 += 1;
+        }
+    }
+    let name_path = stats
+        .iter()
+        .filter(|(_, (total, namey, hits))| *namey * 10 >= *total * 8 && *hits >= 2 && *hits * 3 >= *total)
+        .max_by_key(|(p, (_, _, hits))| (*hits, std::cmp::Reverse(**p)))
+        .map(|(p, _)| p.to_string());
+    let mut seq: Vec<&ScriptEvent> = events
+        .iter()
+        .filter(|e| e.path == dialogue || name_path.as_deref() == Some(e.path.as_str()))
+        .collect();
+    seq.sort_by_key(|e| (e.frame, u8::from(e.path == dialogue), e.order));
+    let mut speaker = String::new();
+    let mut out = Vec::new();
+    for e in seq {
+        if e.path == dialogue {
+            if !e.text.trim().is_empty() {
+                out.push((e.text.clone(), speaker.clone()));
+            }
+        } else {
+            speaker = e.text.trim().to_string();
+        }
+    }
+    out
+}
+
 pub fn unity_tl_key(raw: &str) -> String {
     raw.replace("\\n", "\n")
 }

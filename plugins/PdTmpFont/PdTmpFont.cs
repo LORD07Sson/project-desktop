@@ -3,12 +3,14 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using BepInEx;
+using HarmonyLib;
 using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.0.0")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -22,9 +24,30 @@ namespace PdTmpFont
         float nextScan;
         int scans;
         readonly HashSet<int> seen = new HashSet<int>();
+        bool patched;
+        float nextFlush;
+
+        const long LogLimit = 32L * 1024 * 1024;
+        static string logPath;
+        static readonly Dictionary<int, string> paths = new Dictionary<int, string>();
+        static readonly Dictionary<int, KeyValuePair<int, string>> pending = new Dictionary<int, KeyValuePair<int, string>>();
+        static readonly Dictionary<int, string> last = new Dictionary<int, string>();
+        static readonly StringBuilder buffer = new StringBuilder();
+        static bool logFull;
 
         void Awake()
         {
+            var tlDir = Path.Combine(Path.Combine(Path.Combine(Paths.BepInExRootPath, "Translation"), "ru"), "pd");
+            try
+            {
+                Directory.CreateDirectory(tlDir);
+                logPath = Path.Combine(tlDir, "script.log");
+                logFull = File.Exists(logPath) && new FileInfo(logPath).Length > LogLimit;
+            }
+            catch
+            {
+                logFull = true;
+            }
             var dir = Path.GetDirectoryName(Info.Location);
             var cfg = Path.Combine(dir, "PdTmpFont.txt");
             var name = File.Exists(cfg) ? File.ReadAllText(cfg).Trim() : "";
@@ -43,6 +66,11 @@ namespace PdTmpFont
 
         void Update()
         {
+            if (Time.realtimeSinceStartup >= nextFlush)
+            {
+                nextFlush = Time.realtimeSinceStartup + 1f;
+                Flush(false);
+            }
             if (failed || Time.realtimeSinceStartup < nextScan) return;
             scans++;
             nextScan = Time.realtimeSinceStartup + (scans < 30 ? 0.5f : 2f);
@@ -74,11 +102,16 @@ namespace PdTmpFont
             {
                 fontType = FindType("TMPro.TMP_FontAsset");
                 textType = FindType("TMPro.TMP_Text");
-                if (fontType == null)
-                {
-                    if (scans > 60) failed = true;
-                    return;
-                }
+            }
+            if (!patched)
+            {
+                patched = true;
+                PatchSetters();
+            }
+            if (fontType == null)
+            {
+                if (scans > 60) failed = true;
+                return;
             }
             if (ours == null && !LoadOurs()) return;
 
@@ -230,6 +263,127 @@ namespace PdTmpFont
             }
             Logger.LogWarning("No fallback list on " + f.name);
             return false;
+        }
+
+        void OnApplicationQuit()
+        {
+            Flush(true);
+        }
+
+        void PatchSetters()
+        {
+            if (logFull) return;
+            var harmony = new Harmony("pd.tmpfont");
+            var prefix = new HarmonyMethod(typeof(Plugin).GetMethod("TextPrefix", BindingFlags.Static | BindingFlags.NonPublic)) { priority = Priority.First };
+            var targets = new List<MethodBase>();
+            foreach (var t in new[] { textType, FindType("UnityEngine.UI.Text") })
+            {
+                if (t == null) continue;
+                var setter = t.GetProperty("text", BindingFlags.Instance | BindingFlags.Public)?.GetSetMethod();
+                if (setter != null) targets.Add(setter);
+                if (t == textType)
+                {
+                    var m = t.GetMethod("SetText", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(string) }, null);
+                    if (m != null) targets.Add(m);
+                }
+            }
+            foreach (var m in targets)
+            {
+                try
+                {
+                    harmony.Patch(m, prefix: prefix);
+                }
+                catch (Exception e)
+                {
+                    Logger.LogWarning("Cannot hook " + m.DeclaringType + "." + m.Name + ": " + e.Message);
+                }
+            }
+            Logger.LogInfo("Script capture hooks: " + targets.Count);
+        }
+
+        static bool HasCyrillic(string s)
+        {
+            foreach (var c in s)
+            {
+                if (c >= '\u0400' && c <= '\u04FF') return true;
+            }
+            return false;
+        }
+
+        static string PathOf(Component c)
+        {
+            var id = c.GetInstanceID();
+            string p;
+            if (paths.TryGetValue(id, out p)) return p;
+            var parts = new List<string>();
+            for (var t = c.transform; t != null && parts.Count < 8; t = t.parent) parts.Add(t.name);
+            parts.Reverse();
+            p = string.Join("/", parts.ToArray());
+            paths[id] = p;
+            return p;
+        }
+
+        static void TextPrefix(object __instance, string __0)
+        {
+            try
+            {
+                if (logFull) return;
+                var c = __instance as Component;
+                if (c == null) return;
+                var text = __0 ?? "";
+                if (HasCyrillic(text)) return;
+                var id = c.GetInstanceID();
+                string prev;
+                if (last.TryGetValue(id, out prev) && prev == text) return;
+                last[id] = text;
+                KeyValuePair<int, string> pend;
+                if (pending.TryGetValue(id, out pend))
+                {
+                    if (text.Length > pend.Value.Length && text.StartsWith(pend.Value, StringComparison.Ordinal))
+                    {
+                        pending[id] = new KeyValuePair<int, string>(pend.Key, text);
+                        return;
+                    }
+                    Write(pend.Key, PathOf(c), pend.Value);
+                }
+                pending[id] = new KeyValuePair<int, string>(Time.frameCount, text);
+            }
+            catch
+            {
+            }
+        }
+
+        static void Write(int frame, string path, string text)
+        {
+            buffer.Append(frame).Append('\t').Append(path.Replace('\t', ' ')).Append('\t')
+                .Append(text.Replace("\r", "").Replace("\\", "\\\\").Replace("\n", "\\n").Replace('\t', ' ')).Append('\n');
+        }
+
+        static void Flush(bool all)
+        {
+            if (logFull || logPath == null) return;
+            var now = Time.frameCount;
+            var done = new List<int>();
+            foreach (var kv in pending)
+            {
+                if (all || now - kv.Value.Key > 90)
+                {
+                    string p;
+                    if (paths.TryGetValue(kv.Key, out p)) Write(kv.Value.Key, p, kv.Value.Value);
+                    done.Add(kv.Key);
+                }
+            }
+            foreach (var id in done) pending.Remove(id);
+            if (buffer.Length == 0) return;
+            try
+            {
+                File.AppendAllText(logPath, buffer.ToString(), new UTF8Encoding(false));
+                buffer.Length = 0;
+                if (new FileInfo(logPath).Length > LogLimit) logFull = true;
+            }
+            catch
+            {
+            }
         }
 
         void Refresh()
