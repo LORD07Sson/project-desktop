@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.2")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.3")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -608,6 +608,8 @@ namespace PdTmpFont
                     try { cur = prop.GetValue(o, null) as string; } catch { continue; }
                     if (string.IsNullOrEmpty(cur)) continue;
                     var tr = Lookup(cur);
+                    var component = o as Component;
+                    if (component != null && !HasCyrillic(cur)) originals[component.GetInstanceID()] = cur;
                     if (IsSingleRussianWord(tr ?? cur)) NoWrap(o);
                     else if (HasCyrillic(tr ?? cur)) Fit(o, tr ?? cur);
                     if (tr != null)
@@ -659,6 +661,8 @@ namespace PdTmpFont
         }
 
         readonly Dictionary<int, KeyValuePair<string, bool>> fits = new Dictionary<int, KeyValuePair<string, bool>>();
+        static readonly Dictionary<int, string> originals = new Dictionary<int, string>();
+        readonly Dictionary<int, float> sizes = new Dictionary<int, float>();
         MethodInfo rebuild;
 
         void Fit(UnityEngine.Object o, string text)
@@ -672,33 +676,62 @@ namespace PdTmpFont
             if (!fits.TryGetValue(id, out state) || state.Key != text)
             {
                 fits[id] = new KeyValuePair<string, bool>(text, false);
+                float original;
+                if (sizes.TryGetValue(id, out original))
+                {
+                    Assign(o, "fontSize", original);
+                    sizes.Remove(id);
+                }
                 Rebuild(rect);
                 return;
             }
             if (state.Value) return;
             fits[id] = new KeyValuePair<string, bool>(text, true);
-            var preferred = Number(o, "preferredHeight");
+            var width = rect.rect.width;
             var height = rect.rect.height;
             var size = Member(o, "fontSize");
-            if (size == null) return;
+            if (size == null || width < 1f) return;
             var points = Convert.ToSingle(size);
-            if (height < points || preferred <= height * 1.02f) return;
             if (Member(o, "enableAutoSizing") is bool auto)
             {
                 if (auto) return;
-                Assign(o, "fontSizeMax", points);
-                Assign(o, "fontSizeMin", points * 0.55f);
-                Assign(o, "enableAutoSizing", true);
+                var measure = o.GetType().GetMethod("GetPreferredValues", new[] { typeof(string), typeof(float), typeof(float) });
+                if (measure == null) return;
+                string original;
+                originals.TryGetValue(id, out original);
+                var room = Math.Max(height, 0f);
+                if (original != null) room = Math.Max(room, Measure(measure, o, original, width).y);
+                var longest = "";
+                foreach (var word in Regex.Replace(text, "<[^<>]*>", " ").Split(' ', '\n', '\r', '\t'))
+                {
+                    if (word.Length > longest.Length) longest = word;
+                }
+                var next = points;
+                while (next > points * 0.55f)
+                {
+                    var wide = longest.Length > 1 && Measure(measure, o, longest, 0f).x > width * 1.02f;
+                    var tall = room >= points && Measure(measure, o, text, width).y > room * 1.05f;
+                    if (!wide && !tall) break;
+                    next -= points * 0.05f;
+                    Assign(o, "fontSize", next);
+                }
+                if (next >= points) return;
+                sizes[id] = points;
             }
             else if (Member(o, "resizeTextForBestFit") is bool best)
             {
-                if (best) return;
+                if (best || height < points || Number(o, "preferredHeight") <= height * 1.02f) return;
                 Assign(o, "resizeTextMaxSize", (int)points);
                 Assign(o, "resizeTextMinSize", (int)(points * 0.55f));
                 Assign(o, "resizeTextForBestFit", true);
             }
             else return;
-            Logger.LogInfo("Fit " + PathOf(c) + " " + preferred + " > " + height + " size " + points);
+            Logger.LogInfo("Fit " + PathOf(c) + " box " + width + "x" + height + " size " + points + " -> " + Member(o, "fontSize"));
+        }
+
+        static Vector2 Measure(MethodInfo measure, object o, string text, float width)
+        {
+            return (Vector2)measure.Invoke(o, new object[] { text, width, 0f });
         }
 
         void Rebuild(RectTransform rect)
@@ -724,6 +757,7 @@ namespace PdTmpFont
                 if (c == null) return;
                 var text = __0 ?? "";
                 if (HasCyrillic(text)) return;
+                if (text.Length > 0) originals[c.GetInstanceID()] = text;
                 var tr = Lookup(text);
                 if (tr != null) __0 = tr;
                 else NoteUnknown(text);
