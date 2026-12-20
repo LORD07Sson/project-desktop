@@ -8,6 +8,85 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 const UNITY_MARKER: &str = ".pd_unity_tl";
+const BEP5_VERSION: &str = "5.4.23.6";
+const PROXY_NAMES: [&str; 2] = ["winhttp.dll", "version.dll"];
+
+fn proxy_dll(root: &Path) -> Option<PathBuf> {
+    PROXY_NAMES.iter().map(|n| root.join(n)).find(|p| p.is_file() && is_doorstop(p))
+}
+
+fn is_doorstop(path: &Path) -> bool {
+    if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("winhttp.dll")) {
+        return true;
+    }
+    fs::read(path).is_ok_and(|b| b.windows(8).any(|w| w == b"doorstop"))
+}
+
+fn unity_major(root: &Path) -> Option<u32> {
+    let data = fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with("_Data")))?;
+    for name in ["globalgamemanagers", "data.unity3d", "mainData"] {
+        let Ok(mut f) = fs::File::open(data.join(name)) else { continue };
+        let mut buf = vec![0u8; 4096];
+        let Ok(n) = f.read(&mut buf) else { continue };
+        if let Some(v) = parse_unity_major(&buf[..n]) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn parse_unity_major(b: &[u8]) -> Option<u32> {
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()) {
+            let start = i;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+            let major = &b[start..i];
+            let rest = &b[i..];
+            let ok = rest.first() == Some(&b'.')
+                && rest.get(1).is_some_and(u8::is_ascii_digit)
+                && rest.iter().skip(1).take(6).any(|c| *c == b'.');
+            if ok && major.len() <= 4 {
+                return std::str::from_utf8(major).ok()?.parse().ok();
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn wanted_proxy(root: &Path) -> &'static str {
+    if unity_major(root).is_some_and(|m| m >= 6000) {
+        "version.dll"
+    } else {
+        "winhttp.dll"
+    }
+}
+
+fn place_proxy(root: &Path, fresh: bool) -> Result<(), String> {
+    let want = root.join(wanted_proxy(root));
+    let Some(have) = proxy_dll(root) else { return Ok(()) };
+    if have == want {
+        return Ok(());
+    }
+    if want.is_file() && is_doorstop(&want) {
+        if !fresh {
+            return fs::remove_file(&have).map_err(|e| e.to_string());
+        }
+        fs::remove_file(&want).map_err(|e| e.to_string())?;
+    }
+    if want.is_file() {
+        return Err(format!("В папке игры уже есть чужой {}, загрузчик перевода некуда поставить", want.file_name().unwrap().to_string_lossy()));
+    }
+    fs::rename(&have, &want).map_err(|e| e.to_string())
+}
 
 fn pe_is_x64(path: &Path) -> Option<bool> {
     let mut f = fs::File::open(path).ok()?;
@@ -144,7 +223,7 @@ fn doorstop_is_enabled(root: &Path) -> bool {
 pub fn unity_state(root: &Path) -> (bool, usize, usize) {
     let has_xunity = root.join("BepInEx").join("plugins").join("XUnity.AutoTranslator").is_dir()
         || root.join("BepInEx").join("config").join("AutoTranslatorConfig.ini").is_file();
-    let enabled = has_xunity && root.join("winhttp.dll").is_file() && doorstop_is_enabled(root);
+    let enabled = has_xunity && proxy_dll(root).is_some() && doorstop_is_enabled(root);
     let mut translated = 0usize;
     if let Ok(text) = fs::read_to_string(unity_tl_file(root)) {
         for line in text.lines() {
@@ -207,7 +286,10 @@ pub fn unity_clear(root: &Path) -> Result<(), String> {
         if ours && root.join("dotnet").join("coreclr.dll").is_file() {
             let _ = fs::remove_dir_all(root.join("dotnet"));
         }
-        for f in ["winhttp.dll", "doorstop_config.ini", ".doorstop_version"] {
+        if let Some(p) = proxy_dll(root) {
+            let _ = fs::remove_file(p);
+        }
+        for f in ["doorstop_config.ini", ".doorstop_version"] {
             let _ = fs::remove_file(root.join(f));
         }
         let _ = fs::remove_dir_all(root.join("doorstop_libs"));
@@ -472,19 +554,26 @@ pub async fn unity_install_and_sync(
     let cache = cache_dir(app)?;
     // Раньше 32-битным играм без UnityPlayer.dll ставился BepInEx x64 — такой свой же BepInEx меняем.
     let wrong_arch = root.join("BepInEx").join(UNITY_MARKER).is_file()
-        && pe_is_x64(&root.join("winhttp.dll")).is_some_and(|have| have != x64);
-    let needs_bep = wrong_arch || !root.join("winhttp.dll").is_file() || !root.join("BepInEx").join("core").is_dir();
+        && proxy_dll(root).and_then(|p| pe_is_x64(&p)).is_some_and(|have| have != x64);
+    if wrong_arch {
+        if let Some(p) = proxy_dll(root) {
+            let _ = fs::remove_file(p);
+        }
+    }
+    let outdated = !il2cpp
+        && fs::read_to_string(root.join("BepInEx").join(UNITY_MARKER)).is_ok_and(|v| v.trim() != BEP5_VERSION);
+    let needs_bep = wrong_arch || outdated || proxy_dll(root).is_none() || !root.join("BepInEx").join("core").is_dir();
     let needs_xunity = !root.join("BepInEx").join("plugins").join("XUnity.AutoTranslator").is_dir();
 
     if needs_bep {
         let (bep_name, bep_url) = match (il2cpp, x64) {
             (false, true) => (
-                "BepInEx_win_x64_5.4.23.2.zip",
-                "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.2/BepInEx_win_x64_5.4.23.2.zip",
+                "BepInEx_win_x64_5.4.23.6.zip",
+                "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip",
             ),
             (false, false) => (
-                "BepInEx_win_x86_5.4.23.2.zip",
-                "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.2/BepInEx_win_x86_5.4.23.2.zip",
+                "BepInEx_win_x86_5.4.23.6.zip",
+                "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x86_5.4.23.6.zip",
             ),
             (true, true) => (
                 "BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip",
@@ -500,8 +589,9 @@ pub async fn unity_install_and_sync(
         tokio::task::spawn_blocking(move || extract_zip_into(&zip_path, &r_clone))
             .await
             .map_err(|e| e.to_string())??;
-        let _ = fs::write(root.join("BepInEx").join(UNITY_MARKER), "1");
+        let _ = fs::write(root.join("BepInEx").join(UNITY_MARKER), if il2cpp { "1" } else { BEP5_VERSION });
     }
+    place_proxy(root, needs_bep)?;
 
     if needs_xunity {
         let (xu_name, xu_url) = resolve_xunity_url(client, il2cpp).await;
