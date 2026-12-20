@@ -70,6 +70,66 @@ fn wanted_proxy(root: &Path) -> &'static str {
     }
 }
 
+const TMP_FONT_URL: &str = concat!(env!("SERVER_ORIGIN"), "/updates/tmp-fonts");
+const TMP_FONT_PREFIX: &str = "arialuni_sdf";
+
+fn tmp_font_bundle(root: &Path) -> Option<&'static str> {
+    Some(match unity_major(root)? {
+        0..=2017 => "arialuni_sdf-u55to2017",
+        2018 => "arialuni_sdf_u2018",
+        2019 | 2020 => "arialuni_sdf_u2019",
+        2021 => "arialuni_sdf_u2021",
+        2022 | 2023 => "arialuni_sdf_u2022",
+        _ => "arialuni_sdf_u6000",
+    })
+}
+
+fn remove_tmp_fonts(root: &Path) {
+    let Ok(rd) = fs::read_dir(root) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_file() && e.file_name().to_string_lossy().starts_with(TMP_FONT_PREFIX) {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+fn set_ini_key(path: &Path, section: &str, key: &str, value: &str) -> Result<(), String> {
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let prefix = format!("{key}=");
+    let line = format!("{key}={value}");
+    if let Some(l) = lines.iter_mut().find(|l| l.trim_start().starts_with(&prefix)) {
+        if *l == line {
+            return Ok(());
+        }
+        *l = line;
+    } else if let Some(i) = lines.iter().position(|l| l.trim().eq_ignore_ascii_case(&format!("[{section}]"))) {
+        lines.insert(i + 1, line);
+    } else {
+        lines.push(format!("[{section}]"));
+        lines.push(line);
+    }
+    fs::write(path, lines.join("\r\n") + "\r\n").map_err(|e| e.to_string())
+}
+
+async fn install_tmp_font(client: &reqwest::Client, cache: &Path, root: &Path) -> Result<(), String> {
+    let Some(bundle) = tmp_font_bundle(root) else { return Ok(()) };
+    if !root.join(bundle).is_file() {
+        let zip_name = format!("{bundle}.zip");
+        let zip_path = download_cached(client, cache, &zip_name, &format!("{TMP_FONT_URL}/{zip_name}")).await?;
+        remove_tmp_fonts(root);
+        let r_clone = root.to_path_buf();
+        tokio::task::spawn_blocking(move || extract_zip_into(&zip_path, &r_clone))
+            .await
+            .map_err(|e| e.to_string())??;
+    }
+    if !root.join(bundle).is_file() {
+        return Ok(());
+    }
+    set_ini_key(&root.join("BepInEx").join("config").join("AutoTranslatorConfig.ini"), "Behaviour", "OverrideFontTextMeshPro", bundle)
+}
+
 fn place_proxy(root: &Path, fresh: bool) -> Result<(), String> {
     let want = root.join(wanted_proxy(root));
     let Some(have) = proxy_dll(root) else { return Ok(()) };
@@ -293,7 +353,9 @@ pub fn unity_clear(root: &Path) -> Result<(), String> {
             let _ = fs::remove_file(root.join(f));
         }
         let _ = fs::remove_dir_all(root.join("doorstop_libs"));
+        remove_tmp_fonts(root);
     } else {
+        remove_tmp_fonts(root);
         let _ = fs::remove_dir_all(bep.join("plugins").join("XUnity.AutoTranslator"));
         let _ = fs::remove_file(bep.join("config").join("AutoTranslatorConfig.ini"));
         let _ = fs::remove_dir_all(bep.join("Translation").join("ru"));
@@ -603,6 +665,7 @@ pub async fn unity_install_and_sync(
     }
 
     write_xunity_config(root)?;
+    let _ = install_tmp_font(client, &cache, root).await;
     let _ = unity_set(root, true);
 
     let tl_path = unity_tl_file(root);
