@@ -14,6 +14,19 @@ const GROUP_WINDOW_MS = 60 * 60 * 1000;
 const GROUP_TYPES = new Set(["note", "file", "edit", "deadline", "pipeline"]);
 let autoTimer = null;
 let feedGen = 0;
+let baseEvents = [];
+const actorTids = new Map();
+
+function rememberActors(events) {
+  for (const e of events || []) if (e.actor && e.actor_telegram_id) actorTids.set(e.actor, e.actor_telegram_id);
+}
+
+function feedParams(offset) {
+  const params = { offset, page_size: FEED_PAGE_SIZE };
+  const tid = person && actorTids.get(person);
+  if (tid) params.actor = tid;
+  return params;
+}
 const evKey = e => `${e.kind || ""}|${e.created_at || ""}|${e.public_id || ""}|${e.action || ""}|${e.detail || ""}|${e.actor || ""}`;
 
 const ICONS = {
@@ -351,8 +364,9 @@ export async function loadFeed() {
   tabSkeleton(root, dialogSkeletonHtml(6));
   let d;
   try {
-    [d] = await Promise.all([apiGet("/feed", { offset: 0, page_size: FEED_PAGE_SIZE }), ensureUsers(), loadPeopleNames()]);
+    [d] = await Promise.all([apiGet("/feed", feedParams(0)), ensureUsers(), loadPeopleNames()]);
     humanizeEvents(d?.events);
+    rememberActors(d?.events);
   } catch (e) {
     root.innerHTML = `<div class="bento-empty">Не удалось загрузить ленту: ${esc(e.message)}</div>`;
     return false;
@@ -362,12 +376,20 @@ export async function loadFeed() {
   let lastSeen = getFeedLastSeen();
   markFeedSeen(events[0]?.created_at);
 
+  if (!events.length && person) {
+    root.innerHTML = headerHtml(d.is_owner) + `<div class="empty-state">У ${esc(person)} пока нет событий<div class="sub" style="margin-top:8px;"><button type="button" class="btn" id="fd-person-reset">Показать всех</button></div></div>`;
+    root.querySelector("#fd-person-reset")?.addEventListener("click", () => { person = ""; loadFeed(); });
+    return;
+  }
+
   if (!events.length) {
     root.innerHTML = headerHtml(d.is_owner) + `<div class="empty-state">Пока тихо<div class="sub" style="margin-top:4px;">как только кто-то что-то сделает с отчётом, это появится здесь</div></div>`;
     return;
   }
 
   let all = events.slice();
+  if (!person) baseEvents = all.slice();
+  const sideEvents = () => (person && baseEvents.length ? baseEvents : all);
   const first = groupsHtml(collapse(all), lastSeen, null);
   let lastDay = first.lastDayKey;
   root.innerHTML = headerHtml(d.is_owner) + `
@@ -378,7 +400,7 @@ export async function loadFeed() {
         <div class="empty-state" id="fd-empty" hidden>Под фильтр ничего не попало</div>
         ${d.has_more ? `<button class="btn feed-load-more" id="feed-loadmore">Показать ещё (${d.total - events.length})</button>` : ""}
       </div>
-      <div id="fd-side-slot">${summaryHtml(all)}</div>
+      <div id="fd-side-slot">${summaryHtml(sideEvents())}</div>
     </div>`;
   const sel = root.querySelector("#fd-person");
   const personChipBtn = root.querySelector("#fd-person-chip");
@@ -391,25 +413,21 @@ export async function loadFeed() {
     }
   };
   const wirePeople = () => {
-    sel.innerHTML = personOptions(all);
+    sel.innerHTML = personOptions(sideEvents());
     syncPersonUi();
     root.querySelectorAll("[data-fd-person]").forEach(b => b.addEventListener("click", () => {
-      person = person === b.dataset.fdPerson ? "" : b.dataset.fdPerson;
-      syncPersonUi();
-      applyFilters(root);
+      setPerson(person === b.dataset.fdPerson ? "" : b.dataset.fdPerson);
     }));
   };
+  const setPerson = next => {
+    if (next === person) return;
+    person = next;
+    syncPersonUi();
+    loadFeed();
+  };
   wirePeople();
-  personChipBtn?.addEventListener("click", () => {
-    person = "";
-    syncPersonUi();
-    applyFilters(root);
-  });
-  sel.addEventListener("change", () => {
-    person = sel.value;
-    syncPersonUi();
-    applyFilters(root);
-  });
+  personChipBtn?.addEventListener("click", () => setPerson(""));
+  sel.addEventListener("change", () => setPerson(sel.value));
   wire(root);
   applyFilters(root);
 
@@ -431,9 +449,10 @@ export async function loadFeed() {
     const started = Date.now();
     if (spin) spin.classList.add("on");
     try {
-      const res = await apiGet("/feed", { offset: 0, page_size: FEED_PAGE_SIZE });
+      const res = await apiGet("/feed", feedParams(0));
       if (gen !== feedGen || !list.isConnected) return;
       humanizeEvents(res?.events);
+      rememberActors(res?.events);
       const fresh = res.events || [];
       if (!fresh.length) return;
       const oldHead = all.slice(0, fresh.length).map(evKey).join("\n");
@@ -443,6 +462,7 @@ export async function loadFeed() {
         const freshKeys = new Set(fresh.map(evKey));
         const extra = all.slice(FEED_PAGE_SIZE).filter(e => !freshKeys.has(evKey(e)));
         all = fresh.concat(extra);
+        if (!person) baseEvents = all.slice();
         lastSeen = prevTop;
         markFeedSeen(fresh[0]?.created_at);
         const rebuilt = groupsHtml(collapse(all), lastSeen, null);
@@ -450,7 +470,7 @@ export async function loadFeed() {
         list.innerHTML = rebuilt.html;
         list.dataset.count = String(all.length);
         const side = root.querySelector("#fd-side-slot");
-        if (side) side.innerHTML = summaryHtml(all);
+        if (side) side.innerHTML = summaryHtml(sideEvents());
         const moreBtn = root.querySelector("#feed-loadmore");
         if (moreBtn) {
           const left = Math.max(0, (res.total || all.length) - all.length);
@@ -479,10 +499,13 @@ export async function loadFeed() {
     more.disabled = true;
     more.textContent = "Загрузка…";
     try {
-      const res = await apiGet("/feed", { offset, page_size: FEED_PAGE_SIZE });
+      const res = await apiGet("/feed", feedParams(offset));
+      if (gen !== feedGen) return;
       humanizeEvents(res?.events);
+      rememberActors(res?.events);
       const fresh = res.events || [];
       all = all.concat(fresh);
+      if (!person) baseEvents = all.slice();
       const next = groupsHtml(collapse(fresh), lastSeen, lastDay);
       const lastGroup = list.querySelector(".fd-day:last-child");
       const cut = next.html.indexOf('<div class="fd-day"');
@@ -491,7 +514,7 @@ export async function loadFeed() {
       if (cut >= 0) list.insertAdjacentHTML("beforeend", next.html.slice(cut));
       lastDay = next.lastDayKey;
       list.dataset.count = offset + fresh.length;
-      root.querySelector("#fd-side-slot").innerHTML = summaryHtml(all);
+      root.querySelector("#fd-side-slot").innerHTML = summaryHtml(sideEvents());
       wirePeople();
       wire(root);
       applyFilters(root);
