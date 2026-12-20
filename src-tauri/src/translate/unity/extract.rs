@@ -10,7 +10,7 @@ const MAX_LEN: usize = 4000;
 const CHUNK: usize = 16 << 20;
 const CACHE_FILE: &str = "extracted.txt";
 const CACHE_KEY: &str = "extracted.key";
-const CACHE_VERSION: &str = "4";
+const CACHE_VERSION: &str = "6";
 
 fn is_serialized_name(name: &str) -> bool {
     name.ends_with(".assets") || name.starts_with("level") && name[5..].chars().all(|c| c.is_ascii_digit()) && name.len() > 5
@@ -27,6 +27,37 @@ fn foreign_table(name: &str) -> bool {
         && !(name.contains("english") || name.contains("(en)") || name.contains("_en_") || name.contains("-en_") || name.contains("shared"))
 }
 
+const TEXT_EXT: &[&str] = &[".txt", ".json", ".csv", ".tsv", ".xml", ".yaml", ".yml", ".lang", ".loc", ".ini", ".srt", ".po"];
+const TEXT_LIMIT: u64 = 64 << 20;
+
+#[derive(Clone, Copy)]
+enum Source {
+    Asset,
+    Text,
+    Code,
+    Il2cpp,
+}
+
+fn classify(path: &Path, data: &Path) -> Option<Source> {
+    let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let rel = path.strip_prefix(data).ok()?.to_string_lossy().to_ascii_lowercase().replace('\\', "/");
+    if rel.starts_with("managed/") {
+        return (name.starts_with("assembly-csharp") && name.ends_with(".dll")).then_some(Source::Code);
+    }
+    if name == "global-metadata.dat" {
+        return Some(Source::Il2cpp);
+    }
+    if rel.starts_with("streamingassets/") && TEXT_EXT.iter().any(|e| name.ends_with(e)) {
+        let addressables = rel.starts_with("streamingassets/aa/") && (name.starts_with("catalog") || name == "settings.json" || name == "link.xml");
+        let small = fs::metadata(path).is_ok_and(|m| m.len() <= TEXT_LIMIT);
+        return (!addressables && small && !foreign_table(&name)).then_some(Source::Text);
+    }
+    if skip_ext(&name) || foreign_table(&name) {
+        return None;
+    }
+    Some(Source::Asset)
+}
+
 fn collect_files(data: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![data.to_path_buf()];
@@ -37,16 +68,14 @@ fn collect_files(data: &Path) -> Vec<PathBuf> {
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_dir() {
                 let n = e.file_name().to_string_lossy().to_ascii_lowercase();
-                if n != "managed" && n != "plugins" && n != "monobleedingedge" && n != "il2cpp_data" {
+                if n != "plugins" && n != "monobleedingedge" && n != "resources" || dir == data && n == "resources" {
                     stack.push(p);
                 }
                 continue;
             }
-            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-            if skip_ext(&name) || foreign_table(&name) {
-                continue;
+            if classify(&p, data).is_some() {
+                out.push(p);
             }
-            out.push(p);
         }
     }
     out.sort();
@@ -123,12 +152,41 @@ fn accept(s: &str) -> bool {
     ascii >= 4 && other * 10 <= ascii
 }
 
+fn accept_code(s: &str) -> bool {
+    if s != s.trim() || !accept(s) || s.chars().any(|c| c.is_alphabetic() && !c.is_ascii()) {
+        return false;
+    }
+    let first = s.chars().next().unwrap_or(' ');
+    if !(first.is_ascii_uppercase() || first == '"') || s.ends_with([':', '\'', '=', ',', '(', '[', '-']) {
+        return false;
+    }
+    if s.contains(['[', ']', '#', '=', '|', '{', '}']) || s.contains(": ") && s.split(": ").next().is_some_and(|h| h.split_whitespace().count() <= 3 && h.chars().next().is_some_and(char::is_uppercase)) {
+        return false;
+    }
+    let low = s.to_ascii_lowercase();
+    ![
+        "gameobject", "component", "serializ", "unassigned", "null", "exception", "debug", "inspector", "prefab", "animator", "node", "proxy",
+        "invalid", "failed", "error", "warning", "unable to", "can't find", "cannot find", "not found", "missing", "developer", "instance",
+        "yyyy", "mm/dd", "hh:mm", "scrollwheel", "input manager", "callback", "deprecated", "initializ",
+    ]
+    .iter()
+    .any(|w| low.contains(w))
+}
+
 struct Scanner {
     out: Vec<String>,
     seen: HashSet<String>,
+    code: bool,
 }
 
 impl Scanner {
+    fn push(&mut self, s: &str) {
+        let t = s.trim_matches(|c: char| c == '\0' || c == '\r' || c == '\u{feff}');
+        if (if self.code { accept_code(t) } else { accept(t) }) && self.seen.insert(t.to_string()) {
+            self.out.push(t.to_string());
+        }
+    }
+
     fn scan(&mut self, buf: &[u8], base: u64, old: usize) {
         let mut i = ((4 - (base % 4) as usize) % 4) as usize;
         while i + 4 <= buf.len() {
@@ -183,6 +241,15 @@ fn be_u32(b: &[u8], o: usize) -> u32 {
 fn decompress(kind: u32, data: &[u8], size: usize) -> Option<Vec<u8>> {
     match kind {
         0 => Some(data.to_vec()),
+        1 => {
+            let mut out = Vec::with_capacity(size);
+            let opts = lzma_rs::decompress::Options {
+                unpacked_size: lzma_rs::decompress::UnpackedSize::UseProvided(Some(size as u64)),
+                ..Default::default()
+            };
+            lzma_rs::lzma_decompress_with_options(&mut &data[..], &mut out, &opts).ok()?;
+            Some(out)
+        }
         2 | 3 => lz4_flex::block::decompress(data, size).ok(),
         _ => None,
     }
@@ -251,8 +318,271 @@ fn scan_plain(path: &Path, sc: &mut Scanner) -> Option<()> {
     }
 }
 
-fn scan_file(path: &Path) -> Vec<String> {
-    let mut sc = Scanner { out: Vec::new(), seen: HashSet::new() };
+const FOREIGN: &[&str] = &[
+    "fr", "de", "es", "it", "pt", "ptbr", "pt-br", "ru", "ja", "jp", "zh", "zhcn", "zh-cn", "zh-hans", "zhtw", "zh-tw", "zh-hant", "cn", "tw", "ko", "kr",
+    "pl", "tr", "uk", "ua", "nl", "sv", "cs", "hu", "ro", "ar", "th", "vi", "id", "french", "german", "spanish", "italian", "portuguese", "russian",
+    "japanese", "chinese", "korean", "polish", "turkish", "schinese", "tchinese", "simplifiedchinese", "traditionalchinese", "brazilian", "ukrainian",
+];
+const ENGLISH: &[&str] = &["en", "eng", "english", "en-us", "en-gb", "enus", "engb", "text_en", "en_us", "en_gb"];
+
+fn lang_key(k: &str) -> String {
+    k.trim().to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect()
+}
+
+fn json_strings(v: &serde_json::Value, sc: &mut Scanner) {
+    match v {
+        serde_json::Value::String(s) => sc.push(s),
+        serde_json::Value::Array(a) => a.iter().for_each(|x| json_strings(x, sc)),
+        serde_json::Value::Object(o) => {
+            for (k, x) in o {
+                if !FOREIGN.contains(&lang_key(k).as_str()) {
+                    json_strings(x, sc);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn csv_rows(text: &str, sep: char) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut cell = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    cell.push('"');
+                    chars.next();
+                } else {
+                    quoted = false;
+                }
+            } else {
+                cell.push(c);
+            }
+        } else if c == '"' && cell.is_empty() {
+            quoted = true;
+        } else if c == sep {
+            row.push(std::mem::take(&mut cell));
+        } else if c == '\n' {
+            row.push(std::mem::take(&mut cell));
+            rows.push(std::mem::take(&mut row));
+        } else if c != '\r' {
+            cell.push(c);
+        }
+    }
+    if !cell.is_empty() || !row.is_empty() {
+        row.push(cell);
+        rows.push(row);
+    }
+    rows
+}
+
+fn csv_strings(text: &str, sep: char, sc: &mut Scanner) {
+    let rows = csv_rows(text, sep);
+    let Some(head) = rows.first() else { return };
+    let keys: Vec<String> = head.iter().map(|h| lang_key(h)).collect();
+    let pick: Vec<usize> = if let Some(i) = keys.iter().position(|k| ENGLISH.contains(&k.as_str())) {
+        vec![i]
+    } else {
+        (0..keys.len()).filter(|&i| !FOREIGN.contains(&keys[i].as_str())).collect()
+    };
+    for r in &rows[1..] {
+        for &i in &pick {
+            if let Some(c) = r.get(i) {
+                sc.push(c);
+            }
+        }
+    }
+}
+
+fn scan_text(path: &Path, sc: &mut Scanner) -> Option<()> {
+    let bytes = fs::read(path).ok()?;
+    let text = if bytes.starts_with(&[0xff, 0xfe]) {
+        let u: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&u)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();
+    if name.ends_with(".json") {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) {
+            json_strings(&v, sc);
+            return Some(());
+        }
+    }
+    if name.ends_with(".csv") || name.ends_with(".tsv") {
+        let first = text.lines().next().unwrap_or("");
+        let sep = if name.ends_with(".tsv") || first.matches('\t').count() > first.matches(',').count() { '\t' } else if first.matches(';').count() > first.matches(',').count() { ';' } else { ',' };
+        csv_strings(&text, sep, sc);
+        return Some(());
+    }
+    let plain = if name.ends_with(".xml") { strip_tags(&text.replace('>', ">\n")) } else { text };
+    for line in plain.lines() {
+        let l = line.trim();
+        let l = l.split_once('=').filter(|(k, _)| !k.contains(' ') && !k.is_empty()).map(|(_, v)| v.trim()).unwrap_or(l);
+        let l = l.strip_prefix("msgstr ").or_else(|| l.strip_prefix("msgid ")).unwrap_or(l).trim_matches('"');
+        sc.push(l);
+    }
+    Some(())
+}
+
+fn le_u16(b: &[u8], o: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?))
+}
+
+fn le_u32(b: &[u8], o: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?))
+}
+
+fn scan_dotnet(path: &Path, sc: &mut Scanner) -> Option<()> {
+    let b = fs::read(path).ok()?;
+    let pe = le_u32(&b, 0x3c)? as usize;
+    if b.get(pe..pe + 4)? != b"PE\0\0" {
+        return None;
+    }
+    let sections = le_u16(&b, pe + 6)? as usize;
+    let opt_size = le_u16(&b, pe + 20)? as usize;
+    let opt = pe + 24;
+    let dirs = match le_u16(&b, opt)? {
+        0x10b => opt + 96,
+        0x20b => opt + 112,
+        _ => return None,
+    };
+    let rva_to_off = |rva: u32| -> Option<usize> {
+        let table = opt + opt_size;
+        for i in 0..sections {
+            let s = table + i * 40;
+            let (vsize, va, raw_size, raw) = (le_u32(&b, s + 8)?, le_u32(&b, s + 12)?, le_u32(&b, s + 16)?, le_u32(&b, s + 20)?);
+            if rva >= va && rva < va + vsize.max(raw_size) {
+                return Some((rva - va + raw) as usize);
+            }
+        }
+        None
+    };
+    let cli = rva_to_off(le_u32(&b, dirs + 14 * 8)?)?;
+    let meta = rva_to_off(le_u32(&b, cli + 8)?)?;
+    if le_u32(&b, meta)? != 0x424a_5342 {
+        return None;
+    }
+    let vlen = le_u32(&b, meta + 12)? as usize;
+    let mut p = meta + 16 + vlen + 2;
+    let streams = le_u16(&b, p)? as usize;
+    p += 2;
+    for _ in 0..streams {
+        let (off, size) = (le_u32(&b, p)? as usize, le_u32(&b, p + 4)? as usize);
+        p += 8;
+        let name_start = p;
+        while *b.get(p)? != 0 {
+            p += 1;
+        }
+        let name = &b[name_start..p];
+        p = (p + 4) & !3;
+        if name != b"#US" {
+            continue;
+        }
+        let heap = b.get(meta + off..meta + off + size)?;
+        let mut i = 1;
+        while i < heap.len() {
+            let c = heap[i] as usize;
+            let (len, hdr) = if c & 0x80 == 0 {
+                (c, 1)
+            } else if c & 0xc0 == 0x80 {
+                (((c & 0x3f) << 8) | *heap.get(i + 1)? as usize, 2)
+            } else if c & 0xe0 == 0xc0 {
+                (((c & 0x1f) << 24) | (*heap.get(i + 1)? as usize) << 16 | (*heap.get(i + 2)? as usize) << 8 | *heap.get(i + 3)? as usize, 4)
+            } else {
+                break;
+            };
+            i += hdr;
+            if len == 0 {
+                continue;
+            }
+            let body = heap.get(i..i + len - 1)?;
+            let u: Vec<u16> = body.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            sc.push(&String::from_utf16_lossy(&u));
+            i += len;
+        }
+    }
+    Some(())
+}
+
+fn literal_table(b: &[u8], entries: usize, esize: usize, count: usize, data: usize, dsize: usize, sc: &mut Scanner) -> bool {
+    if data.checked_add(dsize).is_none_or(|e| e > b.len()) || entries.checked_add(count * esize).is_none_or(|e| e > b.len()) || count == 0 {
+        return false;
+    }
+    let mut spans = Vec::with_capacity(count);
+    for k in 0..count {
+        let o = entries + k * esize;
+        let (len, idx) = if esize == 8 {
+            (le_u32(b, o).unwrap_or(u32::MAX) as usize, le_u32(b, o + 4).unwrap_or(u32::MAX) as usize)
+        } else {
+            (usize::MAX, le_u32(b, o).unwrap_or(u32::MAX) as usize)
+        };
+        if idx > dsize || len != usize::MAX && idx + len > dsize {
+            return false;
+        }
+        spans.push((idx, len));
+    }
+    if esize == 4 {
+        let mut starts: Vec<usize> = spans.iter().map(|s| s.0).collect();
+        starts.push(dsize);
+        starts.sort_unstable();
+        for s in spans.iter_mut() {
+            let next = starts[starts.partition_point(|&x| x <= s.0)..].first().copied().unwrap_or(dsize);
+            s.1 = next - s.0;
+        }
+    }
+    for (idx, len) in spans {
+        if let Ok(t) = std::str::from_utf8(&b[data + idx..data + idx + len]) {
+            sc.push(t);
+        }
+    }
+    true
+}
+
+fn scan_il2cpp(path: &Path, sc: &mut Scanner) -> Option<()> {
+    let b = fs::read(path).ok()?;
+    if le_u32(&b, 0)? != 0xfab1_1baf {
+        return None;
+    }
+    let h = |i: usize| le_u32(&b, 8 + i * 4).map(|v| v as usize);
+    let (o, s, d, ds) = (h(0)?, h(1)?, h(2)?, h(3)?);
+    if s % 8 == 0 && literal_table(&b, o, 8, s / 8, d, ds, &mut Scanner { out: Vec::new(), seen: HashSet::new(), code: false }) {
+        literal_table(&b, o, 8, s / 8, d, ds, sc);
+        return Some(());
+    }
+    let (o, s, c, d, ds, _dc) = (h(0)?, h(1)?, h(2)?, h(3)?, h(4)?, h(5)?);
+    for esize in [8usize, 4] {
+        if c > 0 && s == c * esize && literal_table(&b, o, esize, c, d, ds, &mut Scanner { out: Vec::new(), seen: HashSet::new(), code: false }) {
+            literal_table(&b, o, esize, c, d, ds, sc);
+            return Some(());
+        }
+    }
+    None
+}
+
+fn scan_file(path: &Path, data: &Path) -> Vec<String> {
+    let mut sc = Scanner { out: Vec::new(), seen: HashSet::new(), code: false };
+    match classify(path, data) {
+        Some(Source::Text) => {
+            let _ = scan_text(path, &mut sc);
+            return sc.out;
+        }
+        Some(Source::Code) => {
+            sc.code = true;
+            let _ = scan_dotnet(path, &mut sc);
+            return sc.out;
+        }
+        Some(Source::Il2cpp) => {
+            sc.code = true;
+            let _ = scan_il2cpp(path, &mut sc);
+            return sc.out;
+        }
+        _ => {}
+    }
     let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let mut sig = [0u8; 8];
     let is_bundle = fs::File::open(path).and_then(|mut f| f.read_exact(&mut sig)).is_ok() && &sig == b"UnityFS\0";
@@ -291,7 +621,7 @@ pub fn unity_extract_strings(root: &Path, work: &Path) -> Vec<String> {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(p) = files.get(i) else { break };
-                *results[i].lock().unwrap_or_else(|e| e.into_inner()) = scan_file(p);
+                *results[i].lock().unwrap_or_else(|e| e.into_inner()) = scan_file(p, &data);
             });
         }
     });
