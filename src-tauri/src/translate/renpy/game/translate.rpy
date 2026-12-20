@@ -996,12 +996,17 @@ init 998 python hide:
     def _extract_strings():
         TL_META["extracted"] = _pd_tl_run_extract(False)
 
+    SCRIPT_NAMES = set()
+
     def _load_meta_count():
         if os.path.exists(STRINGS_PATH):
             try:
                 with io.open(STRINGS_PATH, "r", encoding="utf-8") as f:
                     d = json.load(f)
                 TL_META["extracted"] = int(d.get("total", len(d.get("strings", ()))))
+                for item in d.get("items", ()):
+                    if item.get("k") == "name":
+                        SCRIPT_NAMES.add(item.get("t"))
             except Exception:
                 pass
 
@@ -1863,6 +1868,8 @@ init 998 python hide:
         return res
 
     def _translate_name_val(val, allow_translit):
+        if allow_translit and SCRIPT_NAMES and val not in SCRIPT_NAMES:
+            return None
         hit = TL_MAP.get(val)
         if not hit:
             hit = TL_MAP.get(val.title())
@@ -1922,8 +1929,7 @@ init 998 python hide:
 
     if os.path.exists(EXTRACT_FLAG) or not os.path.exists(STRINGS_PATH):
         _extract_strings()
-    else:
-        _load_meta_count()
+    _load_meta_count()
     _load_tl()
     _apply_font()
 
