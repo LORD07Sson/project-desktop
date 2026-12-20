@@ -111,6 +111,18 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
         <div class="lt-mcard-status">${statusLine}</div>
         ${tl.running || (tl.total > 0 && tl.translated < tl.total) ? `<div class="lt-tl-bar"><div class="lt-tl-fill" style="width:${pct}%"></div></div>` : ""}
         ${metaParts.length ? `<div class="lt-tl-meta">${metaParts.map(p => `<span>${esc(p)}</span>`).join("")}</div>` : ""}
+      </div>
+      <div class="lt-row-gap">
+        ${tl.running
+          ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cancel">Пауза</button>`
+          : `<button class="lt-btn lt-btn-accent" id="lt-tl-start">${startLabel}</button>`}
+        ${canToggle ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-toggle">${tl.enabled ? "Выключить" : "Включить"}</button>` : ""}
+        ${canToggle ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-edit-btn" title="Найти и поправить любую строку перевода (запоминается в общей базе)">Правка строк</button>` : ""}
+        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-gl-btn" title="Свой словарь замен, база слов и частые слова игры">Словарь (${((tl.base_dict_size || 0) + glossary.length).toLocaleString("ru-RU")})</button>` : ""}
+        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cfg-btn" title="Настройки потоков и стиля">Настройки</button>` : ""}
+        ${canToggle ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-tl-clear" title="Удалить файлы перевода из игры">${UI_ICONS.trash}</button>` : ""}
+      </div>
+      ${cfgOpen || glOpen || editOpen ? `<div class="lt-mcard-panel">
         ${cfgOpen ? `<div class="lt-tl-cfg">
           <div class="lt-tl-cfg-row">
             <label>Потоки
@@ -145,7 +157,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
           <div class="lt-tl-cfg-row">
             <input type="text" class="lt-input u-flex1" id="lt-tl-search-q" placeholder="Поиск по EN или RU строке…" value="${esc(editQuery)}">
           </div>
-          <div id="lt-tl-edit-list" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;margin-top:8px">
+          <div id="lt-tl-edit-list" style="display:flex;flex-direction:column;gap:8px;max-height:min(60vh,520px);overflow:auto;margin-top:8px">
             ${editHits.length ? editHits.map((h, idx) => `<div style="display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03)">
               <div class="lt-muted" style="font-size:12px;word-break:break-word">${esc(h.orig)}</div>
               <div style="display:flex;gap:6px;align-items:center">
@@ -155,17 +167,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
             </div>`).join("") : `<div class="lt-muted" style="font-size:12px">${editQuery ? "Ничего не найдено" : "Введите кусок английской или русской фразы для правки"}</div>`}
           </div>
         </div>` : ""}
-      </div>
-      <div class="lt-row-gap">
-        ${tl.running
-          ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cancel">Пауза</button>`
-          : `<button class="lt-btn lt-btn-accent" id="lt-tl-start">${startLabel}</button>`}
-        ${canToggle ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-toggle">${tl.enabled ? "Выключить" : "Включить"}</button>` : ""}
-        ${canToggle ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-edit-btn" title="Найти и поправить любую строку перевода (запоминается в общей базе)">Правка строк</button>` : ""}
-        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-gl-btn" title="Свой словарь замен, база слов и частые слова игры">Словарь (${((tl.base_dict_size || 0) + glossary.length).toLocaleString("ru-RU")})</button>` : ""}
-        ${!tl.running ? `<button class="lt-btn lt-btn-ghost" id="lt-tl-cfg-btn" title="Настройки потоков и стиля">Настройки</button>` : ""}
-        ${canToggle ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-tl-clear" title="Удалить файлы перевода из игры">${UI_ICONS.trash}</button>` : ""}
-      </div>
+      </div>` : ""}
     </div>`;
     box.querySelector("#lt-tl-start")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {

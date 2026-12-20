@@ -672,6 +672,9 @@
   gap: 16px;
 }
 .lt-mcard-main { flex: 1; min-width: 0; }
+.lt-mcard:has(> .lt-mcard-panel) { flex-wrap: wrap; }
+.lt-mcard-panel { flex: 1 0 100%; min-width: 0; }
+.lt-mcard-panel > .lt-tl-cfg:first-child { margin-top: 2px; }
 .lt-mcard-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lt-mcard-title > svg { color: #b4a2f5; }
 .lt-cr-title > svg { color: #67c6f0; }
