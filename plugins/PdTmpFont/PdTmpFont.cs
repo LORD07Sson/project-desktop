@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.3")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.5")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -663,6 +663,8 @@ namespace PdTmpFont
         readonly Dictionary<int, KeyValuePair<string, bool>> fits = new Dictionary<int, KeyValuePair<string, bool>>();
         static readonly Dictionary<int, string> originals = new Dictionary<int, string>();
         readonly Dictionary<int, float> sizes = new Dictionary<int, float>();
+        readonly HashSet<int> autoSized = new HashSet<int>();
+        int checks;
         MethodInfo rebuild;
 
         void Fit(UnityEngine.Object o, string text)
@@ -680,6 +682,7 @@ namespace PdTmpFont
                 if (sizes.TryGetValue(id, out original))
                 {
                     Assign(o, "fontSize", original);
+                    if (autoSized.Remove(id)) Assign(o, "enableAutoSizing", true);
                     sizes.Remove(id);
                 }
                 Rebuild(rect);
@@ -694,29 +697,48 @@ namespace PdTmpFont
             var points = Convert.ToSingle(size);
             if (Member(o, "enableAutoSizing") is bool auto)
             {
-                if (auto) return;
-                var measure = o.GetType().GetMethod("GetPreferredValues", new[] { typeof(string), typeof(float), typeof(float) });
-                if (measure == null) return;
+                var type = o.GetType();
+                var measure = type.GetMethod("GetPreferredValues", new[] { typeof(string), typeof(float), typeof(float) });
+                var single = type.GetMethod("GetPreferredValues", new[] { typeof(string) });
+                if (measure == null || single == null) return;
+                if (auto)
+                {
+                    var max = Number(o, "fontSizeMax");
+                    if (max > 0f) points = Math.Min(max, Math.Max(points, Number(o, "fontSizeMin")));
+                    Assign(o, "enableAutoSizing", false);
+                    Assign(o, "fontSize", points);
+                }
                 string original;
                 originals.TryGetValue(id, out original);
                 var room = Math.Max(height, 0f);
-                if (original != null) room = Math.Max(room, Measure(measure, o, original, width).y);
+                var overflow = Member(o, "overflowMode");
+                var cut = overflow != null && (Convert.ToInt32(overflow) == 1 || Convert.ToInt32(overflow) == 3);
+                if (original != null && !auto && !cut) room = Math.Max(room, Measure(measure, o, original, width).y);
                 var longest = "";
                 foreach (var word in Regex.Replace(text, "<[^<>]*>", " ").Split(' ', '\n', '\r', '\t'))
                 {
                     if (word.Length > longest.Length) longest = word;
                 }
                 var next = points;
+                var wordWidth = 0f;
                 while (next > points * 0.55f)
                 {
-                    var wide = longest.Length > 1 && Measure(measure, o, longest, 0f).x > width * 1.02f;
-                    var tall = room >= points && Measure(measure, o, text, width).y > room * 1.05f;
+                    wordWidth = longest.Length > 1 ? ((Vector2)single.Invoke(o, new object[] { longest })).x : 0f;
+                    var wide = wordWidth > width * 1.02f;
+                    var tall = room >= points && Measure(measure, o, text, width).y > room * (auto || cut ? 1.005f : 1.05f);
                     if (!wide && !tall) break;
                     next -= points * 0.05f;
                     Assign(o, "fontSize", next);
                 }
-                if (next >= points) return;
+                if (checks++ < 300) Logger.LogInfo("Check " + PathOf(c) + " box " + width + "x" + height + " room " + room + " word " + wordWidth + " auto " + auto + " size " + points + " -> " + next);
+                if (next >= points)
+                {
+                    if (auto) Assign(o, "enableAutoSizing", true);
+                    return;
+                }
                 sizes[id] = points;
+                if (auto) autoSized.Add(id);
+                return;
             }
             else if (Member(o, "resizeTextForBestFit") is bool best)
             {
