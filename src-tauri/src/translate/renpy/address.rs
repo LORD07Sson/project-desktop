@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::translate::renpy::engine::{conjugate_ty_verb_to_vy, conjugate_vy_verb_to_ty_gender, singularize_pl_short_pred_ru, AddressRegister};
+use crate::translate::renpy::engine::{conjugate_ty_verb_to_vy, conjugate_vy_verb_to_ty_gender, match_case, singularize_pl_short_pred_ru, AddressRegister};
 use crate::translate::renpy::gender::{split, Kind, OTHER_SUBJECT};
 
 /// Правило из паспорта: `rumi->kor`, `adele->*`, `*->adele`. Сцена уточняет пару:
@@ -204,11 +204,16 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
         let opens = clause.iter().all(|w| LEAD.contains(&w.as_str())) || clause.last().is_some_and(|w| w == "и" || w == "или");
         let one = if let Some(at) = ty_at {
             let between = &clause[at + 1..];
-            let free = between.len() <= 5 && !between.iter().any(|w| OTHER_SUBJECT.contains(&w.as_str()) || matches!(w.as_str(), "и" | "или" | "что" | "кто" | "где" | "все" | "те"))
+            let free = between.len() <= 5 && !between.iter().any(|w| (OTHER_SUBJECT.contains(&w.as_str()) && w != "что-то") || matches!(w.as_str(), "и" | "или" | "что" | "кто" | "где" | "все" | "те"))
                 // «ты с Кассандрой были»: действуют двое.
                 && !between.windows(2).any(|p| matches!(p[0].as_str(), "с" | "со") && p[1].starts_with(NAME));
             let verb = low.ends_with("ли") || low.ends_with("лись") || low.ends_with("те") || low.ends_with("тесь");
-            (free && verb && low != "или" && low != "если").then(|| conjugate_vy_verb_to_ty_gender(&toks[i].0, listener == 'F')).flatten()
+            let ate = low == "ели" && clause.last().is_some_and(|w| matches!(w.as_str(), "ты" | "раз" | "уже" | "не" | "что-то" | "что" | "сегодня" | "вчера" | "давно" | "вообще"));
+            if free && ate {
+                Some(match_case(&toks[i].0, if listener == 'F' { "ела" } else { "ел" }))
+            } else {
+                (free && verb && low != "или" && low != "если").then(|| conjugate_vy_verb_to_ty_gender(&toks[i].0, listener == 'F')).flatten()
+            }
         } else if opens && !asks(&toks, i) {
             // «Не смотрите!» — приказ, а «смотрите» без «не» бывает и вопросом.
             let no = clause.last().is_some_and(|w| w == "не") && matches!(low.as_str(), "смотрите" | "говорите" | "держите" | "носите" | "молчите" | "ходите" | "просите" | "шутите");
@@ -222,7 +227,7 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
             toks[i].0 = one;
             changed = true;
         }
-        let name = toks[i].0.starts_with('[') || (!clause.is_empty() && toks[i].0.starts_with(char::is_uppercase));
+        let name = toks[i].0.starts_with('[') || (!clause.is_empty() && toks[i].0.starts_with(char::is_uppercase) && toks[i].0.chars().any(char::is_lowercase));
         clause.push(if name { format!("{NAME}{}", toks[i].0) } else { toks[i].0.to_lowercase() });
     }
     if !changed {

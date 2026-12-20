@@ -907,6 +907,20 @@ pub(crate) fn unmask_speakers(script: &mut [ScriptEntry]) -> HashMap<String, Str
             }
         }
     }
+    let mut own_since: HashMap<(String, String), usize> = HashMap::new();
+    for (i, e) in script.iter().enumerate().filter(|(_, e)| e.k == "say" && !hidden(&e.w)) {
+        own_since.entry((e.s.clone(), strip_tags(&e.w).trim().to_string())).or_insert(i);
+    }
+    for (i, e) in script.iter().enumerate().filter(|(_, e)| e.k == "say" && hidden(&e.w)) {
+        let text = strip_tags(&e.t);
+        let bare = text.trim_matches(|c: char| !c.is_alphabetic());
+        let mut parts: Vec<&str> = bare.split('-').collect();
+        let Some(name) = parts.pop() else { continue };
+        let stutter = parts.iter().all(|p| !p.is_empty() && name.to_lowercase().starts_with(&p.to_lowercase()));
+        if stutter && text.trim_end().ends_with(['.', '…']) && speakers.contains(name) && own_since.get(&(e.s.clone(), name.to_string())).is_some_and(|&j| j > i) {
+            local.entry((e.v.clone(), e.s.clone())).or_default().insert(name.to_string());
+        }
+    }
     let only = |set: Option<&HashSet<String>>| set.filter(|s| s.len() == 1).and_then(|s| s.iter().next().cloned());
     let mut by_text: HashMap<String, Option<String>> = HashMap::new();
     for e in script.iter_mut().filter(|e| e.k == "say") {
@@ -925,6 +939,68 @@ pub(crate) fn unmask_speakers(script: &mut [ScriptEntry]) -> HashMap<String, Str
         }
     }
     by_text.into_iter().filter_map(|(t, n)| n.map(|n| (t, n))).collect()
+}
+
+pub(crate) fn fix_female_words(orig: &str, text: &str, speaker: char, listener: char) -> String {
+    let low = orig.to_ascii_lowercase().replace('\u{2019}', "'");
+    let en: Vec<&str> = low.split(|c: char| !(c.is_ascii_alphabetic() || c == '\'')).filter(|w| !w.is_empty()).collect();
+    let me = speaker == 'F' && en.iter().any(|w| matches!(*w, "i" | "i'm" | "i've" | "i'd" | "i'll"));
+    let her = listener == 'F' && en.iter().any(|w| matches!(*w, "you" | "you're" | "you've"));
+    if !me && !her {
+        return text.to_string();
+    }
+    let alone = low.contains("alone") || low.contains("by myself") || low.contains("on my own");
+    let slave = low.contains("slave");
+    let to_be = en.iter().any(|w| matches!(*w, "be" | "being" | "become"));
+    let mut toks = split(text);
+    let mut changed = false;
+    for i in 0..toks.len() {
+        if toks[i].1 != Kind::Word {
+            continue;
+        }
+        let back: Vec<usize> = (0..i).rev().take_while(|&j| toks[j].1 != Kind::Break).filter(|&j| toks[j].1 == Kind::Word).collect();
+        let before: Vec<String> = back.iter().map(|&j| toks[j].0.to_lowercase()).collect();
+        let prev = before.first().map(String::as_str).unwrap_or("");
+        let ends = toks[i + 1..].iter().find(|t| !t.0.trim().is_empty()).is_none_or(|t| t.1 != Kind::Word);
+        let has = |list: &[&str]| before.iter().any(|w| list.contains(&w.as_str()));
+        let mine = me && !has(&["ты", "он", "вы", "они"]) && before.iter().any(|w| w == "я" || w.ends_with('у') || w.ends_with('ю') || w.ends_with("ла") || w.ends_with("лась") || w == "был" && low.contains("i was"));
+        let after_ty = before.iter().position(|w| w == "ты").is_some_and(|at| before[..at].iter().all(|w| matches!(w.as_str(), "очень" | "такая" | "такой" | "самый" | "самая" | "на" | "самом" | "деле" | "действительно" | "правда" | "довольно" | "так" | "не")));
+        let word = toks[i].0.to_lowercase();
+        let one = match word.as_str() {
+            "один" if alone && mine && (ends || prev.starts_with("остал") || prev.starts_with("остан")) && !matches!(prev, "ещё" | "хотя" | "только") => Some("одна".to_string()),
+            "раб" if slave && (mine && ends && has(&["я"]) || her && (prev == "ты" || prev.ends_with("ый") && before.get(1).is_some_and(|w| w == "ты"))) => Some("рабыня".to_string()),
+            "рабом" if slave && matches!(prev, "была" | "стала") => Some("рабыней".to_string()),
+            w if her && after_ty && ends && (w.ends_with("ый") || w.ends_with("ий") && w.trim_end_matches("ий").ends_with(['ж', 'ш', 'щ', 'ч', 'к', 'г', 'х'])) => {
+                let stem: String = w.chars().take(w.chars().count() - 2).collect();
+                Some(format!("{stem}ая"))
+            }
+            w if to_be && mine && ends && matches!(prev, "быть" | "стать") && (w.ends_with("ым") || w.ends_with("им")) && !has(&["его", "тебя", "вас", "их", "ему", "тебе", "им"]) => {
+                let stem: String = w.chars().take(w.chars().count() - 2).collect();
+                let soft = w.ends_with("им") && stem.ends_with(['ж', 'ш', 'щ', 'ч']);
+                Some(format!("{stem}{}", if soft { "ей" } else { "ой" }))
+            }
+            _ => None,
+        };
+        if let Some(one) = one {
+            if word == "раб" && prev.ends_with("ый") {
+                if let Some(&j) = back.first() {
+                    let stem: String = prev.chars().take(prev.chars().count() - 2).collect();
+                    toks[j].0 = format!("{stem}ая");
+                }
+            }
+            if word == "один" && prev == "был" {
+                if let Some(&j) = back.first() {
+                    toks[j].0.push('а');
+                }
+            }
+            toks[i].0 = one;
+            changed = true;
+        }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
 }
 
 pub(crate) fn strip_tags(s: &str) -> String {

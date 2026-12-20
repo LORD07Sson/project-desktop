@@ -1933,6 +1933,30 @@ init 998 python hide:
     _load_tl()
     _apply_font()
 
+    RE_LETTER_FX = re.compile(u"\\{(?:sc|bt|fi|move|chaos|rotat|swap|omega|glitch|gradient2?)(?=[=}])")
+    FX_LINE = 48
+
+    def _pd_wrap_fx(t):
+        if not RE_LETTER_FX.search(t) or len(RE_TAG_SPLIT.sub(u"", t)) <= FX_LINE + 4:
+            return t
+        segs = RE_TAG_SPLIT.split(t)
+        width = 0
+        for i in range(0, len(segs), 2):
+            out = u""
+            for piece in re.split(u"( |\n)", segs[i]):
+                if piece == u"\n":
+                    width = 0
+                elif piece == u" ":
+                    width += 1
+                elif piece:
+                    if width + len(piece) > FX_LINE and out.endswith(u" "):
+                        out = out[:-1] + u"\n"
+                        width = 0
+                    width += len(piece)
+                out += piece
+            segs[i] = out
+        return u"".join(segs)
+
     _prev_say_filter = getattr(config, "say_menu_text_filter", None)
 
     def _pd_say_filter(s):
@@ -1947,7 +1971,7 @@ init 998 python hide:
         at_hit = _lookup_at(s)
         out = at_hit if at_hit is not None else _lookup(s)
         _record_interps(out)
-        return out
+        return out if out == s else _pd_wrap_fx(out)
 
     config.say_menu_text_filter = _pd_say_filter
 

@@ -1689,6 +1689,22 @@ pub(crate) fn has_plural_or_formal_en(orig: &str) -> bool {
     has_direct_plural_address_en(orig) || crate::translate::renpy::address::you_and_someone(&low)
 }
 
+const PAST_PL_STEMS: &[(&str, &str, &str)] = &[
+    ("сожгли", "сжёг", "сожгла"), ("подожгли", "поджёг", "подожгла"), ("жгли", "жёг", "жгла"),
+    ("стигли", "стиг", "стигла"), ("вергли", "верг", "вергла"), ("двигли", "двиг", "двигла"), ("берегли", "берёг", "берегла"),
+    ("зошли", "зошёл", "зошла"), ("ошли", "ошёл", "ошла"), ("ашли", "ашёл", "ашла"),
+    ("несли", "нёс", "несла"), ("везли", "вёз", "везла"), ("лезли", "лез", "лезла"), ("росли", "рос", "росла"),
+    ("влекли", "влёк", "влекла"), ("пекли", "пёк", "пекла"), ("стерли", "стёр", "стёрла"), ("стёрли", "стёр", "стёрла"),
+    ("перли", "пер", "перла"), ("мокли", "мок", "мокла"), ("чезли", "чез", "чезла"), ("пили", "пил", "пила"), ("били", "бил", "била"),
+];
+
+fn past_pl_stem(word: &str, female: bool) -> Option<String> {
+    let low = word.to_lowercase();
+    PAST_PL_STEMS.iter().find_map(|&(pl, masc, fem)| {
+        low.strip_suffix(pl).map(|head| match_case(word, &format!("{head}{}", if female { fem } else { masc })))
+    })
+}
+
 fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
     let low = word.to_lowercase();
     const NOUN_STOP: &[&str] = &[
@@ -1756,6 +1772,9 @@ fn conjugate_vy_verb_to_ty(word: &str) -> Option<String> {
             return Some(match_case(word, sg));
         }
     }
+    if let Some(one) = past_pl_stem(word, false) {
+        return Some(one);
+    }
     let char_len = low.chars().count();
     if char_len < 5 {
         return None;
@@ -1779,6 +1798,9 @@ pub(crate) fn conjugate_vy_verb_to_ty_gender(word: &str, female: bool) -> Option
     let sg = conjugate_vy_verb_to_ty(word)?;
     if !female {
         return Some(sg);
+    }
+    if let Some(f) = past_pl_stem(word, true) {
+        return Some(f);
     }
     if let Some(f) = adjust_past_verb_gender_ru(&sg, true) {
         return Some(f);
@@ -11206,6 +11228,7 @@ pub(crate) fn polish_line_full(
     }
     fixed = crate::translate::renpy::gender::singular_after_ty(&fixed, listener);
     fixed = fix_listener_gender(orig, &fixed, listener);
+    fixed = crate::translate::renpy::gender::fix_female_words(orig, &fixed, gender, listener);
     fixed = fix_named_third_person_gender(&fixed, game_genders);
     if kind == "menu" {
         fixed = fix_menu_choice(orig, &fixed);
@@ -12291,3 +12314,4 @@ pub async fn lt_renpy_tl_start(
         }
     }
 }
+
