@@ -8321,6 +8321,21 @@ fn is_hero(word: &str) -> bool {
     HERO_NAMES.read().is_ok_and(|k| k.contains(word))
 }
 
+fn brand_before_phrase(w1: &str, w2: &str, w3: &str) -> bool {
+    let title = |w: &str| w.len() >= 3 && w.starts_with(|c: char| c.is_ascii_uppercase()) && w.chars().skip(1).all(|c| c.is_ascii_lowercase());
+    let dict = |w: &str| is_in_base_dict_or_inflected(&w.to_ascii_lowercase());
+    title(w1) && title(w2) && title(w3) && !dict(w1) && dict(w2) && dict(w3)
+}
+
+fn keeps_split_brand(source: &str, hit: &str) -> bool {
+    let words: Vec<&str> = source.split(' ').collect();
+    words.windows(3).any(|w| {
+        let first = w[0].trim_start_matches(|c: char| !c.is_ascii_alphabetic());
+        let third = w[2].trim_end_matches(|c: char| !c.is_ascii_alphabetic());
+        brand_before_phrase(first, w[1], third) && hit.contains(&format!("{first} {}", w[1]))
+    })
+}
+
 fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
     const STOP: &[&str] = &[
         "the", "this", "that", "these", "those", "you", "your", "our", "his", "her", "its", "their",
@@ -8374,7 +8389,11 @@ fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
                     let l2 = w2.to_ascii_lowercase();
                     let non_dict = !is_in_base_dict_or_inflected(&l1) || !is_in_base_dict_or_inflected(&l2);
                     let not_person = !names_dict().contains_key(w1) && !names_dict().contains_key(w2) && !is_hero(w1) && !is_hero(w2);
-                    if non_dict && not_person {
+                    let third: String = text[k..]
+                        .strip_prefix(' ')
+                        .map(|rest| rest.chars().take_while(char::is_ascii_alphabetic).collect())
+                        .unwrap_or_default();
+                    if non_dict && not_person && !brand_before_phrase(w1, w2, &third) {
                         let idx = tokens.len();
                         tokens.push(text[i..k].to_string());
                         out.push_str(&format!("⟦{idx}⟧"));
@@ -11348,7 +11367,7 @@ async fn translate_plain_strings(
             } else if let Some(ui_hit) = builtin_ui_lookup(s) {
                 ru_map.insert(s.clone(), ui_hit.to_string());
                 cached_count += 1;
-            } else if let Some(hit) = tm_lookup(&tm_guard, s).filter(|hit| english_left(hit).is_empty()) {
+            } else if let Some(hit) = tm_lookup(&tm_guard, s).filter(|hit| english_left(hit).is_empty() && !keeps_split_brand(s, hit)) {
                 ru_map.insert(s.clone(), polish_plain(s, hit, cfg.colloquial, &game_terms, &game_genders));
                 cached_count += 1;
             } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -11601,7 +11620,7 @@ async fn translate_items_pipeline(
                 let listener = listener_flags[item_idx];
                 let source = crate::translate::renpy::terms::hint_source(s, &game_terms);
                 let hinted = matches!(source, std::borrow::Cow::Owned(_));
-                let ready = ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty());
+                let ready = ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty() && !keeps_split_brand(s, ru));
                 if let Some(ov_hit) = overrides.get(s) {
                     ru_map.insert(s.clone(), ov_hit.clone());
                     cached_count += 1;
@@ -11617,7 +11636,7 @@ async fn translate_items_pipeline(
                 } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
                     ru_map.insert(s.clone(), phrase_hit);
                     cached_count += 1;
-                } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && english_left(hit).is_empty()) {
+                } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && english_left(hit).is_empty() && !keeps_split_brand(s, hit)) {
                     let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
                     let fixed = polish_line_full(
                         s,
