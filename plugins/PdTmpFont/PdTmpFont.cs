@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.11")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.12")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -611,7 +611,11 @@ namespace PdTmpFont
                     var component = o as Component;
                     if (component != null && !HasCyrillic(cur)) originals[component.GetInstanceID()] = cur;
                     if (IsSingleRussianWord(tr ?? cur)) FitWord(o, (tr ?? cur).Trim());
-                    else if (HasCyrillic(tr ?? cur)) Fit(o, tr ?? cur);
+                    else
+                    {
+                        Rewrap(o);
+                        if (HasCyrillic(tr ?? cur)) Fit(o, tr ?? cur);
+                    }
                     if (tr != null)
                     {
                         if (tr != cur) try { prop.SetValue(o, tr, null); } catch { }
@@ -646,8 +650,27 @@ namespace PdTmpFont
             return true;
         }
 
+        static readonly Dictionary<int, object[]> unwrapped = new Dictionary<int, object[]>();
+
+        static void Rewrap(object o)
+        {
+            var c = o as Component;
+            object[] saved;
+            if (c == null || !unwrapped.TryGetValue(c.GetInstanceID(), out saved)) return;
+            unwrapped.Remove(c.GetInstanceID());
+            if (saved[0] != null) Assign(o, "textWrappingMode", saved[0]);
+            else if (saved[1] != null) Assign(o, "enableWordWrapping", saved[1]);
+            if (saved[2] != null) Assign(o, "overflowMode", saved[2]);
+            if (saved[3] != null) Assign(o, "horizontalOverflow", saved[3]);
+        }
+
         static void NoWrap(object o)
         {
+            var c = o as Component;
+            if (c != null && !unwrapped.ContainsKey(c.GetInstanceID()))
+            {
+                unwrapped[c.GetInstanceID()] = new[] { Member(o, "textWrappingMode"), Member(o, "enableWordWrapping"), Member(o, "overflowMode"), Member(o, "horizontalOverflow") };
+            }
             var t = o.GetType();
             var mode = t.GetProperty("textWrappingMode", All);
             if (mode != null)
@@ -844,6 +867,7 @@ namespace PdTmpFont
                 var c = __instance as Component;
                 if (c == null) return;
                 var text = __0 ?? "";
+                if (unwrapped.ContainsKey(c.GetInstanceID()) && !IsSingleRussianWord(Lookup(text) ?? text)) Rewrap(c);
                 if (HasCyrillic(text)) return;
                 if (text.Length > 0) originals[c.GetInstanceID()] = text;
                 var tr = Lookup(text);
