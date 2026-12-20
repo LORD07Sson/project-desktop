@@ -735,6 +735,16 @@ async function renderStage(wrap) {
       takeHtml: t => takeButtonHtml(find(t.id) || t, true),
       wire: wireVoteButtons,
       openPage: t => openTitleDetail(t.id),
+      watch: async t => {
+        try {
+          const d = await apiGet(`/public/titles/${t.id}`);
+          if (!d.shiki_id) { toast("Для этого тайтла плеер пока недоступен", "error"); return; }
+          const { openAnimePlayer } = await import("./player-anime.js");
+          openAnimePlayer({ shikiId: d.shiki_id, name: d.name || t.name });
+        } catch (e) {
+          toast(`Не удалось открыть плеер: ${e.message}`, "error");
+        }
+      },
       sfx: playSfx,
       radio: lofiRadio,
       onFocus: on => $("#titles-body").classList.toggle("night-zoom", on),

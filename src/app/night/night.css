@@ -93,6 +93,7 @@
   .ac span {font:400 24px/1 PdDela}
   .ac .lk.on-like, .ac .dk.on-dislike {background:var(--t);color:#0b0810}
   .ac .mr, .ac .mr:hover {background:#f6f2ff;color:#0b0810}
+  .ac .wt, .ac .wt:hover {background:var(--t);color:#0b0810}
   .ac .pop {animation:night-pop .38s cubic-bezier(.2,1.8,.4,1)}
   .tape {position:absolute;right:-60px;top:44px;width:62%;transform:rotate(3.2deg);background:var(--t);color:#0b0810;height:40px;overflow:hidden;animation:night-tapein .7s .15s cubic-bezier(.16,1,.3,1) backwards}
   .tape div {display:flex;align-items:center;gap:22px;width:max-content;height:100%;font:400 19px/1 PdDela;animation:night-run 26s linear infinite}

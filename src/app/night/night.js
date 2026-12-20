@@ -280,10 +280,11 @@ export async function mountNight(host, o) {
       <h1 style="--fs:${n < 18 ? 84 : n < 30 ? 64 : n < 48 ? 50 : 38}px">${esc(m)}</h1>${sub ? `<p class="sub">${esc(sub)}</p>` : ""}
       <div class="mt">${metaHtml(v)}</div>
       <div class="sig"><div class="pl"><b>${t.total ? Math.round(t.done / t.total * 100) : 0}%</b><span>${signalText(v)}</span></div><canvas width="1240" height="150"></canvas></div>
-      <div class="ac vote-actions">${o.voteHtml(t)}<button type="button" class="mr">Подробнее</button>${o.takeHtml(t)}</div></div>
+      <div class="ac vote-actions">${o.voteHtml(t)}${o.watch ? `<button type="button" class="wt">▶ Смотреть</button>` : ""}<button type="button" class="mr">Подробнее</button>${o.takeHtml(t)}</div></div>
       <div class="tape" aria-hidden="true"><div>${`<span>${state}</span><i></i><span>${count}</span><i></i>`.repeat(12)}</div></div>`;
     q(".back").addEventListener("click", () => go(-1));
     q(".mr").addEventListener("click", () => openText(0));
+    q(".wt")?.addEventListener("click", () => o.watch(t));
     o.wire(hud);
   }
 
