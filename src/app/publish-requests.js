@@ -464,7 +464,7 @@ export async function openSubmitPublishSheet(publicId, label = "") {
         <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
       </div>
       <div class="ta-body">
-        <p class="pub-hint">Выберите площадки, куда нужно выложить собранный финал. Заявка уйдёт админам и владельцу на проверку, без их одобрения видео не опубликуется.</p>
+        <p class="pub-hint">Выберите площадки, куда нужно выложить собранный финал. Заявка уйдёт админам и владельцу на проверку, без их одобрения видео не опубликуется. Пока заявка ждёт, финал можно пересобрать или залить заново: на проверку пойдёт тот файл, что лежит в финале.</p>
         <div class="pub-pick-grid">
           <label class="pub-pick-card"><input type="checkbox" id="ps-kodik" checked><span><b>Kodik</b><small>Отправка через конвертер</small></span></label>
           <label class="pub-pick-card"><input type="checkbox" id="ps-a365" checked><span><b>Anime 365</b><small>Заливка нашей озвучки</small></span></label>
@@ -531,7 +531,7 @@ export async function renderReportPublishStrip(slot, publicId, label = "") {
       <div class="rd-pub-strip">
         <div class="rd-pub-left">
           <span class="rd-pub-ic">${IC.upload}</span>
-          <div><b>Заливка на Kodik / Anime 365</b><small>Финал готов, можно отправить заявку админу на проверку</small></div>
+          <div><b>Заливка на Kodik / Anime 365</b><small>Финал готов. Кнопка ничего не публикует: заявка уйдёт админу, до его проверки финал можно заменить</small></div>
         </div>
         <button type="button" class="btn ghost sm" data-rd-pub-new>Отправить на проверку</button>
       </div>`;
