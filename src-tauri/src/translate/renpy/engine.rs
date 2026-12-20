@@ -8361,7 +8361,9 @@ fn shield_title_case_brands(text: &str, tokens: &mut Vec<String>) -> String {
                 j += 1;
             }
             let w1 = &text[i..j];
-            if is_title_word(w1) && j + 1 < n && bytes[j] == b' ' && bytes[j + 1].is_ascii_uppercase() {
+            let sentence_start = text[..i].trim_end_matches(|c: char| c == ' ' || c == '"' || c == '\'' || c == '(' || c == '*').chars().last().is_none_or(|c| matches!(c, '.' | '!' | '?' | '…' | ':' | '\n' | '-' | '—' | '⟧'));
+            let ordinary_first = sentence_start && is_in_base_dict_or_inflected(&w1.to_ascii_lowercase());
+            if !ordinary_first && is_title_word(w1) && j + 1 < n && bytes[j] == b' ' && bytes[j + 1].is_ascii_uppercase() {
                 let mut k = j + 1;
                 while k < n && bytes[k].is_ascii_alphabetic() {
                     k += 1;
@@ -9854,6 +9856,17 @@ fn shield_text(src: &str) -> (String, Vec<String>) {
             out.push(c);
         } else if c == '[' {
             if i + 1 < n && chars[i + 1] == '[' {
+                let mut j = i + 2;
+                while j < n && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
+                    j += 1;
+                }
+                if j > i + 2 && j + 1 < n && chars[j] == ']' && chars[j + 1] == ']' {
+                    let idx = tokens.len();
+                    tokens.push(chars[i..j + 2].iter().collect());
+                    out.push_str(&format!("⟦{idx}⟧"));
+                    i = j + 2;
+                    continue;
+                }
                 let idx = tokens.len();
                 tokens.push("[[".into());
                 out.push_str(&format!("⟦{idx}⟧"));
@@ -11590,6 +11603,7 @@ async fn translate_items_pipeline(
                     cached_count += 1;
                 } else {
                     let (mut shielded, mut tokens) = shield_text(&source);
+                    shielded = shield_angle_tags(&shielded, &mut tokens);
                     shielded = shield_glossary(&shielded, &mut tokens, &game_glossary);
                     shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw);
                     todo.push(TodoItem {

@@ -10,7 +10,7 @@ const MAX_LEN: usize = 4000;
 const CHUNK: usize = 16 << 20;
 const CACHE_FILE: &str = "extracted.txt";
 const CACHE_KEY: &str = "extracted.key";
-const CACHE_VERSION: &str = "6";
+const CACHE_VERSION: &str = "7";
 
 fn is_serialized_name(name: &str) -> bool {
     name.ends_with(".assets") || name.starts_with("level") && name[5..].chars().all(|c| c.is_ascii_digit()) && name.len() > 5
@@ -132,6 +132,9 @@ fn accept(s: &str) -> bool {
         .iter()
         .any(|p| low.contains(p))
     {
+        return false;
+    }
+    if low.contains("stencil:") || t.split_whitespace().any(|w| !w.contains("..") && w.trim_end_matches(['.', ',', '!', '?']).matches('.').count() >= 2) {
         return false;
     }
     if low.contains("base layer") || t.contains(" -> ") || t.split_whitespace().any(|w| w.matches('-').count() >= 2 && w.split('-').filter(|p| p.len() >= 3).count() >= 2) {
