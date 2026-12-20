@@ -2167,7 +2167,7 @@ async function renderLibrary(el) {
         const isUnity = m.engine === "unity";
         const pct = tl?.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
         const tlLabel = tl?.running
-          ? (tl.phase === "extracting" ? (isUnity ? "установка…" : "извлечение…") : `перевод ${tl.translated}/${tl.total} (${pct}%)`)
+          ? (tl.phase === "extracting" ? (isUnity ? "установка…" : "извлечение…") : tl.phase === "glossary" ? "имена и термины…" : `перевод ${tl.translated}/${tl.total} (${pct}%)`)
           : tl?.error
             ? tl.error
             : isUnity && tl?.enabled

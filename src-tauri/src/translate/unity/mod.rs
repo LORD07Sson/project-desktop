@@ -72,6 +72,8 @@ fn wanted_proxy(root: &Path) -> &'static str {
 
 const TMP_FONT_URL: &str = concat!(env!("SERVER_ORIGIN"), "/updates/tmp-fonts");
 const TMP_FONT_PREFIX: &str = "arialuni_sdf";
+const TMP_FONT_PLUGIN: &[u8] = include_bytes!("game/PdTmpFont.dll");
+const TMP_FONT_PLUGIN_DIR: &str = "PdTmpFont";
 
 fn tmp_font_bundle(root: &Path) -> Option<&'static str> {
     Some(match unity_major(root)? {
@@ -113,7 +115,22 @@ fn set_ini_key(path: &Path, section: &str, key: &str, value: &str) -> Result<(),
     fs::write(path, lines.join("\r\n") + "\r\n").map_err(|e| e.to_string())
 }
 
-async fn install_tmp_font(client: &reqwest::Client, cache: &Path, root: &Path) -> Result<(), String> {
+fn ini_value(path: &Path, key: &str) -> Option<String> {
+    let prefix = format!("{key}=");
+    fs::read_to_string(path).ok()?.lines().find_map(|l| l.trim_start().strip_prefix(&prefix).map(|v| v.trim().to_string()))
+}
+
+fn install_tmp_font_plugin(root: &Path, bundle: &str) -> Result<(), String> {
+    let dir = root.join("BepInEx").join("plugins").join(TMP_FONT_PLUGIN_DIR);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dll = dir.join("PdTmpFont.dll");
+    if fs::read(&dll).ok().as_deref() != Some(TMP_FONT_PLUGIN) {
+        fs::write(&dll, TMP_FONT_PLUGIN).map_err(|e| e.to_string())?;
+    }
+    fs::write(dir.join("PdTmpFont.txt"), bundle).map_err(|e| e.to_string())
+}
+
+async fn install_tmp_font(client: &reqwest::Client, cache: &Path, root: &Path, il2cpp: bool) -> Result<(), String> {
     let Some(bundle) = tmp_font_bundle(root) else { return Ok(()) };
     if !root.join(bundle).is_file() {
         let zip_name = format!("{bundle}.zip");
@@ -127,7 +144,15 @@ async fn install_tmp_font(client: &reqwest::Client, cache: &Path, root: &Path) -
     if !root.join(bundle).is_file() {
         return Ok(());
     }
-    set_ini_key(&root.join("BepInEx").join("config").join("AutoTranslatorConfig.ini"), "Behaviour", "OverrideFontTextMeshPro", bundle)
+    let ini = root.join("BepInEx").join("config").join("AutoTranslatorConfig.ini");
+    if il2cpp {
+        return set_ini_key(&ini, "Behaviour", "OverrideFontTextMeshPro", bundle);
+    }
+    install_tmp_font_plugin(root, bundle)?;
+    if ini_value(&ini, "OverrideFontTextMeshPro").is_some_and(|v| v.starts_with(TMP_FONT_PREFIX)) {
+        set_ini_key(&ini, "Behaviour", "OverrideFontTextMeshPro", "")?;
+    }
+    Ok(())
 }
 
 fn place_proxy(root: &Path, fresh: bool) -> Result<(), String> {
@@ -335,7 +360,7 @@ pub fn unity_clear(root: &Path) -> Result<(), String> {
         .map(|rd| {
             rd.flatten().any(|e| {
                 let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-                name != "xunity.autotranslator" && name != "xunity.resourceRedirector".to_ascii_lowercase()
+                name != "xunity.autotranslator" && name != "xunity.resourceredirector" && name != TMP_FONT_PLUGIN_DIR.to_ascii_lowercase()
             })
         })
         .unwrap_or(false);
@@ -356,6 +381,7 @@ pub fn unity_clear(root: &Path) -> Result<(), String> {
         remove_tmp_fonts(root);
     } else {
         remove_tmp_fonts(root);
+        let _ = fs::remove_dir_all(bep.join("plugins").join(TMP_FONT_PLUGIN_DIR));
         let _ = fs::remove_dir_all(bep.join("plugins").join("XUnity.AutoTranslator"));
         let _ = fs::remove_file(bep.join("config").join("AutoTranslatorConfig.ini"));
         let _ = fs::remove_dir_all(bep.join("Translation").join("ru"));
@@ -603,16 +629,7 @@ pub fn unity_edit_translation(root: &Path, orig: &str, new_tr: &str) -> Result<(
     fs::rename(&tmp, &tl_path).map_err(|e| e.to_string())
 }
 
-pub async fn unity_install_and_sync(
-    app: &AppHandle,
-    client: &reqwest::Client,
-    root: &Path,
-    il2cpp: bool,
-    x64: bool,
-    new_tm: &mut HashMap<String, String>,
-    seed_pairs: &[(String, String)],
-    polish: impl Fn(&str, &str) -> (String, String),
-) -> Result<usize, String> {
+pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Path, il2cpp: bool, x64: bool) -> Result<(), String> {
     let cache = cache_dir(app)?;
     // Раньше 32-битным играм без UnityPlayer.dll ставился BepInEx x64 — такой свой же BepInEx меняем.
     let wrong_arch = root.join("BepInEx").join(UNITY_MARKER).is_file()
@@ -665,12 +682,23 @@ pub async fn unity_install_and_sync(
     }
 
     write_xunity_config(root)?;
-    let _ = install_tmp_font(client, &cache, root).await;
+    let _ = install_tmp_font(client, &cache, root, il2cpp).await;
     let _ = unity_set(root, true);
+    Ok(())
+}
 
+pub fn unity_tl_key(raw: &str) -> String {
+    raw.replace("\\n", "\n")
+}
+
+pub fn unity_write_translations(root: &Path, ru: &HashMap<String, String>, seed_pairs: &[(String, String)]) -> Result<usize, String> {
     let tl_path = unity_tl_file(root);
+    if let Some(p) = tl_path.parent() {
+        fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    let escape = |v: &str| v.replace('\r', "").replace('\n', "\\n");
     let mut count = 0usize;
-    let mut seen_keys = std::collections::HashSet::new();
+    let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     if let Ok(text) = fs::read_to_string(&tl_path) {
         for line in text.lines() {
@@ -679,30 +707,24 @@ pub async fn unity_install_and_sync(
                 out.push(line.to_string());
                 continue;
             }
-            if let Some((k, v)) = split_tl_line(line) {
-                seen_keys.insert(k.clone());
-                let k_unesc = k.replace("\\n", "\n");
-                let v_unesc = v.replace("\\n", "\n");
-                let (tm_raw, game_raw) = polish(&k_unesc, &v_unesc);
-                let tm_clean = tm_raw.replace('\r', "").replace('\n', "\\n");
-                let polished = game_raw.replace('\r', "").replace('\n', "\\n");
-                if !polished.trim().is_empty() && polished.trim() != k.trim() {
-                    count += 1;
-                    if !k.contains("\\n") && k.len() <= 300 && !tm_clean.trim().is_empty() && tm_clean.trim() != k.trim() {
-                        new_tm.insert(k.to_string(), tm_clean);
-                    }
-                }
-                out.push(tl_line(&k, &polished));
-            } else {
+            let Some((k, v)) = split_tl_line(line) else {
                 out.push(line.to_string());
+                continue;
+            };
+            if !seen.insert(k.clone()) {
+                continue;
             }
+            let value = ru.get(&unity_tl_key(&k)).map(|r| escape(r)).filter(|r| !r.trim().is_empty()).unwrap_or(v);
+            if value.trim() != k.trim() {
+                count += 1;
+            }
+            out.push(tl_line(&k, &value));
         }
     }
     for (k, v) in seed_pairs {
-        if !k.is_empty() && !v.is_empty() && !k.contains('\n') && !seen_keys.contains(k) {
-            seen_keys.insert(k.clone());
-            let clean_v = v.replace('\r', "").replace('\n', "\\n");
-            out.push(tl_line(k, &clean_v));
+        let key = escape(k);
+        if !k.is_empty() && !v.is_empty() && seen.insert(key.clone()) {
+            out.push(tl_line(&key, &escape(v)));
             count += 1;
         }
     }

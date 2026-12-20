@@ -71,7 +71,9 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
     const statusLine = tl.running
       ? (tl.phase === "extracting"
         ? `<span class="lt-warn">${isUnity ? "Устанавливаю BepInEx + XUnity.AutoTranslator…" : isUnreal ? "Извлекаю локализацию (.locres) из .pak…" : "Читаю английские скрипты игры…"}</span>`
-        : tl.phase === "finalizing"
+        : tl.phase === "glossary"
+          ? `<span class="lt-warn">Ищу имена и термины в текстах игры…</span>`
+          : tl.phase === "finalizing"
           ? `<span class="lt-warn">Применяю правки и собираю словарь…</span>`
           : `<span class="lt-warn">Перевожу: ${tl.translated.toLocaleString("ru-RU")} / ${tl.total.toLocaleString("ru-RU")} (${pct}%)</span>`)
       : tl.error
