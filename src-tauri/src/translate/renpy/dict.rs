@@ -9,21 +9,6 @@ const RENPY_NAMES_DICT: &str = include_str!("data/names_dict.tsv");
 /// имена разных стран из Wikidata и герои наших игр. `U` — имя бывает и мужским, и женским.
 const RENPY_NAME_GENDER: &str = include_str!("data/name_gender.tsv");
 
-const RENPY_LINE_FIXES: &str = include_str!("data/line_fixes.tsv");
-
-pub(crate) fn line_fixes() -> &'static HashMap<(&'static str, &'static str), &'static str> {
-    static FIXES: OnceLock<HashMap<(&'static str, &'static str), &'static str>> = OnceLock::new();
-    FIXES.get_or_init(|| {
-        RENPY_LINE_FIXES
-            .lines()
-            .filter_map(|line| {
-                let mut cols = line.split('\t');
-                Some(((cols.next()?, cols.next()?), cols.next()?))
-            })
-            .collect()
-    })
-}
-
 pub(crate) fn base_dict() -> &'static HashMap<&'static str, &'static str> {
     static DICT: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     DICT.get_or_init(|| {

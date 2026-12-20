@@ -11411,75 +11411,16 @@ fn fix_lone_word_ru(orig: &str, text: &str) -> String {
         .collect()
 }
 
-fn replace_around_tags(raw: &str, new: &str) -> String {
-    let mut chars: Vec<(usize, char)> = Vec::new();
-    let mut depth = 0;
-    for (i, c) in raw.char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' if depth > 0 => depth -= 1,
-            _ if depth == 0 => chars.push((i, c)),
-            _ => {}
-        }
-    }
-    let old_words: Vec<&[(usize, char)]> = chars.split(|p| p.1.is_whitespace()).filter(|w| !w.is_empty()).collect();
-    let new_words: Vec<Vec<char>> = new.split_whitespace().map(|w| w.chars().collect()).collect();
-    let pairs: Vec<(&[(usize, char)], Vec<char>)> = if old_words.len() == new_words.len() {
-        old_words.into_iter().zip(new_words).collect()
-    } else {
-        let start = chars.iter().position(|p| !p.1.is_whitespace()).unwrap_or(0);
-        let end = chars.iter().rposition(|p| !p.1.is_whitespace()).map_or(0, |e| e + 1);
-        vec![(&chars[start..end], new.chars().collect())]
-    };
-    let same = |a: char, b: char| a == b || a.is_whitespace() && b.is_whitespace();
-    let mut removed = std::collections::HashSet::new();
-    let mut inserted: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
-    for (old, new) in pairs {
-        let prefix = old.iter().zip(&new).take_while(|(a, b)| same(a.1, **b)).count();
-        let limit = old.len().min(new.len()) - prefix;
-        let suffix = old.iter().rev().zip(new.iter().rev()).take(limit).take_while(|(a, b)| same(a.1, **b)).count();
-        let cut = &old[prefix..old.len() - suffix];
-        let middle: String = new[prefix..new.len() - suffix].iter().collect();
-        removed.extend(cut.iter().map(|p| p.0));
-        let at = match cut.first() {
-            Some(p) => Some(p.0),
-            None if prefix > 0 => Some(old[prefix - 1].0 + old[prefix - 1].1.len_utf8()),
-            None => old.first().map(|p| p.0),
-        };
-        if let Some(at) = at.filter(|_| !middle.is_empty()) {
-            inserted.entry(at).or_default().push_str(&middle);
-        }
-    }
-    let mut out = String::new();
-    for (i, c) in raw.char_indices() {
-        if let Some(part) = inserted.get(&i) {
-            out.push_str(part);
-        }
-        if !removed.contains(&i) {
-            out.push(c);
-        }
-    }
-    if let Some(part) = inserted.get(&raw.len()) {
-        out.push_str(part);
-    }
-    out
-}
-
-fn fix_known_line_ru(orig: &str, text: &str) -> String {
+fn fix_who_moo_ru(orig: &str, text: &str) -> String {
     let squash = |s: &str| crate::translate::renpy::gender::strip_tags(s).split_whitespace().collect::<Vec<_>>().join(" ");
     let en = squash(orig);
-    let ru = squash(text);
-    let text = match crate::translate::renpy::dict::line_fixes().get(&(en.as_str(), ru.as_str())) {
-        Some(right) => replace_around_tags(text, right),
-        None => text.to_string(),
-    };
     let words: Vec<String> = en.split(|c: char| !c.is_ascii_alphabetic()).map(str::to_ascii_lowercase).collect();
     let who = words.iter().any(|w| w == "who");
     let mooh = words.iter().any(|w| w.starts_with("moo"));
     if !who && !mooh {
-        return text;
+        return text.to_string();
     }
-    crate::translate::renpy::gender::split(&text)
+    crate::translate::renpy::gender::split(text)
         .into_iter()
         .map(|(tok, _)| match tok.trim_matches('-') {
             "ВОЗ" if who => tok.replacen("ВОЗ", "Кто", 1),
@@ -11701,7 +11642,7 @@ pub(crate) fn polish_line_full(
     let fixed = drop_spelled_dont_ru(orig, &keep_master_title_ru(orig, &fixed));
     let fixed = fix_spelled_words_ru(orig, &fixed);
     let fixed = fix_lone_word_ru(orig, &fixed);
-    let fixed = fix_known_line_ru(orig, &fixed);
+    let fixed = fix_who_moo_ru(orig, &fixed);
     let fixed = tidy_ru(orig, &fixed, game_genders);
     copy_question_runs(orig, &shrink_grown_ru(orig, &fixed))
 }
