@@ -1979,7 +1979,7 @@ init 998 python hide:
             pct = int(getattr(persistent, "pd_tl_font_pct", 100) or 100)
         except Exception:
             pct = 100
-        if pct == 100 or not t:
+        if pct == 100 or not t or not _size_star:
             return t
         tt = _to_text(t)
         if not RE_CYRILLIC.search(tt):
@@ -2073,6 +2073,31 @@ init 998 python hide:
 
     _text_cls.set_text = _pd_set_text
 
+    def _pd_abs_size(kind, value, base):
+        if kind == renpy.text.text.TAG and value.startswith(u"size=*"):
+            try:
+                return (kind, u"size=%d" % max(1, int(base * float(value[6:]))))
+            except Exception:
+                pass
+        return (kind, value)
+
+    _size_star = False
+    _layout_cls = getattr(renpy.text.text, "Layout", None)
+    if _layout_cls is not None:
+        _orig_segment = getattr(_layout_cls, "_pd_orig_segment", None) or _layout_cls.segment
+        def _pd_segment(self, tokens, style, *args, **kwargs):
+            try:
+                return _orig_segment(self, tokens, style, *args, **kwargs)
+            except ValueError:
+                fixed = [_pd_abs_size(k, v, style.size) for k, v in tokens]
+                if fixed == list(tokens):
+                    raise
+                return _orig_segment(self, fixed, style, *args, **kwargs)
+
+        _layout_cls._pd_orig_segment = _orig_segment
+        _layout_cls.segment = _pd_segment
+        _size_star = True
+
     _orig_apply_tags = getattr(_text_cls, "_pd_orig_apply_tags", None) or _text_cls.apply_custom_tags
     _text_cls._pd_orig_apply_tags = staticmethod(_orig_apply_tags)
 
@@ -2089,7 +2114,7 @@ init 998 python hide:
         src = [v for k, v in tokens if k == kinds.TEXT]
         single = len(src) == 1 and not any(k == kinds.PARAGRAPH for k, v in tokens)
         rv = _orig_apply_tags(tokens)
-        if not single or getattr(persistent, "pd_tl_off", False):
+        if not single or not _size_star or getattr(persistent, "pd_tl_off", False):
             return rv
         try:
             at = [i for i, (k, v) in enumerate(rv) if k == kinds.TEXT]
