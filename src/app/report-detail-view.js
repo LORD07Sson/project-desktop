@@ -3,9 +3,9 @@ import { apiGet, apiPost, apiBlob, openSheet, toast, dialogSkeletonHtml } from "
 import { AUDIO_RE } from "./media-formats.js";
 import { attachHtml } from "./attachments.js";
 import { can, state } from "./state.js";
-import { actionLabel } from "./people-names.js";
+import { actionLabel, cleanDetail, nameByUsername } from "./people-names.js";
 import { productionNow } from "./report-now-core.js";
-import { classifyFiles, isFinalFile, isVideoFile, seriesWay, spanWords, deadlineKpi } from "./report-overview-core.js";
+import { classifyFiles, isFinalFile, isVideoFile, seriesWay, spanWords, deadlineKpi, teamState, groupEvents } from "./report-overview-core.js";
 import { relTime, esc, initials, parseNoteTime, formatWhen, STATUS_COLOR_VAR, plural } from "./utils.js";
 import { loadAssignable, userOptionsHtml } from "./titles-admin.js";
 import { decodeSubs } from "./subs-core.js";
@@ -657,6 +657,71 @@ export function renderNotifications(panel, publicId, res, filter = "all") {
   });
 }
 
+
+export function teamHtml(detail, notes, roster, canUnassign) {
+  const { people, parts, total, handed } = teamState({ assignees: detail.assignees, pipeline: detail.pipeline, tally: latestTally(notes, roster) });
+  const closed = detail.status === "completed" || detail.status === "cancelled";
+  const WORD = { wait: closed ? "не отмечено" : "ждём", later: closed ? "не отмечено" : "ещё не очередь", none: "без этапа" };
+  const load = total ? `<div class="cw-load" title="Из подсчёта реплик в заметках. Реплика считается сданной, когда человек отметил сдачу">
+      <div class="cw-bar">${parts.map(r => `<i class="${r.done ? "on" : ""}" style="flex-grow:${r.n}" title="${esc(r.name)} · ${r.n}"></i>`).join("")}</div>
+      <span>Сдано <b>${handed}</b> из ${total} ${plural(total, "реплики", "реплик", "реплик")}</span>
+    </div>` : "";
+  return `${load}<div class="cw-list">${people.map(p => {
+    const sub = [p.roles.join(", "), p.state === "done" ? (p.at ? `сдано ${submittedWhen(p.at)}` : "сдано") : WORD[p.state]].filter(Boolean).join(" · ");
+    return `<div class="cw-row ${p.state}" data-assignee="${esc(p.id)}">
+      <span class="cw-av"><span class="avatar-bubble" data-avatar-for="${esc(p.id)}">${esc(initials(p.name))}</span>${p.state === "done" ? `<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></i>` : ""}</span>
+      <span class="cw-t"><b title="${esc(p.name)}">${esc(p.name)}</b><small title="${esc(sub)}">${esc(sub)}</small></span>
+      ${p.lines ? `<span class="cw-n" title="${p.lines} ${plural(p.lines, "реплика", "реплики", "реплик")}">${p.lines}</span>` : ""}
+      ${canUnassign ? `<button type="button" class="icon-btn" data-unassign="${esc(p.id)}" title="Снять" aria-label="Снять ${esc(p.name)}">✕</button>` : ""}
+    </div>`;
+  }).join("")}</div>`;
+}
+
+const stripIcons = s => String(s ?? "").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
+
+function eventLine(ev, actor) {
+  const label = stripIcons(actionLabel(ev.action)).replace(/\s*\([^)]*\)\s*$/, "");
+  const text = stripIcons(cleanDetail(ev.detail || "")).replace(/^v\d+:\s*/, "").replace(/^U-\d+$/, "");
+  const [head, tail = ""] = label.split(/:\s*/, 2);
+  if (/^пайплайн: сдал/i.test(label)) {
+    const [role, person = ""] = text.split(" — ");
+    return { tone: "ok", b: "Сдано", t: [ev.actor, actor].includes(person) ? role : text };
+  }
+  if (/^пайплайн/i.test(label)) {
+    const steps = [];
+    for (const name of text.split(/\s*→\s*/).filter(Boolean)) {
+      const last = steps[steps.length - 1];
+      if (last && last.name === name) last.n++; else steps.push({ name, n: 1 });
+    }
+    const t = steps.map(x => `${x.name}${x.n > 1 ? ` ×${x.n}` : ""}`).join(" → ");
+    return { tone: /пройден/i.test(label) ? "ok" : /снята/i.test(label) ? "bad" : "", b: tail ? tail[0].toUpperCase() + tail.slice(1) : head, t };
+  }
+  if (/^добавлена равка/i.test(label)) return { tone: "file", b: tail || head, t: text };
+  if (/^файл добавлен/i.test(label)) return { tone: "file", b: "Файл", t: text };
+  if (/^заметка добавлена/i.test(label)) return tallyHtml(ev.detail || "") ? { tone: "", b: "Подсчёт реплик", t: "" } : { tone: "", b: "Заметка", t: text };
+  if (/^статус/i.test(label)) return { tone: "status", b: "Статус", t: text };
+  return { tone: /удал|отмен|ошиб/i.test(label) ? "bad" : "", b: label, t: text };
+}
+
+export function recentHtml(events, total) {
+  const { groups, reminders } = groupEvents(events);
+  const rows = groups.slice(0, 4).map(g => {
+    const name = g.actor ? nameByUsername(g.actor) : "бот";
+    const who = g.actor && (state.users || []).find(u => u.username === g.actor || u.name === g.actor || u.name === name || u.first_name === g.actor);
+    const id = g.events[0].actor_telegram_id || (who && who.telegram_id) || "";
+    const lines = g.events.slice(0, 3).map(ev => eventLine(ev, name));
+    return `<div class="rv-g">
+      ${g.actor ? `<span class="avatar-bubble"${id ? ` data-avatar-for="${esc(id)}"` : ""}>${esc(initials(name) || "•")}</span>` : `<span class="avatar-bubble rv-bot">${iconHtml("bell")}</span>`}
+      <div class="rv-b"><div class="rv-h"><b>${esc(name)}</b><time>${esc(formatWhen(g.at))}</time></div>
+        ${lines.map(l => `<div class="rv-l ${l.tone}" title="${esc([l.b, l.t].filter(Boolean).join(": "))}"><b>${esc(l.b)}</b>${l.t ? `<span>${esc(l.t)}</span>` : ""}</div>`).join("")}
+        ${g.events.length > 3 ? `<div class="rv-more">и ещё ${g.events.length - 3}</div>` : ""}
+      </div>
+    </div>`;
+  }).join("");
+  const remind = reminders.length ? `<div class="rv-rem">${iconHtml("bell")}<span>Бот напоминал о сроке, последний раз ${esc(formatWhen(reminders[0].created_at))}</span></div>` : "";
+  return `${rows || remind ? rows : `<div class="pf-quiet">Пока пусто</div>`}${remind}
+    ${rows || remind ? `<button type="button" class="rd-recent-all" data-rd-all-activity><span>Вся активность${total ? ` · ${total}` : ""}</span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}`;
+}
 
 export function wayHtml(detail, fileList, { overdue = false, canEdit = false, fresh = false } = {}) {
   const pipe = detail.pipeline || [];

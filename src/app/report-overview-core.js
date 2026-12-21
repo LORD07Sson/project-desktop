@@ -155,3 +155,45 @@ export function seriesWay({ createdAt, deadline, pipeline, groups, status, now =
     slow: next && slow.wait >= 2 * DAY && slow.wait - next.wait >= DAY / 2 ? slow : null,
   };
 }
+
+const isVoice = s => /^даббер/i.test(String(s.role || "").trim());
+
+export function teamState({ assignees, pipeline, tally }) {
+  const pipe = pipeline || [];
+  const passed = s => !!(s.done || s.submitted_at);
+  const stepsOf = id => pipe.filter(s => String(s.telegram_id || "") === id);
+  const rows = tally ? tally.rows.map(r => ({ n: r.n, name: r.name, ids: r.telegram_id ? [String(r.telegram_id)] : (r.ids || []).map(String) })) : [];
+  const voiceDone = id => {
+    const own = stepsOf(id), voice = own.filter(isVoice), list = voice.length ? voice : own;
+    return list.length > 0 && list.every(passed);
+  };
+  const order = { wait: 0, later: 1, done: 2, none: 3 };
+  const people = (assignees || []).map((a, i) => {
+    const id = String(a.telegram_id), own = stepsOf(id);
+    const open = own.filter(s => !passed(s)), current = open.filter(s => s.current);
+    const state = !own.length ? "none" : current.length ? "wait" : open.length ? "later" : "done";
+    const shown = current.length ? current : open.length ? open : own;
+    const times = own.map(s => s.done_at || s.submitted_at).filter(Boolean).sort();
+    return {
+      id, i, state, name: a.first_name || a.username || `ID ${id}`,
+      roles: [...new Set(shown.map(s => s.role).filter(Boolean))],
+      at: state === "done" ? times[times.length - 1] || "" : "",
+      lines: rows.filter(r => r.ids.includes(id)).reduce((acc, r) => acc + r.n, 0),
+    };
+  }).sort((a, b) => order[a.state] - order[b.state] || b.lines - a.lines || a.i - b.i);
+  const parts = rows.filter(r => r.n > 0).map(r => ({ ...r, done: r.ids.length > 0 && r.ids.every(voiceDone) }))
+    .sort((a, b) => Number(b.done) - Number(a.done) || b.n - a.n);
+  const sum = list => list.reduce((acc, r) => acc + r.n, 0);
+  return { people, parts, total: sum(parts), handed: sum(parts.filter(r => r.done)) };
+}
+
+export function groupEvents(events, windowMs = 15 * 60000) {
+  const reminders = [], groups = [];
+  for (const ev of events || []) {
+    if (!ev.actor && /напоминани|просрочк/i.test(ev.action || "")) { reminders.push(ev); continue; }
+    const last = groups[groups.length - 1];
+    if (last && last.actor === (ev.actor || "") && utcMs(last.from) - utcMs(ev.created_at) <= windowMs) { last.events.push(ev); last.from = ev.created_at; }
+    else groups.push({ actor: ev.actor || "", at: ev.created_at, from: ev.created_at, events: [ev] });
+  }
+  return { groups, reminders };
+}
