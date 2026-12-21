@@ -3913,6 +3913,15 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
         }
     }
 
+    let emphatic_boy = ["do", "does", "did", "am", "is", "are", "was", "were", "have", "has", "can", "will", "would"].iter().any(|aux| {
+        ["i", "you", "he", "she", "we", "they", "it", "that", "this"].iter().any(|who| contains_en_word(&en_low, &format!("boy, {aux} {who}")))
+    });
+    if emphatic_boy {
+        out = out
+            .replace("Чёрт возьми, ", "Ещё как ")
+            .replace(", чёрт возьми, ", " ещё как ");
+    }
+
     if out.contains("чёрт возьми") || out.contains("Чёрт возьми") {
         if en_low.contains("fuck you very much") {
             out = out
