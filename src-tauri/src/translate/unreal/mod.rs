@@ -745,6 +745,8 @@ struct ZenExport {
 struct ZenPkg {
     header_size: usize,
     exp_off: usize,
+    names: Vec<String>,
+    names_end: usize,
     exports: Vec<ZenExport>,
 }
 
@@ -820,7 +822,7 @@ impl ZenPkg {
                 return None;
             }
         }
-        Some(Self { header_size, exp_off, exports })
+        Some(Self { header_size, exp_off, names, names_end: o, exports })
     }
 
     fn range(&self, i: usize) -> (usize, usize) {
@@ -1442,8 +1444,14 @@ fn io_patched_utocs(paks_dir: &Path) -> Vec<PathBuf> {
 }
 
 pub struct IoStoreTexts {
-    containers: Vec<(PathBuf, Vec<usize>)>,
+    containers: Vec<IoContainer>,
     strings: Vec<String>,
+}
+
+struct IoContainer {
+    utoc: PathBuf,
+    pkgs: Vec<usize>,
+    fonts: Vec<usize>,
 }
 
 fn open_base_toc(utoc: &Path) -> Result<IoToc, String> {
@@ -1478,10 +1486,14 @@ fn extract_iostore(paks_dir: &Path) -> Result<IoStoreTexts, String> {
     let mut containers = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut strings = Vec::new();
+    let mut refs = std::collections::HashSet::new();
     for utoc in game_utocs(paks_dir) {
         let toc = open_base_toc(&utoc)?;
         let mut pkgs = Vec::new();
         for_each_package(&utoc, &toc, None, |i, data| {
+            if let Some(z) = ZenPkg::parse(&data) {
+                refs.extend(z.names.into_iter().filter(|n| n.starts_with("/Engine/") || n.starts_with("/Game/")));
+            }
             let mut found = false;
             process_package(&data, &mut |s: &str| {
                 found = true;
@@ -1494,13 +1506,26 @@ fn extract_iostore(paks_dir: &Path) -> Result<IoStoreTexts, String> {
                 pkgs.push(i);
             }
         })?;
-        if !pkgs.is_empty() {
-            containers.push((utoc, pkgs));
-        }
+        containers.push(IoContainer { utoc, pkgs, fonts: Vec::new() });
     }
     if strings.is_empty() {
         return Err("Не нашёл текста игры ни в .locres, ни внутри архивов .utoc".into());
     }
+    for c in &mut containers {
+        let toc = open_base_toc(&c.utoc)?;
+        let names = toc.names();
+        let cand: Vec<usize> = (0..toc.entries)
+            .filter(|&i| toc.chunk_type(i) == 1 && names.get(&i).and_then(|n| package_path_of(n)).is_some_and(|p| refs.contains(&p)))
+            .collect();
+        let mut fonts = Vec::new();
+        for_each_package(&c.utoc, &toc, Some(&cand), |i, data| {
+            if ZenPkg::parse(&data).is_some_and(|z| z.names.iter().any(|n| n == "PF_G8")) && patch_offline_font(&data).is_some() {
+                fonts.push(i);
+            }
+        })?;
+        c.fonts = fonts;
+    }
+    containers.retain(|c| !c.pkgs.is_empty() || !c.fonts.is_empty());
     Ok(IoStoreTexts { containers, strings })
 }
 
@@ -1547,16 +1572,22 @@ fn io_write(utoc: &Path, chunks: Vec<(usize, Vec<u8>)>, enable: bool) -> Result<
 }
 
 fn write_iostore(texts: &IoStoreTexts, translated: &HashMap<String, String>, enable: bool) -> Result<(), String> {
-    for (utoc, pkgs) in &texts.containers {
-        let toc = open_base_toc(utoc)?;
+    for c in &texts.containers {
+        let toc = open_base_toc(&c.utoc)?;
         let mut chunks = Vec::new();
-        for_each_package(utoc, &toc, Some(pkgs), |i, data| {
+        for_each_package(&c.utoc, &toc, Some(&c.pkgs), |i, data| {
             let mut tr = |s: &str| translated.get(s).filter(|t| !t.trim().is_empty() && t.as_str() != s).cloned();
             if let Some(out) = process_package(&data, &mut tr) {
                 chunks.push((i, out));
             }
         })?;
-        io_write(utoc, chunks, enable)?;
+        for_each_package(&c.utoc, &toc, Some(&c.fonts), |i, data| {
+            if let Some(out) = patch_offline_font(&data) {
+                chunks.push((i, out));
+            }
+        })?;
+        chunks.sort_by_key(|x| x.0);
+        io_write(&c.utoc, chunks, enable)?;
     }
     Ok(())
 }
@@ -1615,7 +1646,7 @@ impl UnrealTexts {
     pub fn files(&self) -> usize {
         match self {
             UnrealTexts::Locres(files) => files.len(),
-            UnrealTexts::IoStore(t) => t.containers.iter().map(|c| c.1.len()).sum(),
+            UnrealTexts::IoStore(t) => t.containers.iter().map(|c| c.pkgs.len() + c.fonts.len()).sum(),
         }
     }
 }
@@ -1638,4 +1669,392 @@ pub fn write_unreal_patch(paks_dir: &Path, texts: &UnrealTexts, translated: &Has
         UnrealTexts::Locres(files) => write_unreal_patch_pak(paks_dir, files, translated, enable),
         UnrealTexts::IoStore(t) => write_iostore(t, translated, enable),
     }
+}
+
+/// Символы, которых может не хватать офлайн-шрифтам (TextRender): кириллица и знаки препинания.
+fn font_wanted_chars() -> Vec<char> {
+    let mut v: Vec<char> = ('А'..='я').collect();
+    v.extend(['Ё', 'ё']);
+    v.extend(",!()«»—–…;*%+=№\"'?:.-".chars());
+    v
+}
+
+struct FontChar {
+    u: i32,
+    v: i32,
+    w: i32,
+    h: i32,
+}
+
+/// Квадраты расстояний до ближайшей точки `set` (Felzenszwalb), по строкам и столбцам.
+fn edt(set: &[bool], w: usize, h: usize) -> Vec<f32> {
+    const INF: f32 = 1e20;
+    let mut f: Vec<f32> = set.iter().map(|&s| if s { 0.0 } else { INF }).collect();
+    let n = w.max(h);
+    let mut buf = vec![0f32; n];
+    let mut out = vec![0f32; n];
+    let mut v = vec![0usize; n];
+    let mut z = vec![0f32; n + 1];
+    let mut pass = |line: &mut dyn FnMut(usize) -> f32, len: usize, put: &mut dyn FnMut(usize, f32)| {
+        for (q, b) in buf.iter_mut().enumerate().take(len) {
+            *b = line(q);
+        }
+        let mut k = 0usize;
+        v[0] = 0;
+        z[0] = -INF;
+        z[1] = INF;
+        for q in 1..len {
+            let mut s;
+            loop {
+                let p = v[k];
+                s = ((buf[q] + (q * q) as f32) - (buf[p] + (p * p) as f32)) / (2.0 * q as f32 - 2.0 * p as f32);
+                if s <= z[k] && k > 0 {
+                    k -= 1;
+                } else {
+                    break;
+                }
+            }
+            if s <= z[k] {
+                v[0] = q;
+                z[0] = -INF;
+                z[1] = INF;
+                k = 0;
+                continue;
+            }
+            k += 1;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = INF;
+        }
+        k = 0;
+        for (q, o) in out.iter_mut().enumerate().take(len) {
+            while z[k + 1] < q as f32 {
+                k += 1;
+            }
+            let p = v[k];
+            *o = (q as f32 - p as f32).powi(2) + buf[p];
+        }
+        for (q, &o) in out.iter().enumerate().take(len) {
+            put(q, o);
+        }
+    };
+    for x in 0..w {
+        let col: Vec<f32> = (0..h).map(|y| f[y * w + x]).collect();
+        let mut res = vec![0f32; h];
+        pass(&mut |q| col[q], h, &mut |q, val| res[q] = val);
+        for y in 0..h {
+            f[y * w + x] = res[y];
+        }
+    }
+    for y in 0..h {
+        let row: Vec<f32> = f[y * w..y * w + w].to_vec();
+        let mut res = vec![0f32; w];
+        pass(&mut |q| row[q], w, &mut |q, val| res[q] = val);
+        f[y * w..y * w + w].copy_from_slice(&res);
+    }
+    f
+}
+
+fn system_font(black: bool) -> Option<Vec<u8>> {
+    let win = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let fonts = Path::new(&win).join("Fonts");
+    let order: &[&str] = if black { &["ariblk.ttf", "arialbd.ttf", "arial.ttf"] } else { &["arialbd.ttf", "arial.ttf"] };
+    order.iter().find_map(|n| fs::read(fonts.join(n)).ok())
+}
+
+/// Офлайн-шрифт UE (TextRender): таблица символов, `CharRemap` и одна страница-текстура
+/// без сжатия (distance field). Дорисовывает недостающие символы в новые ряды страницы.
+fn patch_offline_font(d: &[u8]) -> Option<Vec<u8>> {
+    use ab_glyph::{Font, FontRef, ScaleFont};
+    let z = ZenPkg::parse(d)?;
+    if z.exports.len() < 2 {
+        return None;
+    }
+    let pad = rd_u64(d, z.names_end)? as usize;
+    let bulk_size_at = z.names_end + 8 + pad;
+    if rd_u64(d, bulk_size_at)? != 32 {
+        return None;
+    }
+    let bulk = bulk_size_at + 8;
+    let bulk_off = rd_u64(d, bulk)? as usize;
+    let bulk_len = rd_u64(d, bulk + 16)? as usize;
+
+    let mut font_ei = None;
+    let mut chars: Vec<FontChar> = Vec::new();
+    let mut chars_at = 0;
+    let mut remap_at = 0;
+    let mut remap: Vec<(u16, u16)> = Vec::new();
+    for i in 0..z.exports.len() {
+        let (a, b) = z.range(i);
+        let mut p = a;
+        loop {
+            let frag = rd_u16(d, p)?;
+            p += 2;
+            if frag & 0x80 != 0 {
+                p = usize::MAX;
+                break;
+            }
+            if frag & 0x100 != 0 {
+                break;
+            }
+            if p >= b {
+                p = usize::MAX;
+                break;
+            }
+        }
+        if p == usize::MAX {
+            continue;
+        }
+        let Some(n) = rd_i32(d, p) else { continue };
+        if !(32..=4096).contains(&n) || p + 4 + n as usize * 21 > b {
+            continue;
+        }
+        let mut list = Vec::with_capacity(n as usize);
+        let mut ok = true;
+        for k in 0..n as usize {
+            let o = p + 4 + k * 21;
+            let c = FontChar { u: rd_i32(d, o)?, v: rd_i32(d, o + 4)?, w: rd_i32(d, o + 8)?, h: rd_i32(d, o + 12)? };
+            if d[o + 16] != 0 || c.u < 0 || c.v < 0 || c.w < 0 || c.h < 0 || c.w > 4096 || c.h > 4096 {
+                ok = false;
+                break;
+            }
+            list.push(c);
+        }
+        if !ok {
+            continue;
+        }
+        let mut q = b.checked_sub(4)?;
+        let mut found = None;
+        while q > p + 4 + n as usize * 21 {
+            if let Some(m) = rd_i32(d, q) {
+                if m > 0 && q + 4 + m as usize * 4 == b {
+                    found = Some((q, m as usize));
+                    break;
+                }
+            }
+            q -= 1;
+        }
+        let Some((q, m)) = found else { continue };
+        let pairs: Vec<(u16, u16)> = (0..m).map(|k| (rd_u16(d, q + 4 + k * 4).unwrap_or(0), rd_u16(d, q + 6 + k * 4).unwrap_or(0))).collect();
+        if pairs.iter().any(|&(_, idx)| idx as usize >= list.len()) {
+            continue;
+        }
+        font_ei = Some(i);
+        chars = list;
+        chars_at = p;
+        remap_at = q;
+        remap = pairs;
+        break;
+    }
+    let font_ei = font_ei?;
+    let idx_of = |c: char| -> Option<usize> {
+        let cu = c as u32;
+        remap.iter().find(|&&(k, _)| k as u32 == cu).map(|&(_, i)| i as usize).filter(|&i| chars[i].w > 0 && chars[i].h > 0)
+    };
+    let missing: Vec<char> = font_wanted_chars().into_iter().filter(|&c| idx_of(c).is_none()).collect();
+    if missing.is_empty() {
+        return None;
+    }
+
+    let mut tex = None;
+    for i in 0..z.exports.len() {
+        if i == font_ei {
+            continue;
+        }
+        let (a, b) = z.range(i);
+        let hay = &d[a..b];
+        if let Some(pos) = hay.windows(10).position(|w| w == b"\x06\x00\x00\x00PF_G8\x00") {
+            let f = a + pos;
+            let sx = rd_u32(d, f - 12)? as usize;
+            let sy = rd_u32(d, f - 8)? as usize;
+            let pix = a + bulk_off;
+            if rd_u32(d, f + 14)? == 1 && sx * sy == bulk_len && pix + bulk_len + 8 <= b
+                && rd_u32(d, pix + bulk_len)? as usize == sx && rd_u32(d, pix + bulk_len + 4)? as usize == sy {
+                tex = Some((i, f, sx, sy, pix));
+                break;
+            }
+        }
+    }
+    let (tex_ei, fmt_at, sx, sy, pix) = tex?;
+    let page = &d[pix..pix + sx * sy];
+    let px = |x: i32, y: i32| page[y as usize * sx + x as usize];
+
+    let hc = idx_of('H').map(|i| &chars[i])?;
+    let rows_in = |c: &FontChar| -> Option<(i32, i32, i32, i32)> {
+        let mut top = None;
+        let mut bot = 0;
+        let mut left = i32::MAX;
+        let mut right = 0;
+        for y in 0..c.h {
+            for x in 0..c.w {
+                if px(c.u + x, c.v + y) >= 128 {
+                    top.get_or_insert(y);
+                    bot = y;
+                    left = left.min(x);
+                    right = right.max(x);
+                }
+            }
+        }
+        top.map(|t| (t, bot, left, right))
+    };
+    let (h_top, h_bot, h_left, _) = rows_in(hc)?;
+    let cap_px = (h_bot - h_top + 1) as f32;
+    let baseline = (h_bot + 1) as f32;
+    let mid = hc.v + (h_top + h_bot) / 2;
+    let edge_v = px(hc.u + h_left, mid) as f32;
+    let far_v = px(hc.u, mid) as f32;
+    let slope = if h_left > 0 { ((edge_v - far_v) / h_left as f32).clamp(1.0, 64.0) } else { 2.6 };
+    let stem = idx_of('I').and_then(|i| rows_in(&chars[i])).map(|(_, _, l, r)| (r - l + 1) as f32).unwrap_or(cap_px * 0.15);
+
+    let ttf = system_font(stem / cap_px > 0.28)?;
+    let font = FontRef::try_from_slice(&ttf).ok()?;
+    let unit_glyph = font.glyph_id('H').with_scale(font.height_unscaled());
+    let cap_units = -font.outline_glyph(unit_glyph)?.px_bounds().min.y;
+    if cap_units <= 0.0 {
+        return None;
+    }
+    let scale = cap_px / cap_units * font.height_unscaled();
+    let sf = font.as_scaled(scale);
+    let h_adv = sf.h_advance(font.glyph_id('H'));
+    let extra = (hc.w as f32 - h_adv).max(0.0);
+    let cell_h = hc.h;
+
+    let used_bottom = chars.iter().filter(|c| c.w > 0 && c.h > 0).map(|c| c.v + c.h).max().unwrap_or(0);
+    let margin = chars.iter().filter(|c| c.w > 0).map(|c| c.u).min().unwrap_or(4).clamp(2, 16);
+    let gap = 5;
+    let mut placed: Vec<(char, FontChar)> = Vec::new();
+    let (mut cx, mut cy) = (margin, used_bottom + gap);
+    for &c in &missing {
+        let gid = font.glyph_id(c);
+        if gid.0 == 0 {
+            continue;
+        }
+        let w = (sf.h_advance(gid) + extra).ceil() as i32;
+        if cx + w + margin > sx as i32 {
+            cx = margin;
+            cy += cell_h + gap;
+        }
+        placed.push((c, FontChar { u: cx, v: cy, w, h: cell_h }));
+        cx += w + gap;
+    }
+    if placed.is_empty() {
+        return None;
+    }
+    let need = (cy + cell_h + gap) as usize;
+    let mut new_sy = sy;
+    while new_sy < need {
+        new_sy *= 2;
+    }
+    if new_sy > 4096 {
+        return None;
+    }
+    let mut new_page = page.to_vec();
+    new_page.resize(sx * new_sy, 0);
+    const SS: usize = 4;
+    for (c, fc) in &placed {
+        let (w, h) = (fc.w as usize * SS, fc.h as usize * SS);
+        let mut inside = vec![false; w * h];
+        let gid = font.glyph_id(*c);
+        let glyph = gid.with_scale_and_position(scale * SS as f32, ab_glyph::point(extra * 0.5 * SS as f32, baseline * SS as f32));
+        if let Some(outline) = font.outline_glyph(glyph) {
+            let bb = outline.px_bounds();
+            outline.draw(|x, y, cov| {
+                let gx = x as i32 + bb.min.x as i32;
+                let gy = y as i32 + bb.min.y as i32;
+                if cov >= 0.5 && gx >= 0 && gy >= 0 && (gx as usize) < w && (gy as usize) < h {
+                    inside[gy as usize * w + gx as usize] = true;
+                }
+            });
+        }
+        let outside: Vec<bool> = inside.iter().map(|&b| !b).collect();
+        let to_in = edt(&inside, w, h);
+        let to_out = edt(&outside, w, h);
+        for y in 0..fc.h as usize {
+            for x in 0..fc.w as usize {
+                let hx = x * SS + SS / 2;
+                let hy = y * SS + SS / 2;
+                let k = hy * w + hx;
+                let dist = if inside[k] { to_out[k].sqrt() - 0.5 } else { -(to_in[k].sqrt() - 0.5) } / SS as f32;
+                let val = (128.0 + dist * slope).round().clamp(0.0, 255.0) as u8;
+                new_page[(fc.v as usize + y) * sx + fc.u as usize + x] = val;
+            }
+        }
+    }
+
+    let (fa, fb) = z.range(font_ei);
+    let mut font_blob = d[fa..fb].to_vec();
+    let base = chars.len();
+    let mut recs = Vec::with_capacity(placed.len() * 21);
+    for (_, fc) in &placed {
+        for v in [fc.u, fc.v, fc.w, fc.h] {
+            recs.extend_from_slice(&v.to_le_bytes());
+        }
+        recs.push(0);
+        recs.extend_from_slice(&0i32.to_le_bytes());
+    }
+    let mut pairs = Vec::with_capacity(placed.len() * 4);
+    for (k, (c, _)) in placed.iter().enumerate() {
+        let cu = *c as u32;
+        if cu > 0xFFFF || base + k > 0xFFFF {
+            return None;
+        }
+        pairs.extend_from_slice(&(cu as u16).to_le_bytes());
+        pairs.extend_from_slice(&((base + k) as u16).to_le_bytes());
+    }
+    let rel_chars = chars_at - fa;
+    let rel_remap = remap_at - fa;
+    font_blob.extend_from_slice(&pairs);
+    font_blob[rel_remap..rel_remap + 4].copy_from_slice(&((remap.len() + placed.len()) as i32).to_le_bytes());
+    let recs_at = rel_chars + 4 + base * 21;
+    font_blob.splice(recs_at..recs_at, recs);
+    font_blob[rel_chars..rel_chars + 4].copy_from_slice(&((base + placed.len()) as i32).to_le_bytes());
+
+    let (ta, tb) = z.range(tex_ei);
+    let mut tex_blob = d[ta..tb].to_vec();
+    let rel_pix = pix - ta;
+    let rel_fmt = fmt_at - ta;
+    tex_blob[rel_fmt - 8..rel_fmt - 4].copy_from_slice(&(new_sy as u32).to_le_bytes());
+    tex_blob[rel_pix + bulk_len + 4..rel_pix + bulk_len + 8].copy_from_slice(&(new_sy as u32).to_le_bytes());
+    tex_blob.splice(rel_pix..rel_pix + bulk_len, new_page.iter().copied());
+
+    let mut order: Vec<usize> = (0..z.exports.len()).collect();
+    order.sort_by_key(|&i| z.exports[i].off);
+    let data_end = (0..z.exports.len()).map(|i| z.range(i).1).max().unwrap_or(z.header_size);
+    let mut out = d[..z.header_size].to_vec();
+    out[bulk + 16..bulk + 24].copy_from_slice(&((sx * new_sy) as u64).to_le_bytes());
+    let mut new_off = vec![0u64; z.exports.len()];
+    let mut sizes = vec![0u64; z.exports.len()];
+    for &i in &order {
+        new_off[i] = (out.len() - z.header_size) as u64;
+        let blob: &[u8] = if i == font_ei {
+            &font_blob
+        } else if i == tex_ei {
+            &tex_blob
+        } else {
+            let (a, b) = z.range(i);
+            &d[a..b]
+        };
+        sizes[i] = blob.len() as u64;
+        out.extend_from_slice(blob);
+    }
+    out.extend_from_slice(&d[data_end..]);
+    for i in 0..z.exports.len() {
+        let e = z.exp_off + i * 72;
+        out[e..e + 8].copy_from_slice(&new_off[i].to_le_bytes());
+        out[e + 8..e + 16].copy_from_slice(&sizes[i].to_le_bytes());
+    }
+    Some(out)
+}
+
+fn package_path_of(chunk_name: &str) -> Option<String> {
+    let rel = chunk_name.trim_start_matches("../../../");
+    let rel = rel.strip_suffix(".uasset").or_else(|| rel.strip_suffix(".umap"))?;
+    if let Some(r) = rel.strip_prefix("Engine/Content/") {
+        return Some(format!("/Engine/{r}"));
+    }
+    let (_, r) = rel.split_once("/Content/")?;
+    if rel.contains("/Plugins/") {
+        return None;
+    }
+    Some(format!("/Game/{r}"))
 }
