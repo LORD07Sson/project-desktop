@@ -13,6 +13,9 @@ const ACTIONS = {
   speed_limits: "изменены лимиты скорости", logs_clean: "логи очищены", logs_settings: "изменены настройки логов",
   bot_chat_settings: "изменены настройки чатов бота", title_intro: "изменена заставка тайтла",
   report_file_send: "файл отчёта отправлен", report_torrent: "добавлен торрент отчёта",
+  publish_request_approve: "заявка на заливку одобрена", publish_request_reject: "заявка на заливку отклонена",
+  kodik_upload: "отправлено на Kodik", a365_newer_dismiss: "скрыта новая версия для Anime 365",
+  remind: "отправлено напоминание", graffiti: "граффити в профиле", voice_sample: "образец голоса", lua_cache_settings: "изменены настройки кэша Lua",
 };
 
 const SOURCES = { desktop: "десктоп", "mini-app": "мини-апп", miniapp: "мини-апп" };
