@@ -495,8 +495,9 @@ export async function openChannelPostSheet(openId = null) {
       <button type="button" class="btn primary cp-publish-btn" id="cp-go"${meta.channel && post.html ? "" : " disabled"}>${I.send}${post.published_at ? "Опубликовать ещё раз" : "Опубликовать"}${meta.channel ? ` в ${esc(meta.channel)}` : ""}</button>
       <button type="button" class="btn danger" id="cp-del">Удалить черновик</button>`;
     el.querySelector("#cp-go").addEventListener("click", async e => {
+      const btn = e.currentTarget;
       if (!await askConfirm(`Опубликовать пост в ${meta.channel}? Его сразу увидят подписчики.`)) return;
-      e.currentTarget.disabled = true;
+      btn.disabled = true;
       await flush();
       try {
         const r = await apiPost(`/posts/${post.id}/publish`, {});

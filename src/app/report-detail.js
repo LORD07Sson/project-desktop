@@ -249,10 +249,11 @@ async function openSendFileSheet(publicId, fileId, fileName, ref = "", button = 
     </div>`;
   sheet.querySelector("[data-close]").addEventListener("click", () => dismissSheet(overlay));
   sheet.querySelector("#send-file-go").addEventListener("click", async e => {
+    const btn = e.currentTarget;
     const boxes = [...sheet.querySelectorAll("[data-send-to]:checked")];
     const to = boxes.map(b => b.dataset.sendTo === "me" ? "me" : Number(b.dataset.sendTo));
     if (!to.length) { toast("Выберите, кому прислать.", "error"); return; }
-    e.currentTarget.disabled = true;
+    btn.disabled = true;
     const plane = dlButton(button, { fly: true });
     try {
       const res = ref
@@ -265,7 +266,7 @@ async function openSendFileSheet(publicId, fileId, fileName, ref = "", button = 
     } catch (err) {
       toast(`Не удалось отправить: ${err.message}`, "error");
       plane.done(false);
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
     }
   });
 }

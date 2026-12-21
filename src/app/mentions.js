@@ -102,8 +102,9 @@ export async function openMentionsSheet(onChange) {
     });
     sheet.querySelectorAll("[data-mn-del]").forEach(b => b.addEventListener("click", () => call("/mentions/toggle", { telegram_id: Number(b.dataset.mnDel) })));
     sheet.querySelector("#mn-send").addEventListener("click", async e => {
+      const btn = e.currentTarget;
       if (!await askConfirm(`Упомянуть ${d.watchlist.length} чел. в рабочем чате прямо сейчас?`)) return;
-      e.currentTarget.disabled = true;
+      btn.disabled = true;
       await call("/mentions/send", {}, "Упоминание отправлено в рабочий чат.");
     });
   }

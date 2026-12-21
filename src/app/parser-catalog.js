@@ -552,9 +552,10 @@ async function openCfSolveDialog(onChanged) {
   wrap.querySelector('[data-d="no"]').addEventListener("click", close);
   wrap.addEventListener("click", e => { if (e.target === wrap) close(); });
   wrap.querySelector("#pc-cf-go").addEventListener("click", async e => {
+    const btn = e.currentTarget;
     const url = wrap.querySelector("#pc-cf-url").value.trim();
     if (!/^https?:\/\//i.test(url)) { toast("Нужен полный URL с http(s)", "warn"); return; }
-    e.currentTarget.disabled = true;
+    btn.disabled = true;
     try {
       const r = await invoke("lt_cf_solve_url", { url });
       invalidateCfHeader();
@@ -563,7 +564,7 @@ async function openCfSolveDialog(onChanged) {
       onChanged?.();
     } catch (err) {
       toast(String(err?.message || err), "error");
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
     }
   });
   wrap.querySelectorAll("[data-cf-del]").forEach(b => b.addEventListener("click", async () => {

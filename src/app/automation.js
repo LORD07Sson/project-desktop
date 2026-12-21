@@ -127,12 +127,13 @@ async function mountLogs(root) {
       </div>
     </div>`;
     root.querySelector("#lg-save").addEventListener("click", async e => {
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget;
+      btn.disabled = true;
       try {
         d = await apiPost("/logs", { auto: root.querySelector("#lg-auto").checked, keep_days: Number(root.querySelector("#lg-days").value) });
         toast("Настройки логов сохранены.", "success");
         paint();
-      } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); e.currentTarget.disabled = false; }
+      } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); btn.disabled = false; }
     });
     root.querySelectorAll("[data-lg-clean]").forEach(b => b.addEventListener("click", async () => {
       const src = b.dataset.lgClean;
@@ -207,7 +208,8 @@ async function mountSpeed(root) {
       root.querySelector(`#sp-${key}`).value = v;
     }));
     root.querySelector("#sp-night-save").addEventListener("click", async e => {
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget;
+      btn.disabled = true;
       try {
         d = await apiPost("/speed", {
           night_on: root.querySelector("#sp-night-on").checked,
@@ -219,7 +221,7 @@ async function mountSpeed(root) {
         });
         toast("Ночной режим сохранён.", "success");
         paint();
-      } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); e.currentTarget.disabled = false; }
+      } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); btn.disabled = false; }
     });
     root.querySelectorAll("[data-sp-save]").forEach(b => b.addEventListener("click", async () => {
       const key = b.dataset.spSave;

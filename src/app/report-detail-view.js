@@ -649,11 +649,12 @@ export function renderNotifications(panel, publicId, res, filter = "all") {
     renderNotifications(panel, publicId, res, b.dataset.ntFilter);
   }));
   panel.querySelector("[data-nt-more]")?.addEventListener("click", async e => {
-    e.currentTarget.disabled = true;
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const more = await apiGet(`/report/${publicId}/notifications`, { offset: evs.length, page_size: 100 });
       renderNotifications(panel, publicId, { ...more, events: evs.concat(more.events || []) }, filter);
-    } catch (err) { toast(`Не удалось загрузить: ${err.message}`, "error"); e.currentTarget.disabled = false; }
+    } catch (err) { toast(`Не удалось загрузить: ${err.message}`, "error"); btn.disabled = false; }
   });
 }
 
