@@ -289,6 +289,9 @@ fn read_pak_locres(pak_path: &Path, out: &mut Vec<LocresFile>) -> Result<(), Str
         if !low.ends_with(".locres") {
             continue;
         }
+        if format!("{}{low}", mount_point.to_lowercase()).trim_start_matches("../").starts_with("engine/") {
+            continue;
+        }
         if !(low.contains("/en/") || low.contains("/en-us/") || low.contains("/en_us/") || low.contains("/en-gb/")) {
             continue;
         }
@@ -348,7 +351,7 @@ pub fn extract_unreal_locres(paks_dir: &Path, game_dir: &Path) -> Result<Vec<Loc
         if let Some(err) = encrypted_err {
             return Err(err);
         }
-        return Err("Не найдены незашифрованные файлы локализации (.locres) в Content/Paks".into());
+        return Err("У игры нет английских файлов локализации (.locres): такой перевод пока не поддерживается".into());
     }
     let mut dedup: Vec<LocresFile> = Vec::with_capacity(out.len());
     let mut idx_by_rel: HashMap<String, usize> = HashMap::new();
