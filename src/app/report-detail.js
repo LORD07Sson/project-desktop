@@ -29,7 +29,7 @@ import { openStudioWatermark } from "./watermark-editor.js";
 import { openNyaaForReport } from "./nyaa.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
-import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, rollArt, latestTally, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
+import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, rollArt, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
 export { personalDeadlineDialog };
 
 const assemblyWatchers = new Set();
@@ -1224,7 +1224,30 @@ export async function openReportDetail(publicId) {
         }
       }
     }
+    async function saveNote(text) {
+      const fresh = tallyHtml(text) ? await apiGet(`/report/${publicId}/notes`) : null;
+      const repeat = fresh && findTallyRepeat(text, fresh.notes, noteCtx.roster);
+      if (!repeat) {
+        await apiPost(`/report/${publicId}/notes`, { text });
+        return "added";
+      }
+      const by = [repeat.author, repeat.when].filter(Boolean).join(", ");
+      if (repeat.same) {
+        toast(`Такой подсчёт уже есть в заметках (${by}).`, "info");
+        return "same";
+      }
+      const ok = await askConfirm(`В заметках уже есть подсчёт этой серии (${by}): всего ${repeat.oldTotal}, в новом ${repeat.newTotal}. Заменить старый новым?`, { yes: "Заменить", danger: false });
+      if (!ok) return "cancelled";
+      await apiPost(`/report/${publicId}/notes/${repeat.note.id}/edit`, { text });
+      return "replaced";
+    }
+    let noteBusy = false;
     async function addNote() {
+      if (noteBusy) return;
+      noteBusy = true;
+      try { await submitNote(); } finally { noteBusy = false; }
+    }
+    async function submitNote() {
       const ta = sheet.querySelector("#note-new");
       const timeInput = sheet.querySelector("#note-time");
       const text = ta.value.trim();
@@ -1243,7 +1266,8 @@ export async function openReportDetail(publicId) {
       const payload = timeInput.value.trim() ? noteTimePrefix(seconds) + text : text;
       try {
         if (file) await apiUpload(`/report/${publicId}/notes/attach`, file, { text: payload });
-        else await apiPost(`/report/${publicId}/notes`, replyTo ? { text: payload, parent_id: replyTo.id } : { text: payload });
+        else if (replyTo) await apiPost(`/report/${publicId}/notes`, { text: payload, parent_id: replyTo.id });
+        else if (await saveNote(payload) === "cancelled") return;
         pendingNoteFile = null;
         replyTo = null;
         ta.value = "";
@@ -1335,7 +1359,7 @@ export async function openReportDetail(publicId) {
             apiBlob(btn.dataset.countLines.replace("{id}", publicId)),
           ]);
           const text = decodeSubs(await blob.arrayBuffer());
-          const post = canEdit ? async note => { await apiPost(`/report/${publicId}/notes`, { text: note }); await render(); } : null;
+          const post = canEdit ? async note => { const result = await saveNote(note); if (result === "added" || result === "replaced") await render(); return result; } : null;
           loadAvatars(showDubberLines(title.characters || [], users, { name: btn.dataset.fileName || "subs.ass", text }, post, roster.aliases || {}, latestTally(notes.notes, noteCtx.roster)));
         } catch (err) {
           toast(`Не удалось посчитать реплики: ${err.message || err}`, "error");

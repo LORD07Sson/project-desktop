@@ -153,6 +153,21 @@ export function latestTally(list, roster) {
   return { author: note.author_name || note.author || "", when: note.created_at ? relTime(note.created_at) : "", rows };
 }
 
+const tallyKey = tally => tally.rows
+  .map(r => `${r.group ? r.group.join("+") : r.telegram_id || rosterKey(r.name)}=${r.n}`).sort().join("|");
+
+export function findTallyRepeat(text, notes, roster) {
+  const next = latestTally([{ text }], roster);
+  if (!next) return null;
+  const old = (notes || []).filter(n => tallyHtml(n.text || "")).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  if (!old.length) return null;
+  const total = t => t.rows.reduce((acc, r) => acc + r.n, 0);
+  const seen = old.map(note => ({ note, tally: latestTally([note], roster) }));
+  const same = seen.find(x => tallyKey(x.tally) === tallyKey(next));
+  const hit = same || seen[0];
+  return { note: hit.note, same: !!same, author: hit.tally.author, when: hit.tally.when, oldTotal: total(hit.tally), newTotal: total(next) };
+}
+
 export function personLines(notes, roster, telegramId) {
   const tally = latestTally(notes, roster);
   const me = String(telegramId || "");

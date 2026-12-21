@@ -1289,7 +1289,12 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   sheet.querySelector("#dl-post")?.addEventListener("click", async e => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    try { await post(note); toast("Подсчёт реплик добавлен в заметки.", "success"); overlay.remove(); }
+    try {
+      const result = await post(note);
+      if (result === "cancelled") { btn.disabled = false; return; }
+      if (result !== "same") toast(result === "replaced" ? "Подсчёт в заметках обновлён." : "Подсчёт реплик добавлен в заметки.", "success");
+      overlay.remove();
+    }
     catch (err) { toast(`Не удалось добавить заметку: ${err.message || err}`, "error"); btn.disabled = false; }
   });
   return overlay;
