@@ -1,5 +1,5 @@
 
-import { renderNetSections } from "./telemetry-view.js";
+import { avatar, personCard, personWork, turnTest, words } from "./person.js";
 
 export function startPulse(DATA) {
   const W = 1280, H = 760, CX = 640, CY = 330;
@@ -71,17 +71,18 @@ export function startPulse(DATA) {
 
   const stage = $("#stage"), wrapEl = $("#wrap");
   const cNet = $("#cNet"), cFx = $("#cFx"), gN = cNet.getContext("2d"), gF = cFx.getContext("2d");
-  let TLIM = 175, LLIM = 0, RLIM = 1280, RES = 1, QUAL = 1, SS = Number(new URLSearchParams(location.search).get("ss")) || 1.3, VISIBLE = true;
+  let BLIM = 700, TLIM = 175, LLIM = 0, RLIM = 1280, RES = 1, QUAL = 1, SS = Number(new URLSearchParams(location.search).get("ss")) || 1.3, VISIBLE = true;
   const scene = $("#scene");
   const stageScale = () => Math.min(wrapEl.clientWidth / W, wrapEl.clientHeight / H) || 1;
   function resize() {
     const cw = wrapEl.clientWidth, ch = wrapEl.clientHeight, sc = stageScale();
     stage.style.width = `${cw / sc}px`; stage.style.height = `${ch / sc}px`; stage.style.transform = `scale(${sc})`;
-    const L = cw > 1100 ? 170 : 0, R = cw > 1100 ? 400 : 0, aw = cw - L - R;
-    const s2 = Math.max(.35, Math.min(cw / W, Math.max(aw / W, ch / H) * 1.04));
+    const roomy = cw > 700, L = roomy ? 130 * sc : 0, R = roomy ? 312 * sc : 0, aw = cw - L - R;
+    const s2 = Math.max(.35, Math.min(cw / W, cw > 1100 ? Math.max(aw / W, ch / H) * 1.04 : aw / W * 1.18));
     scene.style.transformOrigin = "0 0";
     scene.style.transform = `scale(${s2 / sc})`;
     TLIM = (155 - (ch - H * s2) / 2) / s2;
+    BLIM = (ch - 150 * sc - (ch - H * s2) / 2) / s2;
     LLIM = (L - (L + (aw - W * s2) / 2)) / s2;
     RLIM = (cw - R - (L + (aw - W * s2) / 2)) / s2;
     scene.style.left = `${(L + (aw - W * s2) / 2) / sc}px`; scene.style.top = `${(ch - H * s2) / 2 / sc}px`;
@@ -196,7 +197,7 @@ export function startPulse(DATA) {
   const airText = d => d <= 0 ? "сегодня" : d === 1 ? "завтра" : `через ${d} дн`;
   const hasAir = tn => tn.air != null && tn.nextEp != null;
   const dueText = d => d >= 99 ? "без срока" : d < 0 ? `просрочен на ${-d} дн` : d === 0 ? "сегодня" : `через ${d} дн`;
-  const epHot = en => late(en) || !!en.e.stuck || (hasAir(en.tn) && en.tn.air <= 1 && en === epNodes.filter(x => x.tn === en.tn).slice(-1)[0]);
+  const epHot = en => en.e.stage < 4 && (late(en) || !!en.e.stuck) || (hasAir(en.tn) && en.tn.air <= 1 && en === epNodes.filter(x => x.tn === en.tn).slice(-1)[0]);
   const epPass = en => (FILTER.who === "mine" ? en.e.who.some(p => p.n === ME) : FILTER.who === "hot" ? epHot(en) : true) && (FILTER.stage < 0 || en.e.stage === FILTER.stage);
   const filtering = () => FILTER.who !== "all" || FILTER.stage >= 0;
   function pass(n) {
@@ -207,8 +208,8 @@ export function startPulse(DATA) {
     if (n.kind === "person") return FILTER.who === "mine" ? n.p.n === ME : links.some(l => l.a === n && vis(l.b) && epPass(l.b));
     return true;
   }
-  const owes = (en, name) => !en.e.owe || en.e.owe.includes(name);
-  const personLoad = pn => { const eps = epNodes.filter(en => en.e.who.includes(pn.p) && vis(en) && en.e.stage < 4); return { n: eps.length, late: eps.filter(en => late(en) && owes(en, pn.p.n)).length, titles: [...new Set(eps.map(e => e.tn.t.name))] }; };
+  const TURN = Object.fromEntries(PEOPLE.map(p => [p.n, turnTest(DATA, p.n)]));
+  const personLoad = pn => { const eps = epNodes.filter(en => en.e.stage < 4 && vis(en) && TURN[pn.p.n](en.e)); return { n: eps.length, late: eps.filter(late).length, titles: [...new Set(eps.map(e => e.tn.t.name))] }; };
 
   let twinkles = [], pulses = [], inflow = [], waves = [], comets = [], toasts = [];
   let lastTw = 0, lastPulse = 0, nextEvent = 0, playing = false, playSpeed = 1;
@@ -270,7 +271,7 @@ export function startPulse(DATA) {
       const born = epNodes.filter(en => en.day > prev && en.day <= day);
       born.forEach((en, i) => fireEvent("up", en, i % 3 !== 0));
       if (Math.floor(day / 5) !== Math.floor(prev / 5)) { drawTimeline(); updateKpis(350); }
-      if (day >= DAYS - 1) { playing = false; drawTimeline(); updateKpis(500); renderAttn(); $("#tlPlay") && ($("#tlPlay").textContent = "▶ Перемотка сезона"); }
+      if (day >= DAYS - 1) { playing = false; drawTimeline(); updateKpis(500); renderAttn(); $("#tlPlay") && ($("#tlPlay").innerHTML = PLAY_LABEL); }
     }
     if (reduce) return;
     const introT = t - T0, focusing = stage.classList.contains("focusing");
@@ -308,7 +309,7 @@ export function startPulse(DATA) {
     g.globalCompositeOperation = "source-over";
 
     g.setTransform(RES * cam.s, 0, 0, RES * cam.s, RES * (W / 2 - cam.x * cam.s), RES * (H / 2 - 10 - cam.y * cam.s));
-    const wL = (LLIM - W / 2) / cam.s + cam.x, wR = (RLIM - W / 2) / cam.s + cam.x, wT = (TLIM - H / 2 + 10) / cam.s + cam.y;
+    const wL = (LLIM - W / 2) / cam.s + cam.x, wR = (RLIM - W / 2) / cam.s + cam.x, wT = (TLIM - H / 2 + 10) / cam.s + cam.y, wB = (BLIM - H / 2 + 10) / cam.s + cam.y;
     const bornK = n => c01((it - n.born) / 420);
     for (const n of allNodes) {
       const v = vis(n);
@@ -386,51 +387,69 @@ export function startPulse(DATA) {
     }
 
     const label = (txt, x, y, font, col, al, align = "left") => { g.globalAlpha = al; g.font = font; g.textAlign = align; g.lineWidth = 3; g.strokeStyle = "rgba(8,5,4,.8)"; g.strokeText(txt, x, y); g.fillStyle = col; g.fillText(txt, x, y); };
-    const badge = (txt, x, y, col, al) => { g.globalAlpha = al; g.font = "700 8.5px ui-monospace, Consolas, monospace"; g.textAlign = "left"; const w = g.measureText(txt).width + 7; g.fillStyle = "rgba(14,9,7,.9)"; g.beginPath(); g.roundRect(x, y - 8, w, 11, 3); g.fill(); g.fillStyle = col; g.fillText(txt, x + 3.5, y + .5); };
+    const badge = (txt, x, y, col, al) => { g.globalAlpha = al; g.font = "700 8.5px Segoe UI, system-ui, sans-serif"; g.textAlign = "left"; const w = g.measureText(txt).width + 7; g.fillStyle = "rgba(14,9,7,.9)"; g.beginPath(); g.roundRect(x, y - 8, w, 11, 3); g.fill(); g.fillStyle = col; g.fillText(txt, x + 3.5, y + .5); };
+
+    const plate = (q2, al) => { g.globalAlpha = al * .42; g.fillStyle = "rgba(8,5,8,.9)"; g.beginPath(); g.roundRect(q2.x - 5, q2.y - 1, q2.w + 10, q2.h, 9); g.fill(); };
 
     const titleFont = n => `600 ${Math.round(11 + 3 * n.pd)}px Segoe UI, system-ui, sans-serif`;
-    const MAX_LABEL = 260;
+    const MAX_LABEL = 200;
     const fit = (txt, maxW) => {
       if (g.measureText(txt).width <= maxW) return txt;
       let s = txt;
       while (s.length > 4 && g.measureText(s + "…").width > maxW) s = s.slice(0, -1);
       return s.trimEnd() + "…";
     };
-    const rectOf = (n, right, w, rr) => ({ x: right ? n.px + rr - 8 : n.px - rr - w, y: n.py - 18, w: w + 8, h: hasAir(n) ? 52 : 40 });
     const hits = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
     const placed = [];
     const burning = n => n.eps.some(e => late(epNodes.find(x => x.tn === n && x.e === e)));
     const labelOrder = titleNodes.filter(n => bornK(n) > 0).sort((a, b) => (burning(b) ? 1 : 0) - (burning(a) ? 1 : 0) || b.pct - a.pct);
+    const HUBR = 40;
+    const hubBox = { x: CX - HUBR, y: CY - HUBR, w: HUBR * 2, h: HUBR * 2 + 30 };
+    const ball = n => { const r = n.lR; return { x: n.px - r, y: n.py - r, w: r * 2, h: r * 2 }; };
+    for (const n of titleNodes) {
+      const active = n.eps.filter((_, k) => { const en = epNodes.find(x => x.tn === n && x.e === n.eps[k]); return vis(en) && n.eps[k].stage < 4; }).length;
+      n.lActive = active; n.lR = (10 + active * 1.6) * n.pd + 7 * n.pd;
+    }
     for (const n of labelOrder) {
       g.font = titleFont(n);
       n.lName = fit(n.t.name, MAX_LABEL * n.pd);
-      const w = Math.max(g.measureText(n.lName).width, 150 * n.pd) + 4, rr = (10 + 7) * n.pd + 8;
-      let right = n.px >= CX - 10;
-      if (right && n.px + rr + w > wR && n.px - rr - w >= wL) right = false;
-      else if (!right && n.px - rr - w < wL && n.px + rr + w <= wR) right = true;
-      let rect = rectOf(n, right, w, rr);
-      if (placed.some(p => hits(rect, p))) {
-        const other = rectOf(n, !right, w, rr);
-        const fits = !right ? other.x + other.w <= wR : other.x >= wL;
-        if (fits && !placed.some(p => hits(other, p))) { right = !right; rect = other; }
-      }
-      n.lRight = right;
-      n.lHidden = placed.some(p => hits(rect, p));
-      if (!n.lHidden) placed.push(rect);
+      const lateN = epNodes.filter(x => x.tn === n && x.e.stage < 4 && late(x)).length;
+      n.lSub = `готово ${n.pct} %${lateN ? ` · просрочено ${lateN}` : ""}`;
+      n.lAir = hasAir(n) ? `${n.nextEp} серия · эфир ${airText(n.air)}` : "";
+      const nameW = g.measureText(n.lName).width;
+      g.font = `700 ${Math.round(8 + 2 * n.pd)}px Segoe UI, system-ui, sans-serif`;
+      const w = Math.max(nameW, g.measureText(n.lSub).width, g.measureText(n.lAir).width) + 4, h = hasAir(n) ? 46 : 34, r = n.lR + 8;
+      const spots = {
+        left: { x: n.px + r, y: n.py - 16, w, h, tx: n.px + r, ty: n.py - 1 },
+        right: { x: n.px - r - w, y: n.py - 16, w, h, tx: n.px - r, ty: n.py - 1 },
+        under: { x: n.px - w / 2, y: n.py + r - 2, w, h, tx: n.px, ty: n.py + r + 11 },
+        over: { x: n.px - w / 2, y: n.py - r - h, w, h, tx: n.px, ty: n.py - r - h + 13 },
+      };
+      const natural = n.px >= CX - 10 ? ["left", "under", "over", "right"] : ["right", "under", "over", "left"];
+      const tries = n.lSpot ? [n.lSpot, ...natural.filter(k => k !== n.lSpot)] : natural;
+      const inView = q2 => q2.x >= wL && q2.x + q2.w <= wR && q2.y >= wT - 60 && q2.y + q2.h <= wB;
+      const free = q2 => !placed.some(p => hits(q2, p)) && !hits(q2, hubBox);
+      const clear = q2 => !titleNodes.some(o => o !== n && hits(q2, ball(o)));
+      const spot = tries.find(k => inView(spots[k]) && free(spots[k]) && clear(spots[k])) || tries.find(k => inView(spots[k]) && free(spots[k]));
+      n.lHidden = !spot;
+      const at = spot || natural[0];
+      n.lSpot = spot || null;
+      n.lPos = { ...spots[at], align: at === "left" ? "left" : at === "right" ? "right" : "center" };
+      if (spot) placed.push(spots[spot]);
     }
     const tRects = placed;
     const inTitle = (x, y, w = 40, h = 12) => tRects.some(r => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y);
-    const inHub = (x, y, w, h) => x < CX + 200 && x + w > CX - 40 && y < CY + 40 && y + h > CY - 40;
+    const inHub = (x, y, w, h) => x < CX + 78 && x + w > CX - 78 && y < CY + 72 && y + h > CY - 42;
     const deferred = [];
     const pRects = [];
     const inPeople = (x, y, w, h) => pRects.some(r => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y);
+    const inBalls = (x, y, w, h) => titleNodes.some(o => hits({ x, y, w, h }, ball(o)));
     const drawNode = n => {
       const b = bornK(n); if (b <= 0) return;
       const sc = pop(n) * n.pd, dA = depthA(n), a = n.alpha * dA;
       g.globalCompositeOperation = "source-over";
       if (n.kind === "title") {
-        const active = n.eps.filter((_, k) => { const en = epNodes.find(x => x.tn === n && x.e === n.eps[k]); return vis(en) && n.eps[k].stage < 4; }).length;
-        const r = (10 + active * 2.3) * sc * (n.i === hoverTitle ? 1.12 : 1);
+        const r = (10 + n.lActive * 1.6) * sc * (n.i === hoverTitle ? 1.12 : 1);
         const hot = n.eps.some((_, k) => late(epNodes.find(x => x.tn === n && x.e === n.eps[k])));
         g.globalCompositeOperation = "lighter"; g.globalAlpha = a * .55; g.drawImage(GL.rose, n.px - r * 2.6, n.py - r * 2.6, r * 5.2, r * 5.2);
         if (hot) { g.globalAlpha = a * (.35 + .25 * Math.sin(t / 260)); g.drawImage(GL.fire, n.px - r * 3.4, n.py - r * 3.4, r * 6.8, r * 6.8); }
@@ -441,20 +460,20 @@ export function startPulse(DATA) {
         g.lineWidth = 2.2 * n.pd; g.strokeStyle = "rgba(255,255,255,.12)"; g.beginPath(); g.arc(n.px, n.py, rr, 0, 7); g.stroke();
         g.strokeStyle = "#ffc46a"; g.lineCap = "round"; g.beginPath(); g.arc(n.px, n.py, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * n.pct / 100 * pop(n)); g.stroke();
         if (hot) { g.strokeStyle = `rgba(255,90,100,${.45 + .35 * Math.sin(t / 260)})`; g.lineWidth = 1.4; g.beginPath(); g.arc(n.px, n.py, rr + 5 + Math.sin(t / 260) * 1.5, 0, 7); g.stroke(); }
-        const nameFont = titleFont(n), right = n.lRight;
-        const lx = n.px + (right ? rr + 8 : -rr - 8), al = c01((b - .4) / .6) * (.35 + .65 * dA);
+        const nameFont = titleFont(n), pos = n.lPos, al = c01((b - .4) / .6) * (.35 + .65 * dA);
         if (n.lHidden && n.i !== hoverTitle) return;
         deferred.push(() => {
-          label(n.i === hoverTitle ? n.t.name : n.lName, lx, n.py - 1, nameFont, n.i === hoverTitle ? "#ffd99a" : "#f6ece6", al * (.3 + .7 * n.alpha), right ? "left" : "right");
-          const sub = `${n.pct}% готово${hot ? " · просрочка" : ""}`;
-          label(sub, lx, n.py + 13, `700 ${Math.round(8 + 2 * n.pd)}px ui-monospace, Consolas, monospace`, hot ? "#ff8a8a" : "#ffc46a", al * .9 * n.alpha, right ? "left" : "right");
-          if (hasAir(n)) label(`${n.nextEp} серия · эфир ${airText(n.air)}`, lx, n.py + 25, `600 ${Math.round(8 + 2 * n.pd)}px Segoe UI, system-ui, sans-serif`, n.air <= 1 ? "#ffb070" : "#a8968c", al * .85 * n.alpha, right ? "left" : "right");
+          plate(pos, al * n.alpha);
+          label(n.i === hoverTitle ? n.t.name : n.lName, pos.tx, pos.ty, nameFont, n.i === hoverTitle ? "#ffd99a" : "#f6ece6", al * (.3 + .7 * n.alpha), pos.align);
+          const sub = n.lSub;
+          label(sub, pos.tx, pos.ty + 14, `700 ${Math.round(8 + 2 * n.pd)}px Segoe UI, system-ui, sans-serif`, hot ? "#ff8a8a" : "#ffc46a", al * .9 * n.alpha, pos.align);
+          if (hasAir(n)) label(n.lAir, pos.tx, pos.ty + 26, `600 ${Math.round(8 + 2 * n.pd)}px Segoe UI, system-ui, sans-serif`, n.air <= 1 ? "#ffb070" : "#a8968c", al * .85 * n.alpha, pos.align);
         });
         return;
       }
       if (CALM && n.kind === "track") return;
       const ld = n.kind === "person" ? personLoad(n) : null;
-      const cfg = n.kind === "ep" ? [SP.violet, GL.violet, 20, 21] : n.kind === "person" ? [SP.mint, GL.mint, 12 + ld.n * 3, 10 + ld.n * 2.4] : [SP.amber, GL.gold, 8, 7];
+      const cfg = n.kind === "ep" ? [SP.violet, GL.violet, 20, 21] : n.kind === "person" ? [SP.mint, GL.mint, 12 + Math.min(16, Math.sqrt(ld.n) * 3), 9 + Math.min(12, Math.sqrt(ld.n) * 2)] : [SP.amber, GL.gold, 8, 7];
       const [spr, gl, gs, size] = cfg;
       g.globalCompositeOperation = "lighter"; g.globalAlpha = a * .55;
       g.drawImage(gl, n.px - gs * sc, n.py - gs * sc, gs * 2 * sc, gs * 2 * sc);
@@ -468,9 +487,9 @@ export function startPulse(DATA) {
         if (n.kind === "ep") { if (!CALM && !inTitle(n.px + 8 * n.pd, n.py - 16 * n.pd)) badge(String(n.e.ep), n.px + 8 * n.pd, n.py - 8 * n.pd, late(n) ? "#ff9a9a" : "#cdb8ff", n.alpha * b * dA); }
         else if (n.kind === "track") badge(String(n.n), n.px + 4, n.py - 5, "#ffd49a", n.alpha * b * dA);
         else {
-          const txt = `${n.p.n} · ${ld.n}`, font = `600 ${Math.round(9 + 2.5 * n.pd)}px Segoe UI, system-ui, sans-serif`, off = (cfg[3] * .7 + 6) * n.pd;
+          const txt = ld.n ? `${n.p.n} · ${ld.n}` : n.p.n, font = `600 ${Math.round(9 + 2.5 * n.pd)}px Segoe UI, system-ui, sans-serif`, off = (cfg[3] * .7 + 6) * n.pd;
           g.font = font; const w = g.measureText(txt).width;
-          const busy = x => inTitle(x, n.py - 10, w, 16) || inHub(x, n.py - 10, w, 16) || inPeople(x, n.py - 10, w, 16);
+          const busy = x => inTitle(x, n.py - 10, w, 16) || inHub(x, n.py - 10, w, 16) || inBalls(x, n.py - 10, w, 16) || inPeople(x, n.py - 10, w, 16);
           const side = !busy(n.px + off) ? "left" : !busy(n.px - off - w) ? "right" : null;
           const al = b * (.4 + .6 * dA) * (.3 + .7 * n.alpha), col = ld.late ? "#ffb0b0" : "#bff5de";
           if (side) {
@@ -495,9 +514,10 @@ export function startPulse(DATA) {
       }
       g.globalAlpha = .5; g.strokeStyle = "#ffcf85"; g.setLineDash([2, 2.5]); g.lineWidth = .8; g.beginPath(); g.arc(CX, CY, 25 * sc, 0, 7); g.stroke(); g.setLineDash([]);
       g.globalAlpha = 1; g.drawImage(SP.gold, CX - 34 * sc, CY - 34 * sc, 68 * sc, 68 * sc);
+      const epCount = epNodes.filter(vis).length;
       deferred.push(() => {
-        label("Project", CX + 44, CY + 2, "800 17px Segoe UI, system-ui, sans-serif", "#fff3e4", c01((it - 300) / 500));
-        label(`${titleNodes.length} тайтлов · ${epNodes.filter(vis).length} серий`, CX + 45, CY + 19, "600 10px ui-monospace, Consolas, monospace", "#c9b3a5", c01((it - 500) / 500));
+        label("Project", CX, CY + 52, "800 14px Segoe UI, system-ui, sans-serif", "#fff3e4", c01((it - 300) / 500), "center");
+        label(`${titleNodes.length} ${words(titleNodes.length, "тайтл", "тайтла", "тайтлов")} · ${epCount} ${words(epCount, "серия", "серии", "серий")}`, CX, CY + 66, "600 10px Segoe UI, system-ui, sans-serif", "#c9b3a5", c01((it - 500) / 500), "center");
       });
     };
 
@@ -556,6 +576,7 @@ export function startPulse(DATA) {
     g.globalAlpha = 1;
   }
 
+  const PLAY_LABEL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>Прокрутить сезон', PAUSE_LABEL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg>Пауза';
   const TL_TOP = 46, TL_H = 440;
   const dayY = d => TL_TOP + d / (DAYS - 1) * TL_H;
   const dateLabel = d => { const x = new Date(START.getTime() + Math.floor(d) * 86400000 + 43200000); return `${x.getDate()} ${MONTHS_GEN[x.getMonth()]}`; };
@@ -571,13 +592,13 @@ export function startPulse(DATA) {
       return s * 4 + (trendByDay[d] || 0) * 10;
     });
     const tl = $("#timeline");
-    tl.innerHTML = `<button type="button" class="tl-play" id="tlPlay">▶ Перемотка сезона</button><canvas id="tlc" width="120" height="1000"></canvas>` +
+    tl.innerHTML = `<button type="button" class="tl-play" id="tlPlay">${PLAY_LABEL}</button><canvas id="tlc" width="120" height="1000"></canvas>` +
       MONTHS.map((m, i) => {
         const end = (MONTH_START[i + 1] ?? DAYS) - 1;
         if (end - MONTH_START[i] < 6) return "";
         return `<button type="button" class="tl-m" data-m="${i}" style="top:${dayY((MONTH_START[i] + end) / 2)}px">${m}</button>`;
       }).join("") +
-      `<div class="tl-head" id="tlHead"><i></i><span></span><button type="button" class="tl-now" id="tlNow" hidden title="Вернуться к сегодняшнему дню">к сегодня ↓</button></div>`;
+      `<div class="tl-head" id="tlHead"><i></i><span></span><button type="button" class="tl-now" id="tlNow" hidden title="Вернуться к сегодняшнему дню">к сегодня</button></div>`;
     tl.querySelectorAll("[data-m]").forEach(b => b.addEventListener("click", () => { stopAuto(); playing = false; setDay(Math.min(DAYS - 1, (MONTH_START[Number(b.dataset.m) + 1] ?? DAYS) - 1)); }));
     $("#tlc").addEventListener("pointerdown", e => { stopAuto(); playing = false; const r = e.currentTarget.getBoundingClientRect(); setDay(((e.clientY - r.top) / r.height * 500 - TL_TOP) / TL_H * (DAYS - 1)); });
     $("#tlPlay").addEventListener("click", () => { stopAuto(); togglePlay(1); });
@@ -586,10 +607,10 @@ export function startPulse(DATA) {
   }
   function startPlay(speed) {
     if (day >= DAYS - 2) setDay(0, false);
-    playSpeed = speed; playing = true; $("#tlPlay").textContent = "❚❚ Пауза";
+    playSpeed = speed; playing = true; $("#tlPlay").innerHTML = PAUSE_LABEL;
   }
   function togglePlay(speed) {
-    if (playing) { playing = false; $("#tlPlay").textContent = "▶ Перемотка сезона"; return; }
+    if (playing) { playing = false; $("#tlPlay").innerHTML = PLAY_LABEL; return; }
     startPlay(speed);
   }
   function drawTimeline() {
@@ -632,24 +653,24 @@ export function startPulse(DATA) {
   const WL_COLOR = { draft: "#8f8f9e", working: "#f5c542", review: "#a98bff", revision: "#ff9448", completed: "#33d17a" };
   function renderLegend() {
     const dot = (x, y) => `background:radial-gradient(circle at 35% 30%,${x},${y})`;
-    const help = "Тайтл: размер — серий в работе\nКольцо — готовность\nЧеловек · число — серий на нём\nКрасное — просрочка";
+    const help = "Тайтл: размер — серий в работе\nКольцо — готовность\nЧеловек · число — серий ждёт\nКрасное — просрочка";
     const wl = (AN && AN.workload) || [];
     const max = Math.max(1, ...wl.map(w => w.total || 0));
-    $("#legend").innerHTML = `<b title="${esc(help)}">Загрузка доски <u>?</u></b>` + (wl.length
+    $("#legend").innerHTML = `<b title="${esc(help)}">Серии по этапам <u>?</u></b>` + (wl.length
       ? wl.map(w => `<div class="wl"><span>${esc(WL_LABEL[w.key] || w.label || w.key)}</span><i style="--w:${Math.round((w.total || 0) / max * 100)}%;--c:${WL_COLOR[w.key] || "#b5a39b"}"></i><em>${w.total || 0}</em></div>`).join("")
-      : `<div><i style="${dot("#ffe6ee", "#b83a62")}"></i>Тайтл: размер — серий в работе</div><div><i style="${dot("#eafff6", "#0e5a40")}"></i>Человек · число — серий на нём</div><div><i style="background:#ff5a64;box-shadow:0 0 8px #ff5a64"></i>Красное — просрочка</div>`);
+      : `<div><i style="${dot("#ffe6ee", "#b83a62")}"></i>Тайтл: размер — серий в работе</div><div><i style="${dot("#eafff6", "#0e5a40")}"></i>Человек · число — серий ждёт</div><div><i style="background:#ff5a64;box-shadow:0 0 8px #ff5a64"></i>Красное — просрочка</div>`);
   }
   const kpiVals = { done: 0, ontime: 0, over: 0, avg: 0 };
-  const fmtAvg = days => (days == null ? null : days < 2 ? { v: Math.max(1, Math.round(days * 24)), u: "ч" } : { v: Math.round(days * 10) / 10, u: "д" });
+  const fmtAvg = days => (days == null ? null : days < 2 ? { v: Math.max(1, Math.round(days * 24)), u: "ч" } : { v: Math.round(days * 10) / 10, u: "дн" });
   function renderKpis() {
     const m = (AN && AN.metrics) || {};
     const delta = m.completed_prior_30d ? Math.round((m.completed_30d - m.completed_prior_30d) / m.completed_prior_30d * 100) : null;
     const avg = fmtAvg(m.avg_turnaround_days);
     $("#kpis").innerHTML = `
-      <div class="kpi"><span>Завершено за 30 дней</span><b><svg viewBox="0 0 12 12"><path d="M1 10 4.5 6 7 8.5 11 3"/></svg><i data-k="done">0</i>${delta != null ? `<small class="${delta >= 0 ? "up" : "dn"}" title="Прошлые 30 дней: ${m.completed_prior_30d}">${m.completed_prior_30d < 10 || Math.abs(delta) > 300 ? `было ${m.completed_prior_30d}` : `${delta >= 0 ? "+" : ""}${delta}%`}</small>` : ""}</b></div>
-      <div class="kpi"><span>Вовремя</span><b><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5"/><path d="M6 1.5V6h4.5"/></svg><i data-k="ontime">0</i><small>%</small></b></div>
+      <div class="kpi"><span>Закрыто за 30 дней</span><b><svg viewBox="0 0 12 12"><path d="M1 10 4.5 6 7 8.5 11 3"/></svg><i data-k="done">0</i>${delta != null ? `<small class="${delta >= 0 ? "up" : "dn"}" title="Прошлые 30 дней: ${m.completed_prior_30d}">${m.completed_prior_30d < 10 || Math.abs(delta) > 300 ? `было ${m.completed_prior_30d}` : `${delta >= 0 ? "+" : ""}${delta}%`}</small>` : ""}</b></div>
+      <div class="kpi"><span>Закрыто в срок</span><b><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5"/><path d="M6 1.5V6h4.5"/></svg><i data-k="ontime">0</i><small>%</small></b></div>
       <div class="kpi"><span>Просрочено сейчас</span><b><svg viewBox="0 0 12 12"><path d="M6 1.5 1 10.5h10L6 1.5ZM6 5v2.5"/></svg><i data-k="over">0</i></b></div>
-      <div class="kpi"><span>Среднее время серии</span><b><svg viewBox="0 0 12 12"><path d="M2 5v2M4.5 3v6M7 1.5v9M9.5 4v4"/></svg><i data-k="avg">${avg ? 0 : "—"}</i>${avg ? `<small>${avg.u}</small>` : ""}</b></div>`;
+      <div class="kpi"><span>Серия в среднем</span><b><svg viewBox="0 0 12 12"><path d="M2 5v2M4.5 3v6M7 1.5v9M9.5 4v4"/></svg><i data-k="avg">${avg ? 0 : "—"}</i>${avg ? `<small>${avg.u}</small>` : ""}</b></div>`;
     $("#kpis").querySelectorAll("i").forEach(i => { i.style.fontStyle = "normal"; });
   }
   function countTo(el, from, to, dur = 700) {
@@ -666,7 +687,7 @@ export function startPulse(DATA) {
     for (const k in next) {
       if (next[k] !== kpiVals[k]) {
         const el = $(`#kpis [data-k="${k}"]`);
-        if (k === "avg" && avg && avg.v % 1) { if (el) el.textContent = avg.v; } else countTo(el, kpiVals[k], next[k], dur);
+        if (k === "avg" && avg && avg.v % 1) { if (el) el.textContent = String(avg.v).replace(".", ","); } else countTo(el, kpiVals[k], next[k], dur);
       }
       kpiVals[k] = next[k];
     }
@@ -697,11 +718,11 @@ export function startPulse(DATA) {
     hitsCur = searchHits(qv); hitSel = 0;
     const box = $("#alerts");
     const had = !!box.firstChild;
-    if (!hitsCur.length) { box.innerHTML = qv.trim().length > 1 ? `<div class="alerts" style="${had ? "animation:none" : ""}"><div class="alerts-h"><span><b>●</b>&nbsp; НИЧЕГО НЕ НАЙДЕНО</span><span>0</span></div><div class="al-d">Ищется по названию тайтла и по имени человека. Номер серии можно дописать: «куруми 7».</div></div>` : ""; return; }
-    box.innerHTML = `<div class="alerts" style="${had ? "animation:none" : ""}"><div class="alerts-h"><span><b>●</b>&nbsp; НАЙДЕНО</span><span>${hitsCur.length}</span></div>
+    if (!hitsCur.length) { box.innerHTML = qv.trim().length > 1 ? `<div class="alerts" style="${had ? "animation:none" : ""}"><div class="alerts-h"><span>Ничего не найдено</span><span>0</span></div><div class="al-d">Ищется по названию тайтла и по имени человека. Номер серии можно дописать: «куруми 7».</div></div>` : ""; return; }
+    box.innerHTML = `<div class="alerts" style="${had ? "animation:none" : ""}"><div class="alerts-h"><span>Найдено</span><span>${hitsCur.length}</span></div>
       ${hitsCur.map((h, i) => h.kind === "ep"
-        ? `<button type="button" class="al${i === hitSel ? " on" : ""}" data-hit="${i}" style="animation:none;opacity:1;${late(h.en) ? "--c:#ff6b7d" : ""}"><div class="al-t">${esc(h.en.tn.t.name)}${h.en.e.ep ? ` · ${h.en.e.ep} серия` : ""}<span>${esc(STAGES[h.en.e.stage])} ↗</span></div></button>`
-        : (ld => `<button type="button" class="al${i === hitSel ? " on" : ""}" data-hit="${i}" style="animation:none;opacity:1;--c:#79f2c6"><div class="al-t">${esc(h.pn.p.n)}<span>человек · в работе ${ld.n}${ld.late ? `, просрочено ${ld.late}` : ""} ↗</span></div></button>`)(personLoad(h.pn))).join("")}
+        ? `<button type="button" class="al${i === hitSel ? " on" : ""}" data-hit="${i}" style="animation:none;opacity:1;${late(h.en) ? "--c:#ff6b7d" : ""}"><div class="al-t">${esc(h.en.tn.t.name)}${h.en.e.ep ? ` · ${h.en.e.ep} серия` : ""}<span>${esc(STAGES[h.en.e.stage])}</span></div></button>`
+        : (ld => `<button type="button" class="al${i === hitSel ? " on" : ""}" data-hit="${i}" style="animation:none;opacity:1;--c:#79f2c6"><div class="al-t">${esc(h.pn.p.n)}<span>человек · ${ld.n ? `ждёт серий: ${ld.n}` : "долгов нет"}${ld.late ? `, просрочено ${ld.late}` : ""}</span></div></button>`)(personLoad(h.pn))).join("")}
       <div class="al-d al-keys">↑ ↓ — выбрать · Enter — открыть · Esc — закрыть</div></div>`;
     box.querySelectorAll("[data-hit]").forEach(b => b.addEventListener("click", () => { stopAuto(); openHit(Number(b.dataset.hit)); }));
   }
@@ -777,10 +798,7 @@ export function startPulse(DATA) {
     const pi = personInfo(name);
     if (!pi) return "";
     const tools = (pi.tools || []).slice(0, 3).map(t => `${esc(t.label)} ×${t.count}`).join(", ");
-    const net = pi.net;
-    const netLine = net ? `<div class="${net.server_ok && net.dns_ok !== false ? "" : "bad"}">Связь<em>${net.server_ok ? "сервер ✓" : "сервер ✗"}${net.dns_ok === false ? " · DNS ✗" : ""}</em></div>
-      <div>Откуда<em>${esc(net.ip || "—")}${net.country ? ` · ${esc(net.country)}` : ""}</em></div>${net.dns_provider ? `<div>DNS<em>${esc(net.dns_provider)}</em></div>` : ""}` : "";
-    return `${tools ? `<div>Пользуется<em>${tools}</em></div>` : ""}${pi.watch_s ? `<div>Смотрел<em>${fmtDur(pi.watch_s)}</em></div>` : ""}${netLine}`;
+    return `${tools ? `<div>Пользуется<em>${tools}</em></div>` : ""}${pi.watch_s ? `<div>Просмотр<em>${fmtDur(pi.watch_s)}</em></div>` : ""}`;
   }
 
   let tipPinned = false, tipTimer = 0;
@@ -799,8 +817,8 @@ export function startPulse(DATA) {
         ${e.eta ? `<div class="${e.eta.stuck ? "bad" : "soon"}">Ожидаемый выход<em>${esc(fmtWhen(e.eta.ts))}</em></div><div>Оценка<em>${e.eta.learned ? "по истории этапов" : "пока грубая"}</em></div>` : ""}<div>Делают<em>${esc(e.who.map(p => p.n).join(", "))}</em></div><div>Дорожек<em>${e.tracks}</em></div><div class="${e.qc > 2 ? "bad" : ""}">Открытых пунктов<em>${e.qc}</em></div><small>Нажмите, чтобы открыть серию</small>`;
     } else if (n.kind === "person") {
       const ld = personLoad(n);
-      html = `<b>${esc(n.p.n)}</b><div>Серий в работе<em>${ld.n}</em></div><div class="${ld.late ? "bad" : ""}">Из них просрочено<em>${ld.late || "нет"}</em></div>
-        ${personTip(n.p.n)}<small>${ld.titles.length ? esc(ld.titles.join(" · ")) : "Сейчас без задач, можно назначить"}</small>`;
+      html = `<b>${esc(n.p.n)}</b><div>Серий ждёт<em>${ld.n || "нет"}</em></div><div class="${ld.late ? "bad" : ""}">Из них просрочено<em>${ld.late || "нет"}</em></div>
+        ${personTip(n.p.n)}<small>${ld.titles.length ? esc(ld.titles.join(" · ")) : "Свои части сданы"}</small>`;
     } else return;
     tip.innerHTML = html; tip.hidden = false;
     const p = toScreen(n.px, n.py), w = tip.offsetWidth, h = tip.offsetHeight;
@@ -833,9 +851,9 @@ export function startPulse(DATA) {
   const ATTN_SHORT = 5;
   function renderAttn() {
     const all = attentionItems(), box = $("#attn"), items = attnAll ? all : all.slice(0, ATTN_SHORT);
-    const cnt = w => all.filter(a => a.w === w).length, sum = [[0, "просрочено"], [1, "застряло ещё"], [2, "эфир скоро"]].filter(([w]) => cnt(w)).map(([w, l]) => `${l} ${cnt(w)}`).join(" · ");
-    box.innerHTML = `<div class="attn-h"><span><b>●</b> ВНИМАНИЕ</span><span>${all.length}</span></div>` + (sum ? `<div class="attn-sum">${esc(sum)}</div>` : "") +
-      (items.length ? items.map((a, i) => `<button type="button" class="at" data-at="${i}" style="--c:${a.c}"><b>${a.t}</b><span>${esc(a.nm)}</span><small>${esc(a.d)}</small><i data-open="${i}" role="button" aria-label="Открыть серию">›</i></button>`).join("")
+    const cnt = w => all.filter(a => a.w === w).length, sum = [[0, "просрочено"], [1, "застряло"], [2, "скоро эфир"]].filter(([w]) => cnt(w)).map(([w, l]) => `${l} ${cnt(w)}`).join(" · ").replace(/^./, c => c.toUpperCase());
+    box.innerHTML = `<div class="attn-h"><span>${all.length ? esc(sum) : "Всё спокойно"}</span></div>` +
+      (items.length ? items.map((a, i) => `<button type="button" class="at" data-at="${i}" style="--c:${a.c}"><b>${a.t}</b><span>${esc(a.nm)}</span><small>${esc(a.d)}</small><i data-open="${i}" role="button" aria-label="Открыть серию"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></i></button>`).join("")
         : `<div class="attn-empty">Ничего не горит, всё по плану.</div>`) +
       (all.length > ATTN_SHORT ? `<button type="button" class="attn-more" data-attn-more>${attnAll ? "Свернуть" : `Показать все · ещё ${all.length - ATTN_SHORT}`}</button>` : "") + algoBlock();
     box.querySelector("[data-attn-more]")?.addEventListener("click", () => { attnAll = !attnAll; renderAttn(); });
@@ -851,40 +869,36 @@ export function startPulse(DATA) {
     if (!ALGO) return "";
     const lines = [];
     if (ALGO.bottleneck && ALGO.bottleneck.median_h != null) lines.push(`Узкое место: «${String(ALGO.bottleneck.label).replace(/^[^\p{L}\p{N}]+/u, "")}» — обычно ${fmtH(ALGO.bottleneck.median_h)}`);
-    for (const t of ALGO.insights || []) if (!/^Дольше всего серия проводит/.test(t)) lines.push(t);
+    for (const t of ALGO.insights || []) if (!/^(Дольше всего серия проводит|Застряло серий)/.test(t)) lines.push(t);
     if (!lines.length) return "";
-    return `<div class="algo"><div class="attn-h"><span><b>◆</b> АЛГОРИТМ</span><span>${Math.min(3, lines.length)}</span></div>${lines.slice(0, 3).map(t => `<div class="algo-i">${esc(t)}</div>`).join("")}</div>`;
+    return `<div class="algo"><div class="attn-h"><span>Наблюдения</span></div>${lines.slice(0, 3).map(t => `<div class="algo-i">${esc(String(t).replace(/\.{2,}$/, "."))}</div>`).join("")}</div>`;
   }
   const stageName = en => STAGES[en.e.stage];
   function renderEtaPane() {
     const rows = epNodes.filter(en => en.e.stage < 4).sort((x, y) => ((x.e.eta ? x.e.eta.h : 9e9) - (y.e.eta ? y.e.eta.h : 9e9)));
-    $("#rp-eta").innerHTML = `<div class="attn-h"><span><b>●</b> СЕРИИ В РАБОТЕ</span><span>${rows.length}</span></div>` + (rows.length ? rows.map((en, i) => `
+    $("#rp-eta").innerHTML = `<div class="attn-h"><span>${rows.length} ${words(rows.length, "серия", "серии", "серий")} в работе, по выходу</span></div>` + (rows.length ? rows.map((en, i) => `
       <button type="button" class="rrow" data-eta="${i}"><b>${esc(en.tn.t.name)}${en.e.ep ? ` · ${en.e.ep}` : ""}</b>
         <span>${esc(stageName(en))}${en.e.days < 99 ? ` · ${esc(dueText(en.e.days))}` : ""}</span>
         <small class="${en.e.eta && en.e.eta.stuck ? "bad" : ""}">${en.e.eta ? `выход ≈ ${esc(fmtWhen(en.e.eta.ts))}${en.e.eta.learned ? "" : " (грубо)"}` : "срок выхода не посчитан"}</small></button>`).join("") : `<div class="attn-empty">Нет серий в работе.</div>`);
     $("#rp-eta").querySelectorAll("[data-eta]").forEach(b => b.addEventListener("click", () => { stopAuto(); flyTo(rows[Number(b.dataset.eta)]); }));
   }
   function renderTeamPane() {
-    const perf = Object.fromEntries(((AN && AN.performers) || []).map(p => [p.name, p]));
-    const maxDone = Math.max(1, ...Object.values(perf).map(p => p.completed || 0));
+    const crew = Object.fromEntries(((DATA.team && DATA.team.people) || []).map(p => [p.name, p]));
     const netBy = Object.fromEntries((((WM && WM.network) || {}).people || []).map(r => [r.who, r]));
-    const loads = new Map(pplNodes.map(pn => [pn, personLoad(pn)]));
-    const rows = pplNodes.slice().sort((a, b) => loads.get(b).late - loads.get(a).late || loads.get(b).n - loads.get(a).n || a.p.n.localeCompare(b.p.n, "ru")).map(pn => {
-      const ld = loads.get(pn), pf = perf[pn.p.n] || {}, pi = personInfo(pn.p.n), net = netBy[pn.p.n] || (pi && pi.net);
-      const bad = net && (!net.server_ok || net.dns_ok === false);
-      return `<button type="button" class="rrow team${ld.late ? " late" : ""}" data-p="${esc(pn.p.n)}" title="Открыть сведения о человеке"><b>${esc(pn.p.n)}</b>
-        <span>в работе ${ld.n}${ld.late ? `, просрочено ${ld.late}` : ""} · сдано за 30 дн: ${pf.completed || 0}</span>
-        <i class="bar" style="--w:${Math.round((pf.completed || 0) / maxDone * 100)}%"></i>
-        <small>${pi && pi.tools && pi.tools.length ? esc(pi.tools.slice(0, 2).map(t => t.label).join(", ")) : "нет данных об использовании"}${pi && pi.watch_s ? ` · смотрел ${esc(fmtDur(pi.watch_s))}` : ""}</small>
-        ${net ? `<small class="${bad ? "bad" : "ok"}">${esc(net.ip || "")}${net.country ? ` · ${esc(net.country)}` : ""} · сервер ${net.server_ok ? "✓" : "✗"} · DNS ${net.dns_ok === false ? "✗" : net.dns_ok ? "✓" : "?"}${net.dns_provider ? ` ${esc(net.dns_provider)}` : ""}</small>` : ""}</button>`;
-    });
-    $("#rp-team").innerHTML = `<div class="attn-h"><span><b>●</b> КОМАНДА</span><span>${rows.length}</span></div>` + (rows.join("") || `<div class="attn-empty">Пока никого.</div>`);
+    const list = pplNodes.map(pn => ({ n: pn.p.n, w: personWork(DATA, pn.p.n) })).sort((a, b) => b.w.overdue - a.w.overdue || b.w.waiting - a.w.waiting || b.w.done - a.w.done || a.n.localeCompare(b.n, "ru"));
+    const max = Math.max(1, ...list.map(x => x.w.waiting)), debt = list.filter(x => x.w.waiting).length;
+    $("#rp-team").innerHTML = `<div class="attn-h"><span>${debt ? `${debt} ${words(debt, "человек", "человека", "человек")} с долгами` : "Долгов нет"}</span></div>` + (list.map(({ n, w }) => {
+      const pi = personInfo(n), net = netBy[n] || (pi && pi.net), bad = net && (!net.server_ok ? "нет связи с сервером" : net.dns_ok === false ? "не отвечает DNS" : "");
+      return `<button type="button" class="rrow team" data-p="${esc(n)}">${avatar(crew[n], n, "sm", crew[n] && crew[n].online ? "is-on" : "")}<span class="rt-b"><span class="rt-h"><b>${esc(n)}</b>${w.overdue ? `<em class="bad">${w.overdue} просрочено</em>` : w.waiting ? `<em>в срок</em>` : `<em>долгов нет</em>`}</span>
+        ${w.waiting ? `<i class="tm-load" style="--w:${Math.round(w.waiting / max * 100)}%;--l:${Math.round(w.overdue / w.waiting * 100)}%"></i>` : ""}
+        <small>${[w.paused ? "на паузе" : "", w.waiting ? `${w.waiting} ${words(w.waiting, "серия ждёт", "серии ждут", "серий ждёт")}` : "", w.done ? `закрыто за месяц ${w.done}` : ""].filter(Boolean).join(" · ") || "свои части сданы"}</small>${bad ? `<small class="bad">${bad}</small>` : ""}</span></button>`;
+    }).join("") || `<div class="attn-empty">Пока никого.</div>`);
   }
   const ago = at => {
     const d = new Date(String(at).replace(" ", "T") + "Z"), m = Math.round((Date.now() - d.getTime()) / 60000);
     return Number.isNaN(m) ? "" : m < 1 ? "только что" : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
   };
-  const ACTIONS = { "nav-more": "открыл меню разделов", "btn-refresh": "обновил данные", "btn-search": "открыл поиск", "search": "открыл поиск", "notif": "открыл уведомления" };
+  const ACTIONS = { "nav-more": "меню разделов", "btn-refresh": "обновление данных", "btn-search": "поиск", "search": "поиск", "notif": "уведомления" };
   const humanText = text => {
     const m = /^нажал в разделе «([^»]+)»: (.+)$/.exec(text);
     if (!m) return text;
@@ -903,32 +917,15 @@ export function startPulse(DATA) {
   const rowHtml = (r, withWho = true) => `<div class="lh">${withWho ? `<b>${esc(r.who)}</b>` : `<span></span>`}<small>${esc(ago(r.at))}</small></div><span>${esc(r.text)}${r.n > 1 ? ` <em class="x">×${r.n}</em>` : ""}</span>`;
   function renderLogPane() {
     const rows = humanRows((WM && WM.recent) || (ALGO && ALGO.feed) || []).slice(0, 25);
-    $("#logList").innerHTML = `<div class="attn-h"><span><b>●</b> КТО ЧТО ДЕЛАЕТ</span><span>${rows.length}</span></div>` + (rows.length ? rows.map(r => `<button type="button" class="rrow log" data-p="${esc(r.who)}" title="Открыть сведения о человеке">${rowHtml(r)}</button>`).join("") : `<div class="attn-empty">Пока ничего не замечено.</div>`);
+    $("#logList").innerHTML = `<div class="attn-h"><span>Последние действия</span></div>` + (rows.length ? rows.map(r => `<button type="button" class="rrow log" data-p="${esc(r.who)}" title="Открыть сведения о человеке">${rowHtml(r)}</button>`).join("") : `<div class="attn-empty">Пока ничего не замечено.</div>`);
   }
   function openPerson(name) {
     const el = $("#pdet"); if (!el || !name) return;
     hideTip(true);
-    const pn = pplNodes.find(x => x.p.n === name), ld = pn ? personLoad(pn) : { n: 0, late: 0, titles: [] };
-    const pf = (((AN && AN.performers) || []).find(p => p.name === name)) || {};
-    const pi = personInfo(name), net = pi && pi.net;
-    const mine = epNodes.filter(en => en.e.who.some(p => p.n === name) && en.e.stage < 4);
-    const acts = humanRows(((WM && WM.recent) || []).filter(r => r.who === name)).slice(0, 60);
-    const tools = (pi && pi.tools) || [], watch = (pi && pi.watch) || [], moved = (pi && pi.stages) || [], did = (pi && pi.actions) || [];
-    const lastAt = ((WM && WM.recent) || []).find(r => r.who === name);
-    el.innerHTML = `<div class="pd-h"><div><small>СВЕДЕНИЯ О ЧЕЛОВЕКЕ</small><h3>${esc(name)}${pi && pi.online ? ` <span class="pd-on">в сети</span>` : ""}</h3></div><button type="button" class="pd-x" id="pdX" aria-label="Закрыть">×</button></div>
-      ${lastAt ? `<div class="pd-last">Последняя активность: <b>${esc(ago(lastAt.at))}</b></div>` : ""}<div class="pd-kpis"><div><b>${ld.n}</b><span>в работе</span></div><div class="${ld.late ? "bad" : ""}"><b>${ld.late}</b><span>просрочено</span></div><div><b>${pf.completed || 0}</b><span>сдано за 30 дн</span></div></div>
-      <div class="pd-body">
-        ${pi && pi.days14 && !pi.days14.some(Boolean) ? `<h4>Активность по дням · 14 дн</h4><div class="attn-empty">Нет данных: человек не включал учёт использования приложения.</div>` : pi && pi.days14 ? `<h4>Активность по дням · 14 дн</h4><div class="pd-days" title="Сколько действий в приложении в день">${(mx => pi.days14.map(c => `<i style="height:${c ? Math.max(8, Math.round(c / mx * 100)) : 3}%" title="${c}"></i>`).join(""))(Math.max(1, ...pi.days14))}</div>` : ""}
-        <h4>Серии на руках</h4>${mine.length ? mine.map(en => `<button type="button" class="rrow${en.e.days < 0 && owes(en, name) ? " late" : ""}" data-open="${esc(en.e.public_id)}"><b>${esc(en.tn.t.name)}${en.e.ep ? ` · ${en.e.ep} серия` : ""}</b><span>${esc(STAGES[en.e.stage])} · ${owes(en, name) ? esc(dueText(en.e.days)) : "своё сдал(а), ждём остальных"}</span></button>`).join("") : `<div class="attn-empty">Сейчас серий на руках нет.</div>`}
-        <h4>Чем пользуется</h4>${tools.length ? tools.map(t => `<div class="pd-tool"><span>${esc(t.label)}</span><i>${t.count} раз${t.seconds ? ` · ${esc(fmtDur(t.seconds))}` : ""}</i></div>`).join("") : `<div class="attn-empty">Данных об использовании пока нет.</div>`}
-        ${watch.length ? `<h4>Что смотрел</h4>${watch.map(w => `<div class="pd-tool"><span>${esc(w.title)}</span><i>${esc(fmtDur(w.seconds))}</i></div>`).join("")}` : (pi && pi.watch_s ? `<div class="pd-tool"><span>Смотрел в приложении</span><i>${esc(fmtDur(pi.watch_s))}</i></div>` : "")}
-        ${did.length ? `<h4>Действия в отчётах и Telegram</h4>${did.map(a => `<div class="pd-tool"><span>${esc(String(a.label).replace(/^[^\p{L}\p{N}]+/u, ""))}</span><i>${a.count} раз</i></div>`).join("")}` : ""}
-        ${moved.length ? `<h4>Менял этапы серий</h4>${moved.map(m => `<div class="pd-tool"><span>${esc(String(m.label).replace(/^[^\p{L}\p{N}]+/u, ""))}</span><i>${m.count} раз</i></div>`).join("")}` : ""}
-        ${renderNetSections(net, ago)}
-        <h4>Последние действия</h4>${acts.length ? acts.map(r => `<div class="rrow log static">${rowHtml(r, false)}</div>`).join("") : `<div class="attn-empty">За этот период ничего не замечено.</div>`}
-      </div>`;
+    el.innerHTML = personCard(DATA, name);
+    el.scrollTop = 0;
     el.hidden = false; requestAnimationFrame(() => el.classList.add("on"));
-    $("#pdX").addEventListener("click", closePerson);
+    el.querySelector("[data-pc-close]").addEventListener("click", closePerson);
     el.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => send({ type: "open-report", public_id: b.dataset.open })));
   }
   function closePerson() { const el = $("#pdet"); if (!el) return; el.classList.remove("on"); setTimeout(() => { if (!el.classList.contains("on")) el.hidden = true; }, 250); }

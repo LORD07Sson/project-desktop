@@ -42,7 +42,7 @@ window.addEventListener("message", ev => {
   if (live) live.textContent = `${month} · с сериями: ${data.people.length}`;
   const hasTeam = !!(data.team && data.team.people && data.team.people.length);
   if (!data.titles.length || (hasTeam && savedView() === "team")) {
-    if (hasTeam) showTeam(document.querySelector("#wrap"), data, { onMap: data.titles.length ? () => setView("map") : null });
+    if (hasTeam) showTeam(document.querySelector("#wrap"), data, { onMap: data.titles.length ? () => setView("map") : null, send: msg => window.parent.postMessage({ source: "pulse", ...msg }, window.location.origin) });
     else showEmpty("Когда появятся серии в работе, здесь будет живая карта студии.");
     return;
   }

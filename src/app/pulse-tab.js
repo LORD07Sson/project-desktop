@@ -42,7 +42,12 @@ async function collect() {
     state.isOwner ? apiGet("/analytics/errors", { days: 1 }).catch(() => null) : Promise.resolve(null),
     apiGet("/team").catch(() => null),
   ]);
-  for (const p of (pulse.team && pulse.team.people) || []) p.avatar = p.tg ? avatarUrl(p.tg) : null;
+  const crew = new Map(((team && team.users) || []).map(u => [String(u.telegram_id), u]));
+  for (const p of (pulse.team && pulse.team.people) || []) {
+    p.avatar = p.tg ? avatarUrl(p.tg) : null;
+    const u = crew.get(String(p.tg));
+    if (u && u.waiting != null) p.work = { waiting: u.waiting || 0, overdue: u.waiting_overdue || 0, done: u.completed_month || 0, paused: u.paused_until || null };
+  }
   return {
     ...pulse,
     analytics: project ? {

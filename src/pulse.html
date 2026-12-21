@@ -30,16 +30,16 @@
           <div class="tools" role="toolbar" aria-label="Фильтр">
             <button type="button" data-f="all" aria-pressed="true">Все</button>
             <button type="button" data-f="mine" aria-pressed="false">Мои</button>
-            <button type="button" data-f="hot" aria-pressed="false">Горящие</button>
+            <button type="button" data-f="hot" aria-pressed="false">Внимание</button>
             <span class="sep"></span>
             <select id="fStage" aria-label="Этап"><option value="-1">Все этапы</option><option value="0">Черновик</option><option value="1">Озвучка</option><option value="2">Перезапись</option><option value="3">В работе</option><option value="4">Завершено</option></select>
             <span class="sep"></span>
             <button type="button" id="zOut" aria-label="Отдалить">−</button>
             <button type="button" id="zIn" aria-label="Приблизить">+</button>
           </div>
-          <button type="button" class="calm" id="teamBtn" title="Статистика команды: кто в сети, активность, куда ходят, голосование">👥 Команда</button>
-          <button type="button" class="calm" id="replay" title="Показать вступление">↻ Вступление</button>
-          <button type="button" class="calm" id="calmBtn" aria-pressed="false" title="Все эффекты: вращение, искры, подписи событий">✦ Ярко</button>
+          <button type="button" class="calm" id="teamBtn" title="Долги по сериям, активность и голосование"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.3 3.3 0 0 1 0 6.4M18 14.8c1.9.6 3.1 2.3 3.5 5.2"/></svg>Команда</button>
+          <button type="button" class="calm ico" id="replay" title="Повторить вступление" aria-label="Повторить вступление"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4v4h4"/></svg></button>
+          <button type="button" class="calm ico" id="calmBtn" aria-pressed="false" title="Яркий режим: вращение, искры, подписи событий" aria-label="Яркий режим"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM18.5 16.5v4M16.5 18.5h4"/></svg></button>
           <div class="live"><i></i><span id="liveTxt">…</span></div>
         </div>
         <div class="timeline net-only" id="timeline"></div>
@@ -62,7 +62,7 @@
             <div class="kpis" id="kpis"></div>
             <form class="search" id="searchForm" autocomplete="off">
               <input id="q" type="text" placeholder="Найти серию или человека…" aria-label="Найти серию или человека">
-              <button type="submit" id="qGo" aria-label="Найти">➤</button>
+              <button type="submit" id="qGo" aria-label="Найти"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
             </form>
           </div>
         </div>
