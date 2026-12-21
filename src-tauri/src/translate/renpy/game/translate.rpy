@@ -1987,11 +1987,11 @@ init 998 python hide:
         return u"{size=*%s}%s{/size}" % (("%.2f" % (pct / 100.0)).rstrip("0").rstrip("."), tt)
 
     def _pd_say_filter(s):
+        if getattr(persistent, "pd_tl_off", False):
+            return _pd_prev_filter(s)
         return _pd_font_wrap(_pd_say_filter_base(s))
 
     def _pd_say_filter_base(s):
-        if getattr(persistent, "pd_tl_off", False):
-            return _pd_prev_filter(s)
         _maybe_reload_tl()
         at_hit = _lookup_at(s)
         out = at_hit if at_hit is not None else _lookup(s)
@@ -2009,10 +2009,6 @@ init 998 python hide:
     _prev_replace_text = getattr(config, "replace_text", None)
 
     def _pd_replace_text(s):
-        res = _pd_replace_text_base(s)
-        return res if res == s else _pd_font_wrap(res)
-
-    def _pd_replace_text_base(s):
         if callable(_prev_replace_text):
             try:
                 s = _prev_replace_text(s)
