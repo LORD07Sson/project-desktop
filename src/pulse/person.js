@@ -97,6 +97,10 @@ const fold = (title, meta, body, open = false) => body ? `<details class="pc-fol
 const section = (title, meta, body) => `<section class="pc-sec"><h4>${esc(title)}${meta ? `<small>${esc(meta)}</small>` : ""}</h4>${body}</section>`;
 const seriesRow = ({ t, e }, late, note = "сдано") => `<button type="button" class="pc-ep${late && e.days < 0 ? " late" : ""}" data-open="${esc(e.public_id)}"><span><b>${esc(t.name)}</b><small>${e.ep ? `${e.ep} серия · ` : ""}${esc(e.stageName || "")}</small></span><em>${esc(late ? dueText(e.days) : note)}</em></button>`;
 const SHOW = 5;
+const serverFault = g => {
+  const m = g.kind === "api" && /^Ошибка (502|503|504)$/.exec(String(g.message).trim());
+  return !m ? "" : m[1] === "504" ? "Сервер не успел ответить" : "Сервер перезапускался или был недоступен";
+};
 
 export function personCard(data, name, { nav = "", version = "" } = {}) {
   const p = ((data.team && data.team.people) || []).find(x => x.name === name) || { name, roles: [] };
@@ -127,8 +131,7 @@ export function personCard(data, name, { nav = "", version = "" } = {}) {
     <div class="pc-body">
       <div class="pc-work"><div><b>${w.waiting}</b><span>${words(w.waiting, "серия ждёт", "серии ждут", "серий ждёт")}</span></div><div class="${w.overdue ? "bad" : ""}"><b>${w.overdue}</b><span>просрочено</span></div><div><b>${w.done}</b><span>закрыто за месяц</span></div></div>
       ${w.paused ? `<p class="pc-pause">На паузе до ${esc(new Date(`${w.paused}T12:00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long" }))}</p>` : ""}
-      ${wait.length ? section("Ждут сдачи", wait.length > SHOW ? `${SHOW} из ${wait.length}` : "", `<div class="pc-eps">${wait.slice(0, SHOW).map(x => seriesRow(x, true)).join("")}</div>${wait.length > SHOW ? `<details class="pc-more"><summary>Показать ещё ${wait.length - SHOW}</summary><div class="pc-eps">${wait.slice(SHOW).map(x => seriesRow(x, true)).join("")}</div></details>` : ""}`)
-        : `<p class="pc-none">Долгов нет: ни одна серия не ждёт.</p>`}
+      ${wait.length ? section("Ждут сдачи", wait.length > SHOW ? `${SHOW} из ${wait.length}` : "", `<div class="pc-eps">${wait.slice(0, SHOW).map(x => seriesRow(x, true)).join("")}</div>${wait.length > SHOW ? `<details class="pc-more"><summary>Показать ещё ${wait.length - SHOW}</summary><div class="pc-eps">${wait.slice(SHOW).map(x => seriesRow(x, true)).join("")}</div></details>` : ""}`) : ""}
       <div class="pc-folds">
       ${fold("Очередь ещё не дошла", `${later.length} ${words(later.length, "серия", "серии", "серий")}`, later.length ? `<div class="pc-eps">${later.map(x => seriesRow(x, false, "позже")).join("")}</div>` : "")}
       ${fold("Своя часть сдана", `${rest.length} ${words(rest.length, "серия ждёт", "серии ждут", "серий ждёт")} других`, rest.length ? `<div class="pc-eps">${rest.map(x => seriesRow(x, false)).join("")}</div>` : "")}
@@ -137,8 +140,8 @@ export function personCard(data, name, { nav = "", version = "" } = {}) {
       ${tools.length ? section("Разделы", "за 30 дней", `${rankBars(tools.slice(0, 5), toolNote)}${tools.length > 5 ? `<details class="pc-more"><summary>Показать ещё ${tools.length - 5}</summary>${rankBars(tools.slice(5), toolNote)}</details>` : ""}`) : ""}
       ${!days && !tools.length ? `<p class="pc-none">${owner ? "Учёт использования программы выключен, поэтому активности здесь нет." : "Активность в программе видит только владелец."}</p>` : ""}
       ${errs.length ? section("Ошибки за сутки", String(errs.reduce((s, g) => s + g.cases.length, 0)), errs.slice(0, 6).map(g => {
-        const last = g.cases[0] || {}, cls = g.kind === "api" ? "warn" : "bad";
-        return `<div class="pc-err ${cls}"><b>${esc(g.message)}</b><small>${g.cases.length > 1 ? `×${g.cases.length} · ` : ""}${esc(ago(last.at))}${last.screen ? ` · ${esc(last.screen)}` : ""}</small>${last.detail ? `<p>${esc(last.detail)}</p>` : ""}</div>`;
+        const last = g.cases[0] || {}, fault = serverFault(g), cls = fault ? "srv" : g.kind === "api" ? "warn" : "bad";
+        return `<div class="pc-err ${cls}"><b>${esc(fault || g.message)}</b><small>${g.cases.length > 1 ? `×${g.cases.length} · ` : ""}${esc(ago(last.at))}${last.screen ? ` · ${esc(last.screen)}` : ""}</small>${last.detail ? `<details class="pc-more"><summary>Подробнее</summary><p>${esc(last.detail)}</p></details>` : ""}</div>`;
       }).join("")) : ""}
       <div class="pc-folds">
       ${fold("Последние сессии", mine.length ? ago(mine[0].at) : "", mine.length ? sess(mine) : "")}
