@@ -22,14 +22,13 @@ import { recordRecentReport, forgetRecentReport } from "./recent-reports.js";
 import { loadAvatars } from "./profile.js";
 import { createPlayer, isAudioFile } from "./player.js";
 import { titleArt } from "./title-page.js";
-import { iconHtml } from "./icons.js";
 import { openTitleDetail } from "./titles.js";
 import { openChannelPostSheet } from "./channel-post.js";
 import { openStudioWatermark } from "./watermark-editor.js";
 import { openNyaaForReport } from "./nyaa.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
-import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
+import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, wayHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
 export { personalDeadlineDialog };
 
 const assemblyWatchers = new Set();
@@ -322,6 +321,7 @@ export async function openReportDetail(publicId) {
   };
   document.addEventListener("keydown", onNavKey, true);
   let recentRecorded = false;
+  let wayShown = false;
   new MutationObserver((_muts, obs) => {
     if (!overlay.isConnected) {
       obs.disconnect();
@@ -463,19 +463,19 @@ export async function openReportDetail(publicId) {
     const kpis = overviewKpis({
       files: files.files, pipeline: detail.pipeline, status: detail.status, deadline: detail.deadline, overdue, rawSubs,
       nameOf: s => (s.telegram_id && assigneeNames.get(String(s.telegram_id))) || s.user_name || "",
-    }).filter(k => !(prodHtml && k.key === "progress"));
+    }).filter(k => !prodHtml && (k.key === "progress" || k.key === "files"));
     const kpiParts = parts => `<span class="rd-kpi-parts">${parts.map(x => x.n
       ? `<i class="on"><b>${x.n}</b>${esc(x.label)}${x.note ? `<em>${esc(x.note)}</em>` : ""}</i>`
       : `<i>нет ${esc(x.label === "субт." ? "субтитров" : x.label)}</i>`).join("")}</span>`;
-    const kpisHtml = `<div class="rd-kpis" style="--n:${kpis.length}">${kpis.map(k => {
-      const edit = k.key === "deadline" && canEdit;
-      const tag = edit ? `button type="button" id="chip-deadline" title="Изменить срок"` : "div";
-      return `<${tag} class="rd-kpi${k.tone ? ` ${k.tone}` : ""}${edit ? " edit" : ""}">
-        <h4>${esc(k.title)}${edit ? `<span class="rd-kpi-edit">${iconHtml("edit")}</span>` : ""}</h4>
+    const wayBlock = wayHtml(detail, files.files, { overdue, canEdit, fresh: !wayShown });
+    wayShown = true;
+    const kpisHtml = !kpis.length ? "" : `<div class="rd-kpis" style="--n:${kpis.length}">${kpis.map(k => {
+      return `<div class="rd-kpi">
+        <h4>${esc(k.title)}</h4>
         <b class="rd-kpi-v">${esc(k.value)}</b>
-        ${k.parts ? kpiParts(k.parts) : `<small>${esc(edit && !detail.deadline ? "поставить срок" : k.sub)}</small>`}
+        ${k.parts ? kpiParts(k.parts) : `<small>${esc(k.sub)}</small>`}
         ${k.bar != null ? `<div class="rd-kpi-bar"><i style="width:${k.bar}%"></i></div>` : ""}
-      </${edit ? "button" : "div"}>`;
+      </div>`;
     }).join("")}</div>`;
 
     overlay.querySelector(".sheet").innerHTML = `
@@ -526,6 +526,7 @@ export async function openReportDetail(publicId) {
         <div class="rd-main">
           <div class="rd-panel" data-rd-panel="main">
             <div id="rd-player-host"></div>
+            ${wayBlock}
             ${kpisHtml}
             ${prodHtml || `<div class="rd-sec" id="rd-pipe-sec">${pipeInner}</div>`}
             <div class="rd-sec rd-checklist${checklist.items.length ? "" : " empty"}">

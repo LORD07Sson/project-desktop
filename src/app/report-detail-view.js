@@ -5,7 +5,7 @@ import { attachHtml } from "./attachments.js";
 import { can, state } from "./state.js";
 import { actionLabel } from "./people-names.js";
 import { productionNow } from "./report-now-core.js";
-import { classifyFiles, isFinalFile, isVideoFile } from "./report-overview-core.js";
+import { classifyFiles, isFinalFile, isVideoFile, seriesWay, spanWords, deadlineKpi } from "./report-overview-core.js";
 import { relTime, esc, initials, parseNoteTime, formatWhen, STATUS_COLOR_VAR, plural } from "./utils.js";
 import { loadAssignable, userOptionsHtml } from "./titles-admin.js";
 import { decodeSubs } from "./subs-core.js";
@@ -430,6 +430,14 @@ export function pipelineTimelineHtml(pipeline, parallel = false, canManage = fal
     const remindTargets = canManage
       ? g.map(i => pipeline[i]).filter(s => s.current && !s.submitted_at && s.telegram_id && !s.mine)
       : [];
+    if (done && g.every(i => !pipeline[i].submitted_at)) {
+      const roles = [...new Set(g.map(i => String(pipeline[i].role || "").trim()))];
+      return `
+    <div class="rd-tl done past">
+      <span class="rd-tl-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+      <div class="rd-tl-ents"><div class="rd-tl-role">${esc(roles.join(", "))}${g.length > 1 ? ` <b>${g.length}</b>` : ""}</div><div class="rd-tl-past">${g.map(i => `<div class="rd-tl-chip">${avatar(pipeline[i])}<span><b>${who(pipeline[i])}</b>${pipeline[i].done_at ? `<small>${esc(submittedWhen(pipeline[i].done_at))}</small>` : ""}</span></div>`).join("")}</div></div>
+    </div>`;
+    }
     const parHead = g.length > 1 ? `<div class="rd-tl-head">
         <span class="rd-tl-par">одновременно${(cur || marked) && groups.length > 1 ? ` · сдали <b>${marked}/${g.length}</b><span class="rd-tl-bar"><i style="width:${Math.round(marked / g.length * 100)}%"></i></span>` : ""}</span>
         ${remindTargets.length > 1 ? `<button type="button" class="rd-tl-remind-all" data-pipe-remind-all data-remind-list="${esc(JSON.stringify(remindTargets.map(s => ({ id: Number(s.telegram_id), role: s.role || "" }))))}">Напомнить всем (${remindTargets.length})</button>` : ""}
@@ -650,10 +658,71 @@ export function renderNotifications(panel, publicId, res, filter = "all") {
 }
 
 
+export function wayHtml(detail, fileList, { overdue = false, canEdit = false, fresh = false } = {}) {
+  const pipe = detail.pipeline || [];
+  const way = seriesWay({ createdAt: detail.created_at, deadline: detail.deadline, pipeline: pipe, groups: pipe.length ? pipelineGroups(pipe, !!detail.pipeline_parallel) : [], status: detail.status });
+  if (!way) return "";
+  const names = new Map((detail.assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
+  const nameOf = s => (s.telegram_id && names.get(String(s.telegram_id))) || s.user_name || s.role || "?";
+  const { hasFinal, hasVideo } = classifyFiles(fileList);
+  const released = detail.status === "completed", cancelled = detail.status === "cancelled";
+  const produces = can("reports.assemble") || can("reports.files");
+  const pipeLeft = pipe.length && !pipe.every(s => s.done) ? `сдали ${way.done} из ${way.total}` : "";
+  const now = cancelled || !produces || detail.dub_only && !hasVideo ? null
+    : productionNow({ hasVideo, hasFinal, pipeLeft, released, hasPipeline: pipe.length > 0, canAssemble: can("reports.assemble"), canPost: can("posts.manage") });
+  const title = released ? "Серия выпущена" : cancelled ? "Серия отменена" : now && !pipeLeft ? now.title
+    : pipeLeft ? `Сдали ${way.done} из ${way.total}` : pipe.length ? "Команда сдала" : "Пайплайн не задан";
+  const waiting = [...new Set(pipe.filter(s => s.current && !s.submitted_at).map(nameOf))];
+  const sub = [];
+  if (pipeLeft && waiting.length && !released && !cancelled) sub.push(`Ждём: ${esc(waiting.slice(0, 4).join(", "))}${waiting.length > 4 ? ` и ещё ${waiting.length - 4}` : ""}.`);
+  if (way.tookMs != null) sub.push(`${title === "Команда сдала" ? "Сдали" : "Команда сдала"} за ${spanWords(way.tookMs)}${way.lateMs == null ? "" : way.lateMs > 0 ? `, на ${spanWords(way.lateMs)} позже срока` : ", в срок"}.`);
+  if (way.slow && !detail.dub_only) sub.push(`Дольше всего: <b>${esc(nameOf(pipe[way.slow.i]))}</b>, ${spanWords(way.slow.wait)}`);
+  if (!sub.length && now && now.sub) sub.push(esc(now.sub));
+  const due = deadlineKpi(detail.deadline, { status: detail.status, overdue });
+  const dueTag = canEdit ? `button type="button" id="chip-deadline" title="Изменить срок"` : "div";
+  const go = now && !pipeLeft ? `<button type="button" class="rd-now-go" ${now.act.jump ? `data-rd-jump="${now.act.jump}"` : `data-rd-click="${now.act.click}"`}>${now.label}</button>` : "";
+  const bubble = p => {
+    const s = pipe[p.i], name = nameOf(s);
+    return `<span class="avatar-bubble${p.pending ? " wait" : ""}"${s.telegram_id ? ` data-avatar-for="${esc(s.telegram_id)}"` : ""}>${esc(initials(name))}</span>`;
+  };
+  const tip = c => c.people.map(p => `${nameOf(pipe[p.i])} · ${pipe[p.i].role || ""} · ${p.pending ? "ждём" : submittedWhen(pipe[p.i].done_at || pipe[p.i].submitted_at)}`).join("\n");
+  const cluster = (c, k) => {
+    const x = (c.from + c.to) / 2, shown = c.people.length > 5 ? c.people.slice(0, 4) : c.people;
+    return `<div class="rw-who${x < 8 ? " l" : x > 92 ? " r" : ""}" style="--x:${x.toFixed(2)}%;--k:${k}" title="${esc(tip(c))}">${shown.map(bubble).join("")}${c.people.length > shown.length ? `<span class="avatar-bubble more">+${c.people.length - shown.length}</span>` : ""}</div>`;
+  };
+  const day = v => new Date(v).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+  const near = (a, b) => a != null && b != null && Math.abs(a - b) < 23;
+  const nowAt = way.now, endAt = nowAt ?? 100;
+  const late = way.due != null && way.due < endAt ? way.due : null;
+  const side = x => (x < 8 ? " l" : x > 92 ? " r" : "");
+  const labels = [
+    way.due != null ? `<span class="rw-lb due${late != null ? " late" : ""}${side(way.due)}" style="--x:${way.due.toFixed(2)}%">срок ${esc(due.date.split(" · ")[0])}</span>` : "",
+    nowAt != null && !near(nowAt, way.due) ? `<span class="rw-lb${side(nowAt)}${way.due != null && Math.abs(nowAt - way.due) < 40 ? " tight" : ""}" style="--x:${nowAt.toFixed(2)}%">сегодня</span>` : "",
+    nowAt == null && !near(100, way.due) && way.endAt ? `<span class="rw-lb r" style="--x:100%">${esc(day(way.endAt))}</span>` : "",
+    !near(0, way.due) && !near(0, nowAt) ? `<span class="rw-lb l" style="--x:0%">${esc(day(Date.parse(String(detail.created_at).replace(" ", "T") + "Z")))}</span>` : "",
+  ].join("");
+  const track = pipe.length || detail.deadline ? `<div class="rw-track${fresh ? " play" : ""}" style="--now:${endAt.toFixed(2)}%">
+      ${way.clusters.map(cluster).join("")}
+      <div class="rw-line"><i class="ok" style="left:0;width:${(late ?? endAt).toFixed(2)}%"></i>${late != null ? `<i class="late" style="left:${late.toFixed(2)}%;width:${(endAt - late).toFixed(2)}%"></i>` : ""}</div>
+      ${way.clusters.map(c => `<u class="rw-dot${c.people.every(p => p.pending) ? " wait" : ""}" style="--x:${((c.from + c.to) / 2).toFixed(2)}%"></u>`).join("")}
+      ${way.due != null ? `<u class="rw-due${late != null ? " late" : ""}" style="--x:${way.due.toFixed(2)}%"></u>` : ""}
+      ${way.gaps.map(g => `<span class="rw-gap${g.worst ? " worst" : ""}" style="--x:${((g.from + g.to) / 2).toFixed(2)}%">${spanWords(g.ms)}</span>`).join("")}
+      ${labels}
+    </div>` : "";
+  return `<section class="rd-sec rd-way">
+    <div class="rw-top">
+      <div class="rw-t"><h3>${esc(title)}</h3>${sub.length ? `<p>${sub.join(" ")}</p>` : ""}</div>
+      <${dueTag} class="rw-deadline ${due.tone}"><b>${esc(detail.deadline ? `${due.tone === "soon" || due.tone === "ok" ? "срок " : ""}${due.label}` : canEdit ? "Поставить срок" : "без срока")}</b>${canEdit ? iconHtml("edit") : ""}</${canEdit ? "button" : "div"}>
+      ${go}
+    </div>
+    ${track}
+  </section>`;
+}
+
 export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
   if (!can("reports.assemble") && !can("reports.files")) return "";
   const list = fileList || [];
-  const { hasFinal, hasVideo, hasSubs: ownSubs, hasAudio } = classifyFiles(list);
+  const { hasFinal, hasVideo, hasSubs: ownSubs, hasAudio, audio, video, subs } = classifyFiles(list);
   const hasSubs = ownSubs || rawSubs > 0;
   const released = detail.status === "completed";
   const pipe = detail.pipeline || [];
@@ -666,22 +735,16 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
   const ready = hasVideo && !hasFinal && !pipeLeft && (detail.pipeline_roles || []).length;
   const assemble = can("reports.assemble") ? `<button class="rd-add${ready ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Ждёт: ${esc(missing.join(" и "))}"` : ""}>${iconHtml("film")}${hasFinal ? "Собрать заново" : "Собрать финал"}</button>` : "";
   const post = can("posts.manage") && hasFinal ? `<button class="rd-add" id="report-post">${iconHtml("megaphone")}Пост в канал</button>` : "";
-  const now = detail.dub_only && !hasVideo ? null : productionNow({ hasVideo, hasFinal, pipeLeft, released, hasPipeline: !!(detail.pipeline_roles && detail.pipeline_roles.length), canAssemble: can("reports.assemble"), canPost: can("posts.manage") });
-  const nowAttr = now ? (now.act.jump ? `data-rd-jump="${now.act.jump}"` : `data-rd-click="${now.act.click}"`) : "";
-  const nowHtml = now ? `<div class="rd-now ${now.tone}">
-      <span class="rd-now-ic">${iconHtml(now.tone === "go" ? "checkcircle" : "hourglass")}</span>
-      <div class="rd-now-t"><b>${now.title}</b>${now.sub ? `<small>${now.sub}</small>` : ""}</div>
-      <button type="button" class="rd-now-go" ${nowAttr}>${now.label}</button>
-    </div>` : "";
   const dots = pipe.length ? `<span class="rd-fs-dots">${pipe.map(s => `<i class="${s.done || s.submitted_at ? "on" : ""}" title="${esc((s.user_name || "") + " · " + (s.role || ""))}"></i>`).join("")}</span>` : "";
   const voiceBody = `<div class="rd-fs-lines">
-      <span class="${hasSubs ? "ok" : ""}"${!ownSubs && rawSubs ? ` title="Файл субтитров лежит в «Равках и субтитрах», сборка возьмёт его оттуда"` : ""}>Субтитры ${hasSubs ? (ownSubs ? "✓" : "✓ из равок") : "—"}</span>
-      ${pipe.length ? `<span class="${pipeLeft ? "" : "ok"}">Команда ${pipeDone}/${pipe.length} ${dots}</span>` : `<span class="${hasAudio ? "ok" : ""}">Звук ${hasAudio ? "✓" : "—"}</span>`}
+      <span class="${hasSubs ? "ok" : ""}"${!ownSubs && rawSubs ? ` title="Файл субтитров лежит в «Равках и субтитрах», сборка возьмёт его оттуда"` : ""}>Субтитры ${hasSubs ? `${(ownSubs ? subs : rawSubs) > 1 ? ` ${ownSubs ? subs : rawSubs}` : ""} ✓${ownSubs ? "" : " из равок"}` : "—"}</span>
+      ${audio ? `<span class="ok">Аудио ${audio} ✓</span>` : ""}
+      ${pipe.length ? `<span class="${pipeLeft ? "" : "ok"}">Команда ${pipeDone}/${pipe.length} ${dots}</span>` : audio ? "" : `<span>Звук —</span>`}
     </div>`;
   const voiceState = pipeLeft ? "todo" : hasSubs || hasAudio || pipe.length ? "done" : "opt";
   const steps = [
     { title: "Субтитры и звук", state: voiceState, label: voiceState === "opt" ? "необязательно" : "", body: voiceBody, f: pipe.length ? pipeDone / pipe.length : hasSubs || hasAudio ? 1 : 0 },
-    { title: "Видео", state: hasVideo ? "done" : pipeLeft ? "wait" : "todo", label: hasFinal ? "финал есть" : hasVideo ? "прикреплено" : pipeLeft ? "после озвучки" : "нужно добавить", body: sendBtn + nyaa, f: hasVideo ? 1 : 0 },
+    { title: "Видео", state: hasVideo ? "done" : pipeLeft ? "wait" : "todo", label: hasFinal ? "финал есть" : hasVideo ? (video > 1 ? `прикреплено ${video}` : "прикреплено") : pipeLeft ? "после озвучки" : "нужно добавить", body: sendBtn + nyaa, f: hasVideo ? 1 : 0 },
     { title: "Сборка", state: hasFinal ? "done" : hasVideo && !pipeLeft ? "todo" : "wait", label: hasFinal ? "финал собран" : missing.length ? `ждёт ${missing.join(" и ")}` : "можно собирать", body: assemble, f: hasFinal ? 1 : 0 },
     { title: "Пост", state: released ? "done" : hasFinal ? "todo" : "wait", label: released ? "серия выпущена" : hasFinal ? "можно готовить" : "после сборки", body: post, f: released ? 1 : 0 },
   ];
@@ -696,7 +759,6 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
     </li>`;
   return `<div class="rd-sec rd-prod" id="rd-prod">
     <h3>Выпуск серии <span class="n">${released ? "серия выпущена" : `готово ${doneCount} из ${steps.length}`}</span></h3>
-    ${nowHtml}
     <ol class="rd-flow">${steps.map(stepHtml).join("")}</ol>
     <div id="rd-prod-asm"></div>
     <div id="rd-prod-pub"></div>

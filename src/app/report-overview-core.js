@@ -92,3 +92,66 @@ export function overviewKpis({ files, pipeline, status, deadline, overdue = fals
       ] },
   ];
 }
+
+const DAY = 86400000;
+const utcMs = v => {
+  const s = String(v || "");
+  if (!s) return null;
+  const t = Date.parse(s.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? "" : "Z"));
+  return Number.isNaN(t) ? null : t;
+};
+const dueMs = v => {
+  const m = String(v || "").match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/);
+  return m ? Date.parse(`${m[1]}T${m[2] ? `${m[2]}:00` : "23:59:59"}+03:00`) : null;
+};
+
+export function spanWords(ms) {
+  const days = Math.round(ms / DAY);
+  if (days >= 1) return `${days} дн.`;
+  const hours = Math.round(ms / 3600000);
+  return hours >= 1 ? `${hours} ч` : "меньше часа";
+}
+
+export function seriesWay({ createdAt, deadline, pipeline, groups, status, now = Date.now() }) {
+  const pipe = pipeline || [];
+  const closed = status === "completed" || status === "cancelled";
+  const start = utcMs(createdAt);
+  if (start == null) return null;
+  const due = dueMs(deadline);
+  const people = [];
+  let stageStart = start, stageKnown = true;
+  for (const g of groups) {
+    const marks = g.map(i => utcMs(pipe[i].done_at || pipe[i].submitted_at));
+    g.forEach((i, k) => {
+      const s = pipe[i];
+      if (marks[k] != null) people.push({ i, at: Math.max(start, marks[k]), wait: stageKnown ? Math.max(0, marks[k] - stageStart) : 0 });
+      else if (s.current && !closed) people.push({ i, at: now, pending: true, wait: stageKnown ? Math.max(0, now - stageStart) : 0 });
+    });
+    stageKnown = marks.every(m => m != null);
+    if (stageKnown) stageStart = Math.max(stageStart, ...marks);
+  }
+  const marked = people.filter(p => !p.pending);
+  const last = marked.length ? Math.max(...marked.map(p => p.at)) : null;
+  const allDone = !!pipe.length && pipe.every(s => s.done || s.submitted_at);
+  const tail = closed ? last ?? due ?? start : now;
+  const end = Math.max(tail, due ?? 0, start + 3600000);
+  const pos = t => Math.max(0, Math.min(100, (t - start) / (end - start) * 100));
+  const clusters = [];
+  for (const p of people.sort((a, b) => a.at - b.at)) {
+    const c = clusters[clusters.length - 1];
+    if (c && pos(p.at) - c.to < 7 + 3 * (Math.min(c.people.length, 5) - 1)) { c.people.push(p); c.to = pos(p.at); }
+    else clusters.push({ from: pos(p.at), to: pos(p.at), people: [p] });
+  }
+  const stops = [start, ...people.map(p => p.at), ...(closed || people.some(p => p.pending) || allDone ? [] : [now])];
+  const gaps = stops.slice(1).map((t, k) => ({ from: pos(stops[k]), to: pos(t), ms: t - stops[k] })).filter(g => g.ms >= DAY && g.to - g.from >= 13);
+  const worst = gaps.reduce((a, g) => (!a || g.ms > a.ms ? g : a), null);
+  const [slow, next] = [...people].sort((a, b) => b.wait - a.wait);
+  return {
+    clusters, gaps: gaps.map(g => ({ ...g, worst: gaps.length > 1 && g === worst && g.ms >= 3 * DAY })),
+    due: due == null ? null : pos(due), now: closed ? null : pos(now), endAt: tail,
+    done: pipe.filter(s => s.done || s.submitted_at).length, total: pipe.length, allDone,
+    tookMs: allDone && last != null ? last - start : null,
+    lateMs: allDone && last != null && due != null ? last - due : null,
+    slow: next && slow.wait >= 2 * DAY && slow.wait - next.wait >= DAY / 2 ? slow : null,
+  };
+}
