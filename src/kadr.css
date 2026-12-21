@@ -10307,3 +10307,11 @@ button.rw-deadline:focus-visible { outline: 2px solid rgba(var(--fire-rgb), .6);
 .rv-rem { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); line-height: 1.4; color: var(--ink-dim); }
 .rv-rem .ei { flex: none; }
 .rd-recent-list .rd-recent-all { margin-top: 0; }
+
+.rd-tl-ents { container: tl-ents / inline-size; }
+@container tl-ents (max-width: 680px) {
+  .rd-tl-ent, .rd-tl-ents.many .rd-tl-ent { grid-template-columns: 30px minmax(0, 1fr) max-content; row-gap: 6px; padding-block: 8px; }
+  .rd-tl-ent > :is(.rd-tl-acts, .rd-tl-ok) { grid-column: 2 / -1; justify-self: stretch; flex-wrap: wrap; min-width: 0; gap: 6px 8px; white-space: normal; text-align: left; }
+  .rd-tl-ent .rd-tl-due:empty { display: none; }
+  .rd-tl-ent .rd-tl-undo { margin-left: 0; }
+}
