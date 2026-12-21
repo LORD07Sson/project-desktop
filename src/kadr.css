@@ -694,6 +694,8 @@ button.kd-sb-sm:hover { border-color: rgba(255, 255, 255, .14); }
 .kd-qr-t small { font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .14em; color: var(--ink-dim); }
 .kd-qr-t b { display: block; margin: 3px 0 6px; font-size: 17px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kd-qr-t span { font-size: var(--fs-sm); color: var(--ink-soft); }
+.kd-qr-t .kd-qr-ln { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--line); white-space: nowrap; }
+.kd-qr-t .kd-qr-ln b { display: inline; margin: 0; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .kd-qr-pr small, .kd-qr-cd small { display: flex; justify-content: space-between; margin-bottom: 7px; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-dim); }
 .kd-qr-cd b { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kd-qr.hot .kd-qr-cd b { color: var(--amber); }

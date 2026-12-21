@@ -145,12 +145,22 @@ export function latestTally(list, roster) {
     const bound = roster && roster.aliases && roster.aliases[rosterKey(name)] != null;
     if (parts.length > 1 && !bound) {
       const ids = parts.map(part => rosterMatch(part, roster)).map(w => (w && w.id ? String(w.id) : ""));
-      return { name, n: Number(m[2]), telegram_id: "", group: ids.every(Boolean) ? [...new Set(ids)].sort() : null };
+      return { name, n: Number(m[2]), telegram_id: "", ids: ids.filter(Boolean), group: ids.every(Boolean) ? [...new Set(ids)].sort() : null };
     }
     const who = rosterMatch(name, roster);
     return { name, n: Number(m[2]), telegram_id: who && who.id ? who.id : "" };
   });
   return { author: note.author_name || note.author || "", when: note.created_at ? relTime(note.created_at) : "", rows };
+}
+
+export function personLines(notes, roster, telegramId) {
+  const tally = latestTally(notes, roster);
+  const me = String(telegramId || "");
+  if (!tally || !me) return null;
+  const mine = tally.rows.filter(r => String(r.telegram_id) === me || (r.ids || []).includes(me));
+  if (!mine.length) return null;
+  const sum = rows => rows.reduce((acc, r) => acc + r.n, 0);
+  return { n: sum(mine), total: sum(tally.rows) };
 }
 
 export function tallyHtml(text, roster = null) {

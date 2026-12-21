@@ -5,6 +5,7 @@ import { apiGet, apiPost, tabSkeleton, toast, openSheet, dismissSheet } from "./
 import { $, esc, plural } from "./utils.js";
 import { imgProxy, titleArt } from "./title-page.js";
 import { openReportDetail } from "./report-detail.js";
+import { personLines, rosterPeople } from "./report-detail-view.js";
 import { switchTab } from "./tabs.js";
 import { setBackdrop } from "./backdrop.js";
 
@@ -63,7 +64,13 @@ function countdown() {
   return `${pad2(Math.floor(sec / 3600))}:${pad2(Math.floor((sec % 3600) / 60))}:${pad2(sec % 60)}`;
 }
 
-function rowHtml(it, today) {
+function linesHtml(it, aliases) {
+  const r = personLines(it.tally_notes, { people: rosterPeople(it.assignees), aliases }, state.telegramId);
+  if (!r) return "";
+  return `<span class="kd-qr-ln" title="Ваши реплики по последнему подсчёту. Всего в серии ${r.total}"><b>${r.n}</b> ${plural(r.n, "реплика", "реплики", "реплик")}</span>`;
+}
+
+function rowHtml(it, today, aliases) {
   const submitted = !!it.personal_submitted_by_deadline;
   const left = daysLeft(it.deadline, today);
   const src = it.poster_url ? imgProxy(it.poster_url) : null;
@@ -78,7 +85,7 @@ function rowHtml(it, today) {
       <div class="kd-qr-t">
         <small>${esc(it.public_id)}${ep ? ` · ${esc(String(ep).toUpperCase())}` : ""}</small>
         <b>${esc(head)}</b>
-        <span>${it.role ? `Моя роль — ${esc(it.role)}` : esc(cleanLabel(it.status_label))}</span>
+        <span>${it.role ? `Моя роль — ${esc(it.role)}` : esc(cleanLabel(it.status_label))}</span>${linesHtml(it, aliases)}
       </div>
       <div class="kd-qr-pr"><small><span>Готовность</span><span>${pct}%</span></small><span class="kd-track"><i style="width:${pct}%"></i></span></div>
       <div class="kd-qr-cd">
@@ -113,9 +120,9 @@ export async function loadQueue() {
   const root = $("#queue-body");
   if (!root) return;
   tabSkeleton(root, `<div class="skeleton-wrap"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>`);
-  let d;
+  let d, roster;
   try {
-    d = await apiGet("/me/queue");
+    [d, roster] = await Promise.all([apiGet("/me/queue"), apiGet("/roster/aliases").catch(() => ({}))]);
   } catch (e) {
     root.innerHTML = `<div class="bento-empty">Не удалось загрузить очередь: ${esc(e.message)}</div>`;
     return false;
@@ -168,7 +175,7 @@ export async function loadQueue() {
     if (!list.length) return "";
     return `
       <div class="kd-sh"><h2>${col.label}</h2><span class="kd-label">${list.length} · ${col.hint}</span><span class="kd-orn"></span></div>
-      <div class="kd-qlist">${list.map(it => rowHtml(it, today)).join("")}</div>`;
+      <div class="kd-qlist">${list.map(it => rowHtml(it, today, roster.aliases || {})).join("")}</div>`;
   }).join("");
   root.innerHTML = head + viewSwitch() + `<div class="kd-queue">${groups}</div>`;
   bindViewSwitch(root);
