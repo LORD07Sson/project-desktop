@@ -4056,6 +4056,8 @@ screen pd_tab_cheats():
                 if not pd_rows and not pd_money:
                     text _pd_ui("Изменяемых параметров не нашлось — введите имя в поиске выше или откройте консоль.", "No auto-detected values — search above or use the console.") style "pd_dim"
 
+default persistent.pd_tl_font_pct = 100
+
 screen pd_tab_settings():
     viewport:
         ysize 545
@@ -4089,6 +4091,12 @@ screen pd_tab_settings():
                             textbutton (_pd_ui("Вкл (F9)", "On (F9)") if pd_tl_on else _pd_ui("Выкл (F9)", "Off (F9)")) style "pd_button" action Function(store._pd_tl_toggle) selected pd_tl_on
                             textbutton (_pd_ui("Шрифт: кириллица", "Font: Cyrillic") if pd_tl_cyr else _pd_ui("Шрифт игры", "Game font")) style "pd_button" action Function(store._pd_tl_toggle_font) selected pd_tl_cyr
                             textbutton _pd_ui("Обновить словарь", "Reload dict") style "pd_button" action Function(store._pd_tl_reload)
+                hbox:
+                    spacing 12
+                    xfill True
+                    text _pd_ui("Размер шрифта перевода", "Translation font size") style "pd_dim" size 14 yalign 0.5
+                    bar value FieldValue(persistent, "pd_tl_font_pct", range=80, offset=80, step=5, action=renpy.restart_interaction) xsize 260 ysize 18 yalign 0.5 left_bar Solid("#8b6cff") right_bar Solid("#ffffff1a") thumb Fixed(Solid("#cbb6ff"), xysize=(10, 18)) thumb_offset 5
+                    text ("%d%%" % int(getattr(persistent, "pd_tl_font_pct", 100) or 100)) style "pd_dim" size 14 color "#cbb6ff" yalign 0.5
             use pd_toggle_row("pd_choice_hints_off", "Подсказки у вариантов ответа", "Hints on choices", True, "+1 персонаж, −1 мораль, деньги, секс, концовки", "+1 character, −1 morality, money, sex, endings")
             use pd_toggle_row("pd_hints_all", "Все пометки", "Every note", False, "Ещё квесты, ветки, предметы и прочие мелочи", "Also quests, branches, items and other small things")
             use pd_toggle_row("pd_hints_locked_off", "Показывать закрытые варианты", "Show locked choices", True, "Серым, с тем, чего не хватает", "Greyed out, with what is missing")

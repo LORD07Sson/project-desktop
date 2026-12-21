@@ -1349,6 +1349,7 @@ init 998 python hide:
         is_italic = False
         avg_ratio = None
         try:
+            import re
             import struct
             f = renpy.loader.load(key)
             try:
@@ -1459,7 +1460,7 @@ init 998 python hide:
             kind = "mono"
         elif any(w in low for w in ("comic", "hand", "script", "brush", "cursive", "marker", "crayon", "bubble", "cartoon", "anime")):
             kind = "comic"
-        elif fam_cls in (1, 2, 3, 4, 5, 7) or any(w in low for w in ("serif", "times", "garamond", "georgia", "playfair", "merriweather", "lora", "crimson", "cinzel", "baskerville", "palatino", "book", "roman")):
+        elif fam_cls in (1, 2, 3, 4, 5, 7) or any(w in low for w in ("serif", "times", "garamond", "georgia", "playfair", "merriweather", "lora", "crimson", "cinzel", "baskerville", "palatino", "roman")) or re.search(r"(^|[^a-z])book", low):
             kind = "serif"
         elif want_bold and want_italic:
             kind = "bolditalic"
@@ -1567,6 +1568,28 @@ init 998 python hide:
             return base_sz
         return max(14, int(round(float(base_sz) * factor)))
 
+    def _font_attrs(gui_ns):
+        names = [
+            "text_font",
+            "name_text_font",
+            "interface_text_font",
+            "button_text_font",
+            "choice_button_text_font",
+            "navigation_text_font",
+            "label_text_font",
+            "title_text_font",
+        ]
+        try:
+            for name in dir(gui_ns):
+                if name in names or "font" not in name.lower():
+                    continue
+                val = getattr(gui_ns, name, None)
+                if isinstance(val, (str, text_type)) and _to_text(val).lower().endswith((".ttf", ".otf", ".ttc")):
+                    names.append(name)
+        except Exception:
+            pass
+        return names
+
     def _apply_font():
         use_tl = not getattr(persistent, "pd_tl_off", False)
         use_cyr = use_tl and (not getattr(persistent, "pd_tl_keep_font", False))
@@ -1577,16 +1600,7 @@ init 998 python hide:
             def_size = getattr(style.default, "size", 22)
             gui_ns = getattr(store, "gui", None)
             if gui_ns is not None:
-                for attr in (
-                    "text_font",
-                    "name_text_font",
-                    "interface_text_font",
-                    "button_text_font",
-                    "choice_button_text_font",
-                    "navigation_text_font",
-                    "label_text_font",
-                    "title_text_font",
-                ):
+                for attr in _font_attrs(gui_ns):
                     if hasattr(gui_ns, attr):
                         if attr not in ORIG_FONTS:
                             ORIG_FONTS[attr] = getattr(gui_ns, attr)
@@ -1656,16 +1670,7 @@ init 998 python hide:
             else:
                 style.default.font = ORIG_FONTS["default"]
             if gui_ns is not None:
-                for attr in (
-                    "text_font",
-                    "name_text_font",
-                    "interface_text_font",
-                    "button_text_font",
-                    "choice_button_text_font",
-                    "navigation_text_font",
-                    "label_text_font",
-                    "title_text_font",
-                ):
+                for attr in _font_attrs(gui_ns):
                     if attr in ORIG_FONTS:
                         orig_f = ORIG_FONTS[attr]
                         setattr(gui_ns, attr, _match_cyr_font(orig_f) if use_cyr else orig_f)
@@ -1731,12 +1736,14 @@ init 998 python hide:
                         for cf in cand_fonts:
                             repl = _match_cyr_font(cf)
                             if repl and repl != cf:
-                                for b in (False, True):
-                                    for it in (False, True):
-                                        fk = (cf, b, it)
-                                        if fk not in fmap:
-                                            fmap[fk] = (repl, b, it)
-                                            ORIG_FONT_MAP.append(fk)
+                                base_cf = os.path.basename(cf)
+                                for variant in set([cf, base_cf, cf.lower(), base_cf.lower()]):
+                                    for b in (False, True):
+                                        for it in (False, True):
+                                            fk = (variant, b, it)
+                                            if fk not in fmap:
+                                                fmap[fk] = (repl, b, it)
+                                                ORIG_FONT_MAP.append(fk)
             except Exception:
                 pass
 
@@ -1959,25 +1966,53 @@ init 998 python hide:
 
     _prev_say_filter = getattr(config, "say_menu_text_filter", None)
 
-    def _pd_say_filter(s):
+    def _pd_prev_filter(s):
         if callable(_prev_say_filter):
             try:
-                s = _prev_say_filter(s)
+                return _prev_say_filter(s)
             except Exception:
                 pass
+        return s
+
+    def _pd_font_wrap(t):
+        try:
+            pct = int(getattr(persistent, "pd_tl_font_pct", 100) or 100)
+        except Exception:
+            pct = 100
+        if pct == 100 or not t:
+            return t
+        tt = _to_text(t)
+        if not RE_CYRILLIC.search(tt):
+            return t
+        return u"{size=*%s}%s{/size}" % (("%.2f" % (pct / 100.0)).rstrip("0").rstrip("."), tt)
+
+    def _pd_say_filter(s):
+        return _pd_font_wrap(_pd_say_filter_base(s))
+
+    def _pd_say_filter_base(s):
         if getattr(persistent, "pd_tl_off", False):
-            return s
+            return _pd_prev_filter(s)
         _maybe_reload_tl()
         at_hit = _lookup_at(s)
         out = at_hit if at_hit is not None else _lookup(s)
+        if out == s:
+            s = _pd_prev_filter(s)
+            at_hit = _lookup_at(s)
+            out = at_hit if at_hit is not None else _lookup(s)
+            _record_interps(out)
+            return out if out == s else _pd_wrap_fx(out)
         _record_interps(out)
-        return out if out == s else _pd_wrap_fx(out)
+        return _pd_wrap_fx(_pd_prev_filter(out))
 
     config.say_menu_text_filter = _pd_say_filter
 
     _prev_replace_text = getattr(config, "replace_text", None)
 
     def _pd_replace_text(s):
+        res = _pd_replace_text_base(s)
+        return res if res == s else _pd_font_wrap(res)
+
+    def _pd_replace_text_base(s):
         if callable(_prev_replace_text):
             try:
                 s = _prev_replace_text(s)
