@@ -19,6 +19,7 @@ init -1999 python:
 
         re_latin = re.compile(r"[A-Za-z]")
         re_two_latin = re.compile(r"[A-Za-z]{2}")
+        re_not_text = re.compile(r"[/\\_]|\.(?:png|jpe?g|webp|gif|ogg|opus|mp3|wav|webm|mp4|avi|mkv|rpyc?|rpa|txt|json|ttf|otf|ttc|save)\b", re.I)
         re_cyrillic = re.compile(u"[\u0410-\u042f\u0430-\u044f\u0401\u0451]")
         # Русская буква внутри английского слова («Оh?») — опечатка автора, а не готовый перевод.
         re_lookalike = re.compile(u"(?<![\u0400-\u04ff])[\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0430\u0435\u043e\u0440\u0441\u0443\u0445]+(?=[A-Za-z])|(?<=[A-Za-z])[\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0430\u0435\u043e\u0440\u0441\u0443\u0445]+(?![\u0400-\u04ff])")
@@ -654,7 +655,7 @@ init -1999 python:
                         continue
                     val = to_text(val)
                     plain = re_interp.sub(u"", re_tag.sub(u" ", val)).strip()
-                    if u" " in plain and re_two_latin.search(plain) and not plain.startswith(u"<"):
+                    if u" " in plain and re_two_latin.search(plain) and not plain.startswith(u"<") and not re_not_text.search(plain):
                         add(val, u"", u"ui")
             except Exception:
                 pass
@@ -2050,8 +2051,9 @@ init 998 python hide:
     config.replace_text = _pd_replace_text
 
     _text_cls = renpy.text.text.Text
-    _orig_set_text = getattr(_text_cls, "_pd_orig_set_text", None) or _text_cls.set_text
-    _text_cls._pd_orig_set_text = _orig_set_text
+    _orig_set_text = getattr(_text_cls, "_pd_orig_set_text", None) or getattr(_text_cls, "set_text", None)
+    if _orig_set_text is not None:
+        _text_cls._pd_orig_set_text = _orig_set_text
 
     def _pd_whole_text(v):
         if not isinstance(v, (str, text_type)):
@@ -2074,7 +2076,8 @@ init 998 python hide:
                 pass
         return _orig_set_text(self, text, *args, **kwargs)
 
-    _text_cls.set_text = _pd_set_text
+    if _orig_set_text is not None:
+        _text_cls.set_text = _pd_set_text
 
     def _pd_abs_size(kind, value, base):
         if kind == renpy.text.text.TAG and value.startswith(u"size=*"):
@@ -2086,7 +2089,7 @@ init 998 python hide:
 
     _size_star = False
     _layout_cls = getattr(renpy.text.text, "Layout", None)
-    if _layout_cls is not None:
+    if _layout_cls is not None and hasattr(_layout_cls, "segment"):
         _orig_segment = getattr(_layout_cls, "_pd_orig_segment", None) or _layout_cls.segment
         def _pd_segment(self, tokens, style, *args, **kwargs):
             try:
@@ -2101,8 +2104,10 @@ init 998 python hide:
         _layout_cls.segment = _pd_segment
         _size_star = True
 
-    _orig_apply_tags = getattr(_text_cls, "_pd_orig_apply_tags", None) or _text_cls.apply_custom_tags
-    _text_cls._pd_orig_apply_tags = staticmethod(_orig_apply_tags)
+    _tags_static = any(isinstance(c.__dict__.get("apply_custom_tags"), staticmethod) for c in _text_cls.__mro__)
+    _orig_apply_tags = getattr(_text_cls, "_pd_orig_apply_tags", None) or (getattr(_text_cls, "apply_custom_tags", None) if _tags_static else None)
+    if _orig_apply_tags is not None:
+        _text_cls._pd_orig_apply_tags = staticmethod(_orig_apply_tags)
 
     def _pd_fit_scale(src, out):
         a = _to_text(src).strip()
@@ -2130,7 +2135,8 @@ init 998 python hide:
             pass
         return rv
 
-    _text_cls.apply_custom_tags = staticmethod(_pd_apply_tags)
+    if _orig_apply_tags is not None:
+        _text_cls.apply_custom_tags = staticmethod(_pd_apply_tags)
 
     def _pd_notify(ru, latin):
         game_font = getattr(persistent, "pd_tl_off", False) or getattr(persistent, "pd_tl_keep_font", False)

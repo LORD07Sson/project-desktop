@@ -3976,7 +3976,7 @@ init 5 python:
     def _pd_shared_setup():
         import io, os, json
         keys = (
-            "pd_choice_hints_off", "pd_hints_all", "pd_hints_locked_off", "pd_hints_unlock_all",
+            "pd_choice_hints_off", "pd_hints_all", "pd_hints_locked_off",
             "pd_hints_no_timer", "pd_chosen_off", "pd_where_off", "pd_where_panel", "pd_stats_panel",
             "pd_tl_keep_font", "pd_tl_font_pct",
         )
@@ -4069,7 +4069,10 @@ screen pd_tab_settings(pd_more=False):
                     xfill True
                     side "c r":
                         xfill True
-                        text _pd_ui("Размер текста", "Text size") style "pd_text" size 15 yalign 0.5
+                        vbox:
+                            yalign 0.5
+                            text _pd_ui("Размер текста", "Text size") style "pd_text" size 15
+                            text _pd_ui("со следующей реплики", "from the next line") style "pd_dim" size 12
                         hbox:
                             spacing 10
                             textbutton u"−" style "pd_button" padding (10, 3) action SetField(persistent, "pd_tl_font_pct", max(80, pd_pct - 5))
