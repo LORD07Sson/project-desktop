@@ -10500,3 +10500,16 @@ tr:hover > td > .ls-g-check, .ls-g-check:checked, .ls-g-check:indeterminate, .ls
 .crew-late { padding: 2px 8px; border-radius: var(--radius-pill); font-weight: 600; color: #ff9b91; background: color-mix(in srgb, var(--s-stop) 14%, transparent); }
 .crew-ok { color: color-mix(in srgb, var(--s-done) 75%, var(--ink-dim)); }
 @media (max-width: 520px) { .crew-stat { flex-direction: column; align-items: flex-end; gap: 2px; } }
+
+.rd-dup { display: none !important; }
+.rd-titles h2 .rd-tn[role="link"] { cursor: pointer; border-radius: var(--radius-xs); transition: color .15s; }
+.rd-titles h2 .rd-tn[role="link"]:hover { color: rgb(var(--fire-rgb)); }
+.rd-titles h2 .rd-tn[role="link"]:focus-visible { outline: 2px solid rgba(var(--fire-rgb), .6); outline-offset: 3px; }
+.rd-titles h2 .rd-meta-btn, .rd-titles h2 .rd-meta-btn:hover { padding: 0; border: 0; border-radius: var(--radius-pill); background: none; letter-spacing: 0; }
+.rd-titles h2 button.rd-meta-btn:hover > span { filter: brightness(1.25); }
+.rd-side .rd-meta > .rd-team { padding-top: 0; border-top: 0; }
+.rd-way.is-rejected h3 { color: #ff9b91; }
+.rd-sec h3 .rd-h-act + .rd-h-act { margin-left: 14px; }
+.rd-sec h3 .rd-h-act[hidden] { display: none; }
+.rd-pub-strip.slim { padding: 7px 12px; border-color: var(--line); background: rgba(255, 255, 255, .025); }
+.rd-pub-strip.slim .rd-pub-ic { width: 26px; height: 26px; }

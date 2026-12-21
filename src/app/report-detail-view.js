@@ -724,29 +724,39 @@ export function recentHtml(events, total) {
     ${rows || remind ? `<button type="button" class="rd-recent-all" data-rd-all-activity><span>Вся активность${total ? ` · ${total}` : ""}</span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}`;
 }
 
-export function wayHtml(detail, fileList, { overdue = false, canEdit = false, fresh = false } = {}) {
+export function reportNow(detail, fileList, pub = null) {
+  const pipe = detail.pipeline || [];
+  const { hasFinal, hasVideo } = classifyFiles(fileList);
+  if (detail.status === "cancelled" || !(can("reports.assemble") || can("reports.files")) || detail.dub_only && !hasVideo) return null;
+  const r = pub?.request?.status === "rejected" ? pub.request : null;
+  return productionNow({
+    hasVideo, hasFinal, released: detail.status === "completed", hasPipeline: pipe.length > 0,
+    pipeLeft: pipe.length && !pipe.every(s => s.done) ? `сдали ${pipe.filter(s => s.done || s.submitted_at).length} из ${pipe.length}` : "",
+    canAssemble: can("reports.assemble"), canPost: can("posts.manage"),
+    rejected: r && { by: r.reviewed_by_name || "", note: r.review_note || "", finalChanged: !!pub.final_changed },
+  });
+}
+
+export function wayHtml(detail, now, { overdue = false, canEdit = false, fresh = false } = {}) {
   const pipe = detail.pipeline || [];
   const way = seriesWay({ createdAt: detail.created_at, deadline: detail.deadline, pipeline: pipe, groups: pipe.length ? pipelineGroups(pipe, !!detail.pipeline_parallel) : [], status: detail.status });
   if (!way) return "";
   const names = new Map((detail.assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
   const nameOf = s => (s.telegram_id && names.get(String(s.telegram_id))) || s.user_name || s.role || "?";
-  const { hasFinal, hasVideo } = classifyFiles(fileList);
   const released = detail.status === "completed", cancelled = detail.status === "cancelled";
-  const produces = can("reports.assemble") || can("reports.files");
   const pipeLeft = pipe.length && !pipe.every(s => s.done) ? `сдали ${way.done} из ${way.total}` : "";
-  const now = cancelled || !produces || detail.dub_only && !hasVideo ? null
-    : productionNow({ hasVideo, hasFinal, pipeLeft, released, hasPipeline: pipe.length > 0, canAssemble: can("reports.assemble"), canPost: can("posts.manage") });
+  const due = deadlineKpi(detail.deadline, { status: detail.status, overdue });
   const title = released ? "Серия выпущена" : cancelled ? "Серия отменена" : now && !pipeLeft ? now.title
     : pipeLeft ? `Сдали ${way.done} из ${way.total}` : pipe.length ? "Команда сдала" : "Пайплайн не задан";
   const waiting = [...new Set(pipe.filter(s => s.current && !s.submitted_at).map(nameOf))];
   const sub = [];
   if (pipeLeft && waiting.length && !released && !cancelled) sub.push(`Ждём: ${esc(waiting.slice(0, 4).join(", "))}${waiting.length > 4 ? ` и ещё ${waiting.length - 4}` : ""}.`);
-  if (way.tookMs != null) sub.push(`${title === "Команда сдала" ? "Сдали" : "Команда сдала"} за ${spanWords(way.tookMs)}${way.lateMs == null ? "" : way.lateMs > 0 ? `, на ${spanWords(way.lateMs)} позже срока` : ", в срок"}.`);
-  if (way.slow && !detail.dub_only) sub.push(`Дольше всего: <b>${esc(nameOf(pipe[way.slow.i]))}</b>, ${spanWords(way.slow.wait)}`);
+  if (now?.rejected) sub.push(esc(now.sub));
+  else if (way.tookMs != null) sub.push(`${title === "Команда сдала" ? "Сдали" : "Команда сдала"} за ${spanWords(way.tookMs)}${way.lateMs == null || way.lateMs > 0 && due.tone === "bad" ? "" : way.lateMs > 0 ? `, на ${spanWords(way.lateMs)} позже срока` : ", в срок"}.`.replace(/\.{2,}$/, "."));
+  if (way.slow && !detail.dub_only && !now?.rejected) sub.push(`Дольше всего: <b>${esc(nameOf(pipe[way.slow.i]))}</b>, ${spanWords(way.slow.wait)}`);
   if (!sub.length && now && now.sub) sub.push(esc(now.sub));
-  const due = deadlineKpi(detail.deadline, { status: detail.status, overdue });
   const dueTag = canEdit ? `button type="button" id="chip-deadline" title="Изменить срок"` : "div";
-  const go = now && !pipeLeft ? `<button type="button" class="rd-now-go" ${now.act.jump ? `data-rd-jump="${now.act.jump}"` : `data-rd-click="${now.act.click}"`}>${now.label}</button>` : "";
+  const go = now?.act && !pipeLeft ? `<button type="button" class="rd-now-go" ${now.act.jump ? `data-rd-jump="${now.act.jump}"` : `data-rd-click="${now.act.click}"`}>${now.label}</button>` : "";
   const bubble = p => {
     const s = pipe[p.i], name = nameOf(s);
     return `<span class="avatar-bubble${p.pending ? " wait" : ""}"${s.telegram_id ? ` data-avatar-for="${esc(s.telegram_id)}"` : ""}>${esc(initials(name))}</span>`;
@@ -775,7 +785,7 @@ export function wayHtml(detail, fileList, { overdue = false, canEdit = false, fr
       ${way.gaps.map(g => `<span class="rw-gap${g.worst ? " worst" : ""}" style="--x:${((g.from + g.to) / 2).toFixed(2)}%">${spanWords(g.ms)}</span>`).join("")}
       ${labels}
     </div>` : "";
-  return `<section class="rd-sec rd-way">
+  return `<section class="rd-sec rd-way${now?.rejected && now.tone === "wait" ? " is-rejected" : ""}">
     <div class="rw-top">
       <div class="rw-t"><h3>${esc(title)}</h3>${sub.length ? `<p>${sub.join(" ")}</p>` : ""}</div>
       <${dueTag} class="rw-deadline ${due.tone}"><b>${esc(detail.deadline ? `${due.tone === "soon" || due.tone === "ok" ? "срок " : ""}${due.label}` : canEdit ? "Поставить срок" : "без срока")}</b>${canEdit ? iconHtml("edit") : ""}</${canEdit ? "button" : "div"}>
@@ -785,7 +795,7 @@ export function wayHtml(detail, fileList, { overdue = false, canEdit = false, fr
   </section>`;
 }
 
-export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
+export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0, now = null) {
   if (!can("reports.assemble") && !can("reports.files")) return "";
   const list = fileList || [];
   const { hasFinal, hasVideo, hasSubs: ownSubs, hasAudio, audio, video, subs } = classifyFiles(list);
@@ -809,10 +819,10 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
     </div>`;
   const voiceState = pipeLeft ? "todo" : hasSubs || hasAudio || pipe.length ? "done" : "opt";
   const steps = [
-    { title: "Субтитры и звук", state: voiceState, label: voiceState === "opt" ? "необязательно" : "", body: voiceBody, f: pipe.length ? pipeDone / pipe.length : hasSubs || hasAudio ? 1 : 0 },
+    { title: "Субтитры и звук", state: voiceState, label: voiceState === "opt" ? "необязательно" : voiceState === "done" && hasSubs ? "всё сдано" : "", body: voiceState === "done" && hasSubs ? "" : voiceBody, f: pipe.length ? pipeDone / pipe.length : hasSubs || hasAudio ? 1 : 0 },
     { title: "Видео", state: hasVideo ? "done" : pipeLeft ? "wait" : "todo", label: hasFinal ? "финал есть" : hasVideo ? (video > 1 ? `прикреплено ${video}` : "прикреплено") : pipeLeft ? "после озвучки" : "нужно добавить", body: sendBtn + nyaa, f: hasVideo ? 1 : 0 },
-    { title: "Сборка", state: hasFinal ? "done" : hasVideo && !pipeLeft ? "todo" : "wait", label: hasFinal ? "финал собран" : missing.length ? `ждёт ${missing.join(" и ")}` : "можно собирать", body: assemble, f: hasFinal ? 1 : 0 },
-    { title: "Пост", state: released ? "done" : hasFinal ? "todo" : "wait", label: released ? "серия выпущена" : hasFinal ? "можно готовить" : "после сборки", body: post, f: released ? 1 : 0 },
+    { title: "Сборка", state: hasFinal ? "done" : hasVideo && !pipeLeft ? "todo" : "wait", label: hasFinal ? "финал собран" : missing.length ? `ждёт ${missing.join(" и ")}` : "можно собирать", body: assemble, dup: now?.act?.click === "#report-assemble", f: hasFinal ? 1 : 0 },
+    { title: "Пост", state: released ? "done" : hasFinal ? "todo" : "wait", label: released ? "серия выпущена" : now?.rejected ? (now.tone === "go" ? "нужна новая заявка" : "заявка отклонена") : hasFinal ? "можно готовить" : "после сборки", body: post, dup: now?.act?.click === "#report-post", f: released ? 1 : 0 },
   ];
   const cur = released ? -1 : steps.findIndex(x => x.state === "todo");
   const doneCount = steps.filter(x => x.state === "done").length;
@@ -821,7 +831,7 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0) {
       <div class="rd-fs-rail"><span class="rd-fs-n">${x.state === "done" ? CHECK : i + 1}</span>${i < steps.length - 1 ? `<i class="rd-fs-line"></i>` : ""}</div>
       <b>${x.title}</b>
       ${x.label ? `<small>${x.label}</small>` : ""}
-      ${x.body ? `<div class="rd-fs-act">${x.body}</div>` : ""}
+      ${x.body ? `<div class="rd-fs-act${x.dup ? " rd-dup" : ""}">${x.body}</div>` : ""}
     </li>`;
   return `<div class="rd-sec rd-prod" id="rd-prod">
     <h3>Выпуск серии <span class="n">${released ? "серия выпущена" : `готово ${doneCount} из ${steps.length}`}</span></h3>

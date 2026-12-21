@@ -10,9 +10,9 @@ import { loadPeopleNames } from "./people-names.js";
 import { devModeActive, fillReportDevPanel } from "./devmode.js";
 import { overviewKpis } from "./report-overview-core.js";
 import { pickOutputFile, pickInputFile, pinReportWindow, openExternal } from "./tauri.js";
-import { esc, initials, STATUS_DOT_CLASS, STATUS_COLOR_VAR, isOverdue, parseNoteTime, secondsFromTimeInput, noteTimePrefix, formatRange, formatWhen } from "./utils.js";
+import { esc, initials, STATUS_COLOR_VAR, isOverdue, parseNoteTime, secondsFromTimeInput, noteTimePrefix, formatRange, formatWhen } from "./utils.js";
 import { runQcAnalysis, QC_EXTENSIONS } from "./qc.js";
-import { changeStatusDialog, priorityDialog, deadlineDialog, loadReports, listNeighbors, seriesParts, priorityFlagHtml, posterSrc } from "./reports.js";
+import { changeStatusDialog, priorityDialog, deadlineDialog, loadReports, listNeighbors, seriesParts, posterSrc } from "./reports.js";
 import { assignDialog } from "./assign.js";
 import { loadRoles, loadAssignable, userOptionsHtml, openTitleAdminDetail, markAssWithDubbers, showDubberLines } from "./titles-admin.js";
 import { decodeSubs } from "./subs-core.js";
@@ -29,7 +29,7 @@ import { openStudioWatermark } from "./watermark-editor.js";
 import { openNyaaForReport } from "./nyaa.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
-import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, wayHtml, teamHtml, recentHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
+import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, reportNow, wayHtml, teamHtml, recentHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
 export { personalDeadlineDialog };
 
 const assemblyWatchers = new Set();
@@ -341,14 +341,15 @@ export async function openReportDetail(publicId) {
   let replyTo = null;
   let editingNote = null;
   let pipeEdit = null;
+  let pipeOpen = false;
   let renderSeq = 0;
 
   async function render() {
     const mySeq = ++renderSeq;
-    let detail, notes, checklist, files, roles, assignable, raws, roster;
+    let detail, notes, checklist, files, roles, assignable, raws, roster, pub;
     const canEdit = can("reports.manage");
     try {
-      [detail, notes, checklist, files, roles, assignable, raws, roster] = await Promise.all([
+      [detail, notes, checklist, files, roles, assignable, raws, roster, pub] = await Promise.all([
         apiGet(`/report/${publicId}`),
         apiGet(`/report/${publicId}/notes`),
         apiGet(`/report/${publicId}/checklist`),
@@ -357,6 +358,7 @@ export async function openReportDetail(publicId) {
         canEdit ? loadAssignable().catch(() => []) : Promise.resolve([]),
         apiGet(`/report/${publicId}/raws`).catch(() => ({ raws: [] })),
         apiGet("/roster/aliases").catch(() => ({ aliases: {} })),
+        can("publish.request") || can("publish.review") ? apiGet(`/report/${publicId}/publish-request`).catch(() => null) : Promise.resolve(null),
       ]);
     } catch (e) {
       if (!overlay.isConnected || mySeq !== renderSeq) return;
@@ -381,7 +383,6 @@ export async function openReportDetail(publicId) {
     const pipelineParallel = pipeEdit ? pipeEdit.parallel : !!detail.pipeline_parallel;
     const pipelineDraft = pipeEdit ? pipeEdit.draft : (detail.pipeline || []).map(s => ({ role: s.role, telegram_id: s.telegram_id || null, name: s.user_name || null }));
 
-    const dotClass = STATUS_DOT_CLASS[detail.status] || "draft";
     const overdue = isOverdue(detail);
     const nav = listNeighbors(publicId);
 
@@ -439,10 +440,13 @@ export async function openReportDetail(publicId) {
       caret: oldNote.selectionStart,
     } : null;
 
+    const pipeDone = !!hasPipe && detail.pipeline.every(s => s.done);
+    const pipeFold = pipeDone && !pipeEdit;
     const pipeInner = `
-              <h3>Пайплайн ${hasPipe ? `<span class="n">${[detail.pipeline_parallel ? "без очереди" : "", detail.pipeline.every(s => s.done) ? "пройден" : ""].filter(Boolean).join(" · ")}</span>` : ""}
+              <h3>Пайплайн ${hasPipe ? `<span class="n">${[detail.pipeline_parallel ? "без очереди" : "", pipeDone ? `пройден, сдали ${detail.pipeline.length} из ${detail.pipeline.length}` : ""].filter(Boolean).join(" · ")}</span>` : ""}
+                ${pipeFold ? `<button type="button" class="pf-link rd-h-act" id="pipe-fold" aria-expanded="${pipeOpen}">${pipeOpen ? "свернуть" : "показать"}</button>` : ""}
                 ${canEdit ? `<button class="pf-link rd-h-act" id="pipe-edit-toggle">${hasPipe ? (pipeEdit ? "отмена" : "изменить") : ""}</button>` : ""}</h3>
-              <div id="pipe-view"${pipeEdit ? " hidden" : ""}>
+              <div id="pipe-view"${pipeEdit || pipeFold && !pipeOpen ? " hidden" : ""}>
               ${hasPipe ? pipelineTimelineHtml(detail.pipeline, !!detail.pipeline_parallel, !!state.isAdmin, detail.assignees) + (detail.dub_only ? "" : pipelineAdvanceHtml(detail.pipeline, assignable, canEdit, !!detail.can_advance, detail.assignees)) : (canEdit ? `<button class="rd-add" id="pipe-add-open">+ Собрать пайплайн: перевод → тайминг → озвучка…</button>` : `<div class="no-assignee">Пайплайн пока не задан.</div>`)}
               </div>
               ${canEdit ? `<div id="pipe-editor"${pipeEdit ? "" : " hidden"}>
@@ -459,7 +463,8 @@ export async function openReportDetail(publicId) {
                 </div>
               </div>` : ""}
     `;
-    const prodHtml = productionHtml(detail, files.files, pipeInner, rawSubs);
+    const now = reportNow(detail, files.files, pub);
+    const prodHtml = productionHtml(detail, files.files, pipeInner, rawSubs, now);
     const assigneeNames = new Map((detail.assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
     const submittedRole = new Map((detail.pipeline || []).filter(s => s.telegram_id && (s.submitted_at || s.done)).map(s => [String(s.telegram_id), s.role]));
     const kpis = overviewKpis({
@@ -469,7 +474,7 @@ export async function openReportDetail(publicId) {
     const kpiParts = parts => `<span class="rd-kpi-parts">${parts.map(x => x.n
       ? `<i class="on"><b>${x.n}</b>${esc(x.label)}${x.note ? `<em>${esc(x.note)}</em>` : ""}</i>`
       : `<i>нет ${esc(x.label === "субт." ? "субтитров" : x.label)}</i>`).join("")}</span>`;
-    const wayBlock = wayHtml(detail, files.files, { overdue, canEdit, fresh: !wayShown });
+    const wayBlock = wayHtml(detail, now, { overdue, canEdit, fresh: !wayShown });
     wayShown = true;
     const kpisHtml = !kpis.length ? "" : `<div class="rd-kpis" style="--n:${kpis.length}">${kpis.map(k => {
       return `<div class="rd-kpi">
@@ -488,8 +493,8 @@ export async function openReportDetail(publicId) {
           <span class="rd-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}>${poster ? "" : esc(initials(t.name))}</span>
           <div class="rd-titles">
             <span class="kd-kick${overdue ? " hot" : ""}"><i></i>${esc(detail.public_id)}${t.ep ? ` · ${esc(t.ep)}` : ""}</span>
-            <h2><span class="rd-tn" title="${esc(t.name)}">${esc(t.name)}</span>${priorityFlagHtml(detail.priority)}</h2>
-            <div class="rd-sub">${t.sub ? `${esc(t.sub)} · ` : ""}создал ${esc(authorName)} · <time title="${esc(String(detail.created_at || ""))} UTC">${esc(formatWhen(detail.created_at))}</time></div>
+            <h2><span class="rd-tn"${detail.title_id ? ` id="rd-open-title" role="link" tabindex="0" title="Открыть страницу тайтла"` : ` title="${esc(t.name)}"`}>${esc(t.name)}</span>${canEdit ? `<button class="rd-meta-btn" id="chip-priority" title="Изменить приоритет"><span class="priority-chip ${esc(detail.priority)}"><span class="dot"></span>${esc(detail.priority_label)}</span></button>` : `<div class="rd-meta-btn" aria-disabled="true" title="Приоритет"><span class="priority-chip ${esc(detail.priority)}"><span class="dot"></span>${esc(detail.priority_label)}</span></div>`}</h2>
+            <div class="rd-sub">${detail.title_id ? "" : "без тайтла · "}${t.sub ? `${esc(t.sub)} · ` : ""}создал ${esc(authorName)} · <time title="${esc(String(detail.created_at || ""))} UTC">${esc(formatWhen(detail.created_at))}</time></div>
           </div>
           <div class="detail-head-actions">
             ${nav ? `
@@ -584,16 +589,6 @@ export async function openReportDetail(publicId) {
 
         <aside class="rd-side">
           <div class="rd-meta">
-            ${detail.title_id ? `<button type="button" class="rd-tcard" id="rd-open-title" title="Открыть страницу тайтла">
-              <span class="rd-tcard-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span>
-              <span class="rd-tcard-tx"><small>Тайтл</small><b>${esc(detail.title_name || t.name)}</b></span>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-            </button>` : ""}
-            <div class="rd-chips">
-              ${canEdit ? `<button class="rd-meta-btn" id="chip-priority" title="Изменить приоритет"><span class="priority-chip ${esc(detail.priority)}"><span class="dot"></span>${esc(detail.priority_label)}</span></button>` : `<div class="rd-meta-btn" aria-disabled="true" title="Приоритет"><span class="priority-chip ${esc(detail.priority)}"><span class="dot"></span>${esc(detail.priority_label)}</span></div>`}
-              ${canStatus ? `<button class="rd-meta-btn" id="chip-status" title="Изменить статус"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></button>` : `<div class="rd-meta-btn" aria-disabled="true" title="Статус"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[detail.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(detail.status_label)}</span></div>`}
-              ${detail.title_id ? "" : `<span class="rd-dl-off">без тайтла</span>`}
-            </div>
             <div class="rd-team"><div class="rd-recent-head"><h4>Команда</h4>${canEdit && !detail.dub_only ? `<button class="pf-link" id="chip-assign">+ ${detail.assignees && detail.assignees.length ? "добавить" : "назначить"}</button>` : ""}</div>
               ${detail.assignees && detail.assignees.length ? teamHtml(detail, notes.notes, noteCtx.roster, canEdit && !detail.dub_only) : `<div class="pf-quiet">Никто не назначен</div>`}
             </div>
@@ -611,7 +606,7 @@ export async function openReportDetail(publicId) {
     sheet.querySelector(".rd-ban")?.addEventListener("error", e => e.currentTarget.closest(".rd-hero").classList.add("no-ban"));
     if (canStatus) sheet.querySelectorAll("[data-set-status]").forEach(b => b.addEventListener("click", async () => {
       const status = b.dataset.setStatus;
-      if (status === detail.status) return;
+      if (status === detail.status) { changeStatusDialog([publicId], render, detail.status); return; }
       try {
         await apiPost(`/report/${publicId}/status`, { status, comment: "" });
         toast("Статус обновлён.", "success");
@@ -645,6 +640,7 @@ export async function openReportDetail(publicId) {
       pipeEdit = on ? { draft: pipelineDraft, parallel: pipelineParallel } : null;
       if (pipeEditor) pipeEditor.hidden = !on;
       if (pipeView && hasPipe) pipeView.hidden = on;
+      sheet.querySelector("#pipe-fold")?.toggleAttribute("hidden", on);
       if (pipeToggle && hasPipe) pipeToggle.textContent = on ? "отмена" : "изменить";
       if (on) pipeEditor?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     };
@@ -683,7 +679,15 @@ export async function openReportDetail(publicId) {
       const nb = listNeighbors(publicId);
       if (nb) goTo(b.dataset.nav === "prev" ? nb.prev : nb.next);
     }));
-    sheet.querySelector("#rd-open-title")?.addEventListener("click", () => openTitleDetail(detail.title_id));
+    const titleLink = sheet.querySelector("#rd-open-title");
+    titleLink?.addEventListener("click", () => openTitleDetail(detail.title_id));
+    titleLink?.addEventListener("keydown", e => { if (e.key === "Enter") openTitleDetail(detail.title_id); });
+    sheet.querySelector("#pipe-fold")?.addEventListener("click", e => {
+      pipeOpen = !pipeOpen;
+      sheet.querySelector("#pipe-view").hidden = !pipeOpen;
+      e.currentTarget.textContent = pipeOpen ? "свернуть" : "показать";
+      e.currentTarget.setAttribute("aria-expanded", String(pipeOpen));
+    });
     sheet.querySelector("#btn-pin-window").addEventListener("click", async () => {
       try {
         await pinReportWindow(publicId);
@@ -691,7 +695,6 @@ export async function openReportDetail(publicId) {
         toast(`Не удалось открыть окно: ${e}`, "error");
       }
     });
-    if (canStatus) sheet.querySelector("#chip-status")?.addEventListener("click", () => changeStatusDialog([publicId], render, detail.status));
     if (canEdit) {
       sheet.querySelector("#chip-assign")?.addEventListener("click", () => assignDialog([publicId], render));
       sheet.querySelector("#chip-priority").addEventListener("click", () => priorityDialog(publicId, render, detail.priority));
@@ -979,7 +982,7 @@ export async function openReportDetail(publicId) {
     const pubSlot = sheet.querySelector("#rd-prod-pub");
     if (pubSlot && (can("publish.request") || can("publish.review"))) {
       const pubLabel = (() => { const p = seriesParts(detail); return [p.name, p.ep].filter(Boolean).join(" · ") || publicId; })();
-      import("./publish-requests.js").then(m => m.renderReportPublishStrip(pubSlot, publicId, pubLabel)).catch(() => {});
+      import("./publish-requests.js").then(m => m.renderReportPublishStrip(pubSlot, publicId, pubLabel, { data: pub, now, onChange: render })).catch(() => {});
     }
     startLiveWatch(publicId, overlay);
     const startNyaa = async () => {

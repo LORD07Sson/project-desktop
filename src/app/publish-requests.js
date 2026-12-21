@@ -565,13 +565,16 @@ export async function openSubmitPublishSheet(publicId, label = "") {
   });
 }
 
-export async function renderReportPublishStrip(slot, publicId, label = "") {
+export async function renderReportPublishStrip(slot, publicId, label = "", { data: ready = null, now = null, onChange = null } = {}) {
   if (!slot || !canRequestPublish()) return;
-  let data;
-  try {
-    data = await apiGet(`/report/${publicId}/publish-request`);
-  } catch (_) {
-    return;
+  const refresh = () => (onChange ? onChange() : renderReportPublishStrip(slot, publicId, label));
+  let data = ready;
+  if (!data) {
+    try {
+      data = await apiGet(`/report/${publicId}/publish-request`);
+    } catch (_) {
+      return;
+    }
   }
   if (!slot.isConnected) return;
   const r = data.request;
@@ -589,7 +592,7 @@ export async function renderReportPublishStrip(slot, publicId, label = "") {
         <button type="button" class="btn ghost sm" data-rd-pub-new>Отправить на проверку</button>
       </div>`;
     slot.querySelector("[data-rd-pub-new]").addEventListener("click", async () => {
-      if (await openSubmitPublishSheet(publicId, label)) renderReportPublishStrip(slot, publicId, label);
+      if (await openSubmitPublishSheet(publicId, label)) refresh();
     });
     return;
   }
@@ -602,15 +605,15 @@ export async function renderReportPublishStrip(slot, publicId, label = "") {
       : `${r.reviewed_by_name ? `Отклонил(а) ${esc(r.reviewed_by_name)}` : "Отклонено"}${r.review_note ? ` · ${esc(r.review_note)}` : ""}`;
 
   slot.innerHTML = `
-    <div class="rd-pub-strip is-${esc(r.status)}">
+    <div class="rd-pub-strip is-${esc(r.status)}${now?.rejected ? " slim" : ""}">
       <div class="rd-pub-left">
         <span class="rd-pub-ic">${IC.upload}</span>
         <div>
           <div class="rd-pub-row"><b>Заявка на заливку</b>${platformPills(r)}${statusPill(r)}</div>
-          <small>${sub}</small>
+          ${now?.rejected ? "" : `<small>${sub}</small>`}
         </div>
       </div>
-      <div class="rd-pub-acts">
+      <div class="rd-pub-acts${now?.act?.click === "[data-rd-pub-new]" ? " rd-dup" : ""}">
         ${r.status === "pending" && isPublishReviewer() ? `<button type="button" class="btn primary sm" data-rd-pub-review>Проверить заявку</button>` : ""}
         ${r.status !== "pending" && data.has_final && canRequestPublish() ? `<button type="button" class="btn ghost sm" data-rd-pub-new>Повторить заявку</button>` : ""}
       </div>
@@ -618,9 +621,9 @@ export async function renderReportPublishStrip(slot, publicId, label = "") {
 
   slot.querySelector("[data-rd-pub-review]")?.addEventListener("click", async () => {
     await openPublishRequestsSheet(r.id);
-    if (slot.isConnected) renderReportPublishStrip(slot, publicId, label);
+    if (slot.isConnected) refresh();
   });
   slot.querySelector("[data-rd-pub-new]")?.addEventListener("click", async () => {
-    if (await openSubmitPublishSheet(publicId, label)) renderReportPublishStrip(slot, publicId, label);
+    if (await openSubmitPublishSheet(publicId, label)) refresh();
   });
 }
