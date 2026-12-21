@@ -934,6 +934,10 @@ function gameCardHtml({ appId, name, img, sub, sub2, tags }) {
   </button>`;
 }
 
+function emptyHtml({ icon, title, text = "", action = "" }) {
+  return `<div class="lt-blank"><span class="lt-hst-ic">${icon}</span><div class="lt-blank-text"><strong>${title}</strong>${text ? `<span>${text}</span>` : ""}</div>${action}</div>`;
+}
+
 function dropZoneHtml() {
   return `<div class="lt-drop-zone lt-hd">
     <span class="lt-hd-icon">${HOME_ICONS.drop}</span>
@@ -1019,7 +1023,8 @@ const MANAGE_KEY = "lt_manage_view";
 const MANAGE_FILTERS = [
   ["all", "Все"], ["disk", "На диске"], ["missing", "Не скачаны"], ["outdated", "Устарели"], ["renpy", "Ren'Py"],
 ];
-const MANAGE_SORTS = ["added", "name", "appid", "size"];
+const MANAGE_SORT_LABELS = { added: "Сначала новые", name: "По названию", appid: "По App ID", size: "По размеру на диске" };
+const MANAGE_SORTS = Object.keys(MANAGE_SORT_LABELS);
 const manageState = (() => {
   const ms = { q: "", page: 0, perPage: 24, sort: "added", filter: "all", selecting: false, sel: new Set() };
   try {
@@ -1070,7 +1075,10 @@ async function renderManage(el) {
   const ms = manageState;
   ms.sel = new Set([...ms.sel].filter(id => installedList.some(i => i.app_id === id)));
   el.innerHTML = `<div class="lt-head">
-      <h2 class="lt-page-title">Управление</h2>
+      <div>
+        <h2 class="lt-page-title lt-title-tight">Управление</h2>
+        <p class="lt-page-sub" id="lt-manage-disk"></p>
+      </div>
       <div class="lt-head-actions">
         <button class="lt-btn lt-btn-ghost" id="lt-manage-upd-all" hidden>${UI_ICONS.refresh} Обновить все устаревшие</button>
         <button class="lt-btn lt-btn-ghost ${ms.selecting ? "is-active" : ""}" id="lt-manage-select">${UI_ICONS.check} ${ms.selecting ? "Готово" : "Выбрать"}</button>
@@ -1079,18 +1087,14 @@ async function renderManage(el) {
     </div>
     <div class="lt-toolbar">
       <label class="lt-search lt-grow">${UI_ICONS.search}<input type="text" id="lt-manage-search" placeholder="Поиск по имени или App ID…" value="${esc(ms.q)}"></label>
-      <label class="lt-btn lt-btn-ghost lt-filter-btn">${UI_ICONS.filter} Сортировка
+      <label class="lt-btn lt-btn-ghost lt-filter-btn">${UI_ICONS.filter} <span id="lt-manage-sort-label">${MANAGE_SORT_LABELS[ms.sort]}</span>
         <select id="lt-manage-sort" class="lt-filter-select">
-          <option value="added" ${ms.sort === "added" ? "selected" : ""}>Сначала новые</option>
-          <option value="name" ${ms.sort === "name" ? "selected" : ""}>По названию</option>
-          <option value="appid" ${ms.sort === "appid" ? "selected" : ""}>По App ID</option>
-          <option value="size" ${ms.sort === "size" ? "selected" : ""}>По размеру на диске</option>
+          ${MANAGE_SORTS.map(s => `<option value="${s}" ${ms.sort === s ? "selected" : ""}>${MANAGE_SORT_LABELS[s]}</option>`).join("")}
         </select>
       </label>
     </div>
     <div class="lt-manage-sum">
       <div class="lt-chips" id="lt-manage-filters"></div>
-      <span class="lt-muted" id="lt-manage-disk"></span>
     </div>
     <div class="lt-bulk" id="lt-bulk" ${ms.selecting ? "" : "hidden"}>
       <span id="lt-bulk-count"></span>
@@ -1125,7 +1129,7 @@ async function renderManage(el) {
       return `<button class="lt-chip2 ${ms.filter === id ? "is-active" : ""}" data-mf="${id}">${label} <b>${n}</b></button>`;
     }).join("");
     const bytes = installedList.reduce((sum, i) => sum + (manageLib.get(i.app_id)?.size_on_disk || 0), 0);
-    el.querySelector("#lt-manage-disk").textContent = bytes ? `Занимают на диске: ${fmtSize(bytes)}` : "";
+    el.querySelector("#lt-manage-disk").textContent = `${installedList.length} ${plural(installedList.length, "игра", "игры", "игр")} с lua${bytes ? ` · ${fmtSize(bytes)} на диске` : ""}`;
   };
   const draw = () => {
     const q = ms.q.toLowerCase();
@@ -1141,15 +1145,18 @@ async function renderManage(el) {
     ms.page = Math.min(ms.page, pages - 1);
     const slice = list.slice(ms.page * ms.perPage, (ms.page + 1) * ms.perPage);
     const grid = el.querySelector("#lt-manage-grid");
-    const emptyText = !installedList.length ? "Нет установленных lua-файлов. Добавьте игру через «Добавить»."
-      : q ? "Ничего не нашлось"
+    const addTile = installedList.length < 5 && !q && ms.filter === "all" && !ms.selecting
+      ? `<button class="lt-gc lt-gc-add" data-page="add"><span class="lt-hst-ic">${UI_ICONS.plus}</span><strong>Добавить игру</strong><span>Поиск или свой файл</span></button>` : "";
+    const emptyText = q ? "Ничего не нашлось"
       : { outdated: "Устаревших нет, всё актуально", missing: "Все игры скачаны в Steam", disk: "Ни одна игра пока не скачана в Steam", renpy: "Ren'Py-игр среди скачанных нет" }[ms.filter] || "Ничего не нашлось";
     grid.innerHTML = list.length
       ? `<div class="lt-gc-grid ${ms.selecting ? "is-selecting" : ""}">${slice.map(i => gameCardHtml({
         appId: i.app_id, name: gameName(i.app_id),
-        sub: `App ID: ${i.app_id}`, sub2: `Добавлено ${fmtDate(i.modified)}`, tags: manageTags(i.app_id),
-      }).replace('<button class="lt-gc"', `<button class="lt-gc ${ms.sel.has(i.app_id) ? "is-selected" : ""}"`)).join("")}</div>`
-      : `<div class="lt-empty">${emptyText}</div>`;
+        sub: `<span title="App ID">${i.app_id}</span> · <span title="Дата добавления">${fmtDate(i.modified)}</span>`, tags: manageTags(i.app_id),
+      }).replace('<button class="lt-gc"', `<button class="lt-gc ${ms.sel.has(i.app_id) ? "is-selected" : ""}"`)).join("")}${addTile}</div>`
+      : !installedList.length
+        ? emptyHtml({ icon: UI_ICONS.manage, title: "Пока нет ни одной игры с lua", text: "Найдите игру по названию или App ID либо перетащите сюда lua-файл", action: `<button class="lt-btn lt-btn-primary" data-page="add">${UI_ICONS.plus} Добавить игру</button>` })
+        : emptyHtml({ icon: UI_ICONS.search, title: emptyText, action: '<button class="lt-btn" data-manage-reset>Показать все</button>' });
     const pg = el.querySelector("#lt-manage-pager");
     pg.innerHTML = pagerHtml(ms.page, pages, ms.perPage, undefined, list.length);
     bindPager(pg, p => { ms.page = p; draw(); }, n => { ms.perPage = n; ms.page = 0; saveManageView(); draw(); });
@@ -1177,6 +1184,13 @@ async function renderManage(el) {
     draw();
   });
   el.querySelector("#lt-manage-grid").addEventListener("click", e => {
+    if (e.target.closest("[data-manage-reset]")) {
+      ms.q = ""; ms.filter = "all"; ms.page = 0;
+      el.querySelector("#lt-manage-search").value = "";
+      saveManageView();
+      draw();
+      return;
+    }
     if (!ms.selecting) return;
     const card = e.target.closest(".lt-gc[data-appid]");
     if (!card) return;
@@ -1210,7 +1224,7 @@ async function renderManage(el) {
   }));
 
   el.querySelector("#lt-manage-search").addEventListener("input", e => { ms.q = e.target.value.trim(); ms.page = 0; draw(); });
-  el.querySelector("#lt-manage-sort").addEventListener("change", e => { ms.sort = e.target.value; saveManageView(); draw(); });
+  el.querySelector("#lt-manage-sort").addEventListener("change", e => { ms.sort = e.target.value; el.querySelector("#lt-manage-sort-label").textContent = MANAGE_SORT_LABELS[ms.sort]; saveManageView(); draw(); });
   el.querySelector("#lt-manage-refresh").addEventListener("click", e => withBusy(e.currentTarget, () => { outdatedCache.clear(); return renderManage(el); }));
 }
 
@@ -2053,34 +2067,59 @@ async function renderPlugin(el) {
   try { pluginStatus = await invoke("lt_plugin_status"); } catch { }
   const ps = pluginStatus;
   const ver = ps?.version ? `v${String(ps.version).replace(/^v/i, "")}` : "—";
-  const loaderOk = !!ps?.dll_path;
-  const row = (ok, label, value) => `<div class="lt-st-row">${ok ? `<span class="lt-st-ok">${UI_ICONS.ok}</span>` : `<span class="lt-st-no">${UI_ICONS.no}</span>`}<span class="lt-st-label">${label}</span><span class="lt-st-val">${value}</span></div>`;
-  el.innerHTML = `<div class="lt-narrow lt-narrow-wide">
-    <h2 class="lt-page-title lt-title-tight">Плагин</h2>
-    <p class="lt-page-sub">Анлокер Steam, через который работают игры из LuaProject.</p>
-    <div class="lt-panel lt-st">
-      <div class="lt-st-head">${UI_ICONS.puzzle}<strong>Статус</strong></div>
-      <div class="lt-st-row"><span class="lt-st-tag">${UI_ICONS.tag}</span><span class="lt-st-label">Установленная версия</span><span class="lt-st-val"><strong>${esc(ver)}</strong></span></div>
-      ${row(!!ps?.installed, "Режим", esc(ps?.mode || "Не установлен"))}
-      ${row(loaderOk, "Загрузчик", loaderOk ? `<code>${esc(ps.dll_path)}</code>` : "Не установлено")}
-      ${row(!!steamInfo?.path, "Steam", steamInfo?.path ? esc(steamInfo.path) : "Не найден")}
-      <div class="lt-st-actions">
-        ${ps?.installed
-          ? `<button class="lt-btn lt-hs-btn" data-page="mode">Проверить обновления</button>
-             <button class="lt-btn lt-btn-ghost" data-page="mode" title="Переустановка перезапускает Steam">Переустановить</button>`
-          : '<button class="lt-btn lt-hs-btn" data-page="mode">Установить</button>'}
+  const upd = modeUpdate();
+  const loader = ps?.dll_path || "";
+  const cell = (cls, icon, label, value, title = "", acts = "") => `<div class="lt-hst-cell ${cls}">
+      <span class="lt-hst-ic">${icon}</span>
+      <span class="lt-hst-text"><span class="lt-hst-label">${label}</span><span class="lt-hst-val" title="${esc(title || value)}">${esc(value)}</span></span>${acts}
+    </div>`;
+  const feat = (icon, title, text) => `<div class="lt-feat"><span class="lt-hst-ic">${icon}</span><div><strong>${title}</strong><span>${text}</span></div></div>`;
+  const checked = modeCheckedAt ? `Обновления проверены ${agoText(modeCheckedAt)}` : "Обновления ещё не проверялись";
+  el.innerHTML = `
+    <div class="lt-head">
+      <div>
+        <h2 class="lt-page-title lt-title-tight">Плагин</h2>
+        <p class="lt-page-sub">Анлокер Steam, через который работают игры из LuaProject.</p>
       </div>
+      ${ps?.installed ? `<div class="lt-head-actions">
+        <button class="lt-btn lt-btn-ghost" data-page="mode" title="Переустановка и смена режима перезапускают Steam">${HOME_ICONS.mode} Переустановить или сменить</button>
+        <button class="lt-btn" id="lt-plugin-check" title="${esc(checked)}">${UI_ICONS.refresh} Проверить обновления</button>
+      </div>` : ""}
     </div>
-    <div class="lt-feat-title">Что умеет</div>
-    <div class="lt-feat"><span class="lt-feat-ic">${UI_ICONS.plus}</span>Игры из lua-файлов появляются в библиотеке Steam и скачиваются как обычные</div>
-    <div class="lt-feat"><span class="lt-feat-ic">${UI_ICONS.refresh}</span>Манифесты обновляются автоматически, если депо не закреплены</div>
-    <div class="lt-feat"><span class="lt-feat-ic">${UI_ICONS.cloud}</span>CloudRedirect — сохранения в облаке для разблокированных игр (BetterSteamTools)</div>
-    <p class="lt-footnote">Плагин устанавливается в папку Steam. Переустановка и смена режима перезапускают Steam.</p>
-  </div>`;
+    <div class="lt-hst">
+      ${cell(!ps?.installed ? "is-bad" : upd ? "is-warn" : "is-ok", UI_ICONS.puzzle, "Версия", ps?.installed ? ver : "Не установлен")}
+      ${cell("", HOME_ICONS.mode, "Режим", ps?.mode || "Не выбран")}
+      ${cell(loader ? "is-ok" : "is-bad", UI_ICONS.wrench, "Загрузчик", loader ? loader.split(/[\\/]/).pop() : "Не найден", loader)}
+      ${cell(steamInfo?.path ? "is-ok" : "is-bad", HOME_ICONS.steam, "Steam", steamInfo?.path || "Не найден", "", steamInfo?.path
+        ? `<span class="lt-hst-acts"><button class="lt-hst-act" id="lt-plugin-folder" title="Открыть папку Steam" aria-label="Открыть папку Steam">${HOME_ICONS.folder}</button></span>` : "")}
+    </div>
+    ${!ps?.installed
+      ? emptyHtml({ icon: UI_ICONS.puzzle, title: "Плагин не установлен", text: "Без него игры из LuaProject не появятся в Steam. Установка перезапустит Steam.", action: '<button class="lt-btn lt-btn-primary" data-page="mode">Выбрать и установить</button>' })
+      : upd ? emptyHtml({ icon: UI_ICONS.download, title: `Доступно обновление ${esc(upd.latest)}`, text: `Сейчас стоит ${esc(ver)}. Установка перезапустит Steam.`, action: '<button class="lt-btn lt-btn-primary" data-page="mode">Перейти к обновлению</button>' }) : ""}
+    <section class="lt-section">
+      <h3>Что умеет</h3>
+      <div class="lt-feats">
+        ${feat(UI_ICONS.manage, "Игры в библиотеке", "Игры из lua-файлов появляются в Steam и скачиваются как обычные")}
+        ${feat(UI_ICONS.refresh, "Свежие манифесты", "Обновляются автоматически, если депо не закреплены")}
+        ${feat(UI_ICONS.cloud, "Облачные сохранения", "CloudRedirect для разблокированных игр, только в BetterSteamTools")}
+      </div>
+    </section>`;
+  el.querySelector("#lt-plugin-folder")?.addEventListener("click", () => revealInFolder(steamInfo.path).catch(err => toast(errMsg(err), "error")));
+  el.querySelector("#lt-plugin-check")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    const known = MODES.find(m => m.mode === pluginStatus?.mode);
+    if (!known) { toast("LuaProject не проверяет обновления своего анлокера", "info"); return; }
+    const cached = modeLatest[known.key];
+    delete modeLatest[known.key];
+    await checkModeUpdates(true);
+    const answered = !!modeLatest[known.key];
+    if (!answered && cached) modeLatest[known.key] = cached;
+    const found = modeUpdate();
+    if (!answered) toast("Не удалось проверить обновления", "error");
+    else if (found) toast(`Доступно обновление ${found.latest}`, "info");
+    else toast("Установлена последняя версия", "ok");
+    if (currentPage === "plugin") await renderPlugin(el);
+  }));
 }
-
-
-
 
 async function openFixDetail(appId) {
   rememberPlace();
@@ -2166,7 +2205,13 @@ async function renderLibrary(el) {
   }
   if (currentPage !== "library") return;
   let filter = "";
-  let onlyLua = false;
+  let kind = "all";
+  const kinds = {
+    all: ["Все", () => true],
+    lua: ["С Lua", g => g.has_lua],
+    plain: ["Без Lua", g => !g.has_lua],
+    renpy: ["Ren'Py", g => g.renpy > 0],
+  };
   let manual = [];
   const manualTl = new Map();
   const loadManualTl = async () => {
@@ -2180,13 +2225,18 @@ async function renderLibrary(el) {
     try { manual = await invoke("lt_renpy_manual_list"); await loadManualTl(); } catch { }
     if (currentPage === "library") draw();
   };
+  const addFolderBtn = cls => `<button class="lt-btn ${cls}" id="lt-manual-add" title="Выберите папку игры на Ren'Py, Unity или Unreal Engine">${HOME_ICONS.folder} Добавить папку…</button>`;
   const manualHtml = () => `<section class="lt-gd-sec" id="lt-lib-manual">
-      <div class="lt-builds-bar">
-        <h3 class="lt-strip-title">Игры вне Steam</h3>
-        <button class="lt-btn lt-btn-sm" id="lt-manual-add" title="Выберите папку игры на Ren'Py, Unity или Unreal Engine">Добавить папку…</button>
-        <button class="lt-btn lt-btn-sm lt-btn-ghost lt-btn-dangertext" id="lt-manual-tm-clear" title="Удалить глобальную память переводов (renpy_tl_memory.json)">Очистить кэш RU</button>
+      <div class="lt-head">
+        <div>
+          <h3 class="lt-strip-title">Игры вне Steam</h3>
+          <p class="lt-page-sub">Автоперевод EN → RU для Ren'Py, Unity и Unreal Engine. Для Ren'Py есть и подсказки к выборам.</p>
+        </div>
+        <div class="lt-head-actions">
+          <button class="lt-btn lt-btn-ghost" id="lt-manual-tm-clear" title="Удалить общую память переводов: следующие переводы пойдут с нуля">${UI_ICONS.trash} Очистить кэш RU</button>
+          ${manual.length ? addFolderBtn("") : ""}
+        </div>
       </div>
-      <p class="lt-muted">Автоперевод (EN → RU) для игр на Ren'Py, Unity и Unreal Engine из архивов, itch.io и других мест. Для Ren'Py также доступны подсказки к выборам.</p>
       ${manual.length ? `<div class="lt-dl-block">${manual.map((m, i) => {
         const tl = manualTl.get(m.path);
         const isRenpy = !m.engine || m.engine === "renpy";
@@ -2226,7 +2276,7 @@ async function renderLibrary(el) {
           </details>
           ${tl?.running ? `<div class="lt-tl-bar"><div class="lt-tl-fill" style="width:${pct}%"></div></div>` : ""}
         </div>`;
-      }).join("")}</div>` : ""}
+      }).join("")}</div>` : emptyHtml({ icon: HOME_ICONS.folder, title: "Добавьте папку с игрой", text: "Подойдут игры из архивов, itch.io и других мест", action: addFolderBtn("lt-btn-primary") })}
     </section>`;
   const bindManual = () => {
     el.querySelector("#lt-manual-add")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
@@ -2305,25 +2355,28 @@ async function renderLibrary(el) {
   const draw = () => {
     if (currentPage !== "library") return;
     const q = filter.trim().toLowerCase();
-    const list = games.filter(g => (!onlyLua || g.has_lua) && (!q || String(g.app_id).includes(q) || String(g.name).toLowerCase().includes(q)));
+    const list = games.filter(g => kinds[kind][1](g) && (!q || String(g.app_id).includes(q) || String(g.name).toLowerCase().includes(q)));
     const total = games.reduce((s, g) => s + (g.size_on_disk || 0), 0);
     const renpyGames = games.filter(g => g.renpy);
     const renpyAllOn = renpyGames.length > 0 && renpyGames.every(g => g.renpy === 2);
     el.innerHTML = `<div class="lt-head">
         <div>
           <h2 class="lt-page-title lt-title-tight">Библиотека</h2>
-          <p class="lt-page-sub">${list.length} из ${games.length} · ${fmtSize(total)}</p>
+          <p class="lt-page-sub">${list.length === games.length ? `${games.length} ${plural(games.length, "игра", "игры", "игр")}` : `Показано ${list.length} из ${games.length}`} · ${fmtSize(total)} на диске</p>
         </div>
-        ${renpyGames.length ? `<div class="lt-head-actions"><button class="lt-btn lt-btn-ghost" id="lt-lib-renpy" title="Мод подсказок к выборам для всех установленных Ren'Py-игр (${renpyGames.length})">${renpyAllOn ? "Выключить подсказки во всех Ren'Py" : `Подсказки во всех Ren'Py (${renpyGames.length})`}</button></div>` : ""}
+        ${renpyGames.length ? `<div class="lt-head-actions"><button class="lt-btn lt-btn-ghost" id="lt-lib-renpy" title="Мод подсказок к выборам для всех установленных Ren'Py-игр (${renpyGames.length})">${UI_ICONS.star} ${renpyAllOn ? "Выключить подсказки во всех Ren'Py" : `Подсказки во всех Ren'Py (${renpyGames.length})`}</button></div>` : ""}
       </div>
       <div class="lt-toolbar lt-lib-bar">
         <label class="lt-search lt-grow">${UI_ICONS.search}<input type="text" id="lt-lib-search" placeholder="Поиск по названию или App ID…" value="${esc(filter)}"></label>
-        <label class="lt-chip2 lt-lib-toggle ${onlyLua ? "is-active" : ""}"><input type="checkbox" id="lt-lib-lua" ${onlyLua ? "checked" : ""}><span>Только с Lua</span></label>
       </div>
+      <div class="lt-manage-sum"><div class="lt-chips">${Object.entries(kinds).map(([id, [label, fits]]) => {
+        const n = games.filter(fits).length;
+        return n || id === "all" || id === kind ? `<button class="lt-chip2 ${kind === id ? "is-active" : ""}" data-lib-kind="${id}">${label} <b>${n}</b></button>` : "";
+      }).join("")}</div></div>
       ${list.length ? `<div class="lt-builds-grid">${list.map(g => {
         const pills = [];
         if (g.has_lua) pills.push('<span class="lt-gc-tag is-ok">Lua</span>');
-        if (g.needs_manifest) pills.push('<span class="lt-gc-tag is-bad">Нужен манифест</span>');
+        else pills.push('<span class="lt-gc-tag" title="Обычная игра Steam, lua для неё не добавлен">Без Lua</span>');
         if (g.renpy === 2) pills.push('<span class="lt-gc-tag is-accent" title="Мод подсказок к выборам включён">Подсказки</span>');
         else if (g.renpy === 1) pills.push('<span class="lt-gc-tag" title="Можно включить подсказки к выборам">Ren\'Py</span>');
         return `<div class="lt-build-tile" data-appid="${g.app_id}" title="${esc(g.install_dir)}">
@@ -2334,7 +2387,9 @@ async function renderLibrary(el) {
             ${pills.length ? `<span class="lt-gc-tags">${pills.join("")}</span>` : ""}
           </div>
         </div>`;
-      }).join("")}</div>` : '<div class="lt-empty">Ничего не найдено</div>'}
+      }).join("")}</div>` : games.length
+        ? emptyHtml({ icon: UI_ICONS.search, title: "Ничего не нашлось", action: '<button class="lt-btn" id="lt-lib-reset">Показать все</button>' })
+        : emptyHtml({ icon: HOME_ICONS.steam, title: "В Steam пока нет скачанных игр", text: "Они появятся здесь сразу после установки" })}
       ${manualHtml()}`;
     bindManual();
     const search = el.querySelector("#lt-lib-search");
@@ -2345,7 +2400,8 @@ async function renderLibrary(el) {
       const next = el.querySelector("#lt-lib-search");
       if (next) { next.focus(); next.setSelectionRange(pos, pos); }
     });
-    el.querySelector("#lt-lib-lua").addEventListener("change", e => { onlyLua = e.target.checked; draw(); });
+    el.querySelectorAll("[data-lib-kind]").forEach(b => b.addEventListener("click", () => { kind = kind === b.dataset.libKind ? "all" : b.dataset.libKind; draw(); }));
+    el.querySelector("#lt-lib-reset")?.addEventListener("click", () => { filter = ""; kind = "all"; draw(); });
     el.querySelector("#lt-lib-renpy")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
         const r = await invoke("lt_renpy_hints_all", { enable: !renpyAllOn });
@@ -2385,25 +2441,38 @@ async function renderProfiles(el) {
     return;
   }
   if (currentPage !== "profiles") return;
-  el.innerHTML = `<h2 class="lt-page-title">Профили</h2>
-    <p class="lt-muted">Профиль — снимок текущего набора lua-файлов. Можно держать несколько наборов и переключаться между ними. После смены набора перезапустите Steam.</p>
-    <div class="lt-builds-bar">
-      <input type="text" class="lt-input" id="lt-prof-name" placeholder="Имя нового профиля" maxlength="60">
-      <button class="lt-btn lt-btn-primary" id="lt-prof-save">Сохранить текущий набор (${installedList.length} lua)</button>
-    </div>
-    ${profiles.length ? `<div class="lt-dl-block">${profiles.map(p => `<div class="lt-dl-card">
+  const count = installedList.length;
+  el.innerHTML = `<div class="lt-head"><div>
+      <h2 class="lt-page-title lt-title-tight">Профили</h2>
+      <p class="lt-page-sub">Снимки набора lua-файлов: можно держать несколько и переключаться. После смены перезапустите Steam.</p>
+    </div></div>
+    <form class="lt-panel lt-prof-new" id="lt-prof-form">
+      <span class="lt-hst-ic">${UI_ICONS.manage}</span>
+      <div class="lt-blank-text"><strong>Сохранить текущий набор</strong><span>Сейчас в нём ${count} lua</span></div>
+      <input type="text" class="lt-input" id="lt-prof-name" placeholder="Имя нового профиля" aria-label="Имя нового профиля" maxlength="60" autocomplete="off">
+      <button type="submit" class="lt-btn lt-btn-primary" id="lt-prof-save">${UI_ICONS.plus} Сохранить</button>
+    </form>
+    ${profiles.length ? `<h3 class="lt-strip-title">Сохранённые <span class="lt-count">${profiles.length}</span></h3>` : ""}
+    ${profiles.length ? `<div class="lt-dl-block">${profiles.map(p => `<div class="lt-dl-card lt-prof-card">
+        <span class="lt-hst-ic">${HOME_ICONS.folder}</span>
         <div class="lt-dl-main"><div class="lt-dl-title">${esc(p.name)}</div><div class="lt-dl-sub lt-muted">${p.file_count} lua · ${fmtDate(p.timestamp)}</div></div>
         <button class="lt-btn lt-btn-sm" data-prof="load" data-name="${esc(p.name)}" title="Заменить текущие lua этим набором">Включить</button>
         <button class="lt-btn lt-btn-sm lt-btn-ghost" data-prof="merge" data-name="${esc(p.name)}" title="Добавить недостающие lua, текущие не трогать">Добавить к текущим</button>
-        <button class="lt-btn lt-btn-sm lt-btn-ghost" data-prof="delete" data-name="${esc(p.name)}" title="Удалить профиль">${UI_ICONS.trash}</button>
-      </div>`).join("")}</div>` : '<div class="lt-empty">Профилей пока нет</div>'}`;
+        <button class="lt-btn lt-btn-sm lt-btn-ghost" data-prof="delete" data-name="${esc(p.name)}" title="Удалить профиль" aria-label="Удалить профиль">${UI_ICONS.trash}</button>
+      </div>`).join("")}</div>` : emptyHtml({ icon: HOME_ICONS.folder, title: "Профилей пока нет", text: "Назовите текущий набор и сохраните его. Он появится здесь, и к нему можно будет вернуться одной кнопкой." })}`;
   const reloadInstalled = async () => { try { installedList = await fetchInstalled(); } catch { } };
-  el.querySelector("#lt-prof-save").addEventListener("click", e => withBusy(e.currentTarget, async () => {
-    const name = el.querySelector("#lt-prof-name").value.trim();
-    if (!name) { toast("Введите имя профиля", "error"); return; }
+  const saveProfile = async () => {
+    const input = el.querySelector("#lt-prof-name");
+    const name = input.value.trim();
+    if (!name) { toast("Введите имя профиля", "error"); input.focus(); return; }
     if (profiles.some(p => p.name === name) && !await confirmAction(`Профиль «${name}» уже есть. Перезаписать?`)) return;
     try { await invoke("lt_save_profile", { name }); toast("Профиль сохранён", "ok"); renderProfiles(el); } catch (err) { toast(errMsg(err), "error"); }
-  }));
+  };
+  el.querySelector("#lt-prof-form").addEventListener("submit", e => {
+    e.preventDefault();
+    const save = el.querySelector("#lt-prof-save");
+    if (!save.disabled) withBusy(save, saveProfile);
+  });
   el.querySelectorAll("[data-prof]").forEach(btn => btn.addEventListener("click", () => withBusy(btn, async () => {
     const name = btn.dataset.name;
     try {
