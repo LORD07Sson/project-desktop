@@ -2153,18 +2153,17 @@ pub async fn lt_hardware_appids() -> Result<Vec<u64>, String> {
     Ok(ids)
 }
 
-#[tauri::command]
-pub async fn lt_applist_mirror() -> Result<String, String> {
+fn applist_file() -> PathBuf { dirs_cache_dir().join("steam-applist.json") }
+
+async fn refresh_applist() -> Result<bool, String> {
     let cache_dir = dirs_cache_dir();
-    let cache_file = cache_dir.join("steam-applist.json");
+    let cache_file = applist_file();
     let max_age = std::time::Duration::from_secs(86400 * 3);
-    if let Ok(meta) = std::fs::metadata(&cache_file) {
-        if let Ok(mtime) = meta.modified() {
-            if mtime.elapsed().map(|e| e < max_age).unwrap_or(false) {
-                if let Ok(text) = std::fs::read_to_string(&cache_file) { return Ok(text); }
-            }
-        }
-    }
+    let fresh = std::fs::metadata(&cache_file).ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|e| e < max_age);
+    if fresh { return Ok(false); }
     let client = lt_client_builder().timeout(std::time::Duration::from_secs(60))
         .build().map_err(|e| e.to_string())?;
     let mut text: Option<String> = None;
@@ -2190,7 +2189,7 @@ pub async fn lt_applist_mirror() -> Result<String, String> {
         let _ = std::fs::remove_file(&cache_file);
         let _ = std::fs::rename(&tmp, &cache_file);
     }
-    Ok(out)
+    Ok(true)
 }
 
 struct DohResolver;
@@ -3027,6 +3026,10 @@ fn gamelist_file(kind: &str) -> PathBuf { dirs_cache_dir().join(format!("steamto
 
 #[tauri::command]
 pub async fn lt_gamelist_sync() -> Result<serde_json::Value, String> {
+    let mut updated = u32::from(refresh_applist().await.unwrap_or_else(|e| {
+        log::warn!("Каталог приложений Steam не обновился: {e}");
+        false
+    }));
     let max_age = std::time::Duration::from_secs(86400);
     let fresh = |p: &std::path::Path| -> bool {
         std::fs::metadata(p).ok()
@@ -3035,13 +3038,12 @@ pub async fn lt_gamelist_sync() -> Result<serde_json::Value, String> {
             .unwrap_or(false)
     };
     if GAMELIST_KINDS.iter().all(|k| fresh(&gamelist_file(k))) {
-        return Ok(serde_json::json!({"cached": true}));
+        return Ok(serde_json::json!({"updated": updated}));
     }
     let client = lt_client_builder().timeout(std::time::Duration::from_secs(90))
         .build().map_err(|e| e.to_string())?;
     let _ = std::fs::create_dir_all(dirs_cache_dir());
     let base = "https://raw.githubusercontent.com/SteamTools-Team/GameList/main";
-    let mut updated = 0u32;
     for kind in GAMELIST_KINDS {
         let dest = gamelist_file(kind);
         if fresh(&dest) { continue; }
@@ -3055,18 +3057,63 @@ pub async fn lt_gamelist_sync() -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({"updated": updated}))
 }
 
-#[tauri::command]
-pub fn lt_gamelist_read_kind(kind: String) -> Result<String, String> {
-    if !GAMELIST_KINDS.contains(&kind.as_str()) { return Err("Неизвестный список".into()); }
-    let file = gamelist_file(&kind);
-    if file.exists() { std::fs::read_to_string(&file).map_err(|e| e.to_string()) } else { Ok("[]".into()) }
+#[derive(serde::Deserialize)]
+struct AppRow {
+    #[serde(default)]
+    appid: u64,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum AppRows {
+    Flat(Vec<AppRow>),
+    Apps { apps: Vec<AppRow> },
+    Steam { applist: Box<AppRows> },
+}
+
+fn read_app_rows(path: &std::path::Path) -> Vec<AppRow> {
+    let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
+    if let Ok(rows) = serde_json::from_slice::<Vec<AppRow>>(&bytes) { return rows; }
+    let mut parsed = serde_json::from_slice::<AppRows>(&bytes);
+    loop {
+        match parsed {
+            Ok(AppRows::Flat(rows)) | Ok(AppRows::Apps { apps: rows }) => return rows,
+            Ok(AppRows::Steam { applist }) => parsed = Ok(*applist),
+            Err(e) => {
+                log::warn!("Список {} не разобран: {e}", path.display());
+                return Vec::new();
+            }
+        }
+    }
 }
 
 #[tauri::command]
-pub fn lt_gamelist_read() -> Result<String, String> { lt_gamelist_read_kind("games".into()) }
+pub async fn lt_game_names(ids: Vec<u64>) -> Result<std::collections::HashMap<u64, String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let want: std::collections::HashSet<u64> = ids.into_iter().collect();
+        let mut names = std::collections::HashMap::new();
+        for file in std::iter::once(applist_file()).chain(GAMELIST_KINDS.iter().map(|k| gamelist_file(k))) {
+            for row in read_app_rows(&file) {
+                if !want.contains(&row.appid) { continue; }
+                if let Some(name) = row.name.filter(|n| !n.is_empty()) { names.insert(row.appid, name); }
+            }
+        }
+        names
+    }).await.map_err(|e| e.to_string())
+}
 
 #[tauri::command]
-pub fn lt_gamelist_dlc_read() -> Result<String, String> { lt_gamelist_read_kind("dlc".into()) }
+pub async fn lt_non_game_appids() -> Result<Vec<u64>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        ["hardware", "software", "videos"].iter()
+            .flat_map(|k| read_app_rows(&gamelist_file(k)))
+            .map(|r| r.appid)
+            .filter(|id| *id > 0)
+            .collect()
+    }).await.map_err(|e| e.to_string())
+}
 
 const HUBCAP_API: &str = "https://hubcapmanifest.com/api/v1";
 

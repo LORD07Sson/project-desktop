@@ -188,36 +188,48 @@ function queueStatus(item, status, progress) {
 
 
 
-let _namesLoading = null;
+const askedNames = new Map();
+let namesSync = null;
+let nonGameLoad = null;
 function gameName(appId) { return gameNames[appId] || String(appId); }
 
+async function ensureNames(ids) {
+  const list = [...new Set((ids || []).map(Number))].filter(id => id > 0 && !gameNames[id]);
+  const fresh = list.filter(id => !askedNames.has(id));
+  if (fresh.length) {
+    const job = invoke("lt_game_names", { ids: fresh }).then(
+      names => { for (const [id, name] of Object.entries(names)) gameNames[id] = name; },
+      () => { for (const id of fresh) askedNames.delete(id); });
+    for (const id of fresh) askedNames.set(id, job);
+  }
+  await Promise.all(list.map(id => askedNames.get(id)));
+  return list.some(id => gameNames[id]);
+}
+
+async function fetchInstalled() {
+  const list = await invoke("lt_list_installed");
+  await ensureNames(list.map(i => i.app_id));
+  return list;
+}
+
+function loadNonGames() {
+  return nonGameLoad ||= invoke("lt_non_game_appids")
+    .then(ids => { for (const id of ids) hardwareAppIds.add(id); return ids.length > 0; })
+    .catch(() => { nonGameLoad = null; return false; });
+}
+
 async function loadGameNames() {
-  if (Object.keys(gameNames).length) return;
-  if (_namesLoading) return _namesLoading;
-  _namesLoading = (async () => {
-    try {
-      const raw = await invoke("lt_applist_mirror");
-      const data = JSON.parse(raw);
-      const apps = Array.isArray(data) ? data : (data?.applist?.apps || data?.apps || []);
-      for (const a of apps) if (a.appid && a.name) gameNames[a.appid] = a.name;
-    } catch { }
-    try {
-      invoke("lt_gamelist_sync").catch(() => {});
-      const kinds = ["games", "dlc", "hardware", "software", "videos"];
-      const lists = await Promise.all(kinds.map(kind => invoke("lt_gamelist_read_kind", { kind }).then(JSON.parse).catch(() => [])));
-      lists.forEach((list, i) => {
-        const nonGame = i >= 2;
-        for (const a of list) {
-          if (!a.appid) continue;
-          if (a.name) gameNames[a.appid] = a.name;
-          if (nonGame) hardwareAppIds.add(a.appid);
-        }
-      });
-    } catch { }
-    if (Object.keys(gameNames).length && ["home", "builds", "manage"].includes(currentPage)) renderPage(currentPage);
-    _namesLoading = null;
-  })();
-  return _namesLoading;
+  const first = !nonGameLoad;
+  const redraw = () => { if (["home", "builds", "manage"].includes(currentPage)) renderPage(currentPage); };
+  const [named, filtered] = await Promise.all([ensureNames(installedList.map(i => i.app_id)), loadNonGames()]);
+  if (named || (first && filtered)) redraw();
+  namesSync ||= invoke("lt_gamelist_sync").then(async r => {
+    if (!r?.updated) return;
+    for (const id of [...askedNames.keys()]) if (!gameNames[id]) askedNames.delete(id);
+    nonGameLoad = null;
+    const [more, ids] = await Promise.all([ensureNames(installedList.map(i => i.app_id)), loadNonGames()]);
+    if (more || (ids && !filtered)) redraw();
+  }).catch(() => { namesSync = null; });
 }
 
 
@@ -639,8 +651,7 @@ const BUILDS_PER_PAGE = 24;
 
 async function renderBuilds(el) {
   el.innerHTML = '<div class="lt-skeleton-row"><span class="lt-skeleton lt-skeleton-h24 lt-skeleton-w40"></span><span class="lt-skeleton lt-skeleton-card"></span><span class="lt-skeleton lt-skeleton-card"></span></div>';
-  try { installedList = await invoke("lt_list_installed"); } catch { installedList = []; }
-  await loadGameNames();
+  try { installedList = await fetchInstalled(); } catch { installedList = []; }
 
   if (!installedList.length) {
     el.innerHTML = '<h2 class="lt-page-title">Сборки</h2><div class="lt-empty">Нет установленных lua-файлов. Добавьте игру через «Добавить».</div>';
@@ -756,7 +767,7 @@ async function renderHome(el) {
   el.querySelector("#lt-home-refresh")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
     try { steamInfo = await invoke("lt_steam_info"); } catch { steamInfo = null; }
     try { pluginStatus = await invoke("lt_plugin_status"); } catch { pluginStatus = null; }
-    try { installedList = await invoke("lt_list_installed"); } catch { installedList = []; }
+    try { installedList = await fetchInstalled(); } catch { installedList = []; }
     if (currentPage === "home") await renderHome(el);
     toast("Обновлено", "ok");
   }));
@@ -1035,12 +1046,11 @@ function manageTags(appId) {
 
 async function renderManage(el) {
   const [inst, lib] = await Promise.all([
-    invoke("lt_list_installed").catch(() => []),
+    fetchInstalled().catch(() => []),
     invoke("lt_scan_library").catch(() => null),
   ]);
   installedList = inst;
   if (lib) manageLib = new Map(lib.map(g => [g.app_id, g]));
-  await loadGameNames();
   const ms = manageState;
   ms.sel = new Set([...ms.sel].filter(id => installedList.some(i => i.app_id === id)));
   el.innerHTML = `<div class="lt-head">
@@ -1192,8 +1202,7 @@ async function renderManage(el) {
 const toolsState = { appId: null, q: "", page: 0, perPage: 10, tab: "depots", depotQ: "", preset: "" };
 
 async function renderTools(el) {
-  try { installedList = await invoke("lt_list_installed"); } catch { installedList = []; }
-  await loadGameNames();
+  try { installedList = await fetchInstalled(); } catch { installedList = []; }
   if (!installedList.length) {
     el.innerHTML = '<h2 class="lt-page-title">Инструменты</h2><div class="lt-empty">Нет установленных lua-файлов. Добавьте игру через «Добавить».</div>';
     return;
@@ -1462,6 +1471,7 @@ async function renderTools(el) {
       const saved = (ltConfig.launch_saved || {})[appId];
       const drift = saved != null && (current ?? "") !== saved;
       const allOv = await invoke("lt_launch_overrides_check").catch(() => []);
+      await ensureNames(allOv.map(r => r.app_id));
       body.innerHTML = `<div class="lt-panel">
         <div class="lt-panel-title">Параметры запуска</div>
         <p class="lt-muted">${game.installed ? `Игра установлена: ${esc(game.path)}` : "Игра не установлена на диск, Steam предложит её скачать."}</p>
@@ -2061,7 +2071,7 @@ async function openFixDetail(appId) {
   const el = $("#lt-page-content");
   el.innerHTML = '<div class="lt-loading">Загружаю фиксы…</div>';
   try {
-    const fixes = await ltDenuvoFixes(String(appId));
+    const [fixes] = await Promise.all([ltDenuvoFixes(String(appId)), ensureNames([appId])]);
     const hasBackup = await invoke("lt_has_fix_backup", { appId });
     const gameInfo = await invoke("lt_game_install_path", { appId });
     const game = fixesCache?.find(g => Number(g.appid || g.appId) === appId);
@@ -2371,7 +2381,7 @@ async function renderProfiles(el) {
         <button class="lt-btn lt-btn-sm lt-btn-ghost" data-prof="merge" data-name="${esc(p.name)}" title="Добавить недостающие lua, текущие не трогать">Добавить к текущим</button>
         <button class="lt-btn lt-btn-sm lt-btn-ghost" data-prof="delete" data-name="${esc(p.name)}" title="Удалить профиль">${UI_ICONS.trash}</button>
       </div>`).join("")}</div>` : '<div class="lt-empty">Профилей пока нет</div>'}`;
-  const reloadInstalled = async () => { try { installedList = await invoke("lt_list_installed"); } catch { } };
+  const reloadInstalled = async () => { try { installedList = await fetchInstalled(); } catch { } };
   el.querySelector("#lt-prof-save").addEventListener("click", e => withBusy(e.currentTarget, async () => {
     const name = el.querySelector("#lt-prof-name").value.trim();
     if (!name) { toast("Введите имя профиля", "error"); return; }
@@ -2546,7 +2556,7 @@ async function renderSettings(el) {
   const utils = document.createElement("div");
   utils.className = "lt-section lt-utils";
   el.appendChild(utils);
-  renderUtilities(utils, { ltConfig, gameName, cachedDownload });
+  renderUtilities(utils, { ltConfig, gameName, ensureNames, cachedDownload });
   const saveOn = (id, key, boolVal = true) => el.querySelector(id)?.addEventListener("change", async e => {
     const v = boolVal ? e.target.checked : e.target.value;
     try { await invoke("lt_config_set", { key, value: v }); ltConfig[key] = v; toast("Сохранено", "ok"); } catch (err) { toast(errMsg(err), "error"); }
@@ -2623,7 +2633,7 @@ async function renderSettings(el) {
       const r = await invoke("lt_install_file", { path, appId: 0, autoUpdate: false });
       outdatedCache.clear();
       toast(`Восстановлено${r.manifest_count ? `: ${r.manifest_count} ${plural(r.manifest_count, "манифест", "манифеста", "манифестов")}` : ""}${r.failed?.length ? ` · ошибок: ${r.failed.length}` : ""}. Перезапустите Steam.`, r.failed?.length ? "warn" : "ok");
-      installedList = await invoke("lt_list_installed");
+      installedList = await fetchInstalled();
       syncNavBadges();
       scanOutdated();
     } catch (err) { toast(errMsg(err), "error"); }
@@ -2994,7 +3004,7 @@ async function doDownload(appId, source, gameName) {
     if (result.failed.length) parts.push(`ошибки: ${result.failed.join(", ")}`);
     queueDone(item, !result.failed.length, result.failed.length ? result.failed.join(", ") : null);
     toast(parts.join(", ") || "Готово", result.failed.length ? "warn" : "ok");
-    installedList = await invoke("lt_list_installed");
+    installedList = await fetchInstalled();
     await ensureManifests(appId);
     openDetail(appId);
   } catch (e) {
@@ -3396,7 +3406,7 @@ async function handleStoreAdd(appId) {
   const status = text => invoke("lt_store_status", { appId, text }).catch(() => {});
   status("Ищу источник…");
   try {
-    const name = (await ltGameDetails(String(appId)).catch(() => null))?.name || gameName(appId);
+    const name = (await ltGameDetails(String(appId)).catch(() => null))?.name || (await ensureNames([appId]), gameName(appId));
     let src = null;
     if (ltIsLoggedIn()) {
       const sources = await ltCheckSources(String(appId)).catch(() => ({}));
@@ -3439,7 +3449,7 @@ async function doAltDownload(appId, alt, gameName) {
     const result = await invoke("lt_install_file", { path: zipPath, appId, autoUpdate: true, keepPins: ov.keepPins });
     queueDone(item, true);
     toast(`Установлено${result.manifest_count ? `: ${result.manifest_count} манифестов` : ""}`, "ok");
-    installedList = await invoke("lt_list_installed");
+    installedList = await fetchInstalled();
     await ensureManifests(appId);
     openDetail(appId);
   } catch (e) { queueDone(item, false, errMsg(e)); toast(errMsg(e), "error"); }
@@ -3492,6 +3502,7 @@ async function openGameDrawer(appId, stepping = false) {
     ltGameDetails(String(appId)).catch(() => null),
     invoke("lt_game_install_path", { appId }).catch(() => ({ installed: false })),
     invoke("lt_read_lua", { appId }).catch(() => null),
+    ensureNames([appId]),
   ]);
   if (!wrap.isConnected) return;
   let lua = null;
@@ -3589,7 +3600,7 @@ async function openGameDrawer(appId, stepping = false) {
       await invoke("lt_remove_lua", { appId });
       toast(`${name}: lua удалён`, "ok");
       closeGameDrawer();
-      installedList = await invoke("lt_list_installed");
+      installedList = await fetchInstalled();
       renderPage(currentPage);
     },
   };
@@ -3605,7 +3616,7 @@ async function doRemove(appId) {
   try {
     await invoke("lt_remove_lua", { appId });
     toast(`${appId} удалён`, "ok");
-    installedList = await invoke("lt_list_installed");
+    installedList = await fetchInstalled();
     renderPage(currentPage);
   } catch (e) { toast(errMsg(e), "error"); }
 }

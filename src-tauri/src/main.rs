@@ -1839,6 +1839,41 @@ fn disable_browser_accelerator_keys(win: &tauri::WebviewWindow) {
     }
 }
 
+fn set_webview_memory(win: &tauri::WebviewWindow, low: bool) {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows::core::Interface;
+        let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        let result = win.with_webview(move |webview| {
+            let apply = || -> windows::core::Result<()> {
+                let core: ICoreWebView2_19 = unsafe { webview.controller().CoreWebView2() }?.cast()?;
+                unsafe { core.SetMemoryUsageTargetLevel(level) }
+            };
+            if let Err(e) = apply() {
+                log::warn!("WebView2 не сменил режим памяти: {e}");
+            }
+        });
+        if let Err(e) = result {
+            log::warn!("set_webview_memory: with_webview не выполнился: {e}");
+        }
+    }
+}
+
+fn hide_main_window(win: &tauri::WebviewWindow) {
+    let _ = win.hide();
+    set_webview_memory(win, true);
+}
+
+fn show_main_window(win: &tauri::WebviewWindow) {
+    set_webview_memory(win, false);
+    let _ = win.show();
+    let _ = win.unminimize();
+    let _ = win.set_focus();
+}
+
 fn drop_installed_package() {
     use velopack::locator::{auto_locate_app_manifest, find_local_full_packages, LocationContext};
     let Ok(locator) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else { return };
@@ -1859,11 +1894,9 @@ fn toggle_main_window(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let visible = win.is_visible().unwrap_or(false);
         if visible {
-            let _ = win.hide();
+            hide_main_window(&win);
         } else {
-            let _ = win.show();
-            let _ = win.unminimize();
-            let _ = win.set_focus();
+            show_main_window(&win);
         }
     }
 }
@@ -1887,9 +1920,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
-                let _ = win.show();
-                let _ = win.unminimize();
-                let _ = win.set_focus();
+                show_main_window(&win);
             }
             if let Some(pos) = args.iter().position(|a| a == "--lua") {
                 if let Some(path) = args.get(pos + 1) {
@@ -2100,7 +2131,8 @@ fn main() {
             luatools::lt_ost_config_write,
             luatools::lt_check_mode_update,
             luatools::lt_hardware_appids,
-            luatools::lt_applist_mirror,
+            luatools::lt_game_names,
+            luatools::lt_non_game_appids,
             luatools::lt_doh_resolve,
             luatools::lt_depot_downloader_info,
             luatools::lt_depot_downloader_install,
@@ -2154,9 +2186,6 @@ fn main() {
             luatools::lt_kernelua_fetch,
             luatools::lt_kernelua_status,
             luatools::lt_gamelist_sync,
-            luatools::lt_gamelist_read,
-            luatools::lt_gamelist_dlc_read,
-            luatools::lt_gamelist_read_kind,
             luatools::lt_steam_update_blocked,
             luatools::lt_steam_update_set_blocked,
             luatools::lt_smokeapi_install,
@@ -2245,9 +2274,7 @@ fn main() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.unminimize();
-                            let _ = win.set_focus();
+                            show_main_window(&win);
                         }
                     }
                     "quit" => {
@@ -2286,7 +2313,7 @@ fn main() {
                     } else {
                         api.prevent_close();
                         let _ = trainer::lt_trainer_watch_stop();
-                        let _ = win_clone.hide();
+                        hide_main_window(&win_clone);
                     }
                 }
                 tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {

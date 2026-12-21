@@ -25,7 +25,7 @@ export function catalogizeUtilities(el) {
 }
 
 export async function renderUtilities(el, opts = {}) {
-  const { ltConfig = {}, gameName = id => String(id), cachedDownload } = opts;
+  const { ltConfig = {}, gameName = id => String(id), ensureNames = async () => {}, cachedDownload } = opts;
   el.innerHTML = `<h3 class="lt-utils-title">Утилиты</h3>
     <div class="lt-tools-grid">
       <div class="lt-tool-card"><h3>🎮 DLC Генератор</h3><p class="lt-muted">Генерация DLC-записей</p>
@@ -93,6 +93,7 @@ export async function renderUtilities(el, opts = {}) {
     r.innerHTML = '<div class="lt-loading">Генерирую…</div>';
     try {
       const url = ltDlcGenerateUrl(appId, appId, "");
+      await ensureNames([aid]);
       const filePath = await cachedDownload(`dlc:${aid}`, url, `${gameName(aid)} · DLC`);
       await invoke("lt_install_file", { path: filePath, appId: aid, autoUpdate: false });
       r.innerHTML = '<span class="lt-ok">DLC установлены</span>';
