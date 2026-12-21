@@ -19,6 +19,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 60
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -122,6 +124,7 @@ jobs:
           cp src-tauri/binaries/ffprobe.exe pack_dir/
           cp src-tauri/binaries/*.dll pack_dir/
           echo "Альфа-сборка из main (commit ${{ github.sha }}) — тестовая, может быть менее стабильной." > release_notes.md
+          { echo; echo "Изменения:"; git log -60 --abbrev=8 --format='- %h %s'; } >> release_notes.md
           vpk pack \
             --packId ProjectDesktop \
             --packVersion "${{ env.PKG_VERSION }}" \

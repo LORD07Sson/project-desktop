@@ -46,6 +46,27 @@ function commitFromVersion(version) {
   return m ? m[1] : null;
 }
 
+function parseChanges(notes) {
+  const all = [...String(notes || "").matchAll(/^[-*]\s+([0-9a-f]{7,40})\s+(.+)$/gim)].map(m => ({ sha: m[1].toLowerCase(), text: m[2].trim() }));
+  const own = (commitFromVersion(APP_VERSION) || "").toLowerCase();
+  const at = own ? all.findIndex(x => x.sha.startsWith(own) || own.startsWith(x.sha)) : -1;
+  return { list: at >= 0 ? all.slice(0, at) : all, full: at >= 0 };
+}
+
+function changesHtml(notes, shown = 6) {
+  const { list, full } = parseChanges(notes);
+  if (!list.length) return "";
+  const li = x => `<li>${esc(x.text)}</li>`;
+  const rest = list.slice(shown);
+  return `<b>Что изменится: ${full ? "" : "больше "}${list.length}</b><ul>${list.slice(0, shown).map(li).join("")}</ul>`
+    + (rest.length ? `<details><summary>Показать ещё ${rest.length}</summary><ul>${rest.map(li).join("")}</ul></details>` : "");
+}
+
+const shortVersion = v => {
+  const m = /-alpha\.(\d+)\+([0-9a-f]+)$/i.exec(v || "");
+  return m ? `альфа ${m[1]} (${m[2].slice(0, 7)})` : String(v || "");
+};
+
 const SETTINGS_JP = {
   "st-acc": "アカウント",
   "st-look": "外観・テーマ",
@@ -125,7 +146,19 @@ function preloadBanner(src) {
   });
 }
 
+let settingsOpening = false;
 async function openSettings() {
+  const shown = document.querySelector(".st-sheet")?.closest(".overlay");
+  if (shown) {
+    if (shown.nextElementSibling?.classList.contains("overlay")) document.body.appendChild(shown);
+    return;
+  }
+  if (settingsOpening) return;
+  settingsOpening = true;
+  try { await buildSettings(); } finally { settingsOpening = false; }
+}
+
+async function buildSettings() {
   let autostartOn = false;
   let lastFfmpegCheck = null;
   try { autostartOn = await invoke("is_autostart"); } catch (_) {}
@@ -244,6 +277,7 @@ async function openSettings() {
           ${NAV.map(([group, items]) => `<div class="st-home-grp">${group}</div><div class="st-tiles">${items.map(([id, label, i, desc]) => `<button type="button" class="st-tile" data-st-go="${id}">${ic(i)}<b>${label}</b><span>${desc}</span></button>`).join("")}</div>`).join("")}
         </div>
         <button type="button" class="st-back" id="st-back">← Все настройки</button>
+        <div class="st-more-box" id="st-find-more" hidden></div>
         <div class="st-empty" id="st-find-empty" hidden>Ничего не нашлось. Попробуйте другое слово.</div>
 
         <section class="st-sec on" id="st-acc">
@@ -349,23 +383,20 @@ async function openSettings() {
           <div class="st-group">
             <div class="st-version">
               <div class="st-version-logo"><img class="brand-img" src="${brandLogoUrl}" alt="" draggable="false"></div>
-              <div class="st-text"><b>Project Desktop</b><span>версия ${esc(APP_VERSION)}</span><span class="st-upd" id="s-upd-pill" hidden></span></div>
+              <div class="st-text"><b>Project Desktop</b><span>версия ${esc(APP_VERSION)}</span><span id="s-upd-state">Проверяю обновления…</span></div>
               <button class="btn primary" id="s-check-update">Проверить обновления</button>
             </div>
-            ${row(ICONS.update, "Канал обновлений", updateChannel === "alpha" ? "Альфа-сборка получает только обновления alpha" : "Стабильная сборка получает только официальные релизы", `<span class="st-ping">${updateChannel === "alpha" ? "Альфа" : "Стабильный"}</span>`, "альфа стабильный")}
-            ${row(ICONS.update, "Источник обновлений", `<span id="s-upd-source-hint">${esc(UPDATE_SOURCE_HINT[updateSource] || UPDATE_SOURCE_HINT.auto)}</span>`,
+            <div class="st-changes" id="s-upd-changes" hidden></div>
+            ${row(ICONS.dev, "Канал обновлений", updateChannel === "alpha" ? "Новая сборка после каждого изменения. Может работать нестабильно, вернуться на прошлую нельзя" : "Стабильная сборка получает только официальные релизы", `<span class="st-ping">${updateChannel === "alpha" ? "Альфа" : "Стабильный"}</span>`, "альфа стабильный")}
+            ${row(ICONS.server, "Источник обновлений", `<span id="s-upd-source-hint">${esc(UPDATE_SOURCE_HINT[updateSource] || UPDATE_SOURCE_HINT.auto)}</span>`,
               `<select id="s-upd-source" aria-label="Источник обновлений">${Object.entries(UPDATE_SOURCES).map(([k, v]) => `<option value="${k}"${k === updateSource ? " selected" : ""}>${v}</option>`).join("")}</select>`,
               "github сервер источник россия vpn зеркало")}
-            ${row(ICONS.update, "Копии программы", "Старые копии рядом (портативная папка, распакованный архив, прежняя установка) мешают обновлениям. Найдите и уберите их", `<button class="btn" id="s-installs">Найти копии</button>`, "копии старые папка портативная удалить переустановить")}
-            ${row(ICONS.update, "Переустановить начисто", "Если программа не обновляется или папку переносили вручную, скачайте установщик и поставьте в обычное место. Настройки и вход сохранятся", `<button class="btn" id="s-reinstall">Переустановить</button>`, "переустановить починить зависло установка")}
-            <div id="s-alpha-block" hidden>
-              <div class="alpha-warn">Альфа-сборки выходят на каждый коммит в main и не считаются стабильными релизами. Автоматического отката нет.</div>
-              <div class="st-commits">
-                <div><span>Текущий коммит</span><code id="s-commit-current">—</code></div>
-                <div><span>Последний коммит</span><code id="s-commit-latest">—</code></div>
-              </div>
-            </div>
           </div>
+          <details class="st-group st-fix">
+            <summary>Если программа не обновляется</summary>
+            ${row(ICONS.copy, "Копии программы", "Старые копии рядом (портативная папка, распакованный архив, прежняя установка) мешают обновлениям. Найдите и уберите их", `<button class="btn" id="s-installs">Найти копии</button>`, "копии старые папка портативная удалить переустановить")}
+            ${row(ICONS.power, "Переустановить начисто", "Если программа не обновляется или папку переносили вручную, скачайте установщик и поставьте в обычное место. Настройки и вход сохранятся", `<button class="btn" id="s-reinstall">Переустановить</button>`, "переустановить починить зависло установка")}
+          </details>
         </section>
 
         <section class="st-sec" id="st-learn">
@@ -609,7 +640,7 @@ async function openSettings() {
   if (devToggle) devToggle.addEventListener("change", e => setDevModeOn(e.target.checked));
   overlay.querySelector("#s-check-update").addEventListener("click", async () => {
     await checkForUpdates(false);
-    refreshAlphaBlock(updateChannel);
+    refreshUpdateState();
   });
   overlay.querySelector("#s-upd-source").addEventListener("change", async e => {
     const next = e.target.value;
@@ -627,37 +658,27 @@ async function openSettings() {
   overlay.querySelector("#s-installs").addEventListener("click", () => openInstallsSheet());
   overlay.querySelector("#s-reinstall").addEventListener("click", () => reinstallApp());
 
-  async function refreshAlphaBlock(channel) {
-    const block = overlay.querySelector("#s-alpha-block");
-    block.hidden = channel !== "alpha";
-    if (channel !== "alpha") return;
-
-    const currentSha = commitFromVersion(APP_VERSION) || "?";
-    const currentEl = overlay.querySelector("#s-commit-current");
-    const latestEl = overlay.querySelector("#s-commit-latest");
-    currentEl.textContent = currentSha;
-    currentEl.title = APP_VERSION;
-    latestEl.textContent = "…";
-    latestEl.title = "";
+  async function refreshUpdateState() {
+    const stateEl = overlay.querySelector("#s-upd-state");
+    const box = overlay.querySelector("#s-upd-changes");
+    const btn = overlay.querySelector("#s-check-update");
+    stateEl.className = "";
+    stateEl.textContent = "Проверяю обновления…";
     try {
       const update = await invoke("check_for_update");
-      if (update) {
-        latestEl.textContent = commitFromVersion(update.version) || "?";
-        latestEl.title = update.version;
-        const pill = overlay.querySelector("#s-upd-pill");
-        if (pill) { pill.hidden = false; pill.textContent = "Доступно обновление"; pill.title = update.version; }
-        const btn = overlay.querySelector("#s-check-update");
-        if (btn) btn.textContent = "Установить обновление";
-      } else {
-        latestEl.textContent = "нет новее";
-        latestEl.title = "check_for_update вернул null: Velopack считает текущую версию актуальной для этого канала.";
-      }
+      const html = update ? changesHtml(update.notes) : "";
+      box.innerHTML = html;
+      box.hidden = !html;
+      btn.textContent = update ? "Установить обновление" : "Проверить обновления";
+      stateEl.className = update ? "st-upd" : "st-upd-ok";
+      stateEl.textContent = update ? `Доступна новая: ${shortVersion(update.version)}` : "Последняя версия, проверено только что";
     } catch (e) {
-      latestEl.textContent = "?";
-      latestEl.title = `Ошибка check_for_update: ${e}`;
+      box.hidden = true;
+      stateEl.className = "st-upd-bad";
+      stateEl.textContent = `Не удалось проверить: ${e}`;
     }
   }
-  refreshAlphaBlock(updateChannel);
+  refreshUpdateState();
 
   overlay.querySelector("#s-open-admin")?.addEventListener("click", openAdminPanel);
   const pubTile = overlay.querySelector("#s-tile-publish");
@@ -778,11 +799,49 @@ async function openSettings() {
     showSection(b.dataset.stGo);
   }));
 
+  const INNER = {
+    "st-av": ".av-sw, .av-actions label",
+    "st-assemble": ".ar-card h4, .ar-row, .ar-label, .as-adv summary",
+    "st-auto": ".au-tabs button, .fc-l-title",
+    "st-perms": ".pm-item",
+  };
+  const innerHits = q => Object.entries(INNER).flatMap(([id, sel]) => {
+    const sec = overlay.querySelector(`#${id}`);
+    if (!sec) return [];
+    const name = sec.querySelector("h3")?.textContent.trim() || "";
+    const out = name.toLowerCase().includes(q) ? [{ id, name, title: name, el: null }] : [];
+    sec.querySelectorAll(sel).forEach(el => {
+      const text = el.textContent.replace(/\s+/g, " ").trim();
+      if (text.toLowerCase().includes(q)) out.push({ id, name, title: (el.querySelector("b")?.textContent || text).trim().slice(0, 80), el });
+    });
+    return out;
+  });
+  const paintInner = q => {
+    const box = overlay.querySelector("#st-find-more");
+    const hits = q.length > 1 ? innerHits(q) : [];
+    box.hidden = !hits.length;
+    box.innerHTML = hits.length ? `<div class="st-group-h">Внутри других вкладок</div>${hits.slice(0, 12).map((h, i) => `<button type="button" class="st-jump" data-jump="${i}"><b>${esc(h.title)}</b><span>${esc(h.title === h.name ? "открыть вкладку" : h.name)}</span></button>`).join("")}` : "";
+    box.querySelectorAll("[data-jump]").forEach(b => b.addEventListener("click", () => {
+      const hit = hits[Number(b.dataset.jump)];
+      overlay.querySelector("#st-find").value = "";
+      applyFind("");
+      showSection(hit.id);
+      if (!hit.el?.isConnected) return;
+      if (hit.el.matches(".au-tabs button")) hit.el.click();
+      hit.el.closest("details")?.setAttribute("open", "");
+      hit.el.scrollIntoView({ block: "center" });
+      hit.el.classList.add("st-flash");
+      setTimeout(() => hit.el.classList.remove("st-flash"), 1600);
+    }));
+    return hits.length > 0;
+  };
+
   const applyFind = q => {
     q = q.trim().toLowerCase();
     overlay.classList.toggle("st-finding", !!q);
     layout.classList.toggle("st-searching", !!q);
-    let any = false;
+    let any = paintInner(q);
+    overlay.querySelector(".st-fix").open = !!q;
     overlay.querySelectorAll(".st-sec").forEach(sec => {
       if (!q) { sec.querySelectorAll("[data-st-find]").forEach(el => { el.hidden = false; }); return; }
       const title = sec.querySelector("h3")?.textContent.toLowerCase() || "";
@@ -807,6 +866,10 @@ async function openSettings() {
       showSection(overlay.querySelector(".st-nav-btn[data-st-go].on")?.dataset.stGo || "st-acc");
     }
   };
+  const nav = overlay.querySelector(".st-nav");
+  const navEdge = () => nav.classList.toggle("has-more", nav.scrollHeight - nav.scrollTop - nav.clientHeight > 6);
+  nav.addEventListener("scroll", navEdge, { passive: true });
+  new ResizeObserver(navEdge).observe(nav);
   overlay.querySelector("#st-find").addEventListener("input", e => applyFind(e.target.value));
   let last = "";
   try { last = localStorage.getItem(SECTION_KEY) || ""; } catch (_) {}
@@ -1225,7 +1288,7 @@ function confirmUpdateSheet(update) {
     const overlay = openSheet(`
       <h2>Доступно обновление ${esc(update.version)}</h2>
       ${update.source ? `<div style="color:var(--ink-dim); font-size:12px; margin:-4px 0 8px;">Скачается с: ${esc(SOURCE_LABEL[update.source] || update.source)}</div>` : ""}
-      <div style="color:var(--ink-soft); font-size:13px; white-space:pre-wrap; max-height:200px; overflow:auto; margin-bottom:6px;">${esc(update.notes || "Без описания изменений.")}</div>
+      ${changesHtml(update.notes, 12) ? `<div class="st-changes in-sheet">${changesHtml(update.notes, 12)}</div>` : `<div style="color:var(--ink-soft); font-size:13px; white-space:pre-wrap; max-height:200px; overflow:auto; margin-bottom:6px;">${esc(update.notes || "Без описания изменений.")}</div>`}
       <div class="sheet-actions">
         <button class="btn ghost" data-no>Позже</button>
         <button class="btn primary" data-yes>Обновить и перезапустить</button>
