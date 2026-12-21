@@ -38,7 +38,7 @@ tokio = { version = "1", features = ["net", "io-util", "time", "sync"] }
 tauri-plugin-opener = "2.5.5"
 zip = { version = "8", default-features = false, features = ["deflate"] }
 flate2 = "1"
-lz4_flex = "0.12"
+lz4_flex = "0.14"
 lzma-rs = "0.3"
 sha1 = "0.10"
 filetime = "0.2"
