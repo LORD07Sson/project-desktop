@@ -8240,6 +8240,9 @@ fn vocative_gender(en: &str, speaker: &str, game_genders: &HashMap<String, char>
             words.remove(0);
             stripped += 1;
         }
+        if let Some(g) = trailing_vocative_gender(&words, &me, game_genders) {
+            return Some(g);
+        }
         if words.is_empty() || words.len() > 2 {
             continue;
         }
@@ -8275,6 +8278,27 @@ fn vocative_gender(en: &str, speaker: &str, game_genders: &HashMap<String, char>
         }
     }
     None
+}
+
+fn trailing_vocative_gender(words: &[&str], me: &str, game_genders: &HashMap<String, char>) -> Option<char> {
+    const BEFORE: &[&str] = &[
+        "whatever you say", "if you say so", "thank you", "see you", "love you", "miss you", "you too",
+        "you're right", "you are right", "you're welcome", "of course", "as you wish", "how are you",
+        "are you okay", "good job", "good morning", "good night",
+    ];
+    let (name, head) = words.split_last()?;
+    let head = format!(" {}", head.join(" ").to_ascii_lowercase());
+    let low = name.to_ascii_lowercase();
+    if low == me || !name.starts_with(|c: char| c.is_ascii_uppercase()) || !BEFORE.iter().any(|p| head.ends_with(&format!(" {p}"))) {
+        return None;
+    }
+    let mut chs = name.chars();
+    let key: String = chs.next().into_iter().chain(chs.flat_map(|c| c.to_lowercase())).collect();
+    game_genders
+        .get(&low)
+        .copied()
+        .or_else(|| names_dict().get(key.as_str()).map(|&(_, g)| g))
+        .filter(|g| matches!(g, 'M' | 'F'))
 }
 
 fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
