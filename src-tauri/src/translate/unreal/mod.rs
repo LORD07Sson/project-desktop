@@ -489,7 +489,7 @@ fn rd_fstring_at(d: &[u8], o: usize, max_chars: usize) -> Option<(String, usize)
             return None;
         }
         let body = &b[..n - 1];
-        if body.iter().any(|&c| c < 9 || (c > 13 && c < 32)) {
+        if body.iter().any(|&c| c < 9 || (c > 13 && c < 32) || c >= 0x80) {
             return None;
         }
         return Some((body.iter().map(|&c| c as char).collect(), o + n));
@@ -504,7 +504,7 @@ fn rd_fstring_at(d: &[u8], o: usize, max_chars: usize) -> Option<(String, usize)
     }
     let units: Vec<u16> = b[..n * 2 - 2].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     let s = String::from_utf16(&units).ok()?;
-    if s.chars().any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t')) {
+    if s.chars().any(|c| (c.is_control() && !matches!(c, '\r' | '\n' | '\t')) || ('\u{E000}'..='\u{F8FF}').contains(&c) || c == '\u{FFFD}') {
         return None;
     }
     Some((s, o + n * 2))
@@ -1171,7 +1171,7 @@ fn text_line_ok(s: &str) -> bool {
     if !t.chars().any(|c| c.is_alphabetic()) || t.contains("://") || t.starts_with('/') {
         return false;
     }
-    !(t.matches(',').count() >= 3 && !t.ends_with(['.', '!', '?', '…']))
+    !(t.matches(',').count() >= 2 && !t.ends_with(['.', '!', '?', '…']))
 }
 
 fn find_ftexts(d: &[u8], a: usize, b: usize) -> Vec<(usize, usize, String)> {
