@@ -10153,6 +10153,7 @@ button.tt-genre.on {
 
 .pub-review { display: flex; flex-direction: column; gap: 14px; }
 .pub-rev-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pub-comment .ta-input { width: 100%; box-sizing: border-box; }
 .pub-rev-tools { display: flex; align-items: center; gap: 6px; flex: none; }
 .pub-rev-tools .btn { display: inline-flex; align-items: center; gap: 6px; }
 .pub-rev-tools svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
