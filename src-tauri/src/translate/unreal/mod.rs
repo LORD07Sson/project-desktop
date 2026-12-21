@@ -748,7 +748,6 @@ struct ZenPkg {
     names: Vec<String>,
     names_end: usize,
     imports: Vec<u64>,
-    imported_pkgs: Vec<String>,
     exports: Vec<ZenExport>,
 }
 
@@ -812,12 +811,6 @@ impl ZenPkg {
         let (names, o) = read_name_batch(d, summary)?;
         let imp_off = rd_u32(d, 28)? as usize;
         let imports: Vec<u64> = if imp_off < exp_off { (0..(exp_off - imp_off) / 8).filter_map(|i| rd_u64(d, imp_off + i * 8)).collect() } else { Vec::new() };
-        let imported_pkgs = if summary >= 52 {
-            let ip = rd_u32(d, 48)? as usize;
-            if rd_u64(d, ip + 8) == Some(IO_HASH_VERSION) { read_name_batch(d, ip).map(|x| x.0).unwrap_or_default() } else { Vec::new() }
-        } else {
-            Vec::new()
-        };
         if exp_end < exp_off || (exp_end - exp_off) % 72 != 0 {
             return None;
         }
@@ -837,7 +830,7 @@ impl ZenPkg {
                 return None;
             }
         }
-        Some(Self { header_size, exp_off, names, names_end: o, imports, imported_pkgs, exports })
+        Some(Self { header_size, exp_off, names, names_end: o, imports, exports })
     }
 
     fn range(&self, i: usize) -> (usize, usize) {
@@ -1258,8 +1251,8 @@ fn edit_delta(e: &StrEdit) -> i64 {
 
 /// Ищет строки в пакете (байткод блюпринтов, FText в свойствах, таблицы строк) и, если `f`
 /// вернул перевод, собирает пакет заново с пересчитанными переходами и размерами экспортов.
-/// Кто говорит реплику: виджет, последним записанный в переменную перед вызовом
-/// (`Create` с классом из пакета `/Game/UI/sohbetakira` → «sohbetakira»), или имя переменной.
+/// Кто говорит реплику: имя переменной, у которой вызвана функция с этой строкой (`akira`, `dad`).
+/// Общие окна разговора (`NewVar`, `CallFunc_Create_ReturnValue`) говорящего не задают.
 fn speaker_keys(z: &ZenPkg, k: &Kismet) -> HashMap<usize, String> {
     let mut parent = vec![usize::MAX; k.nodes.len()];
     for (i, n) in k.nodes.iter().enumerate() {
@@ -1267,53 +1260,13 @@ fn speaker_keys(z: &ZenPkg, k: &Kismet) -> HashMap<usize, String> {
             parent[c] = i;
         }
     }
-    let class_key = |root: usize| -> Option<String> {
-        let mut stack = vec![root];
-        while let Some(i) = stack.pop() {
-            let n = &k.nodes[i];
-            if n.op == 0x20 && n.val < 0 {
-                let e = *z.imports.get((-n.val - 1) as usize)?;
-                if e >> 62 == 2 {
-                    let pkg = z.imported_pkgs.get(((e >> 32) & 0x3FFF_FFFF) as usize)?;
-                    if pkg.starts_with("/Game/") {
-                        return pkg.rsplit('/').next().map(|s| s.to_lowercase());
-                    }
-                }
-            }
-            stack.extend(n.kids.iter().copied());
-        }
-        None
-    };
     let named = |var: u64| -> Option<String> {
         let n = z.names.get((var & 0x3FFF_FFFF) as usize)?;
         let generic = ["NewVar", "CallFunc_", "Temp_", "K2Node_", "UberGraphFrame", "Widget", "AsBP", "Ref"].iter().any(|p| n.starts_with(p));
         (!generic && n.chars().any(|c| c.is_alphabetic())).then(|| n.to_lowercase())
     };
-    let strings: std::collections::HashSet<usize> = k.strings.iter().map(|s| s.0).collect();
-    let mut order: Vec<usize> = (0..k.nodes.len()).collect();
-    order.sort_by_key(|&i| k.nodes[i].spos);
-    let mut held: HashMap<u64, String> = HashMap::new();
     let mut out = HashMap::new();
-    for i in order {
-        let n = &k.nodes[i];
-        if matches!(n.op, 0x0F | 0x5F) && n.kids.len() == 2 {
-            let lhs = k.nodes[n.kids[0]].var;
-            let rhs = &k.nodes[n.kids[1]];
-            let key = if rhs.var != u64::MAX { held.get(&rhs.var).cloned() } else { class_key(n.kids[1]) };
-            if lhs != u64::MAX {
-                match key {
-                    Some(key) => {
-                        held.insert(lhs, key);
-                    }
-                    None => {
-                        held.remove(&lhs);
-                    }
-                }
-            }
-        }
-        if !strings.contains(&i) {
-            continue;
-        }
+    for &(i, _) in &k.strings {
         let (mut child, mut up) = (i, parent[i]);
         for _ in 0..8 {
             if up == usize::MAX {
@@ -1323,7 +1276,7 @@ fn speaker_keys(z: &ZenPkg, k: &Kismet) -> HashMap<usize, String> {
             if matches!(p.op, 0x19 | 0x1A) && p.kids.len() == 2 && p.kids[1] == child {
                 let obj = &k.nodes[p.kids[0]];
                 if obj.var != u64::MAX {
-                    if let Some(key) = held.get(&obj.var).cloned().or_else(|| named(obj.var)) {
+                    if let Some(key) = named(obj.var) {
                         out.insert(i, key);
                     }
                 }
