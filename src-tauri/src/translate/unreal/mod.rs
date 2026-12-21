@@ -747,7 +747,38 @@ struct ZenPkg {
     exp_off: usize,
     names: Vec<String>,
     names_end: usize,
+    imports: Vec<u64>,
+    imported_pkgs: Vec<String>,
     exports: Vec<ZenExport>,
+}
+
+fn read_name_batch(d: &[u8], at: usize) -> Option<(Vec<String>, usize)> {
+    let count = rd_u32(d, at)? as usize;
+    if count > 1 << 20 {
+        return None;
+    }
+    let mut o = at + 16 + count * 8;
+    let mut heads = Vec::with_capacity(count);
+    for i in 0..count {
+        let b = d.get(o + i * 2..o + i * 2 + 2)?;
+        heads.push(u16::from_be_bytes([b[0], b[1]]));
+    }
+    o += count * 2;
+    let mut names = Vec::with_capacity(count);
+    for h in heads {
+        if h & 0x8000 != 0 {
+            let n = (h & 0x7FFF) as usize;
+            let b = d.get(o..o + n * 2)?;
+            let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            names.push(String::from_utf16_lossy(&units));
+            o += n * 2;
+        } else {
+            let n = h as usize;
+            names.push(d.get(o..o + n)?.iter().map(|&c| c as char).collect::<String>());
+            o += n;
+        }
+    }
+    Some((names, o))
 }
 
 impl ZenPkg {
@@ -778,31 +809,15 @@ impl ZenPkg {
             }
             o += 4;
         }
-        let count = rd_u32(d, summary)? as usize;
-        if count > 1 << 20 {
-            return None;
-        }
-        let mut o = summary + 16 + count * 8;
-        let mut heads = Vec::with_capacity(count);
-        for i in 0..count {
-            let b = d.get(o + i * 2..o + i * 2 + 2)?;
-            heads.push(u16::from_be_bytes([b[0], b[1]]));
-        }
-        o += count * 2;
-        let mut names = Vec::with_capacity(count);
-        for h in heads {
-            if h & 0x8000 != 0 {
-                let n = (h & 0x7FFF) as usize;
-                let b = d.get(o..o + n * 2)?;
-                let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-                names.push(String::from_utf16_lossy(&units));
-                o += n * 2;
-            } else {
-                let n = h as usize;
-                names.push(d.get(o..o + n)?.iter().map(|&c| c as char).collect::<String>());
-                o += n;
-            }
-        }
+        let (names, o) = read_name_batch(d, summary)?;
+        let imp_off = rd_u32(d, 28)? as usize;
+        let imports: Vec<u64> = if imp_off < exp_off { (0..(exp_off - imp_off) / 8).filter_map(|i| rd_u64(d, imp_off + i * 8)).collect() } else { Vec::new() };
+        let imported_pkgs = if summary >= 52 {
+            let ip = rd_u32(d, 48)? as usize;
+            if rd_u64(d, ip + 8) == Some(IO_HASH_VERSION) { read_name_batch(d, ip).map(|x| x.0).unwrap_or_default() } else { Vec::new() }
+        } else {
+            Vec::new()
+        };
         if exp_end < exp_off || (exp_end - exp_off) % 72 != 0 {
             return None;
         }
@@ -822,7 +837,7 @@ impl ZenPkg {
                 return None;
             }
         }
-        Some(Self { header_size, exp_off, names, names_end: o, exports })
+        Some(Self { header_size, exp_off, names, names_end: o, imports, imported_pkgs, exports })
     }
 
     fn range(&self, i: usize) -> (usize, usize) {
@@ -845,6 +860,7 @@ struct KNode {
     mpos: u32,
     kids: Vec<usize>,
     val: i32,
+    var: u64,
 }
 
 struct KFix {
@@ -906,12 +922,14 @@ impl<'a> Kismet<'a> {
         self.adv(8, nm)
     }
 
-    fn prop(&mut self) -> Option<()> {
+    fn prop(&mut self) -> Option<u64> {
         let n = rd_i32(self.d, self.p)?;
         if !(0..=64).contains(&n) {
             return None;
         }
-        self.adv(4 + n as usize * 8 + 4, 8)
+        let last = if n > 0 { rd_u64(self.d, self.p + 4 + (n as usize - 1) * 8)? & 0xFFFF_FFFF_3FFF_FFFF } else { u64::MAX };
+        self.adv(4 + n as usize * 8 + 4, 8)?;
+        Some(last)
     }
 
     fn skip_field(&mut self, absolute: bool) -> Option<i32> {
@@ -948,9 +966,13 @@ impl<'a> Kismet<'a> {
         self.adv(1, 1)?;
         let mut kids = Vec::new();
         let mut val = 0;
+        let mut var = u64::MAX;
         let mut text = false;
         match op {
-            0x00 | 0x01 | 0x02 | 0x48 | 0x6C | 0x33 => self.prop()?,
+            0x00 | 0x01 | 0x02 | 0x48 | 0x6C => var = self.prop()?,
+            0x33 => {
+                self.prop()?;
+            }
             0x04 | 0x4E | 0x4F | 0x51 | 0x5D | 0x67 | 0x6D | 0x72 => kids.push(self.expr()?),
             0x06 | 0x4C | 0x5B => val = self.skip_field(true)?,
             0x07 => {
@@ -965,7 +987,7 @@ impl<'a> Kismet<'a> {
             | 0x4A | 0x4D | 0x50 | 0x53 | 0x5A | 0x5E | 0x66 => {}
             0x0C | 0x1E => self.adv(4, 4)?,
             0x0F => {
-                self.prop()?;
+                var = self.prop()?;
                 kids.push(self.expr()?);
                 kids.push(self.expr()?);
             }
@@ -1110,7 +1132,7 @@ impl<'a> Kismet<'a> {
             _ => return None,
         }
         let idx = self.nodes.len();
-        self.nodes.push(KNode { op, spos, send: self.p, mpos, kids, val });
+        self.nodes.push(KNode { op, spos, send: self.p, mpos, kids, val, var });
         if text {
             self.strings.push((idx, KRole::Code));
         }
@@ -1236,7 +1258,85 @@ fn edit_delta(e: &StrEdit) -> i64 {
 
 /// Ищет строки в пакете (байткод блюпринтов, FText в свойствах, таблицы строк) и, если `f`
 /// вернул перевод, собирает пакет заново с пересчитанными переходами и размерами экспортов.
-fn process_package(d: &[u8], f: &mut dyn FnMut(&str) -> Option<String>) -> Option<Vec<u8>> {
+/// Кто говорит реплику: виджет, последним записанный в переменную перед вызовом
+/// (`Create` с классом из пакета `/Game/UI/sohbetakira` → «sohbetakira»), или имя переменной.
+fn speaker_keys(z: &ZenPkg, k: &Kismet) -> HashMap<usize, String> {
+    let mut parent = vec![usize::MAX; k.nodes.len()];
+    for (i, n) in k.nodes.iter().enumerate() {
+        for &c in &n.kids {
+            parent[c] = i;
+        }
+    }
+    let class_key = |root: usize| -> Option<String> {
+        let mut stack = vec![root];
+        while let Some(i) = stack.pop() {
+            let n = &k.nodes[i];
+            if n.op == 0x20 && n.val < 0 {
+                let e = *z.imports.get((-n.val - 1) as usize)?;
+                if e >> 62 == 2 {
+                    let pkg = z.imported_pkgs.get(((e >> 32) & 0x3FFF_FFFF) as usize)?;
+                    if pkg.starts_with("/Game/") {
+                        return pkg.rsplit('/').next().map(|s| s.to_lowercase());
+                    }
+                }
+            }
+            stack.extend(n.kids.iter().copied());
+        }
+        None
+    };
+    let named = |var: u64| -> Option<String> {
+        let n = z.names.get((var & 0x3FFF_FFFF) as usize)?;
+        let generic = ["NewVar", "CallFunc_", "Temp_", "K2Node_", "UberGraphFrame", "Widget", "AsBP", "Ref"].iter().any(|p| n.starts_with(p));
+        (!generic && n.chars().any(|c| c.is_alphabetic())).then(|| n.to_lowercase())
+    };
+    let strings: std::collections::HashSet<usize> = k.strings.iter().map(|s| s.0).collect();
+    let mut order: Vec<usize> = (0..k.nodes.len()).collect();
+    order.sort_by_key(|&i| k.nodes[i].spos);
+    let mut held: HashMap<u64, String> = HashMap::new();
+    let mut out = HashMap::new();
+    for i in order {
+        let n = &k.nodes[i];
+        if matches!(n.op, 0x0F | 0x5F) && n.kids.len() == 2 {
+            let lhs = k.nodes[n.kids[0]].var;
+            let rhs = &k.nodes[n.kids[1]];
+            let key = if rhs.var != u64::MAX { held.get(&rhs.var).cloned() } else { class_key(n.kids[1]) };
+            if lhs != u64::MAX {
+                match key {
+                    Some(key) => {
+                        held.insert(lhs, key);
+                    }
+                    None => {
+                        held.remove(&lhs);
+                    }
+                }
+            }
+        }
+        if !strings.contains(&i) {
+            continue;
+        }
+        let (mut child, mut up) = (i, parent[i]);
+        for _ in 0..8 {
+            if up == usize::MAX {
+                break;
+            }
+            let p = &k.nodes[up];
+            if matches!(p.op, 0x19 | 0x1A) && p.kids.len() == 2 && p.kids[1] == child {
+                let obj = &k.nodes[p.kids[0]];
+                if obj.var != u64::MAX {
+                    if let Some(key) = held.get(&obj.var).cloned().or_else(|| named(obj.var)) {
+                        out.insert(i, key);
+                    }
+                }
+                break;
+            }
+            child = up;
+            up = parent[up];
+        }
+    }
+    out
+}
+
+fn process_package(d: &[u8], f: &mut dyn FnMut(&str, &str) -> Option<String>) -> Option<Vec<u8>> {
     let z = ZenPkg::parse(d)?;
     let uber = z.exports.iter().position(|e| e.name.starts_with("ExecuteUbergraph_"));
     let func_class = uber.map(|u| z.exports[u].class);
@@ -1266,6 +1366,7 @@ fn process_package(d: &[u8], f: &mut dyn FnMut(&str) -> Option<String>) -> Optio
     }
     let mut edits: Vec<Vec<StrEdit>> = vec![Vec::new(); z.exports.len()];
     for kf in &funcs {
+        let speakers = speaker_keys(&z, &kf.k);
         for &(node, role) in &kf.k.strings {
             let s = kf.k.string(node);
             let ok = match role {
@@ -1276,7 +1377,7 @@ fn process_package(d: &[u8], f: &mut dyn FnMut(&str) -> Option<String>) -> Optio
             if !ok {
                 continue;
             }
-            if let Some(ru) = f(&s) {
+            if let Some(ru) = f(&s, speakers.get(&node).map(|x| x.as_str()).unwrap_or("")) {
                 let n = &kf.k.nodes[node];
                 let mut nb = Vec::with_capacity(ru.len() * 2 + 3);
                 if ru.is_ascii() {
@@ -1309,7 +1410,7 @@ fn process_package(d: &[u8], f: &mut dyn FnMut(&str) -> Option<String>) -> Optio
             if !text_line_ok(&src) {
                 continue;
             }
-            if let Some(ru) = f(&src) {
+            if let Some(ru) = f(&src, "") {
                 list.push((s0, s1, fstring_bytes(&ru), 0));
             }
         }
@@ -1446,6 +1547,7 @@ fn io_patched_utocs(paks_dir: &Path) -> Vec<PathBuf> {
 pub struct IoStoreTexts {
     containers: Vec<IoContainer>,
     strings: Vec<String>,
+    speakers: HashMap<String, Vec<String>>,
 }
 
 struct IoContainer {
@@ -1487,6 +1589,7 @@ fn extract_iostore(paks_dir: &Path) -> Result<IoStoreTexts, String> {
     let mut seen = std::collections::HashSet::new();
     let mut strings = Vec::new();
     let mut refs = std::collections::HashSet::new();
+    let mut speakers: HashMap<String, Vec<String>> = HashMap::new();
     for utoc in game_utocs(paks_dir) {
         let toc = open_base_toc(&utoc)?;
         let mut pkgs = Vec::new();
@@ -1495,10 +1598,16 @@ fn extract_iostore(paks_dir: &Path) -> Result<IoStoreTexts, String> {
                 refs.extend(z.names.into_iter().filter(|n| n.starts_with("/Engine/") || n.starts_with("/Game/")));
             }
             let mut found = false;
-            process_package(&data, &mut |s: &str| {
+            process_package(&data, &mut |s: &str, who: &str| {
                 found = true;
                 if seen.insert(s.to_string()) {
                     strings.push(s.to_string());
+                }
+                if !who.is_empty() {
+                    let list = speakers.entry(s.to_string()).or_default();
+                    if !list.iter().any(|w| w == who) {
+                        list.push(who.to_string());
+                    }
                 }
                 None
             });
@@ -1526,7 +1635,7 @@ fn extract_iostore(paks_dir: &Path) -> Result<IoStoreTexts, String> {
         c.fonts = fonts;
     }
     containers.retain(|c| !c.pkgs.is_empty() || !c.fonts.is_empty());
-    Ok(IoStoreTexts { containers, strings })
+    Ok(IoStoreTexts { containers, strings, speakers })
 }
 
 /// Пакеты с переводом дописываются в конец .ucas, оглавление .utoc переписывается.
@@ -1571,12 +1680,15 @@ fn io_write(utoc: &Path, chunks: Vec<(usize, Vec<u8>)>, enable: bool) -> Result<
     Ok(())
 }
 
-fn write_iostore(texts: &IoStoreTexts, translated: &HashMap<String, String>, enable: bool) -> Result<(), String> {
+/// `adjust(оригинал, перевод, говорящий)` правит перевод под конкретного говорящего (род).
+pub type SpeakerAdjust<'a> = &'a dyn Fn(&str, &str, &str) -> String;
+
+fn write_iostore(texts: &IoStoreTexts, translated: &HashMap<String, String>, adjust: SpeakerAdjust, enable: bool) -> Result<(), String> {
     for c in &texts.containers {
         let toc = open_base_toc(&c.utoc)?;
         let mut chunks = Vec::new();
         for_each_package(&c.utoc, &toc, Some(&c.pkgs), |i, data| {
-            let mut tr = |s: &str| translated.get(s).filter(|t| !t.trim().is_empty() && t.as_str() != s).cloned();
+            let mut tr = |s: &str, who: &str| translated.get(s).filter(|t| !t.trim().is_empty() && t.as_str() != s).map(|t| adjust(s, t, who));
             if let Some(out) = process_package(&data, &mut tr) {
                 chunks.push((i, out));
             }
@@ -1643,6 +1755,14 @@ impl UnrealTexts {
         }
     }
 
+    /// Кто произносит строку (ключи говорящих из байткода); у `.locres` их нет.
+    pub fn speakers(&self) -> Option<&HashMap<String, Vec<String>>> {
+        match self {
+            UnrealTexts::Locres(_) => None,
+            UnrealTexts::IoStore(t) => Some(&t.speakers),
+        }
+    }
+
     pub fn files(&self) -> usize {
         match self {
             UnrealTexts::Locres(files) => files.len(),
@@ -1664,10 +1784,16 @@ pub fn extract_unreal_texts(paks_dir: &Path, game_dir: &Path) -> Result<UnrealTe
     }
 }
 
-pub fn write_unreal_patch(paks_dir: &Path, texts: &UnrealTexts, translated: &HashMap<String, String>, enable: bool) -> Result<(), String> {
+pub fn write_unreal_patch(
+    paks_dir: &Path,
+    texts: &UnrealTexts,
+    translated: &HashMap<String, String>,
+    adjust: SpeakerAdjust,
+    enable: bool,
+) -> Result<(), String> {
     match texts {
         UnrealTexts::Locres(files) => write_unreal_patch_pak(paks_dir, files, translated, enable),
-        UnrealTexts::IoStore(t) => write_iostore(t, translated, enable),
+        UnrealTexts::IoStore(t) => write_iostore(t, translated, adjust, enable),
     }
 }
 

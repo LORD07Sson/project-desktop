@@ -447,6 +447,84 @@ fn load_game_genders(game_dir: &Path) -> HashMap<String, char> {
     out
 }
 
+/// Пол по местоимениям рядом с именем в текстах игры: «give Akira her pills».
+fn pronoun_gender(name: &str, lines: &[&str]) -> Option<char> {
+    let (mut f, mut m) = (0u32, 0u32);
+    for l in lines {
+        let words: Vec<String> = l.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).map(|w| w.to_ascii_lowercase()).collect();
+        if !words.iter().any(|w| w == name) {
+            continue;
+        }
+        for w in &words {
+            match w.as_str() {
+                "she" | "her" | "hers" | "herself" => f += 1,
+                "he" | "him" | "his" | "himself" => m += 1,
+                _ => {}
+            }
+        }
+    }
+    if f >= 2 && f >= m * 2 {
+        Some('F')
+    } else if m >= 2 && m >= f * 2 {
+        Some('M')
+    } else {
+        None
+    }
+}
+
+/// Пол говорящих Unreal-игры: ключ говорящего (виджет или переменная из байткода) → пол,
+/// и пол строки, если все, кто её произносит, одного пола.
+pub(crate) fn unreal_speaker_genders(texts: &crate::translate::unreal::UnrealTexts, game_dir: &Path) -> (HashMap<String, char>, HashMap<String, char>) {
+    let mut by_key = HashMap::new();
+    let mut by_line = HashMap::new();
+    let Some(speakers) = texts.speakers() else { return (by_key, by_line) };
+    let game_genders = load_game_genders(game_dir);
+    let lines = texts.strings();
+    let mut names: HashSet<String> = HashSet::new();
+    for l in &lines {
+        for w in l.split(|c: char| !c.is_ascii_alphabetic()) {
+            let mut cs = w.chars();
+            if w.len() >= 3 && cs.next().is_some_and(|c| c.is_ascii_uppercase()) && cs.all(|c| c.is_ascii_lowercase()) {
+                names.insert(w.to_ascii_lowercase());
+            }
+        }
+    }
+    names.extend(game_genders.keys().filter(|k| !k.is_empty()).cloned());
+    names.extend(["mom", "mother", "mama", "dad", "father", "papa", "sister", "brother"].map(String::from));
+    let keys: HashSet<&String> = speakers.values().flatten().collect();
+    for key in keys {
+        let name = if game_genders.contains_key(key.as_str()) {
+            key.clone()
+        } else {
+            names.iter().filter(|n| key.contains(n.as_str())).max_by_key(|n| n.len()).cloned().unwrap_or_else(|| key.clone())
+        };
+        let g = game_genders
+            .get(&name)
+            .copied()
+            .or_else(|| pronoun_gender(&name, &lines))
+            .unwrap_or_else(|| resolve_speaker_gender(&name, &game_genders));
+        by_key.insert(key.clone(), g);
+    }
+    for (line, who) in speakers {
+        let gs: HashSet<char> = who.iter().map(|w| by_key.get(w).copied().unwrap_or('U')).collect();
+        if gs.len() == 1 {
+            if let Some(&g) = gs.iter().next().filter(|g| matches!(g, 'F' | 'M')) {
+                by_line.insert(line.clone(), g);
+            }
+        }
+    }
+    (by_key, by_line)
+}
+
+/// Перевод строки под конкретного говорящего: род глаголов и прилагательных «я»,
+/// в том числе в переводах, сделанных до того, как говорящий стал известен.
+pub(crate) fn unreal_adjust_gender(by_key: &HashMap<String, char>, ru: &str, who: &str) -> String {
+    match by_key.get(who).copied().unwrap_or('U') {
+        g @ ('F' | 'M') => apply_first_person_gender(ru, g == 'F'),
+        _ => ru.to_string(),
+    }
+}
+
 pub(crate) fn resolve_speaker_gender(who: &str, game_genders: &HashMap<String, char>) -> char {
     // Имя бывает в тегах: «{b}Zima{/b}».
     let bare = crate::translate::renpy::gender::strip_tags(who);
@@ -10522,7 +10600,7 @@ fn unity_live(app: &AppHandle, root: &Path) {
             let terms = Arc::new(load_game_terms(&work));
             let genders = Arc::new(load_game_genders(&work));
             let (done, tm_updates) =
-                translate_plain_strings(&app, &client, &cfg, &fresh, &tracker, &format!("live:{key}"), terms, genders).await;
+                translate_plain_strings(&app, &client, &cfg, &fresh, &tracker, &format!("live:{key}"), terms, genders, &HashMap::new()).await;
             if let Some(tp) = tm_path(&app) {
                 merge_and_save_tm(&tp, &tm_updates);
             }
@@ -11265,7 +11343,11 @@ pub fn lt_renpy_tl_edit(
             write_json_atomic(&ru_path, &merged)?;
             let enable = !crate::translate::unreal::unreal_switched_off(&paks_dir);
             crate::translate::unreal::extract_unreal_texts(&paks_dir, &game_dir)
-                .and_then(|texts| crate::translate::unreal::write_unreal_patch(&paks_dir, &texts, &merged, enable))
+                .and_then(|texts| {
+                    let (by_key, _) = unreal_speaker_genders(&texts, &game_dir);
+                    let adjust = |_: &str, r: &str, w: &str| unreal_adjust_gender(&by_key, r, w);
+                    crate::translate::unreal::write_unreal_patch(&paks_dir, &texts, &merged, &adjust, enable)
+                })
                 .map_err(|e| format!("Правка запомнена, но в игру не записана. {e}"))?;
         }
     }
@@ -12696,6 +12778,7 @@ async fn translate_plain_strings(
     key: &str,
     game_terms: Arc<HashMap<String, GameTerm>>,
     game_genders: Arc<HashMap<String, char>>,
+    line_genders: &HashMap<String, char>,
 ) -> (HashMap<String, String>, HashMap<String, String>) {
     let tm_map = tauri::async_runtime::spawn_blocking({
         let tp = tm_path(app);
@@ -12720,6 +12803,8 @@ async fn translate_plain_strings(
         let tm_guard = shared_tm.lock().unwrap();
         for s in strings {
             let line_nsfw = classify_single_line_nsfw(&s.to_ascii_lowercase(), &[]);
+            let line_gender = line_genders.get(s).copied().unwrap_or('U');
+            let gendered = |ru: String| if matches!(line_gender, 'F' | 'M') { apply_first_person_gender(&ru, line_gender == 'F') } else { ru };
             if let Some(ov_hit) = overrides.get(s) {
                 ru_map.insert(s.clone(), ov_hit.clone());
                 cached_count += 1;
@@ -12730,16 +12815,16 @@ async fn translate_plain_strings(
                 ru_map.insert(s.clone(), ui_hit.to_string());
                 cached_count += 1;
             } else if let Some(hit) = tm_lookup(&tm_guard, s).filter(|hit| english_left(hit).is_empty() && !keeps_split_brand(s, hit)) {
-                ru_map.insert(s.clone(), polish_plain(s, hit, cfg.colloquial, &game_terms, &game_genders));
+                ru_map.insert(s.clone(), gendered(polish_plain(s, hit, cfg.colloquial, &game_terms, &game_genders)));
                 cached_count += 1;
             } else if let Some(name_hit) = name_dict_lookup(s) {
                 ru_map.insert(s.clone(), name_hit);
                 cached_count += 1;
-            } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, 'U', line_nsfw) {
-                ru_map.insert(s.clone(), phrase_hit);
+            } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, line_gender, line_nsfw) {
+                ru_map.insert(s.clone(), gendered(phrase_hit));
                 cached_count += 1;
             } else if let Some(base_hit) = base_dict_lookup(s) {
-                ru_map.insert(s.clone(), postprocess_ru(s, &base_hit, cfg.colloquial));
+                ru_map.insert(s.clone(), gendered(postprocess_ru(s, &base_hit, cfg.colloquial)));
                 cached_count += 1;
             } else {
                 let (mut shielded, mut tokens) = shield_text(s);
@@ -12751,7 +12836,7 @@ async fn translate_plain_strings(
                     source: s.clone(),
                     shielded,
                     tokens,
-                    gender: 'U',
+                    gender: line_gender,
                     listener: 'U',
                     mood: detect_line_mood(s),
                     kind: plain_line_kind(s).into(),
@@ -13537,6 +13622,7 @@ pub async fn lt_renpy_tl_start(
                     .build()
                     .unwrap_or_else(|_| reqwest::Client::new());
                 let total_all = unique_strings.len();
+                let (by_key, by_line) = unreal_speaker_genders(&texts, &game_dir);
                 let (final_ru, tm_updates) = translate_plain_strings(
                     &app_bg,
                     &client,
@@ -13546,6 +13632,7 @@ pub async fn lt_renpy_tl_start(
                     &key_bg,
                     Arc::new(load_game_terms(&game_dir)),
                     Arc::new(load_game_genders(&game_dir)),
+                    &by_line,
                 )
                 .await;
                 let cancelled = tracker_bg.cancel.load(Ordering::Relaxed);
@@ -13555,7 +13642,8 @@ pub async fn lt_renpy_tl_start(
                     }
                     if !final_ru.is_empty() {
                         let _ = write_json_atomic(&crate::translate::unreal::unreal_ru_path(&paks_dir), &final_ru);
-                        crate::translate::unreal::write_unreal_patch(&paks_dir, &texts, &final_ru, true)?;
+                        let adjust = |_: &str, r: &str, w: &str| unreal_adjust_gender(&by_key, r, w);
+                        crate::translate::unreal::write_unreal_patch(&paks_dir, &texts, &final_ru, &adjust, true)?;
                         crate::translate::unreal::unreal_save_meta(&paks_dir, total_all, final_ru.len(), texts.files());
                     }
                     Ok::<(), String>(())
