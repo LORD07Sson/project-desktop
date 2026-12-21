@@ -2013,6 +2013,19 @@ fn patch_offline_font(d: &[u8]) -> Option<Vec<u8>> {
     let mut tex_blob = d[ta..tb].to_vec();
     let rel_pix = pix - ta;
     let rel_fmt = fmt_at - ta;
+    let mut old_dims = (sx as u32).to_le_bytes().to_vec();
+    old_dims.extend_from_slice(&(sy as u32).to_le_bytes());
+    let mut new_dims = (sx as u32).to_le_bytes().to_vec();
+    new_dims.extend_from_slice(&(new_sy as u32).to_le_bytes());
+    let mut o = 0;
+    while o + 8 <= rel_fmt {
+        if tex_blob[o..o + 8] == old_dims[..] {
+            tex_blob[o..o + 8].copy_from_slice(&new_dims);
+            o += 8;
+        } else {
+            o += 1;
+        }
+    }
     tex_blob[rel_fmt - 8..rel_fmt - 4].copy_from_slice(&(new_sy as u32).to_le_bytes());
     tex_blob[rel_pix + bulk_len + 4..rel_pix + bulk_len + 8].copy_from_slice(&(new_sy as u32).to_le_bytes());
     tex_blob.splice(rel_pix..rel_pix + bulk_len, new_page.iter().copied());
