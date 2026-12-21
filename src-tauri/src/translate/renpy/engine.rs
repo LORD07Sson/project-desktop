@@ -11264,8 +11264,8 @@ pub fn lt_renpy_tl_edit(
             merged.insert(orig, trimmed_new);
             write_json_atomic(&ru_path, &merged)?;
             let enable = !crate::translate::unreal::unreal_switched_off(&paks_dir);
-            crate::translate::unreal::extract_unreal_locres(&paks_dir, &game_dir)
-                .and_then(|files| crate::translate::unreal::write_unreal_patch_pak(&paks_dir, &files, &merged, enable))
+            crate::translate::unreal::extract_unreal_texts(&paks_dir, &game_dir)
+                .and_then(|texts| crate::translate::unreal::write_unreal_patch(&paks_dir, &texts, &merged, enable))
                 .map_err(|e| format!("Правка запомнена, но в игру не записана. {e}"))?;
         }
     }
@@ -13503,11 +13503,11 @@ pub async fn lt_renpy_tl_start(
                 let extracted = tauri::async_runtime::spawn_blocking({
                     let pd = paks_dir.clone();
                     let gd = game_dir.clone();
-                    move || crate::translate::unreal::extract_unreal_locres(&pd, &gd)
+                    move || crate::translate::unreal::extract_unreal_texts(&pd, &gd)
                 })
                 .await
                 .unwrap_or_else(|e| Err(e.to_string()));
-                let locres_files = match extracted {
+                let texts = match extracted {
                     Ok(v) => v,
                     Err(e) => {
                         *tracker_bg.phase.lock().unwrap() = "error".into();
@@ -13519,16 +13519,14 @@ pub async fn lt_renpy_tl_start(
                 };
                 let mut seen = HashSet::new();
                 let mut unique_strings = Vec::new();
-                for lf in &locres_files {
-                    for (s, _) in &lf.strings {
-                        if is_translatable_line(s) && seen.insert(s.clone()) {
-                            unique_strings.push(s.clone());
-                        }
+                for s in texts.strings() {
+                    if is_translatable_line(s) && seen.insert(s.to_string()) {
+                        unique_strings.push(s.to_string());
                     }
                 }
                 if unique_strings.is_empty() {
                     *tracker_bg.phase.lock().unwrap() = "error".into();
-                    *tracker_bg.error.lock().unwrap() = Some("В файлах .locres не найдено английских строк".into());
+                    *tracker_bg.error.lock().unwrap() = Some("В файлах игры не найдено английских строк".into());
                     tracker_bg.running.store(false, Ordering::Relaxed);
                     emit_progress(&app_bg, &key_bg, &tracker_bg.snapshot(false));
                     return;
@@ -13557,8 +13555,8 @@ pub async fn lt_renpy_tl_start(
                     }
                     if !final_ru.is_empty() {
                         let _ = write_json_atomic(&crate::translate::unreal::unreal_ru_path(&paks_dir), &final_ru);
-                        crate::translate::unreal::write_unreal_patch_pak(&paks_dir, &locres_files, &final_ru, true)?;
-                        crate::translate::unreal::unreal_save_meta(&paks_dir, total_all, final_ru.len(), locres_files.len());
+                        crate::translate::unreal::write_unreal_patch(&paks_dir, &texts, &final_ru, true)?;
+                        crate::translate::unreal::unreal_save_meta(&paks_dir, total_all, final_ru.len(), texts.files());
                     }
                     Ok::<(), String>(())
                 })

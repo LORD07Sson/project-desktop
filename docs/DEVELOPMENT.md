@@ -97,7 +97,7 @@ Windows через `vpk`:
 | `src-tauri/src/translate/` | Перевод игр, `mod.rs` узнаёт движок игры |
 | `src-tauri/src/translate/renpy/` | Ren'Py: черновик, правила, паспорт героев; словари в `data/`, моды для игры в `game/` |
 | `src-tauri/src/translate/unity/` | Unity: BepInEx и XUnity.AutoTranslator |
-| `src-tauri/src/translate/unreal/` | Unreal Engine 4 и 5: строки `.locres`, патч `.pak` |
+| `src-tauri/src/translate/unreal/` | Unreal Engine 4 и 5: строки `.locres` и патч `.pak`; без `.locres` — строки в пакетах IoStore (`.utoc/.ucas`, байткод блюпринтов, FText, таблицы строк) с копией оглавления `*.utoc.pd_orig` |
 | `src-tauri/binaries/` | Плейсхолдеры `ffmpeg.exe`, `ffprobe.exe` (в CI подменяются shared-сборкой с `.dll`) |
 | `scripts/` | Служебные скрипты: `verify-modules.mjs`, `set-server.mjs`, `debug-launch.ps1` |
 | `.github/workflows/` | CI: проверки PR, stable/alpha-сборки, CodeQL |

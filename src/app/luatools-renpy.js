@@ -70,7 +70,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
     const pct = tl.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
     const statusLine = tl.running
       ? (tl.phase === "extracting"
-        ? `<span class="lt-warn">${isUnity ? "Устанавливаю BepInEx + XUnity.AutoTranslator…" : isUnreal ? "Извлекаю локализацию (.locres) из .pak…" : "Читаю английские скрипты игры…"}</span>`
+        ? `<span class="lt-warn">${isUnity ? "Устанавливаю BepInEx + XUnity.AutoTranslator…" : isUnreal ? "Ищу тексты игры в архивах Unreal…" : "Читаю английские скрипты игры…"}</span>`
         : tl.phase === "glossary"
           ? `<span class="lt-warn">Ищу имена и термины в текстах игры…</span>`
           : tl.phase === "finalizing"
@@ -97,7 +97,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
       ? "Ставит BepInEx + XUnity.AutoTranslator в папку игры, переводит интерфейс и диалоги на лету (EN → RU) с кириллическим шрифтом и пост-обработкой словаря." +
         (/IL2CPP/.test(tl.engine_label || "") ? " Игра на IL2CPP: наш плагин сюда не ставится, поэтому перевод идёт только через XUnity, без учёта того, кто говорит, и без подгонки длинных надписей под рамки." : "")
       : isUnreal
-        ? "Извлекает <code>.locres</code> из <code>Content/Paks</code>, переводит строки через общий словарь и собирает патч-пак <code>zzz_pd_translate_P.pak</code>."
+        ? "Берёт строки из <code>.locres</code> и собирает патч-пак <code>zzz_pd_translate_P.pak</code>. Если локализации у игры нет, переводит реплики прямо в блюпринтах, таблицах строк и виджетах внутри <code>.utoc/.ucas</code>; оригинал оглавления хранится рядом, и удаление перевода возвращает файлы игры как были."
         : "Читает диалоги, выборы и интерфейс из игры, сохраняет теги <code>{...}</code> и переменные <code>[...]</code>, переводит батчами с общей памятью переводов между играми.";
     const hintHtml = isUnity
       ? `<span><kbd>Alt+0</kbd> панель XUnity · <kbd>Alt+T</kbd> переключить перевод в игре</span>`

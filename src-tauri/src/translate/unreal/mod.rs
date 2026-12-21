@@ -1,4 +1,5 @@
-//! Unreal Engine 4 и 5: перевод строк `.locres` и сборка патча `.pak`.
+//! Unreal Engine 4 и 5: перевод строк `.locres` (патч `.pak`) или, если их нет,
+//! строк прямо в пакетах IoStore (.utoc/.ucas) с резервной копией оглавления.
 
 use std::collections::HashMap;
 use std::fs;
@@ -48,7 +49,7 @@ pub struct UnrealTlMeta {
 }
 
 pub fn unreal_state(paks_dir: &Path) -> (bool, usize, usize) {
-    let enabled = paks_dir.join(UNREAL_PAK_NAME).is_file();
+    let enabled = paks_dir.join(UNREAL_PAK_NAME).is_file() || io_enabled(paks_dir);
     let meta: UnrealTlMeta = fs::read_to_string(paks_dir.join(UNREAL_META_FILE))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -57,7 +58,7 @@ pub fn unreal_state(paks_dir: &Path) -> (bool, usize, usize) {
 }
 
 pub fn unreal_set(paks_dir: &Path, enable: bool) -> Result<(), String> {
-    let mut toggled = false;
+    let mut toggled = io_set(paks_dir, enable)?;
     if let Ok(rd) = fs::read_dir(paks_dir) {
         for entry in rd.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
@@ -84,6 +85,7 @@ pub fn unreal_ru_path(paks_dir: &Path) -> PathBuf {
 }
 
 pub fn unreal_clear(paks_dir: &Path) -> Result<(), String> {
+    io_clear(paks_dir)?;
     if let Ok(rd) = fs::read_dir(paks_dir) {
         for entry in rd.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
@@ -393,7 +395,7 @@ fn write_pak(path: &Path, version: repak::Version, mount_point: String, files: &
 
 /// Патч уже создан, но выключен кнопкой.
 pub fn unreal_switched_off(paks_dir: &Path) -> bool {
-    !paks_dir.join(UNREAL_PAK_NAME).is_file() && paks_dir.join(UNREAL_PAK_OFF).is_file()
+    (!paks_dir.join(UNREAL_PAK_NAME).is_file() && paks_dir.join(UNREAL_PAK_OFF).is_file()) || io_switched_off(paks_dir)
 }
 
 /// Сначала собирает новые файлы рядом, потом меняет старые: при ошибке прежний перевод остаётся.
@@ -447,4 +449,1193 @@ pub fn write_unreal_patch_pak(
         }
     }
     Ok(())
+}
+
+const IO_TOC_MAGIC: &[u8; 16] = b"-==--==--==--==-";
+const IO_ORIG_SUFFIX: &str = ".pd_orig";
+const IO_RU_SUFFIX: &str = ".pd_ru";
+const IO_STATE_SUFFIX: &str = ".pd_state.json";
+const IO_HASH_VERSION: u64 = 0xC164_0000;
+
+fn rd_u16(d: &[u8], o: usize) -> Option<u16> {
+    d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]))
+}
+
+fn rd_u32(d: &[u8], o: usize) -> Option<u32> {
+    d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+fn rd_i32(d: &[u8], o: usize) -> Option<i32> {
+    rd_u32(d, o).map(|v| v as i32)
+}
+
+fn rd_u64(d: &[u8], o: usize) -> Option<u64> {
+    d.get(o..o + 8).map(|b| u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
+}
+
+fn rd_fstring_at(d: &[u8], o: usize, max_chars: usize) -> Option<(String, usize)> {
+    let n = rd_i32(d, o)?;
+    let o = o + 4;
+    if n == 0 {
+        return Some((String::new(), o));
+    }
+    if n > 0 {
+        let n = n as usize;
+        if n > max_chars + 1 {
+            return None;
+        }
+        let b = d.get(o..o + n)?;
+        if b[n - 1] != 0 {
+            return None;
+        }
+        let body = &b[..n - 1];
+        if body.iter().any(|&c| c < 9 || (c > 13 && c < 32)) {
+            return None;
+        }
+        return Some((body.iter().map(|&c| c as char).collect(), o + n));
+    }
+    let n = n.unsigned_abs() as usize;
+    if n > max_chars + 1 {
+        return None;
+    }
+    let b = d.get(o..o + n * 2)?;
+    if b[n * 2 - 2] != 0 || b[n * 2 - 1] != 0 {
+        return None;
+    }
+    let units: Vec<u16> = b[..n * 2 - 2].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let s = String::from_utf16(&units).ok()?;
+    if s.chars().any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t')) {
+        return None;
+    }
+    Some((s, o + n * 2))
+}
+
+fn fstring_bytes(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len() * 2 + 6);
+    let _ = write_fstring(&mut out, s);
+    out
+}
+
+struct IoToc {
+    raw: Vec<u8>,
+    header_size: usize,
+    entries: usize,
+    blocks: usize,
+    block_size: u64,
+    ol_off: usize,
+    blocks_off: usize,
+    methods_off: usize,
+    method_count: usize,
+    method_len: usize,
+    dir_off: usize,
+    dir_size: usize,
+    meta_off: usize,
+}
+
+impl IoToc {
+    fn parse(raw: Vec<u8>) -> Result<Self, String> {
+        if raw.len() < 144 || &raw[..16] != IO_TOC_MAGIC {
+            return Err("Неподдерживаемый формат .utoc".into());
+        }
+        let g = |o| rd_u32(&raw, o).unwrap_or(0) as usize;
+        let header_size = g(20);
+        let entries = g(24);
+        let blocks = g(28);
+        let method_count = g(36);
+        let method_len = g(40);
+        let block_size = g(44) as u64;
+        let dir_size = g(48);
+        let flags = raw[80];
+        let seeds = g(84);
+        let no_hash = g(96);
+        if flags & 0x02 != 0 {
+            return Err("Архив .utoc зашифрован (требуется AES-ключ)".into());
+        }
+        if flags & 0x04 != 0 {
+            return Err("Архив .utoc подписан: менять его нельзя".into());
+        }
+        if block_size == 0 || header_size < 144 {
+            return Err("Повреждённый заголовок .utoc".into());
+        }
+        let ol_off = header_size + entries * 12;
+        let blocks_off = ol_off + entries * 10 + seeds * 4 + no_hash * 4;
+        let methods_off = blocks_off + blocks * 12;
+        let dir_off = methods_off + method_count * method_len;
+        let meta_off = dir_off + dir_size;
+        if meta_off > raw.len() {
+            return Err("Повреждённый .utoc".into());
+        }
+        Ok(Self {
+            raw,
+            header_size,
+            entries,
+            blocks,
+            block_size,
+            ol_off,
+            blocks_off,
+            methods_off,
+            method_count,
+            method_len,
+            dir_off,
+            dir_size,
+            meta_off,
+        })
+    }
+
+    fn chunk_type(&self, i: usize) -> u8 {
+        self.raw[self.header_size + i * 12 + 11]
+    }
+
+    fn chunk_range(&self, i: usize) -> (u64, u64) {
+        let b = &self.raw[self.ol_off + i * 10..self.ol_off + i * 10 + 10];
+        let be = |s: &[u8]| s.iter().fold(0u64, |a, &x| (a << 8) | x as u64);
+        (be(&b[..5]), be(&b[5..]))
+    }
+
+    fn block(&self, i: usize) -> (u64, usize, usize, u8) {
+        let e = &self.raw[self.blocks_off + i * 12..self.blocks_off + i * 12 + 12];
+        let le = |s: &[u8]| s.iter().rev().fold(0u64, |a, &x| (a << 8) | x as u64);
+        (le(&e[..5]), le(&e[5..8]) as usize, le(&e[8..11]) as usize, e[11])
+    }
+
+    fn method(&self, m: u8) -> String {
+        if m == 0 || m as usize > self.method_count {
+            return String::new();
+        }
+        let o = self.methods_off + (m as usize - 1) * self.method_len;
+        let s = &self.raw[o..o + self.method_len];
+        String::from_utf8_lossy(&s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]).to_ascii_lowercase()
+    }
+
+    fn names(&self) -> HashMap<usize, String> {
+        let d = &self.raw[self.dir_off..self.dir_off + self.dir_size];
+        let mut out = HashMap::new();
+        let Some((mount, mut o)) = rd_fstring_at(d, 0, 4096) else { return out };
+        let count = |o: usize| rd_u32(d, o).unwrap_or(0) as usize;
+        let nd = count(o);
+        let dirs_o = o + 4;
+        o = dirs_o + nd * 16;
+        let nf = count(o);
+        let files_o = o + 4;
+        o = files_o + nf * 12;
+        let ns = count(o);
+        o += 4;
+        let mut strs = Vec::with_capacity(ns.min(1 << 20));
+        for _ in 0..ns {
+            let Some((s, n)) = rd_fstring_at(d, o, 4096) else { return out };
+            strs.push(s);
+            o = n;
+        }
+        let none = u32::MAX;
+        let mut stack = vec![(0usize, String::new())];
+        let mut guard = 0;
+        while let Some((di, path)) = stack.pop() {
+            guard += 1;
+            if di >= nd || guard > nd + 8 {
+                break;
+            }
+            let f = |k: usize| rd_u32(d, dirs_o + di * 16 + k * 4).unwrap_or(none);
+            let (name, child, sib, file) = (f(0), f(1), f(2), f(3));
+            let p = if name != none { format!("{path}{}/", strs.get(name as usize).cloned().unwrap_or_default()) } else { path.clone() };
+            let mut fi = file;
+            let mut fguard = 0;
+            while fi != none && (fi as usize) < nf && fguard <= nf {
+                let g = |k: usize| rd_u32(d, files_o + fi as usize * 12 + k * 4).unwrap_or(none);
+                out.insert(g(2) as usize, format!("{mount}{p}{}", strs.get(g(0) as usize).cloned().unwrap_or_default()));
+                fi = g(1);
+                fguard += 1;
+            }
+            if sib != none {
+                stack.push((sib as usize, path));
+            }
+            if child != none {
+                stack.push((child as usize, p));
+            }
+        }
+        out
+    }
+
+    fn read_chunk(&self, ucas: &mut fs::File, i: usize, ooz: &mut oozextract::Extractor) -> Result<Vec<u8>, String> {
+        use std::io::{Seek, SeekFrom};
+        let (off, len) = self.chunk_range(i);
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        let first = (off / self.block_size) as usize;
+        let last = ((off + len - 1) / self.block_size) as usize;
+        if last >= self.blocks {
+            return Err("Повреждённый .utoc".into());
+        }
+        let mut out = Vec::with_capacity((last - first + 1) * self.block_size as usize);
+        let mut buf = Vec::new();
+        for b in first..=last {
+            let (pos, csize, usize_, m) = self.block(b);
+            buf.resize(csize, 0);
+            ucas.seek(SeekFrom::Start(pos)).map_err(|e| e.to_string())?;
+            ucas.read_exact(&mut buf).map_err(|e| e.to_string())?;
+            let start = out.len();
+            out.resize(start + usize_, 0);
+            let dst = &mut out[start..];
+            if m == 0 {
+                dst.copy_from_slice(&buf[..usize_]);
+                continue;
+            }
+            let method = self.method(m);
+            if method == "oodle" {
+                ooz.read_from_slice(&buf, dst).map_err(|e| format!("Oodle: {e:?}"))?;
+            } else if method == "zlib" {
+                flate2::read::ZlibDecoder::new(&buf[..]).read_exact(dst).map_err(|e| e.to_string())?;
+            } else if method == "lz4" {
+                lz4_flex::block::decompress_into(&buf, dst).map_err(|e| e.to_string())?;
+            } else {
+                return Err(format!("Неподдерживаемое сжатие архива: {method}"));
+            }
+        }
+        let skip = (off % self.block_size) as usize;
+        Ok(out[skip..skip + len as usize].to_vec())
+    }
+
+    fn with_new_chunks(&self, ucas_start: u64, new_chunks: &[(usize, Vec<u8>)]) -> (Vec<u8>, Vec<u8>) {
+        let mut blocks = self.raw[self.blocks_off..self.methods_off].to_vec();
+        let mut offsets = self.raw[self.ol_off..self.ol_off + self.entries * 10].to_vec();
+        let mut metas = self.raw[self.meta_off..].to_vec();
+        let per = if self.entries > 0 { metas.len() / self.entries } else { 0 };
+        let bs = self.block_size as usize;
+        let mut count = self.blocks;
+        let mut pos = ucas_start;
+        let mut tail = Vec::new();
+        for (idx, data) in new_chunks {
+            let start_block = count as u64;
+            for part in data.chunks(bs) {
+                tail.extend_from_slice(part);
+                blocks.extend_from_slice(&pos.to_le_bytes()[..5]);
+                blocks.extend_from_slice(&(part.len() as u32).to_le_bytes()[..3]);
+                blocks.extend_from_slice(&(part.len() as u32).to_le_bytes()[..3]);
+                blocks.push(0);
+                pos += part.len() as u64;
+                count += 1;
+            }
+            let off = start_block * self.block_size;
+            let e = &mut offsets[idx * 10..idx * 10 + 10];
+            e[..5].copy_from_slice(&off.to_be_bytes()[3..]);
+            e[5..].copy_from_slice(&(data.len() as u64).to_be_bytes()[3..]);
+            if per >= 20 {
+                metas[idx * per..idx * per + 20].copy_from_slice(&blake3::hash(data).as_bytes()[..20]);
+            }
+        }
+        let mut out = self.raw[..self.header_size].to_vec();
+        out[28..32].copy_from_slice(&(count as u32).to_le_bytes());
+        out.extend_from_slice(&self.raw[self.header_size..self.ol_off]);
+        out.extend_from_slice(&offsets);
+        out.extend_from_slice(&self.raw[self.ol_off + self.entries * 10..self.blocks_off]);
+        out.extend_from_slice(&blocks);
+        out.extend_from_slice(&self.raw[self.methods_off..self.meta_off]);
+        out.extend_from_slice(&metas);
+        (out, tail)
+    }
+}
+
+struct ZenExport {
+    off: u64,
+    size: u64,
+    name: String,
+    class: u64,
+}
+
+struct ZenPkg {
+    header_size: usize,
+    exp_off: usize,
+    exports: Vec<ZenExport>,
+}
+
+impl ZenPkg {
+    fn parse(d: &[u8]) -> Option<Self> {
+        if rd_u32(d, 0)? != 0 {
+            return None;
+        }
+        let header_size = rd_u32(d, 4)? as usize;
+        let mut summary = 0;
+        let mut p = 40;
+        while p <= 96 {
+            if rd_u64(d, p + 8)? == IO_HASH_VERSION {
+                summary = p;
+                break;
+            }
+            p += 4;
+        }
+        if summary == 0 || header_size > d.len() {
+            return None;
+        }
+        let exp_off = rd_u32(d, 32)? as usize;
+        let mut exp_end = header_size;
+        let mut o = 24;
+        while o < summary {
+            let v = rd_u32(d, o)? as usize;
+            if v > exp_off && v < exp_end {
+                exp_end = v;
+            }
+            o += 4;
+        }
+        let count = rd_u32(d, summary)? as usize;
+        if count > 1 << 20 {
+            return None;
+        }
+        let mut o = summary + 16 + count * 8;
+        let mut heads = Vec::with_capacity(count);
+        for i in 0..count {
+            let b = d.get(o + i * 2..o + i * 2 + 2)?;
+            heads.push(u16::from_be_bytes([b[0], b[1]]));
+        }
+        o += count * 2;
+        let mut names = Vec::with_capacity(count);
+        for h in heads {
+            if h & 0x8000 != 0 {
+                let n = (h & 0x7FFF) as usize;
+                let b = d.get(o..o + n * 2)?;
+                let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                names.push(String::from_utf16_lossy(&units));
+                o += n * 2;
+            } else {
+                let n = h as usize;
+                names.push(d.get(o..o + n)?.iter().map(|&c| c as char).collect::<String>());
+                o += n;
+            }
+        }
+        if exp_end < exp_off || (exp_end - exp_off) % 72 != 0 {
+            return None;
+        }
+        let mut exports = Vec::new();
+        for i in 0..(exp_end - exp_off) / 72 {
+            let e = exp_off + i * 72;
+            let ni = (rd_u32(d, e + 16)? & 0x3FFF_FFFF) as usize;
+            exports.push(ZenExport {
+                off: rd_u64(d, e)?,
+                size: rd_u64(d, e + 8)?,
+                name: names.get(ni).cloned().unwrap_or_default(),
+                class: rd_u64(d, e + 32)?,
+            });
+        }
+        for x in &exports {
+            if (header_size as u64).saturating_add(x.off).saturating_add(x.size) > d.len() as u64 {
+                return None;
+            }
+        }
+        Some(Self { header_size, exp_off, exports })
+    }
+
+    fn range(&self, i: usize) -> (usize, usize) {
+        let a = self.header_size + self.exports[i].off as usize;
+        (a, a + self.exports[i].size as usize)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum KRole {
+    Code,
+    Text,
+    Key,
+}
+
+struct KNode {
+    op: u8,
+    spos: usize,
+    send: usize,
+    mpos: u32,
+    kids: Vec<usize>,
+    val: i32,
+}
+
+struct KFix {
+    pos: usize,
+    region: u32,
+    absolute: bool,
+}
+
+/// Дизассемблер байткода блюпринтов: позиции строк и всех смещений переходов.
+struct Kismet<'a> {
+    d: &'a [u8],
+    p: usize,
+    m: u32,
+    name_mem: u32,
+    nodes: Vec<KNode>,
+    fixes: Vec<KFix>,
+    strings: Vec<(usize, KRole)>,
+    top: Vec<u32>,
+    depth: u32,
+}
+
+impl<'a> Kismet<'a> {
+    fn run(d: &'a [u8], start: usize, end: usize, name_mem: u32) -> Option<Self> {
+        let mut k = Kismet { d: &d[..end], p: start, m: 0, name_mem, nodes: Vec::new(), fixes: Vec::new(), strings: Vec::new(), top: Vec::new(), depth: 0 };
+        while k.p < end {
+            k.top.push(k.m);
+            k.expr()?;
+        }
+        if k.p != end {
+            return None;
+        }
+        k.d = d;
+        Some(k)
+    }
+
+    fn adv(&mut self, ser: usize, mem: u32) -> Option<()> {
+        if self.p + ser > self.d.len() {
+            return None;
+        }
+        self.p += ser;
+        self.m += mem;
+        Some(())
+    }
+
+    fn int(&mut self) -> Option<i32> {
+        let v = rd_i32(self.d, self.p)?;
+        self.adv(4, 4)?;
+        Some(v)
+    }
+
+    fn obj(&mut self) -> Option<i32> {
+        let v = rd_i32(self.d, self.p)?;
+        self.adv(4, 8)?;
+        Some(v)
+    }
+
+    fn name(&mut self) -> Option<()> {
+        let nm = self.name_mem;
+        self.adv(8, nm)
+    }
+
+    fn prop(&mut self) -> Option<()> {
+        let n = rd_i32(self.d, self.p)?;
+        if !(0..=64).contains(&n) {
+            return None;
+        }
+        self.adv(4 + n as usize * 8 + 4, 8)
+    }
+
+    fn skip_field(&mut self, absolute: bool) -> Option<i32> {
+        let pos = self.p;
+        let v = self.int()?;
+        self.fixes.push(KFix { pos, region: self.m, absolute });
+        Some(v)
+    }
+
+    fn args(&mut self, kids: &mut Vec<usize>, end: u8) -> Option<()> {
+        loop {
+            let k = self.expr()?;
+            kids.push(k);
+            if self.nodes[k].op == end {
+                return Some(());
+            }
+        }
+    }
+
+    fn expr(&mut self) -> Option<usize> {
+        self.depth += 1;
+        if self.depth > 512 {
+            return None;
+        }
+        let r = self.expr_inner();
+        self.depth -= 1;
+        r
+    }
+
+    fn expr_inner(&mut self) -> Option<usize> {
+        let op = *self.d.get(self.p)?;
+        let spos = self.p;
+        let mpos = self.m;
+        self.adv(1, 1)?;
+        let mut kids = Vec::new();
+        let mut val = 0;
+        let mut text = false;
+        match op {
+            0x00 | 0x01 | 0x02 | 0x48 | 0x6C | 0x33 => self.prop()?,
+            0x04 | 0x4E | 0x4F | 0x51 | 0x5D | 0x67 | 0x6D | 0x72 => kids.push(self.expr()?),
+            0x06 | 0x4C | 0x5B => val = self.skip_field(true)?,
+            0x07 => {
+                val = self.skip_field(true)?;
+                kids.push(self.expr()?);
+            }
+            0x09 => {
+                self.adv(3, 3)?;
+                kids.push(self.expr()?);
+            }
+            0x0B | 0x15 | 0x16 | 0x17 | 0x25 | 0x26 | 0x27 | 0x28 | 0x2A | 0x2D | 0x30 | 0x32 | 0x3A | 0x3C | 0x3E | 0x40
+            | 0x4A | 0x4D | 0x50 | 0x53 | 0x5A | 0x5E | 0x66 => {}
+            0x0C | 0x1E => self.adv(4, 4)?,
+            0x0F => {
+                self.prop()?;
+                kids.push(self.expr()?);
+                kids.push(self.expr()?);
+            }
+            0x11 => {
+                self.prop()?;
+                self.adv(1, 1)?;
+            }
+            0x12 | 0x19 | 0x1A => {
+                kids.push(self.expr()?);
+                let pos = self.p;
+                self.int()?;
+                self.prop()?;
+                self.fixes.push(KFix { pos, region: self.m, absolute: false });
+                kids.push(self.expr()?);
+            }
+            0x13 | 0x2E | 0x52 | 0x54 | 0x55 => {
+                self.obj()?;
+                kids.push(self.expr()?);
+            }
+            0x14 | 0x43 | 0x44 | 0x5C | 0x5F | 0x60 | 0x62 | 0x6B => {
+                kids.push(self.expr()?);
+                kids.push(self.expr()?);
+            }
+            0x18 => {
+                self.skip_field(false)?;
+                kids.push(self.expr()?);
+            }
+            0x1B | 0x45 => {
+                self.name()?;
+                self.args(&mut kids, 0x16)?;
+            }
+            0x1C | 0x46 | 0x63 | 0x68 => {
+                val = self.obj()?;
+                self.args(&mut kids, 0x16)?;
+            }
+            0x1D => val = self.int()?,
+            0x1F => {
+                let z = self.d.get(self.p..)?.iter().position(|&c| c == 0)?;
+                self.adv(z + 1, z as u32 + 1)?;
+                text = true;
+            }
+            0x34 => {
+                let mut q = self.p;
+                while rd_u16(self.d, q)? != 0 {
+                    q += 2;
+                }
+                let n = q + 2 - self.p;
+                self.adv(n, n as u32)?;
+                text = true;
+            }
+            0x20 => val = self.obj()?,
+            0x21 | 0x4B => self.name()?,
+            0x22 | 0x23 => self.adv(24, 24)?,
+            0x24 | 0x2C | 0x71 => self.adv(1, 1)?,
+            0x29 => {
+                let t = *self.d.get(self.p)?;
+                self.adv(1, 1)?;
+                val = t as i32;
+                let roles: &[KRole] = match t {
+                    0 => &[],
+                    1 => &[KRole::Text, KRole::Key, KRole::Key],
+                    2 | 3 => &[KRole::Text],
+                    4 => {
+                        self.obj()?;
+                        &[KRole::Key, KRole::Key]
+                    }
+                    _ => return None,
+                };
+                for &role in roles {
+                    let k = self.expr()?;
+                    if let Some(s) = self.strings.iter_mut().find(|s| s.0 == k) {
+                        s.1 = role;
+                    }
+                    kids.push(k);
+                }
+            }
+            0x2B => self.adv(80, 80)?,
+            0x2F => {
+                self.obj()?;
+                self.int()?;
+                self.args(&mut kids, 0x30)?;
+            }
+            0x31 => {
+                kids.push(self.expr()?);
+                self.args(&mut kids, 0x32)?;
+            }
+            0x35 | 0x36 | 0x37 => self.adv(8, 8)?,
+            0x38 => {
+                self.adv(1, 1)?;
+                kids.push(self.expr()?);
+            }
+            0x39 | 0x3B => {
+                kids.push(self.expr()?);
+                self.int()?;
+                self.args(&mut kids, if op == 0x39 { 0x3A } else { 0x3C })?;
+            }
+            0x3D | 0x65 => {
+                self.prop()?;
+                self.int()?;
+                self.args(&mut kids, if op == 0x3D { 0x3E } else { 0x66 })?;
+            }
+            0x3F => {
+                self.prop()?;
+                self.prop()?;
+                self.int()?;
+                self.args(&mut kids, 0x40)?;
+            }
+            0x41 => self.adv(12, 12)?,
+            0x42 | 0x64 => {
+                self.prop()?;
+                kids.push(self.expr()?);
+            }
+            0x61 => {
+                self.name()?;
+                kids.push(self.expr()?);
+                kids.push(self.expr()?);
+            }
+            0x69 => {
+                let n = rd_u16(self.d, self.p)?;
+                self.adv(2, 2)?;
+                self.skip_field(true)?;
+                kids.push(self.expr()?);
+                for _ in 0..n {
+                    kids.push(self.expr()?);
+                    self.skip_field(true)?;
+                    kids.push(self.expr()?);
+                }
+                kids.push(self.expr()?);
+            }
+            0x6A => {
+                let t = *self.d.get(self.p)?;
+                self.adv(1, 1)?;
+                if t == 4 {
+                    self.name()?;
+                }
+            }
+            0x70 => {
+                self.int()?;
+                self.skip_field(false)?;
+                self.args(&mut kids, 0x71)?;
+            }
+            _ => return None,
+        }
+        let idx = self.nodes.len();
+        self.nodes.push(KNode { op, spos, send: self.p, mpos, kids, val });
+        if text {
+            self.strings.push((idx, KRole::Code));
+        }
+        Some(idx)
+    }
+
+    fn string(&self, node: usize) -> String {
+        let n = &self.nodes[node];
+        let body = &self.d[n.spos + 1..n.send];
+        if n.op == 0x1F {
+            body[..body.len() - 1].iter().map(|&c| c as char).collect()
+        } else {
+            let units: Vec<u16> = body[..body.len() - 2].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            String::from_utf16_lossy(&units)
+        }
+    }
+}
+
+struct KFunc<'a> {
+    export: usize,
+    head: usize,
+    k: Kismet<'a>,
+}
+
+fn disasm_export(d: &[u8], a: usize, b: usize) -> Option<KFunc<'_>> {
+    for tail in [12usize, 14] {
+        if b < a + 8 + tail {
+            continue;
+        }
+        for p in a..=b - 8 - tail {
+            let (Some(bb), Some(ss)) = (rd_i32(d, p), rd_i32(d, p + 4)) else { continue };
+            if bb <= 0 || ss <= 0 || p + 8 + ss as usize + tail != b {
+                continue;
+            }
+            for nm in [12u32, 8] {
+                if let Some(k) = Kismet::run(d, p + 8, p + 8 + ss as usize, nm) {
+                    if k.m == bb as u32 {
+                        return Some(KFunc { export: 0, head: p, k });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn code_line_ok(s: &str) -> bool {
+    let t = s.trim();
+    if !t.chars().any(|c| c.is_ascii_alphabetic()) || t.starts_with('/') || t.contains("://") || t.contains("Node failed") {
+        return false;
+    }
+    if !t.contains(' ') && t.contains('_') {
+        return false;
+    }
+    t.contains(' ') || t.ends_with(['.', '!', '?', '…'])
+}
+
+fn text_line_ok(s: &str) -> bool {
+    let t = s.trim();
+    if !t.chars().any(|c| c.is_alphabetic()) || t.contains("://") || t.starts_with('/') {
+        return false;
+    }
+    !(t.matches(',').count() >= 3 && !t.ends_with(['.', '!', '?', '…']))
+}
+
+fn find_ftexts(d: &[u8], a: usize, b: usize) -> Vec<(usize, usize, String)> {
+    let d = &d[..b];
+    let mut out = Vec::new();
+    let mut i = a;
+    while i + 9 < b {
+        if d[i] < 0x20 && d[i + 1] == 0 && d[i + 2] == 0 && d[i + 3] == 0 && d[i + 4] == 0 {
+            if let Some((_, o1)) = rd_fstring_at(d, i + 5, 300) {
+                if let Some((key, o2)) = rd_fstring_at(d, o1, 300) {
+                    let key_ok = !key.is_empty()
+                        && key.len() <= 120
+                        && key.chars().all(|c| c.is_ascii_alphanumeric() || "_-.:/ ".contains(c));
+                    if key_ok {
+                        if let Some((src, o3)) = rd_fstring_at(d, o2, 4000) {
+                            if !src.is_empty() {
+                                out.push((o2, o3, src));
+                                i = o3;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn find_string_table(d: &[u8], a: usize, b: usize) -> Option<Vec<(usize, usize, String)>> {
+    let d = &d[..b];
+    for start in a..(a + 16).min(b) {
+        let Some((_, mut o)) = rd_fstring_at(d, start, 1024) else { continue };
+        let Some(n) = rd_i32(d, o) else { continue };
+        if !(1..=200_000).contains(&n) {
+            continue;
+        }
+        o += 4;
+        let mut out = Vec::new();
+        let mut ok = true;
+        for _ in 0..n {
+            let Some((_, k)) = rd_fstring_at(d, o, 1024) else { ok = false; break };
+            let Some((src, e)) = rd_fstring_at(d, k, 1 << 16) else { ok = false; break };
+            out.push((k, e, src));
+            o = e;
+        }
+        if ok && rd_i32(d, o) == Some(0) && o + 4 == b {
+            return Some(out);
+        }
+    }
+    None
+}
+
+type StrEdit = (usize, usize, Vec<u8>, u32);
+
+fn edit_delta(e: &StrEdit) -> i64 {
+    e.2.len() as i64 - (e.1 - e.0) as i64
+}
+
+/// Ищет строки в пакете (байткод блюпринтов, FText в свойствах, таблицы строк) и, если `f`
+/// вернул перевод, собирает пакет заново с пересчитанными переходами и размерами экспортов.
+fn process_package(d: &[u8], f: &mut dyn FnMut(&str) -> Option<String>) -> Option<Vec<u8>> {
+    let z = ZenPkg::parse(d)?;
+    let uber = z.exports.iter().position(|e| e.name.starts_with("ExecuteUbergraph_"));
+    let func_class = uber.map(|u| z.exports[u].class);
+    let mut funcs: Vec<KFunc> = Vec::new();
+    for i in 0..z.exports.len() {
+        let (a, b) = z.range(i);
+        if let Some(fc) = func_class {
+            if z.exports[i].class != fc {
+                continue;
+            }
+            let mut kf = disasm_export(d, a, b)?;
+            kf.export = i;
+            funcs.push(kf);
+        } else if let Some(mut kf) = disasm_export(d, a, b) {
+            kf.export = i;
+            funcs.push(kf);
+        }
+    }
+    for kf in &funcs {
+        let starts: std::collections::HashSet<u32> = kf.k.top.iter().copied().collect();
+        for fx in kf.k.fixes.iter().filter(|x| x.absolute) {
+            let v = rd_i32(d, fx.pos)? as u32;
+            if v != kf.k.m && !starts.contains(&v) {
+                return None;
+            }
+        }
+    }
+    let mut edits: Vec<Vec<StrEdit>> = vec![Vec::new(); z.exports.len()];
+    for kf in &funcs {
+        for &(node, role) in &kf.k.strings {
+            let s = kf.k.string(node);
+            let ok = match role {
+                KRole::Key => false,
+                KRole::Code => code_line_ok(&s),
+                KRole::Text => text_line_ok(&s),
+            };
+            if !ok {
+                continue;
+            }
+            if let Some(ru) = f(&s) {
+                let n = &kf.k.nodes[node];
+                let mut nb = Vec::with_capacity(ru.len() * 2 + 3);
+                if ru.is_ascii() {
+                    nb.push(0x1F);
+                    nb.extend_from_slice(ru.as_bytes());
+                    nb.push(0);
+                } else {
+                    nb.push(0x34);
+                    for u in ru.encode_utf16() {
+                        nb.extend_from_slice(&u.to_le_bytes());
+                    }
+                    nb.extend_from_slice(&[0, 0]);
+                }
+                edits[kf.export].push((n.spos, n.send, nb, n.mpos));
+            }
+        }
+    }
+    let has_funcs = !funcs.is_empty();
+    for (i, list) in edits.iter_mut().enumerate() {
+        if funcs.iter().any(|kf| kf.export == i) {
+            continue;
+        }
+        let (a, b) = z.range(i);
+        let found = match find_string_table(d, a, b) {
+            Some(st) => st,
+            None if has_funcs => find_ftexts(d, a, b),
+            None => Vec::new(),
+        };
+        for (s0, s1, src) in found {
+            if !text_line_ok(&src) {
+                continue;
+            }
+            if let Some(ru) = f(&src) {
+                list.push((s0, s1, fstring_bytes(&ru), 0));
+            }
+        }
+    }
+    if edits.iter().all(|e| e.is_empty()) {
+        return None;
+    }
+    let shift = |ei: usize, pos: u32| -> i64 { edits[ei].iter().filter(|e| e.3 < pos).map(edit_delta).sum() };
+    let shift_in = |ei: usize, lo: u32, hi: u32| -> i64 { edits[ei].iter().filter(|e| e.3 >= lo && e.3 < hi).map(edit_delta).sum() };
+    let mut blobs: Vec<Vec<u8>> = (0..z.exports.len()).map(|i| { let (a, b) = z.range(i); d[a..b].to_vec() }).collect();
+    let uber_ref = uber.map(|u| u as i32 + 1);
+    for kf in &funcs {
+        let ei = kf.export;
+        let (a, b) = z.range(ei);
+        let blob = &mut blobs[ei];
+        let put = |blob: &mut Vec<u8>, pos: usize, v: i64| blob[pos - a..pos - a + 4].copy_from_slice(&(v as i32).to_le_bytes());
+        for fx in &kf.k.fixes {
+            let v = rd_i32(d, fx.pos)? as i64;
+            let nv = if fx.absolute { v + shift(ei, v as u32) } else { v + shift_in(ei, fx.region, fx.region + v as u32) };
+            if nv != v {
+                put(blob, fx.pos, nv);
+            }
+        }
+        if let (Some(ur), Some(u)) = (uber_ref, uber) {
+            for n in &kf.k.nodes {
+                if (n.op == 0x46 || n.op == 0x1C) && n.val == ur {
+                    if let Some(kn) = n.kids.first().map(|&k| &kf.k.nodes[k]) {
+                        if kn.op == 0x1D {
+                            let nv = kn.val as i64 + shift(u, kn.val as u32);
+                            if nv != kn.val as i64 {
+                                put(blob, kn.spos + 1, nv);
+                            }
+                        }
+                    }
+                }
+            }
+            if ei != u && rd_i32(d, b - 8)? == ur {
+                let cgo = rd_i32(d, b - 4)?;
+                if cgo > 0 {
+                    put(blob, b - 4, cgo as i64 + shift(u, cgo as u32));
+                }
+            }
+        }
+        let total: i64 = edits[ei].iter().map(edit_delta).sum();
+        if total != 0 {
+            put(blob, kf.head, rd_i32(d, kf.head)? as i64 + total);
+            put(blob, kf.head + 4, rd_i32(d, kf.head + 4)? as i64 + total);
+        }
+    }
+    for (i, list) in edits.iter().enumerate() {
+        let (a, _) = z.range(i);
+        let mut list: Vec<&StrEdit> = list.iter().collect();
+        list.sort_by(|x, y| y.0.cmp(&x.0));
+        for (s0, s1, nb, _) in list {
+            blobs[i].splice(s0 - a..s1 - a, nb.iter().copied());
+        }
+    }
+    let mut order: Vec<usize> = (0..z.exports.len()).collect();
+    order.sort_by_key(|&i| z.exports[i].off);
+    let data_end = (0..z.exports.len()).map(|i| z.range(i).1).max().unwrap_or(z.header_size);
+    let mut out = d[..z.header_size].to_vec();
+    let mut new_off = vec![0u64; z.exports.len()];
+    for &i in &order {
+        new_off[i] = (out.len() - z.header_size) as u64;
+        out.extend_from_slice(&blobs[i]);
+    }
+    out.extend_from_slice(&d[data_end..]);
+    for i in 0..z.exports.len() {
+        let e = z.exp_off + i * 72;
+        out[e..e + 8].copy_from_slice(&new_off[i].to_le_bytes());
+        out[e + 8..e + 16].copy_from_slice(&(blobs[i].len() as u64).to_le_bytes());
+    }
+    Some(out)
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct IoState {
+    ucas_size: u64,
+    orig_hash: String,
+    patched_hash: String,
+}
+
+fn io_path(utoc: &Path, suffix: &str) -> PathBuf {
+    let mut s = utoc.as_os_str().to_os_string();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+fn io_state(utoc: &Path) -> Option<IoState> {
+    fs::read_to_string(io_path(utoc, IO_STATE_SUFFIX)).ok().and_then(|s| serde_json::from_str(&s).ok())
+}
+
+fn hash_file(p: &Path) -> String {
+    fs::read(p).map(|d| blake3::hash(&d).to_hex().to_string()).unwrap_or_default()
+}
+
+/// Резервная копия годится, только если игра не обновлялась после патча.
+fn io_state_valid(utoc: &Path) -> Option<IoState> {
+    let st = io_state(utoc)?;
+    let ucas = utoc.with_extension("ucas");
+    if !io_path(utoc, IO_ORIG_SUFFIX).is_file() || fs::metadata(&ucas).map(|m| m.len()).unwrap_or(0) < st.ucas_size {
+        return None;
+    }
+    let live = hash_file(utoc);
+    (live == st.orig_hash || live == st.patched_hash).then_some(st)
+}
+
+fn io_drop_backup(utoc: &Path) {
+    for sfx in [IO_ORIG_SUFFIX, IO_RU_SUFFIX, IO_STATE_SUFFIX] {
+        let _ = fs::remove_file(io_path(utoc, sfx));
+    }
+}
+
+fn game_utocs(paks_dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(paks_dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    let n = p.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+                    n.ends_with(".utoc") && n != "global.utoc" && !n.starts_with("zzz_pd_translate_")
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn io_patched_utocs(paks_dir: &Path) -> Vec<PathBuf> {
+    game_utocs(paks_dir).into_iter().filter(|u| io_state(u).is_some()).collect()
+}
+
+pub struct IoStoreTexts {
+    containers: Vec<(PathBuf, Vec<usize>)>,
+    strings: Vec<String>,
+}
+
+fn open_base_toc(utoc: &Path) -> Result<IoToc, String> {
+    let base = if io_state_valid(utoc).is_some() { io_path(utoc, IO_ORIG_SUFFIX) } else { utoc.to_path_buf() };
+    IoToc::parse(fs::read(&base).map_err(|e| e.to_string())?)
+}
+
+fn for_each_package(utoc: &Path, toc: &IoToc, only: Option<&[usize]>, mut cb: impl FnMut(usize, Vec<u8>)) -> Result<(), String> {
+    let names = toc.names();
+    let mut ucas = fs::File::open(utoc.with_extension("ucas")).map_err(|e| e.to_string())?;
+    let mut ooz = oozextract::Extractor::new();
+    for i in 0..toc.entries {
+        match only {
+            Some(list) if !list.contains(&i) => continue,
+            Some(_) => {}
+            None => {
+                if toc.chunk_type(i) != 1 {
+                    continue;
+                }
+                let Some(n) = names.get(&i) else { continue };
+                if n.contains("/Engine/") || n.contains("/Plugins/") {
+                    continue;
+                }
+            }
+        }
+        cb(i, toc.read_chunk(&mut ucas, i, &mut ooz)?);
+    }
+    Ok(())
+}
+
+fn extract_iostore(paks_dir: &Path) -> Result<IoStoreTexts, String> {
+    let mut containers = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut strings = Vec::new();
+    for utoc in game_utocs(paks_dir) {
+        let toc = open_base_toc(&utoc)?;
+        let mut pkgs = Vec::new();
+        for_each_package(&utoc, &toc, None, |i, data| {
+            let mut found = false;
+            process_package(&data, &mut |s: &str| {
+                found = true;
+                if seen.insert(s.to_string()) {
+                    strings.push(s.to_string());
+                }
+                None
+            });
+            if found {
+                pkgs.push(i);
+            }
+        })?;
+        if !pkgs.is_empty() {
+            containers.push((utoc, pkgs));
+        }
+    }
+    if strings.is_empty() {
+        return Err("Не нашёл текста игры ни в .locres, ни внутри архивов .utoc".into());
+    }
+    Ok(IoStoreTexts { containers, strings })
+}
+
+/// Пакеты с переводом дописываются в конец .ucas, оглавление .utoc переписывается.
+/// Пока пишем, в игре лежит исходный .utoc: при сбое игра остаётся рабочей.
+fn io_write(utoc: &Path, chunks: Vec<(usize, Vec<u8>)>, enable: bool) -> Result<(), String> {
+    use std::io::{Seek, SeekFrom};
+    let ucas = utoc.with_extension("ucas");
+    let orig = io_path(utoc, IO_ORIG_SUFFIX);
+    let mut st = match io_state_valid(utoc) {
+        Some(st) => st,
+        None => {
+            io_drop_backup(utoc);
+            fs::copy(utoc, &orig).map_err(pak_write_error)?;
+            let st = IoState {
+                ucas_size: fs::metadata(&ucas).map_err(|e| e.to_string())?.len(),
+                orig_hash: hash_file(utoc),
+                patched_hash: String::new(),
+            };
+            fs::write(io_path(utoc, IO_STATE_SUFFIX), serde_json::to_string(&st).unwrap_or_default()).map_err(pak_write_error)?;
+            st
+        }
+    };
+    let toc = IoToc::parse(fs::read(&orig).map_err(|e| e.to_string())?)?;
+    fs::copy(&orig, utoc).map_err(pak_write_error)?;
+    let (new_toc, tail) = toc.with_new_chunks(st.ucas_size, &chunks);
+    let mut f = fs::OpenOptions::new().write(true).open(&ucas).map_err(pak_write_error)?;
+    f.set_len(st.ucas_size).map_err(pak_write_error)?;
+    f.seek(SeekFrom::Start(st.ucas_size)).map_err(|e| e.to_string())?;
+    f.write_all(&tail).map_err(pak_write_error)?;
+    f.flush().map_err(|e| e.to_string())?;
+    drop(f);
+    st.patched_hash = blake3::hash(&new_toc).to_hex().to_string();
+    fs::write(io_path(utoc, IO_STATE_SUFFIX), serde_json::to_string(&st).unwrap_or_default()).map_err(pak_write_error)?;
+    if enable {
+        let tmp = io_path(utoc, ".tmp");
+        fs::write(&tmp, &new_toc).map_err(pak_write_error)?;
+        crate::translate::renpy::engine::replace_file(&tmp, utoc).map_err(pak_write_error)?;
+        let _ = fs::remove_file(io_path(utoc, IO_RU_SUFFIX));
+    } else {
+        fs::write(io_path(utoc, IO_RU_SUFFIX), &new_toc).map_err(pak_write_error)?;
+    }
+    Ok(())
+}
+
+fn write_iostore(texts: &IoStoreTexts, translated: &HashMap<String, String>, enable: bool) -> Result<(), String> {
+    for (utoc, pkgs) in &texts.containers {
+        let toc = open_base_toc(utoc)?;
+        let mut chunks = Vec::new();
+        for_each_package(utoc, &toc, Some(pkgs), |i, data| {
+            let mut tr = |s: &str| translated.get(s).filter(|t| !t.trim().is_empty() && t.as_str() != s).cloned();
+            if let Some(out) = process_package(&data, &mut tr) {
+                chunks.push((i, out));
+            }
+        })?;
+        io_write(utoc, chunks, enable)?;
+    }
+    Ok(())
+}
+
+fn io_set(paks_dir: &Path, enable: bool) -> Result<bool, String> {
+    let mut any = false;
+    for utoc in io_patched_utocs(paks_dir) {
+        if io_state_valid(&utoc).is_none() {
+            continue;
+        }
+        any = true;
+        let ru = io_path(&utoc, IO_RU_SUFFIX);
+        if enable && ru.is_file() {
+            crate::translate::renpy::engine::replace_file(&ru, &utoc).map_err(pak_write_error)?;
+        } else if !enable && !ru.is_file() {
+            fs::copy(&utoc, &ru).map_err(pak_write_error)?;
+            fs::copy(io_path(&utoc, IO_ORIG_SUFFIX), &utoc).map_err(pak_write_error)?;
+        }
+    }
+    Ok(any)
+}
+
+fn io_enabled(paks_dir: &Path) -> bool {
+    io_patched_utocs(paks_dir).iter().any(|u| !io_path(u, IO_RU_SUFFIX).is_file() && io_state_valid(u).is_some())
+}
+
+fn io_switched_off(paks_dir: &Path) -> bool {
+    io_patched_utocs(paks_dir).iter().any(|u| io_path(u, IO_RU_SUFFIX).is_file())
+}
+
+fn io_clear(paks_dir: &Path) -> Result<(), String> {
+    for utoc in io_patched_utocs(paks_dir) {
+        if let Some(st) = io_state_valid(&utoc) {
+            fs::copy(io_path(&utoc, IO_ORIG_SUFFIX), &utoc).map_err(pak_write_error)?;
+            let f = fs::OpenOptions::new().write(true).open(utoc.with_extension("ucas")).map_err(pak_write_error)?;
+            f.set_len(st.ucas_size).map_err(pak_write_error)?;
+        }
+        io_drop_backup(&utoc);
+    }
+    Ok(())
+}
+
+pub enum UnrealTexts {
+    Locres(Vec<LocresFile>),
+    IoStore(IoStoreTexts),
+}
+
+impl UnrealTexts {
+    pub fn strings(&self) -> Vec<&str> {
+        match self {
+            UnrealTexts::Locres(files) => files.iter().flat_map(|lf| lf.strings.iter().map(|(s, _)| s.as_str())).collect(),
+            UnrealTexts::IoStore(t) => t.strings.iter().map(|s| s.as_str()).collect(),
+        }
+    }
+
+    pub fn files(&self) -> usize {
+        match self {
+            UnrealTexts::Locres(files) => files.len(),
+            UnrealTexts::IoStore(t) => t.containers.iter().map(|c| c.1.len()).sum(),
+        }
+    }
+}
+
+/// `.locres`, если они есть; иначе строки прямо из пакетов IoStore (.utoc/.ucas).
+pub fn extract_unreal_texts(paks_dir: &Path, game_dir: &Path) -> Result<UnrealTexts, String> {
+    match extract_unreal_locres(paks_dir, game_dir) {
+        Ok(files) => Ok(UnrealTexts::Locres(files)),
+        Err(locres_err) => {
+            if game_utocs(paks_dir).is_empty() {
+                return Err(locres_err);
+            }
+            extract_iostore(paks_dir).map(UnrealTexts::IoStore)
+        }
+    }
+}
+
+pub fn write_unreal_patch(paks_dir: &Path, texts: &UnrealTexts, translated: &HashMap<String, String>, enable: bool) -> Result<(), String> {
+    match texts {
+        UnrealTexts::Locres(files) => write_unreal_patch_pak(paks_dir, files, translated, enable),
+        UnrealTexts::IoStore(t) => write_iostore(t, translated, enable),
+    }
 }
