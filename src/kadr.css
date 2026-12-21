@@ -10315,3 +10315,32 @@ button.rw-deadline:focus-visible { outline: 2px solid rgba(var(--fire-rgb), .6);
   .rd-tl-ent .rd-tl-due:empty { display: none; }
   .rd-tl-ent .rd-tl-undo { margin-left: 0; }
 }
+
+@media (max-width: 860px) {
+  .rd-body { grid-template-columns: minmax(0, 1fr); }
+  .rd-side { border-left: 0; border-top: 1px solid var(--line); padding-inline: 30px; }
+}
+.rd-tabs { container: rd-tabs / inline-size; }
+.rd-tab { flex: none; white-space: nowrap; }
+@container rd-tabs (max-width: 1040px) {
+  .rd-mini b { display: none; }
+  .rd-mini { flex: none; max-width: none; }
+}
+@container rd-tabs (max-width: 1000px) {
+  .rd-mini-st { display: none; }
+  .rd-mini { margin-right: 2px; padding-right: 8px; }
+  .rd-tab { padding-inline: 8px; }
+  .rd-tab.on::after { left: 8px; right: 8px; }
+}
+@container rd-tabs (max-width: 770px) {
+  .rd-tabs.stuck .rd-mini { display: none; }
+  .rd-tab, .rd-jump button { padding-inline: 6px; }
+  .rd-tab.on::after { left: 6px; right: 6px; }
+}
+@media (max-width: 820px) { .rd-tabs { padding-inline: 16px; gap: 2px; } }
+.rd-pub-strip { flex-wrap: wrap; }
+.rd-pub-left { flex: 1 1 260px; }
+@media (max-width: 1000px) {
+  .rd-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+  .rd-fs:nth-child(2n) .rd-fs-line { visibility: hidden; }
+}
