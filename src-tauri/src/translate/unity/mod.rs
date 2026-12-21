@@ -646,6 +646,26 @@ pub fn unity_edit_translation(root: &Path, orig: &str, new_tr: &str) -> Result<(
     fs::rename(&tmp, &tl_path).map_err(|e| e.to_string())
 }
 
+const IL2CPP_MAGIC: [u8; 4] = [0xAF, 0x1B, 0xB1, 0xFA];
+const IL2CPP_MAX_METADATA: u32 = 31;
+
+fn il2cpp_unsupported(root: &Path) -> Option<&'static str> {
+    let path = fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join("il2cpp_data").join("Metadata").join("global-metadata.dat"))
+        .find(|p| p.is_file())?;
+    let mut head = [0u8; 8];
+    fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    if head[..4] != IL2CPP_MAGIC {
+        return Some("Эту игру перевести нельзя: разработчик зашифровал или изменил данные IL2CPP (global-metadata.dat), загрузчик перевода их не прочитает");
+    }
+    if u32::from_le_bytes([head[4], head[5], head[6], head[7]]) > IL2CPP_MAX_METADATA {
+        return Some("Эту игру пока перевести нельзя: она собрана на слишком новой версии Unity (IL2CPP), загрузчик перевода её не поддерживает");
+    }
+    None
+}
+
 pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Path, il2cpp: bool, x64: bool) -> Result<(), String> {
     let cache = cache_dir(app)?;
     // Раньше 32-битным играм без UnityPlayer.dll ставился BepInEx x64 — такой свой же BepInEx меняем.
@@ -660,6 +680,11 @@ pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Pat
         && fs::read_to_string(root.join("BepInEx").join(UNITY_MARKER)).is_ok_and(|v| v.trim() != BEP5_VERSION);
     let needs_bep = wrong_arch || outdated || proxy_dll(root).is_none() || !root.join("BepInEx").join("core").is_dir();
     let needs_xunity = !root.join("BepInEx").join("plugins").join("XUnity.AutoTranslator").is_dir();
+    if il2cpp && (needs_bep || root.join("BepInEx").join(UNITY_MARKER).is_file()) {
+        if let Some(reason) = il2cpp_unsupported(root) {
+            return Err(reason.into());
+        }
+    }
 
     if needs_bep {
         let (bep_name, bep_url) = match (il2cpp, x64) {
