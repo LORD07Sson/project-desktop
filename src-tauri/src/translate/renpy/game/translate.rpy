@@ -2073,6 +2073,37 @@ init 998 python hide:
 
     _text_cls.set_text = _pd_set_text
 
+    _orig_apply_tags = getattr(_text_cls, "_pd_orig_apply_tags", None) or _text_cls.apply_custom_tags
+    _text_cls._pd_orig_apply_tags = staticmethod(_orig_apply_tags)
+
+    def _pd_fit_scale(src, out):
+        a = _to_text(src).strip()
+        b = _to_text(out).strip()
+        if not a or a == b or len(a) > 28 or u"\n" in a or RE_CYRILLIC.search(a) or not RE_CYRILLIC.search(b):
+            return None
+        scale = len(a) * 1.1 / len(b)
+        return max(0.6, scale) if scale < 0.95 else None
+
+    def _pd_apply_tags(tokens):
+        kinds = renpy.text.text
+        src = [v for k, v in tokens if k == kinds.TEXT]
+        single = len(src) == 1 and not any(k == kinds.PARAGRAPH for k, v in tokens)
+        rv = _orig_apply_tags(tokens)
+        if not single or getattr(persistent, "pd_tl_off", False):
+            return rv
+        try:
+            at = [i for i, (k, v) in enumerate(rv) if k == kinds.TEXT]
+            if len(at) == 1:
+                i = at[0]
+                scale = _pd_fit_scale(src[0], rv[i][1])
+                if scale is not None:
+                    rv[i:i + 1] = [(kinds.TAG, u"size=*%.2f" % scale), rv[i], (kinds.TAG, u"/size")]
+        except Exception:
+            pass
+        return rv
+
+    _text_cls.apply_custom_tags = staticmethod(_pd_apply_tags)
+
     def _pd_notify(ru, latin):
         game_font = getattr(persistent, "pd_tl_off", False) or getattr(persistent, "pd_tl_keep_font", False)
         renpy.notify(latin if game_font else ru)
