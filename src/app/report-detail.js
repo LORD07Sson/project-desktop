@@ -29,7 +29,7 @@ import { openStudioWatermark } from "./watermark-editor.js";
 import { openNyaaForReport } from "./nyaa.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
-import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, rollArt, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
+import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
 export { personalDeadlineDialog };
 
 const assemblyWatchers = new Set();
@@ -1236,7 +1236,14 @@ export async function openReportDetail(publicId) {
         toast(`Такой подсчёт уже есть в заметках (${by}).`, "info");
         return "same";
       }
-      const ok = await askConfirm(`В заметках уже есть подсчёт этой серии (${by}): всего ${repeat.oldTotal}, в новом ${repeat.newTotal}. Заменить старый новым?`, { yes: "Заменить", danger: false });
+      const roll = await rollCount(publicId, detail.title_id, raws, files, roster.aliases || {});
+      const oldFit = tallyFit(roll, repeat.old), newFit = tallyFit(roll, repeat.next);
+      if (oldFit === "ok" && newFit === "first") {
+        toast(`В заметках уже верный подсчёт (${by}): ${repeat.oldTotal}. В новом ${repeat.newTotal}, потеряна первая строка файла, поэтому он не добавлен.`, "info");
+        return "same";
+      }
+      const verdict = oldFit === "ok" ? " С файлом сходится старый." : newFit === "ok" ? " С файлом сходится новый." : "";
+      const ok = await askConfirm(`В заметках уже есть подсчёт этой серии (${by}): всего ${repeat.oldTotal}, в новом ${repeat.newTotal}.${verdict} Заменить старый новым?`, { yes: "Заменить", danger: false });
       if (!ok) return "cancelled";
       await apiPost(`/report/${publicId}/notes/${repeat.note.id}/edit`, { text });
       return "replaced";

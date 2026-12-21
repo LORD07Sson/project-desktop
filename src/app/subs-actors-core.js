@@ -497,7 +497,6 @@ export function countDubberLines(text, characters, users, aliases = {}) {
 }
 
 const MISS_SIGNS = [
-  { key: "first_line", label: () => "самая первая строка файла (внешние счётчики часто её теряют)", w: 6 },
   { key: "repeat", label: () => "повтор предыдущей строки", w: 5 },
   { key: "no_words", label: () => "только знаки препинания (без слов)", w: 4.5 },
   { key: "rolegap", label: l => `вся роль «${l.role}» — ровно разница`, w: 4 },
@@ -523,7 +522,6 @@ function baseStyleName(s) {
 
 export function missCandidates(timed, missing, matched = []) {
   const flat = s => String(s || "").toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "");
-  const firstFileLine = timed.length && !timed[0].isSign ? timed[0] : null;
   const ordered = timed
     .filter(l => !l.isSign)
     .slice()
@@ -537,7 +535,6 @@ export function missCandidates(timed, missing, matched = []) {
   const analyze = (l, i) => {
     const out = new Set();
     const ctxByKey = {};
-    if (l === firstFileLine) out.add("first_line");
     let prevOwn = null;
     for (let j = i - 1; j >= 0; j--) {
       const cand = ordered[j];
@@ -635,7 +632,53 @@ export function missCandidates(timed, missing, matched = []) {
   });
 }
 
+function withoutLine(r, actor) {
+  const own = r.people.find(p => p.actors.includes(actor));
+  if (own) return { owner: { ids: [own.telegram_id], name: own.name }, r: { ...r, people: r.people.map(p => (p === own ? { ...p, lines: p.lines - 1 } : p)).filter(p => p.lines || p.joint) } };
+  const group = r.groups.find(g => g.actors.includes(actor));
+  if (!group) return null;
+  const ids = group.members.map(m => m.telegram_id);
+  return {
+    owner: { ids, name: group.members.map(m => m.name).join(", "), group: true },
+    r: {
+      ...r,
+      people: r.people.map(p => (ids.includes(p.telegram_id) ? { ...p, joint: p.joint - 1 } : p)),
+      groups: r.groups.map(g => (g === group ? { ...g, lines: g.lines - 1 } : g)).filter(g => g.lines),
+    },
+  };
+}
+
+const sameIds = (a, b) => a.length === b.length && a.every(id => b.includes(id));
+
 export function compareTally(r, tally, timed) {
+  const base = matchTally(r, tally, timed);
+  const first = timed && timed[0];
+  if (!base || base.same || !first || first.isSign || !first.actor) return base;
+  const cut = withoutLine(r, first.actor);
+  if (!cut) return base;
+  const alt = matchTally(cut.r, tally, timed.slice(1));
+  const { ids, group, name } = cut.owner;
+  if (!group && alt.extra.some(x => x.p.telegram_id === ids[0])) return base;
+  if (group && alt.groupDiffs.some(g => !g.was && sameIds(g.ids, ids))) return base;
+  const cost = c => 2 * Math.abs(c.fileSum - c.noteSum)
+    + c.diffs.reduce((a, x) => a + Math.abs(x.d), 0)
+    + c.groupDiffs.reduce((a, g) => a + Math.abs(g.now - g.was), 0)
+    + c.absent.reduce((a, x) => a + x.n, 0)
+    + c.extra.reduce((a, x) => a + x.now, 0);
+  if (cost(alt) >= cost(base)) return base;
+  const each = !group || alt.perMember;
+  return {
+    ...alt,
+    same: false,
+    firstOnly: alt.same,
+    lost: { line: first, name },
+    fileSum: alt.fileSum + (group && alt.perMember ? ids.length : 1),
+    diffs: alt.diffs.map(x => (each && ids.includes(x.p.telegram_id) ? { ...x, now: x.now + 1 } : x)),
+    groupDiffs: alt.groupDiffs.map(g => (group && sameIds(g.ids, ids) ? { ...g, now: g.now + 1 } : g)),
+  };
+}
+
+function matchTally(r, tally, timed) {
   if (!tally || !tally.rows || !tally.rows.length) return null;
   const key = s => normName(s).replace(/^@/, "");
   const isSigns = row => /^(надпис|sign)/i.test(String(row.name).trim());
@@ -673,8 +716,6 @@ export function compareTally(r, tally, timed) {
   const gkey = ids => [...new Set(ids.map(id => canon.get(String(id)) || String(id)))].sort().join(",");
   const matched = people.filter(p => p.noted != null);
   const noteSum = rows.reduce((a, row) => a + row.n, 0);
-  const firstActor = timed && timed.length && !timed[0].isSign ? timed[0].actor : "";
-  const isFirstPerson = (p, each) => !!firstActor && ((p.actors || []).includes(firstActor) || (each && r.groups.some(g => g.members.some(m => m.telegram_id === p.telegram_id) && g.actors.includes(firstActor))));
   const sumOf = each => r.people.reduce((a, p) => a + p.lines, 0) + r.groups.reduce((a, g) => a + g.lines * (each ? g.members.length : 1), 0);
   const fit = each => {
     let over = 0, hits = 0;
@@ -682,7 +723,6 @@ export function compareTally(r, tally, timed) {
       const exp = p.lines + (each ? p.joint : 0);
       if (p.noted > exp) over += 1;
       if (p.noted === exp) hits += 1;
-      else if (p.noted === exp - 1 && isFirstPerson(p, each)) hits += 0.5;
     }
     return [-over, hits, -Math.abs(noteSum - sumOf(each))];
   };
@@ -715,14 +755,35 @@ export function compareTally(r, tally, timed) {
     x.candidates = best;
     x.sure = best.length >= x.d && best[x.d - 1].score >= 4 && (best.length === x.d || best[x.d - 1].score >= 2 * best[x.d].score);
   });
+  const uses = new Map();
+  for (const l of timed || []) if (!l.isSign) uses.set(l.actor, (uses.get(l.actor) || 0) + 1);
+  const wholeRole = (p, n) => {
+    const hit = p.actors.filter(a => uses.get(a) === n);
+    if (hit.length !== 1) return "";
+    const { left, right } = splitActor(hit[0]);
+    return right ? ((p.nicks || []).some(k => key(k) === key(right)) ? left : right).trim() : left.trim();
+  };
+  for (const x of shorts) {
+    if (x.d < 3) continue;
+    const from = diffs.filter(y => y.d === -x.d), to = shorts.filter(y => y.d === x.d);
+    const role = wholeRole(x.p, x.d);
+    if (from.length === 1 && to.length === 1) {
+      x.hint = `похоже, ${role ? `роль «${role}» (${x.d}) раньше была записана` : `${x.d} реплик раньше были записаны`} на «${from[0].p.name}»`;
+      from[0].hint = `похоже, ${role ? `роль «${role}» (${x.d}) теперь записана` : `${x.d} реплик теперь записаны`} на «${x.p.name}»`;
+      x.moved = from[0].moved = true;
+    } else if (perMember && x.p.joint === x.d) x.hint = `в заметке не засчитаны совместные реплики (${x.d})`;
+    else if (role) x.hint = `в заметке нет всей роли «${role}» (${x.d})`;
+    if (x.hint) x.candidates = [];
+  }
   for (const x of diffs) {
     x.actors = ownActors(x.p);
+    if (x.moved) continue;
     if (x.d < 0 && !perMember && x.p.joint >= -x.d) {
       x.hint = `в заметке, похоже, посчитаны и совместные реплики (вместе ${x.p.joint})`;
       x.actors = [...x.actors, ...jointActors(x.p)];
     }
   }
-  const explained = new Set(diffs.filter(x => x.hint).map(x => x.p.telegram_id));
+  const explained = new Set(diffs.filter(x => x.hint && x.d < 0).map(x => x.p.telegram_id));
   const groups = groupDiffs.filter(g => !(g.was === 0 && g.ids.some(id => explained.has(id))));
   const same = !diffs.length && !groups.length && !absent.length && !extra.length;
   return { same, perMember, noteSum, fileSum, diffs, groupDiffs: groups, absent, extra, unmatched };

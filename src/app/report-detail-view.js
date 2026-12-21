@@ -9,7 +9,7 @@ import { classifyFiles, isFinalFile, isVideoFile } from "./report-overview-core.
 import { relTime, esc, initials, parseNoteTime, formatWhen, STATUS_COLOR_VAR, plural } from "./utils.js";
 import { loadAssignable, userOptionsHtml } from "./titles-admin.js";
 import { decodeSubs } from "./subs-core.js";
-import { countDubberLines } from "./subs-actors-core.js";
+import { countDubberLines, assTimedLines, compareTally } from "./subs-actors-core.js";
 import { loadAvatars } from "./profile.js";
 import { linkifyProject } from "./deeplink-core.js";
 import { imgProxy } from "./title-page.js";
@@ -116,23 +116,36 @@ export function rollFilePath(publicId, raws, files) {
   return best ? best.path.replace("{id}", publicId) : null;
 }
 
-const rollArtCache = new Map();
-/** telegram_id → images of the characters they voice in the roll, most lines first. Cached per roll file. */
-export function rollArt(publicId, titleId, raws, files, aliases) {
+const rollCountCache = new Map();
+export function rollCount(publicId, titleId, raws, files, aliases) {
   const path = rollFilePath(publicId, raws, files);
   if (!path) return Promise.resolve(null);
-  if (!rollArtCache.has(path)) {
-    rollArtCache.set(path, Promise.all([apiGet(`/titles/${titleId}`), loadAssignable(), apiBlob(path)]).then(async ([title, users, blob]) => {
-      const r = countDubberLines(decodeSubs(await blob.arrayBuffer()), title.characters || [], users, aliases);
-      const art = new Map();
-      for (const p of r.people) {
-        const urls = p.characters.map(c => c.image_url).filter(u => u && !u.includes("/missing"));
-        if (urls.length) art.set(String(p.telegram_id), urls);
-      }
-      return art.size ? art : null;
-    }).catch(() => { rollArtCache.delete(path); return null; }));
+  const key = `${path}|${JSON.stringify(aliases || {})}`;
+  if (!rollCountCache.has(key)) {
+    rollCountCache.set(key, Promise.all([titleId ? apiGet(`/titles/${titleId}`) : {}, loadAssignable(), apiBlob(path)]).then(async ([title, users, blob]) => {
+      const text = decodeSubs(await blob.arrayBuffer());
+      return { count: countDubberLines(text, title.characters || [], users, aliases), timed: assTimedLines(text) };
+    }).catch(() => { rollCountCache.delete(key); return null; }));
   }
-  return rollArtCache.get(path);
+  return rollCountCache.get(key);
+}
+
+export function tallyFit(roll, tally) {
+  const c = roll && compareTally(roll.count, tally, roll.timed);
+  if (!c || c.unmatched.length) return "";
+  return c.same ? "ok" : c.firstOnly ? "first" : "off";
+}
+
+/** telegram_id → images of the characters they voice in the roll, most lines first. Cached per roll file. */
+export async function rollArt(publicId, titleId, raws, files, aliases) {
+  const roll = await rollCount(publicId, titleId, raws, files, aliases);
+  if (!roll) return null;
+  const art = new Map();
+  for (const p of roll.count.people) {
+    const urls = p.characters.map(c => c.image_url).filter(u => u && !u.includes("/missing"));
+    if (urls.length) art.set(String(p.telegram_id), urls);
+  }
+  return art.size ? art : null;
 }
 
 // Newest note that is a tally ("Имя - 12, ..."), names resolved to people for comparing with the file.
@@ -165,7 +178,7 @@ export function findTallyRepeat(text, notes, roster) {
   const seen = old.map(note => ({ note, tally: latestTally([note], roster) }));
   const same = seen.find(x => tallyKey(x.tally) === tallyKey(next));
   const hit = same || seen[0];
-  return { note: hit.note, same: !!same, author: hit.tally.author, when: hit.tally.when, oldTotal: total(hit.tally), newTotal: total(next) };
+  return { note: hit.note, same: !!same, next, old: hit.tally, author: hit.tally.author, when: hit.tally.when, oldTotal: total(hit.tally), newTotal: total(next) };
 }
 
 export function personLines(notes, roster, telegramId) {

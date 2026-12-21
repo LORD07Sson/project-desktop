@@ -1152,7 +1152,9 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   const timed = assTimedLines(file.text);
   const check = compareTally(r, tally, timed);
   const okHtml = check && check.same ? `<div class="dl-ok">${DL_OK_ICON}<span>Совпадает с заметкой${tally.author ? ` ${esc(tally.author)}` : ""}${tally.when ? ` · ${esc(tally.when)}` : ""}</span></div>` : "";
-  const checkHtml = check && !check.same ? tallyCheckHtml(check, tally, timed) : "";
+  const lostText = check && check.lost ? `первую строку файла (${esc(check.lost.name)}, ${esc(check.lost.line.start)}: «${esc(check.lost.line.text)}»)` : "";
+  const firstOnlyHtml = check && check.firstOnly ? `<div class="dl-ok">${DL_OK_ICON}<span>По файлу ${check.fileSum}, в заметке${tally.author ? ` ${esc(tally.author)}` : ""} ${check.noteSum}. Всё сходится, если не считать ${lostText}: внешние счётчики её теряют.</span></div>` : "";
+  const checkHtml = check && !check.same && !check.firstOnly ? tallyCheckHtml(check, tally, timed) : "";
   const unknownHtml = r.unknown.length || r.partial.length ? `<section class="dl-sec">
       <div class="ar-label">Не узнали <span class="dl-sec-n">${unknownLines}</span></div>
       <div class="dl-unk">${r.unknown.slice(0, 60).map(u => `<div class="dl-unk-row"><span class="dl-unk-a">${esc(u.actor)}</span><span class="dl-unk-n">${u.lines}</span>
@@ -1175,7 +1177,7 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
       <div class="dl-main">
         ${stats}
         ${any ? `<div class="dl-tiles">${r.people.map(tile).join("")}${r.groups.map(groupTile).join("")}</div><div class="dl-click-hint">Нажмите на карточку, чтобы открыть список реплик и разбивку по ролям</div>` : `<div class="no-assignee">${emptyText}</div>`}
-        ${okHtml}
+        ${okHtml}${firstOnlyHtml}
       </div>
       <aside class="dl-side" id="dl-side"${defaultSide ? "" : " hidden"}>${defaultSide}</aside>
     </div>
@@ -1330,7 +1332,7 @@ function tallyCheckHtml(c, tally, timed) {
       </div>` : "";
     const hint = x.hint ? `<div class="dl-dp-hint">${esc(x.hint)}</div>` : "";
     return `<details class="dl-dp"${guess || hint ? " open" : ""}>
-      <summary>${dlAvatar(x.p.telegram_id, x.p.name)}<b>${esc(x.p.name || "?")}</b><span class="dl-dp-n">${x.was} → ${x.now}</span><span class="dl-delta">${dlSigned(x.d)}</span></summary>
+      <summary>${dlAvatar(x.p.telegram_id, x.p.name)}<b>${esc(x.p.name || "?")}</b><span class="dl-dp-n">${x.was} → ${x.now}</span><span class="dl-delta">${dlSigned(x.now - x.was)}</span></summary>
       ${hint}${guess}
       <details class="dl-dp-all">
         <summary>Все реплики по порядку · ${lines.length}</summary>
@@ -1349,6 +1351,7 @@ function tallyCheckHtml(c, tally, timed) {
       ${delta ? `<span class="dl-delta">${dlSigned(delta)}</span>` : ""}
     </div>
     ${c.perMember ? `<div class="dl-sec-hint">В заметке совместные реплики посчитаны каждому участнику, сравниваю так же.</div>` : ""}
+    ${c.lost ? `<div class="dl-sec-hint">Заметка потеряла первую строку файла: ${esc(c.lost.name)}, ${esc(c.lost.line.start)}, «${esc(c.lost.line.text)}». Ниже то, что ещё не сходится.</div>` : ""}
     ${c.diffs.map(person).join("")}
     ${c.groupDiffs.map(g => row(`${g.name} вместе`, `в заметке ${g.was} → по файлу ${g.now}`)).join("")}
     ${c.extra.map(x => row(x.p.name, `нет в заметке, по файлу ${x.now}`)).join("")}
