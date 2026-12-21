@@ -3904,6 +3904,15 @@ fn naturalize_colloquial_ru(orig: &str, text: &str) -> String {
             .replace("хорошее дерьмо", low);
     }
 
+    if let Some(head) = en_low.trim_end().strip_suffix(['-', '—', '–']).and_then(|t| t.trim_end_matches(['-', '—', '–']).strip_suffix("fuck")) {
+        let head = head.trim_end();
+        if ["seriously", "really", "totally", "so", "is", "that's", "it's"].iter().any(|w| head.split_whitespace().next_back() == Some(w)) {
+            out = out
+                .replace(", чёрт возьми", " пизд")
+                .replace(" чёрт возьми", " пизд");
+        }
+    }
+
     if out.contains("чёрт возьми") || out.contains("Чёрт возьми") {
         if en_low.contains("fuck you very much") {
             out = out
