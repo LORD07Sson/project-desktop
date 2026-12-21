@@ -1,5 +1,3 @@
-//! Unreal Engine 4 и 5: перевод строк `.locres` (патч `.pak`) или, если их нет,
-//! строк прямо в пакетах IoStore (.utoc/.ucas) с резервной копией оглавления.
 
 use std::collections::HashMap;
 use std::fs;
@@ -862,7 +860,6 @@ struct KFix {
     absolute: bool,
 }
 
-/// Дизассемблер байткода блюпринтов: позиции строк и всех смещений переходов.
 struct Kismet<'a> {
     d: &'a [u8],
     p: usize,
@@ -1249,10 +1246,6 @@ fn edit_delta(e: &StrEdit) -> i64 {
     e.2.len() as i64 - (e.1 - e.0) as i64
 }
 
-/// Ищет строки в пакете (байткод блюпринтов, FText в свойствах, таблицы строк) и, если `f`
-/// вернул перевод, собирает пакет заново с пересчитанными переходами и размерами экспортов.
-/// Кто говорит реплику: имя переменной, у которой вызвана функция с этой строкой (`akira`, `dad`).
-/// Общие окна разговора (`NewVar`, `CallFunc_Create_ReturnValue`) говорящего не задают.
 fn speaker_keys(z: &ZenPkg, k: &Kismet) -> HashMap<usize, String> {
     let mut parent = vec![usize::MAX; k.nodes.len()];
     for (i, n) in k.nodes.iter().enumerate() {
@@ -1289,8 +1282,6 @@ fn speaker_keys(z: &ZenPkg, k: &Kismet) -> HashMap<usize, String> {
     out
 }
 
-/// Размер шрифта текстового блока сразу после его текста: ссылка на шрифт (импорт),
-/// имя начертания (FName) и размер (float).
 fn font_size_after(d: &[u8], z: &ZenPkg, from: usize, end: usize) -> Option<usize> {
     let stop = (from + 48).min(end.saturating_sub(16));
     for p in from..stop {
@@ -1491,7 +1482,6 @@ fn hash_file(p: &Path) -> String {
     fs::read(p).map(|d| blake3::hash(&d).to_hex().to_string()).unwrap_or_default()
 }
 
-/// Резервная копия годится, только если игра не обновлялась после патча.
 fn io_state_valid(utoc: &Path) -> Option<IoState> {
     let st = io_state(utoc)?;
     let ucas = utoc.with_extension("ucas");
@@ -1532,6 +1522,7 @@ pub struct IoStoreTexts {
     containers: Vec<IoContainer>,
     strings: Vec<String>,
     speakers: HashMap<String, Vec<String>>,
+    sequence: Vec<(String, String, String)>,
 }
 
 struct IoContainer {
@@ -1574,16 +1565,20 @@ fn extract_iostore(paks_dir: &Path) -> Result<IoStoreTexts, String> {
     let mut strings = Vec::new();
     let mut refs = std::collections::HashSet::new();
     let mut speakers: HashMap<String, Vec<String>> = HashMap::new();
+    let mut sequence: Vec<(String, String, String)> = Vec::new();
     for utoc in game_utocs(paks_dir) {
         let toc = open_base_toc(&utoc)?;
         let mut pkgs = Vec::new();
         for_each_package(&utoc, &toc, None, |i, data| {
+            let mut scene = String::new();
             if let Some(z) = ZenPkg::parse(&data) {
+                scene = z.names.iter().rev().find(|n| n.starts_with("/Game/")).cloned().unwrap_or_default();
                 refs.extend(z.names.into_iter().filter(|n| n.starts_with("/Engine/") || n.starts_with("/Game/")));
             }
             let mut found = false;
             process_package(&data, &mut |s: &str, who: &str| {
                 found = true;
+                sequence.push((s.to_string(), who.to_string(), scene.clone()));
                 if seen.insert(s.to_string()) {
                     strings.push(s.to_string());
                 }
@@ -1619,11 +1614,9 @@ fn extract_iostore(paks_dir: &Path) -> Result<IoStoreTexts, String> {
         c.fonts = fonts;
     }
     containers.retain(|c| !c.pkgs.is_empty() || !c.fonts.is_empty());
-    Ok(IoStoreTexts { containers, strings, speakers })
+    Ok(IoStoreTexts { containers, strings, speakers, sequence })
 }
 
-/// Пакеты с переводом дописываются в конец .ucas, оглавление .utoc переписывается.
-/// Пока пишем, в игре лежит исходный .utoc: при сбое игра остаётся рабочей.
 fn io_write(utoc: &Path, chunks: Vec<(usize, Vec<u8>)>, enable: bool) -> Result<(), String> {
     use std::io::{Seek, SeekFrom};
     let ucas = utoc.with_extension("ucas");
@@ -1664,7 +1657,6 @@ fn io_write(utoc: &Path, chunks: Vec<(usize, Vec<u8>)>, enable: bool) -> Result<
     Ok(())
 }
 
-/// `adjust(оригинал, перевод, говорящий)` правит перевод под конкретного говорящего (род).
 pub type SpeakerAdjust<'a> = &'a dyn Fn(&str, &str, &str) -> String;
 
 fn write_iostore(texts: &IoStoreTexts, translated: &HashMap<String, String>, adjust: SpeakerAdjust, enable: bool) -> Result<(), String> {
@@ -1739,11 +1731,17 @@ impl UnrealTexts {
         }
     }
 
-    /// Кто произносит строку (ключи говорящих из байткода); у `.locres` их нет.
     pub fn speakers(&self) -> Option<&HashMap<String, Vec<String>>> {
         match self {
             UnrealTexts::Locres(_) => None,
             UnrealTexts::IoStore(t) => Some(&t.speakers),
+        }
+    }
+
+    pub fn sequence(&self) -> Vec<(String, String, String)> {
+        match self {
+            UnrealTexts::Locres(_) => self.strings().into_iter().map(|s| (s.to_string(), String::new(), String::new())).collect(),
+            UnrealTexts::IoStore(t) => t.sequence.clone(),
         }
     }
 
@@ -1755,7 +1753,6 @@ impl UnrealTexts {
     }
 }
 
-/// `.locres`, если они есть; иначе строки прямо из пакетов IoStore (.utoc/.ucas).
 pub fn extract_unreal_texts(paks_dir: &Path, game_dir: &Path) -> Result<UnrealTexts, String> {
     match extract_unreal_locres(paks_dir, game_dir) {
         Ok(files) => Ok(UnrealTexts::Locres(files)),
@@ -1781,7 +1778,6 @@ pub fn write_unreal_patch(
     }
 }
 
-/// Символы, которых может не хватать офлайн-шрифтам (TextRender): кириллица и знаки препинания.
 fn font_wanted_chars() -> Vec<char> {
     let mut v: Vec<char> = ('А'..='я').collect();
     v.extend(['Ё', 'ё']);
@@ -1796,7 +1792,6 @@ struct FontChar {
     h: i32,
 }
 
-/// Квадраты расстояний до ближайшей точки `set` (Felzenszwalb), по строкам и столбцам.
 fn edt(set: &[bool], w: usize, h: usize) -> Vec<f32> {
     const INF: f32 = 1e20;
     let mut f: Vec<f32> = set.iter().map(|&s| if s { 0.0 } else { INF }).collect();
@@ -1872,8 +1867,6 @@ fn system_font(black: bool) -> Option<Vec<u8>> {
     order.iter().find_map(|n| fs::read(fonts.join(n)).ok())
 }
 
-/// Офлайн-шрифт UE (TextRender): таблица символов, `CharRemap` и одна страница-текстура
-/// без сжатия (distance field). Дорисовывает недостающие символы в новые ряды страницы.
 fn patch_offline_font(d: &[u8]) -> Option<Vec<u8>> {
     use ab_glyph::{Font, FontRef, ScaleFont};
     let z = ZenPkg::parse(d)?;
