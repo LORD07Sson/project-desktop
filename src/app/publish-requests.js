@@ -1,4 +1,4 @@
-import { apiGet, apiPost, openSheet, dismissSheet, toast, dialogSkeletonHtml, mediaUrl } from "./api.js";
+import { apiGet, apiPost, openSheet, dismissSheet, toast, dialogSkeletonHtml, mediaUrl, forceMediaToken } from "./api.js";
 import { esc, relTime, plural } from "./utils.js";
 import { can } from "./state.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
@@ -15,13 +15,15 @@ const IC = {
   ext: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M10 14 19 5M19 14v5H5V5h5"/></svg>`,
 };
 
-const KODIK_FIELDS = [
-  ["title", "Название (по-русски) *"],
+const KODIK_MAIN = [
+  ["title", "Название *"],
   ["year", "Год *"],
   ["season", "Сезон"],
   ["episode", "Серия *"],
   ["translation", "Озвучка *"],
   ["quality", "Качество (пусто — по файлу)"],
+];
+const KODIK_MORE = [
   ["shikimori_id", "Shikimori ID"],
   ["worldart_link", "Ссылка на World Art"],
   ["kinopoisk_id", "КиноПоиск ID"],
@@ -29,6 +31,14 @@ const KODIK_FIELDS = [
   ["torrent_link", "Ссылка на торрент"],
   ["note", "Комментарий для Kodik"],
 ];
+const KODIK_RULES = {
+  title: [v => !!v, "название"],
+  year: [v => /^\d{4}$/.test(v), "год из 4 цифр"],
+  episode: [v => !!v, "серию"],
+  translation: [v => !!v, "озвучку"],
+  worldart_link: [v => !v || /world-art\.ru\/[^/]+\/[^/]+\.php\?id=\d+/.test(v), "ссылку на World Art"],
+};
+const PLAYABLE = /\.(mp4|m4v|webm|mov)$/i;
 
 export const isPublishReviewer = () => can("publish.review");
 export const canRequestPublish = () => can("publish.request") || can("publish.review");
@@ -290,7 +300,7 @@ export async function openPublishRequestsSheet(focusId = null) {
         </div>
         <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
       </div>
-      <div class="ta-body">${dialogSkeletonHtml(6)}</div>`;
+      <div class="ta-body" data-pub-loading="${id}">${dialogSkeletonHtml(6)}</div>`;
     sheet.querySelector("[data-pub-back]")?.addEventListener("click", paintList);
     sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dismissSheet(overlay)));
 
@@ -303,11 +313,15 @@ export async function openPublishRequestsSheet(focusId = null) {
       return;
     }
     const r = data.request;
+    const titleName = r.title_id ? await apiGet(`/titles/${r.title_id}`).then(t => t?.name || "", () => "") : "";
+    if (!sheet.isConnected || !sheet.querySelector(`[data-pub-loading="${id}"]`)) return;
     const a3 = data.a365;
     const kk = data.kodik;
     const a3Can = !!(r.want_a365 && a3 && a3.ok);
     const kkCan = !!(r.want_kodik && kk && kk.configured && !kk.error && kk.fields);
     const kkFields = kk?.fields || {};
+    const kkInput = ([k, label]) => `<label class="pub-f-${k}"><span>${esc(label)}</span><input class="field-input" name="${k}" value="${esc(String(kkFields[k] ?? ""))}" autocomplete="off"></label>`;
+    const videoPath = data.file_db_id && PLAYABLE.test(r.filename || "") ? `/report/${r.public_id}/files/${data.file_db_id}/download` : "";
 
     const a3Block = r.want_a365 ? `
       <section class="pub-sec">
@@ -339,12 +353,16 @@ export async function openPublishRequestsSheet(focusId = null) {
           ${!kk.found ? `<div class="bc-warn">Тайтла ещё нет в базе Kodik: проверьте русское название и год перед отправкой.</div>` : ""}
           ${kk.stage === "done" ? `<label class="pub-again"><input type="checkbox" id="pub-kk-again"> Повторно отправить в Kodik (замена ранее загруженной серии)</label>` : ""}
           <form class="kk-bgrid kk-upgrid" id="pub-kk-form">
-            ${KODIK_FIELDS.map(([k, label]) => `<label><span>${esc(label)}</span><input class="field-input" name="${k}" value="${esc(String(kkFields[k] ?? ""))}"></label>`).join("")}
+            ${KODIK_MAIN.map(kkInput).join("")}
             <label><span>Приоритет</span><select class="field-input" name="priority">
               <option value="1"${String(kkFields.priority) === "1" ? " selected" : ""}>Высокий — новинка</option>
               <option value="0"${String(kkFields.priority) === "0" ? " selected" : ""}>Обычный</option>
               <option value="-1"${String(kkFields.priority) === "-1" ? " selected" : ""}>Низкий</option>
             </select></label>
+            <details class="pub-more">
+              <summary>Ещё поля <span>${KODIK_MORE.filter(([k]) => String(kkFields[k] ?? "").trim()).length} из ${KODIK_MORE.length} заполнено</span></summary>
+              <div class="kk-bgrid kk-upgrid">${KODIK_MORE.map(kkInput).join("")}</div>
+            </details>
           </form>
         ` : `<div class="bc-warn">${esc(kk?.error || "Kodik Converter не настроен.")}</div>`}
       </section>` : "";
@@ -353,21 +371,26 @@ export async function openPublishRequestsSheet(focusId = null) {
       <div class="ta-head">
         <div class="ta-head-main">
           <button type="button" class="ta-close" data-pub-back aria-label="Назад">${IC.back}</button>
+          ${r.title_id ? `<div class="pub-poster pub-poster-sm"><img src="${esc(mediaUrl(`/titles/${r.title_id}/art/poster`, { w: 160 }))}" alt=""></div>` : ""}
           <div class="ta-head-txt">
-            <h2>Проверка: ${esc(r.title || r.public_id)}</h2>
-            <p>${esc(r.public_id)} · от ${esc(r.requested_by_name)}${r.filename ? ` · ${esc(r.filename)}` : ""}</p>
+            <h2>${esc(titleName || r.title || r.public_id)}</h2>
+            <p>${esc([titleName ? r.title : "", r.public_id, "проверка перед заливкой"].filter(Boolean).join(" · "))}</p>
           </div>
         </div>
         <button type="button" class="ta-close" data-close aria-label="Закрыть">${IC.close}</button>
       </div>
       <div class="ta-body pub-review">
-        <div class="pub-rev-bar">
-          <div class="pub-rev-info">
-            ${r.note ? `<div class="pub-note">💬 Комментарий звукаря: ${esc(r.note)}</div>` : `<span class="pub-hint">Проверьте видео и поля площадок перед отправкой.</span>`}
-          </div>
-          <div class="pub-rev-tools">
-            <button type="button" class="btn ghost sm" id="pub-rev-report">${IC.ext}<span>Открыть отчёт</span></button>
-            ${data.file_db_id ? `<button type="button" class="btn ghost sm" id="pub-rev-dl">${IC.dl}<span>Скачать финал</span></button>` : ""}
+        <div class="pub-watch${videoPath ? "" : " no-video"}">
+          ${videoPath ? `<div class="pub-video"><video controls playsinline preload="metadata"></video>
+            <div class="pub-video-err" hidden><span>Видео не открылось: сервер ещё достаёт файл или его формат здесь не играет.</span><button type="button" class="btn sm" data-pub-video-retry>Повторить</button></div></div>` : ""}
+          <div class="pub-watch-side">
+            <div class="pub-who">${avatarHtml(r.requested_by, r.requested_by_name, "xs")}<span>${esc(r.requested_by_name)} · ${esc(relTime(r.created_at))}</span></div>
+            ${r.filename ? `<div class="pub-file" title="${esc(r.filename)}">${esc(r.filename)}</div>` : ""}
+            ${r.note ? `<div class="pub-note">💬 Комментарий звукаря: ${esc(r.note)}</div>` : ""}
+            <div class="pub-rev-tools">
+              <button type="button" class="btn ghost sm" id="pub-rev-report">${IC.ext}<span>Открыть отчёт</span></button>
+              ${data.file_db_id ? `<button type="button" class="btn ghost sm" id="pub-rev-dl">${IC.dl}<span>Скачать финал</span></button>` : ""}
+            </div>
           </div>
         </div>
         ${!data.has_final ? `<div class="bc-warn">Готовый файл финала не найден в отчёте. Попросите звукаря пересобрать серию.</div>` : ""}
@@ -381,6 +404,7 @@ export async function openPublishRequestsSheet(focusId = null) {
       <div class="ta-foot">
         <button type="button" class="btn ghost" data-pub-back>← К списку</button>
         <div class="pub-foot-acts">
+          <span class="pub-foot-need" role="status"></span>
           <button type="button" class="btn danger" id="pub-rev-reject">Отклонить</button>
           <button type="button" class="btn primary" id="pub-rev-approve"${!data.has_final || (!a3Can && !kkCan) ? " disabled" : ""}>Одобрить и отправить</button>
         </div>
@@ -394,18 +418,47 @@ export async function openPublishRequestsSheet(focusId = null) {
     });
 
     const approveBtn = sheet.querySelector("#pub-rev-approve");
+    const kkForm = sheet.querySelector("#pub-kk-form");
+    const need = sheet.querySelector(".pub-foot-need");
     const syncApprove = () => {
       const wantA3 = !!sheet.querySelector("#pub-do-a365")?.checked;
       const wantKk = !!sheet.querySelector("#pub-do-kodik")?.checked;
-      approveBtn.disabled = !data.has_final || (!wantA3 && !wantKk);
+      const bad = [];
+      if (kkForm) for (const [k, [ok, text]] of Object.entries(KODIK_RULES)) {
+        const input = kkForm.elements[k];
+        const fail = wantKk && !ok(input.value.trim());
+        input.classList.toggle("is-bad", fail);
+        input.setAttribute("aria-invalid", String(fail));
+        if (fail) bad.push(text);
+        if (fail && input.closest("details")) input.closest("details").open = true;
+      }
+      need.textContent = bad.length ? `Проверьте для Kodik: ${bad.join(", ")}` : "";
+      approveBtn.disabled = !data.has_final || (!wantA3 && !wantKk) || bad.length > 0;
     };
+    kkForm?.addEventListener("input", syncApprove);
+    kkForm?.addEventListener("submit", ev => ev.preventDefault());
+    syncApprove();
+    loadAvatars(sheet);
+    sheet.querySelector(".pub-poster-sm img")?.addEventListener("error", ev => ev.target.parentElement.remove(), { once: true });
+    const video = sheet.querySelector(".pub-video video");
+    if (video) {
+      const err = sheet.querySelector(".pub-video-err");
+      const open = () => { err.hidden = true; video.src = mediaUrl(videoPath, { view: 1 }); };
+      video.addEventListener("error", () => { err.hidden = false; });
+      sheet.querySelector("[data-pub-video-retry]").addEventListener("click", async () => {
+        await forceMediaToken()?.catch?.(() => { });
+        open();
+      });
+      open();
+    }
     sheet.querySelector("#pub-do-a365")?.addEventListener("change", syncApprove);
     sheet.querySelector("#pub-do-kodik")?.addEventListener("change", syncApprove);
 
     sheet.querySelector("#pub-rev-reject").addEventListener("click", async ev => {
+      const btn = ev.currentTarget;
       const reason = await askRejectReason(`${r.public_id} · ${r.title || ""}`);
       if (reason === null) return;
-      ev.currentTarget.disabled = true;
+      btn.disabled = true;
       try {
         await apiPost(`/publish-requests/${r.id}/reject`, { reason });
         toast("Заявка отклонена.", "info");
@@ -413,7 +466,7 @@ export async function openPublishRequestsSheet(focusId = null) {
         await loadList();
       } catch (err) {
         toast(err.message, "error");
-        ev.currentTarget.disabled = false;
+        btn.disabled = false;
       }
     });
 
@@ -441,8 +494,8 @@ export async function openPublishRequestsSheet(focusId = null) {
         await loadList();
       } catch (err) {
         toast(err.message, "error");
-        approveBtn.disabled = false;
         approveBtn.textContent = "Одобрить и отправить";
+        syncApprove();
       }
     });
   }
