@@ -1,6 +1,7 @@
 
 import { state } from "./state.js";
-import { pipelinePct } from "./utils.js";
+import { pipelinePct, plural } from "./utils.js";
+import { personName, loadPeopleNames } from "./people-names.js";
 import { assignDialog } from "./assign.js";
 import { apiGet, apiPost, openSheet, toast, mediaUrl } from "./api.js";
 import { $, $all, esc, initials, isOverdue, STATUS_DOT_CLASS, STATUS_COLOR_VAR, PRIORITY_LABELS, showContextMenu } from "./utils.js";
@@ -10,6 +11,7 @@ import { loadAvatars } from "./profile.js";
 import { applyDensity } from "./density.js";
 
 export const PAGE_SIZE = 100;
+const AUTO_PAGES = 10;
 let listPage = 0;
 
 export function currentFilters(page = 0, quick = state.quickFilter) {
@@ -333,7 +335,7 @@ function progressPct(r) {
 }
 
 export function deadlineCellHtml(r, overdue) {
-  if (!r.deadline) return `<span class="ls-dl-none">без срока</span>`;
+  if (!r.deadline) return `<span class="ls-dl-none is-empty" title="Без срока">—</span>`;
   const deadline = String(r.deadline);
   const dateKey = deadline.slice(0, 10);
   const time = deadline.match(/[ T](\d{2}:\d{2})/);
@@ -358,6 +360,61 @@ export function deadlineCellHtml(r, overdue) {
   return `<span class="ls-dl-pill ${cls}" title="Срок: ${date}${overdue ? ` · ${txt}` : ""}">${short}</span><span class="ls-dl-date">${dateKey.slice(8, 10)}.${dateKey.slice(5, 7)}</span>`;
 }
 
+const lateMs = r => {
+  if (!isOverdue(r)) return 0;
+  const m = String(r.deadline || "").match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/);
+  return m ? Math.max(1, Date.now() - Date.parse(`${m[1]}T${m[2] || "23:59"}:00+03:00`)) : 1;
+};
+
+function waitingFor(r) {
+  if (isClosed(r)) return [];
+  return (r.waiting_for || []).map(w => ({ ...w, name: w.telegram_id ? personName(w.telegram_id, w.name) : w.name }));
+}
+
+function waitHtml(r) {
+  if (isClosed(r)) return "";
+  const people = waitingFor(r);
+  const names = people.map(w => w.name || w.role);
+  if (!names.length) {
+    const stage = stageLabel(r);
+    return stage === "—" ? "" : `<span class="ls-wait">${esc(stage)}</span>`;
+  }
+  const shown = names.slice(0, 2);
+  const title = people.map(w => (w.name ? `${w.name} (${w.role})` : w.role)).join(", ");
+  return `<span class="ls-wait" title="Ждём: ${esc(title)}"><i>ждём</i> ${esc(shown.join(", "))}${names.length > 2 ? ` <i>+${names.length - 2}</i>` : ""}</span>`;
+}
+
+function idleHtml(r) {
+  if (!r.stuck) return "";
+  const d = r.idle_days;
+  if (!d) return `<span class="ls-stuck">застряло</span>`;
+  const level = d >= 14 ? " is-long" : d >= 7 ? " is-mid" : "";
+  return `<span class="ls-stuck${level}" title="Без сдач и смены статуса ${d} ${plural(d, "день", "дня", "дней")}">стоит ${d} дн.</span>`;
+}
+
+function nextOf(items) {
+  const num = r => Number(seriesParts(r).ep.replace(/\D/g, "")) || Infinity;
+  return items.filter(r => !isClosed(r)).sort((a, b) =>
+    String(a.deadline || "9999").localeCompare(String(b.deadline || "9999")) || num(a) - num(b) || String(a.public_id).localeCompare(String(b.public_id)))[0] || null;
+}
+
+async function fetchReports(quick) {
+  const first = await apiGet("/reports", currentFilters(0, quick));
+  const list = first.reports || [];
+  const pages = Math.min(AUTO_PAGES, Math.ceil((first.total || 0) / PAGE_SIZE));
+  let last = 0;
+  if (pages > 1) {
+    const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => apiGet("/reports", currentFilters(i + 1, quick)).catch(() => null)));
+    const known = new Set(list.map(r => r.public_id));
+    for (const page of rest) {
+      if (!page) break;
+      last++;
+      for (const r of page.reports || []) if (!known.has(r.public_id)) { known.add(r.public_id); list.push(r); }
+    }
+  }
+  return { reports: list, total: first.total || 0, page: last };
+}
+
 let reportsLoadSeq = 0;
 
 export async function loadReports() {
@@ -377,9 +434,10 @@ export async function loadReports() {
   listPage = 0;
   let ok = true;
   try {
-    const r = await apiGet("/reports", currentFilters());
+    const [r] = await Promise.all([fetchReports(state.quickFilter), loadPeopleNames()]);
     if (mySeq !== reportsLoadSeq) return false;
-    let reports = r.reports || [];
+    listPage = r.page;
+    let reports = r.reports;
     let total = r.total || 0;
     const local = localQuickFilter();
     if (local) {
@@ -390,7 +448,7 @@ export async function loadReports() {
     state.total = total;
     sortLocally();
     renderReports();
-    refreshQuickCounts(SERVER_QUICK.has(state.quickFilter) ? null : r.reports || []);
+    refreshQuickCounts(SERVER_QUICK.has(state.quickFilter) ? null : r.reports);
   } catch (e) {
     if (mySeq !== reportsLoadSeq) return false;
     ok = false;
@@ -457,11 +515,11 @@ function updateSortHeaders() {
   });
 }
 
-export function assigneesHtml(list) {
+export function assigneesHtml(list, max = 3) {
   if (!list || !list.length) return `<span class="no-assignee">не назначен</span>`;
-  const shown = list.slice(0, 3);
+  const shown = list.slice(0, max);
   const bubbles = shown.map(a => `<span class="avatar-bubble" data-avatar-for="${a.telegram_id}" title="${esc(a.name)}">${esc(initials(a.name))}</span>`).join("");
-  const more = list.length > 3 ? `<span class="avatar-more">+${list.length - 3}</span>` : "";
+  const more = list.length > max ? `<span class="avatar-more">+${list.length - max}</span>` : "";
   return `<span class="avatar-stack">${bubbles}</span>${more}`;
 }
 
@@ -499,13 +557,25 @@ function groupedByTitle(list) {
   return groups;
 }
 
+function urgencyOrder(a, b) {
+  const late = Math.max(...b.items.map(lateMs)) - Math.max(...a.items.map(lateMs));
+  if (late) return late;
+  const due = g => String(nextOf(g.items)?.deadline || "9999");
+  return due(a).localeCompare(due(b)) || Math.max(...b.items.map(r => r.idle_days || 0)) - Math.max(...a.items.map(r => r.idle_days || 0));
+}
+
 function arrangeSections(list, grouping) {
   if (grouping) {
+    const filtered = hasActiveFilters();
     const groups = [...groupedByTitle(list).entries()].map(([key, items]) => {
       const open = items.filter(r => !isClosed(r));
-      return { kind: "group", key, items: [...open, ...items.filter(isClosed)], allClosed: !open.length };
+      const closed = items.filter(isClosed);
+      const foldDone = open.length > 0 && closed.length > 0;
+      return { kind: "group", key, items: [...open, ...closed], allClosed: !open.length, doneAt: foldDone ? closed[0].public_id : "", doneFolded: foldDone && !filtered && isFolded(`${key}:done`, true) };
     });
-    return [...groups.filter(g => !g.allClosed), ...groups.filter(g => g.allClosed)]
+    const active = groups.filter(g => !g.allClosed);
+    if (state.sort.field === "public_id" && state.sort.dir === "asc") active.sort(urgencyOrder);
+    return [...active, ...groups.filter(g => g.allClosed)]
       .map(g => ({ ...g, folded: isFolded(g.key, g.allClosed) }));
   }
   const open = list.filter(r => !isClosed(r));
@@ -517,46 +587,122 @@ function arrangeSections(list, grouping) {
   ];
 }
 
+let sections = [];
+const rowHidden = (sec, r) => !!(sec.folded || (sec.doneFolded && isClosed(r)));
+
+function syncFolds() {
+  const byKey = new Map(sections.map(sec => [sec.key, sec]));
+  const byId = new Map(state.reports.map(r => [r.public_id, r]));
+  $all("#reports-body tr[data-group]").forEach(row => {
+    const sec = byKey.get(row.dataset.group);
+    if (!sec) return;
+    row.classList.remove("row-in");
+    row.hidden = row.dataset.publicId ? rowHidden(sec, byId.get(row.dataset.publicId)) : sec.folded;
+  });
+  $all("#reports-body tr[data-group-head]").forEach(tr => {
+    const sec = byKey.get(tr.dataset.groupHead);
+    tr.classList.toggle("is-open", !sec.folded);
+    tr.querySelector(".ls-g").setAttribute("aria-expanded", String(!sec.folded));
+  });
+  $all("#reports-body tr[data-done-head]").forEach(tr => {
+    tr.querySelector(".ls-g").setAttribute("aria-expanded", String(!byKey.get(tr.dataset.group).doneFolded));
+  });
+  syncFoldAllButton();
+}
+
+function toggleSection(sec) {
+  sec.folded = !sec.folded;
+  setFolded(sec.key, sec.folded);
+  syncFolds();
+}
+
+const CHEVRON = '<svg class="ls-g-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
 function sectionHeaderRow(sec) {
   const tr = document.createElement("tr");
   tr.className = sec.kind === "group" ? "ls-group" : "ls-group ls-closed";
+  tr.classList.toggle("is-open", !sec.folded);
   tr.dataset.groupHead = sec.key;
   const items = sec.items;
   const done = items.filter(r => r.status === "completed").length;
   const cancelled = items.filter(r => r.status === "cancelled").length;
   const late = items.filter(isOverdue).length;
   const open = items.length - done - cancelled;
-  let lead, meta, bar = "";
   if (sec.kind === "group") {
     const t = seriesParts(items[0]);
     const poster = posterSrc(items[0].poster_url);
     const pct = Math.round(done / items.length * 100);
-    lead = `<span class="ls-g-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span><b>${esc(t.name)}</b>`;
-    meta = [
+    const next = nextOf(items);
+    const people = next ? waitingFor(next).filter(w => w.telegram_id) : [];
+    const ep = next ? seriesParts(next).ep || next.public_id : "";
+    const meta = [
       `<span class="ls-g-stat">${seriesCount(items.length)}</span>`,
-      open ? `<span class="ls-g-stat">в работе ${open}</span>` : "",
+      open ? `<span class="ls-g-stat">в работе ${open}</span>` : `<span class="ls-g-stat">все закрыты</span>`,
       late ? `<span class="ls-g-late">просрочено ${late}</span>` : "",
-    ];
-    bar = `<span class="ls-g-prog" title="Готово ${done} из ${items.length}"><span class="ls-g-ratio">${done}/${items.length}</span><span class="ls-g-bar"><i style="width:${pct}%"></i></span></span>`;
-  } else {
-    lead = `<b>Закрытые серии</b>`;
-    meta = [
-      done ? `<span class="ls-g-stat">завершено ${done}</span>` : "",
-      cancelled ? `<span class="ls-g-stat">отменено ${cancelled}</span>` : "",
-    ];
+    ].filter(Boolean).join("");
+    tr.innerHTML = `
+      <td class="col-check" data-list-col="select"><input type="checkbox" class="ls-g-check" aria-label="Выбрать все серии: ${esc(t.name)}" title="Выбрать все серии"></td>
+      <td class="ls-series" data-list-col="series"><button type="button" class="ls-g" aria-expanded="${!sec.folded}">
+        ${CHEVRON}<span class="ls-g-poster"${poster ? ` style="background-image:url('${esc(poster)}')"` : ""}></span>
+        <span class="ls-g-text"><b title="${esc(t.name)}">${esc(t.name)}</b><span class="ls-g-meta">${meta}</span></span>
+      </button></td>
+      <td class="ls-now" data-list-col="status">${next ? `<div class="ls-now-in ls-next"><span class="ls-ep" title="Ближайшая серия, ${esc(next.public_id)}">${esc(ep)}</span>${waitHtml(next)}${idleHtml(next)}</div>` : ""}</td>
+      <td data-list-col="stage"></td>
+      <td class="ls-dl" data-list-col="deadline">${next ? `<span class="ls-next">${deadlineCellHtml(next, isOverdue(next))}</span>` : ""}</td>
+      <td class="ls-prog" data-list-col="progress" title="Готово ${done} из ${items.length}"><span class="kd-track"><i style="width:${pct}%; background:var(--s-done)"></i></span><b class="ls-pct">${done}/${items.length}</b></td>
+      <td data-list-col="team">${people.length ? `<span class="ls-next">${assigneesHtml(people, 5)}</span>` : ""}</td>
+      <td data-list-col="actions"></td>`;
+    const check = tr.querySelector(".ls-g-check");
+    check.addEventListener("click", e => e.stopPropagation());
+    check.addEventListener("change", () => {
+      const on = check.checked;
+      for (const r of items) toggleSelected(r.public_id, on);
+    });
+    tr.addEventListener("click", () => toggleSection(sec));
+    return tr;
   }
-  tr.innerHTML = `<td colspan="8"><button type="button" class="ls-g" aria-expanded="${!sec.folded}">
-      <svg class="ls-g-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      ${lead}<span class="ls-g-meta">${meta.filter(Boolean).join("")}</span>${bar}
-    </button></td>`;
+  const meta = [
+    done ? `<span class="ls-g-stat">завершено ${done}</span>` : "",
+    cancelled ? `<span class="ls-g-stat">отменено ${cancelled}</span>` : "",
+  ].filter(Boolean).join("");
+  tr.innerHTML = `<td colspan="8"><button type="button" class="ls-g" aria-expanded="${!sec.folded}">${CHEVRON}<b>Закрытые серии</b><span class="ls-g-meta">${meta}</span></button></td>`;
+  tr.querySelector(".ls-g").addEventListener("click", () => toggleSection(sec));
+  return tr;
+}
+
+function doneHeaderRow(sec) {
+  const closed = sec.items.filter(isClosed);
+  const done = closed.filter(r => r.status === "completed").length;
+  const cancelled = closed.length - done;
+  const eps = closed.map(r => Number(seriesParts(r).ep.replace(/\D/g, ""))).filter(Boolean).sort((a, b) => a - b);
+  const solid = eps.length > 1 && eps[eps.length - 1] - eps[0] === eps.length - 1;
+  const which = eps.length !== closed.length ? "" : solid ? `серии ${eps[0]}–${eps[eps.length - 1]}` : `${eps.length > 1 ? "серии" : "серия"} ${eps.join(", ")}`;
+  const tr = document.createElement("tr");
+  tr.className = "ls-done";
+  tr.dataset.group = sec.key;
+  tr.dataset.doneHead = "1";
+  tr.hidden = sec.folded;
+  tr.innerHTML = `<td colspan="8"><button type="button" class="ls-g" aria-expanded="${!sec.doneFolded}">${CHEVRON}<b>${[done ? `готово ${done}` : "", cancelled ? `отменено ${cancelled}` : ""].filter(Boolean).join(", ")}</b><span class="ls-g-meta">${which}</span></button></td>`;
   tr.querySelector(".ls-g").addEventListener("click", () => {
-    sec.folded = !sec.folded;
-    setFolded(sec.key, sec.folded);
-    tr.querySelector(".ls-g").setAttribute("aria-expanded", String(!sec.folded));
-    $all("#reports-body tr[data-group]").forEach(row => { if (row.dataset.group === sec.key) row.hidden = sec.folded; });
-    syncFoldAllButton();
+    sec.doneFolded = !sec.doneFolded;
+    setFolded(`${sec.key}:done`, sec.doneFolded);
+    syncFolds();
   });
   return tr;
+}
+
+function syncChecks() {
+  const all = state.reports.length > 0 && state.reports.every(r => state.selected.has(r.public_id));
+  $("#select-all").checked = all;
+  const byKey = new Map(sections.map(sec => [sec.key, sec]));
+  $all("#reports-body tr[data-group-head]").forEach(tr => {
+    const check = tr.querySelector(".ls-g-check");
+    if (!check) return;
+    const { items } = byKey.get(tr.dataset.groupHead);
+    const n = items.filter(r => state.selected.has(r.public_id)).length;
+    check.checked = n === items.length;
+    check.indeterminate = n > 0 && n < items.length;
+  });
 }
 
 function hasActiveFilters() {
@@ -602,7 +748,7 @@ let quickCounts = {};
 async function refreshQuickCounts(baseList) {
   const seq = ++countsSeq;
   const totalOf = quick => apiGet("/reports", { ...currentFilters(0, quick), page_size: 1 }).then(d => d.total || 0).catch(() => null);
-  const base = baseList || apiGet("/reports", currentFilters(0, null)).then(d => d.reports || []).catch(() => null);
+  const base = baseList || fetchReports(null).then(d => d.reports).catch(() => null);
   const [mine, overdue, unassigned, list] = await Promise.all([totalOf("mine"), totalOf("overdue"), totalOf("unassigned"), base]);
   if (seq !== countsSeq) return;
   const favs = favoriteIds();
@@ -653,7 +799,7 @@ export function renderReports() {
   tbody.innerHTML = "";
   sortLocally();
   syncGroupToggle();
-  const sections = arrangeSections(state.reports, loadListView().groupByTitle);
+  sections = arrangeSections(state.reports, loadListView().groupByTitle);
   state.reports = sections.flatMap(sec => sec.items);
   const sectionOf = new Map(sections.flatMap(sec => sec.items.map(r => [r.public_id, sec])));
   const headAt = new Map(sections.filter(sec => sec.kind !== "plain").map(sec => [sec.items[0].public_id, sec]));
@@ -693,9 +839,10 @@ export function renderReports() {
     tr.dataset.publicId = r.public_id;
     const sec = sectionOf.get(r.public_id);
     if (headAt.has(r.public_id)) tbody.appendChild(sectionHeaderRow(sec));
+    if (sec.doneAt === r.public_id) tbody.appendChild(doneHeaderRow(sec));
     if (sec.kind !== "plain") {
       tr.dataset.group = sec.key;
-      tr.hidden = sec.folded;
+      tr.hidden = rowHidden(sec, r);
     }
     if (state.selected.has(r.public_id)) tr.classList.add("selected");
     if (isClosed(r)) tr.classList.add("is-closed-row");
@@ -715,11 +862,11 @@ export function renderReports() {
           </div>
         </div>
       </td>
-      <td data-list-col="status"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[r.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(cleanStatus(r.status_label))}</span><span class="ls-stage-in">${esc(stageLabel(r))}</span>${r.stuck ? `<span class="ls-stuck" title="Статус не менялся 3+ дня">застряло</span>` : ""}</td>
+      <td class="ls-now" data-list-col="status"><div class="ls-now-in"><span class="chip status-chip" style="--chip-accent: var(${STATUS_COLOR_VAR[r.status] || "--s-draft"})"><span class="dot ${dotClass}"></span>${esc(cleanStatus(r.status_label))}</span>${waitHtml(r)}${idleHtml(r)}</div></td>
       <td class="ls-stage" data-list-col="stage">${esc(stageLabel(r))}</td>
       <td class="ls-dl" data-list-col="deadline">${deadlineCellHtml(r, overdue)}</td>
       <td class="ls-prog" data-list-col="progress"><span class="kd-track"><i style="width:${progressPct(r)}%; background:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"})"></i></span><b class="ls-pct">${progressPct(r)}%</b></td>
-      <td data-list-col="team">${assigneesHtml(r.assignees)}</td>
+      <td data-list-col="team">${assigneesHtml(r.assignees, 5)}</td>
       <td class="row-actions" data-list-col="actions">
         <button class="icon-btn ls-act-btn" data-quick-assign title="Назначить" aria-label="Назначить"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c0-3.6 2.9-6 6.5-6 1.5 0 2.8.4 3.9 1.1M17 14v6M14 17h6"/></svg></button>
         <button class="icon-btn ls-act-btn" data-quick-status title="Сменить статус" aria-label="Сменить статус"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
@@ -733,7 +880,7 @@ export function renderReports() {
         const on = e.target.checked;
         for (let j = from; j <= to; j++) {
           const rep = state.reports[j];
-          if (!rep || sectionOf.get(rep.public_id)?.folded) continue;
+          if (!rep || rowHidden(sectionOf.get(rep.public_id), rep)) continue;
           if (on) state.selected.add(rep.public_id); else state.selected.delete(rep.public_id);
         }
         renderReports();
@@ -817,7 +964,7 @@ export function renderReports() {
     openN && closedN ? `закрыто ${closedN}` : "",
   ].filter(Boolean).join(" · ");
 
-  $("#select-all").checked = state.reports.length > 0 && state.reports.every(r => state.selected.has(r.public_id));
+  syncChecks();
   updateBulkBar();
   loadAvatars(tbody);
 }
@@ -826,8 +973,11 @@ export function toggleSelected(publicId, on) {
   if (on) state.selected.add(publicId);
   else state.selected.delete(publicId);
   const tr = $all("#reports-body tr").find(t => t.dataset.publicId === publicId);
-  if (tr) tr.classList.toggle("selected", on);
-  $("#select-all").checked = state.reports.length > 0 && state.reports.every(r => state.selected.has(r.public_id));
+  if (tr) {
+    tr.classList.toggle("selected", on);
+    tr.querySelector(".row-check").checked = on;
+  }
+  syncChecks();
   updateBulkBar();
 }
 
@@ -875,14 +1025,12 @@ $("#list-group-toggle").addEventListener("click", () => {
 });
 $("#list-fold-all")?.addEventListener("click", () => {
   const collapse = $("#list-fold-all").dataset.foldAction === "collapse";
-  $all("#reports-body tr.ls-group").forEach(tr => {
-    const key = tr.dataset.groupHead;
-    if (!key) return;
-    setFolded(key, collapse);
-    tr.querySelector(".ls-g")?.setAttribute("aria-expanded", String(!collapse));
-  });
-  $all("#reports-body tr[data-group]").forEach(row => { row.hidden = collapse; });
-  syncFoldAllButton();
+  for (const sec of sections) {
+    if (sec.kind === "plain") continue;
+    sec.folded = collapse;
+    setFolded(sec.key, collapse);
+  }
+  syncFolds();
 });
 $("#list-filters-reset")?.addEventListener("click", async () => {
   $("#search-input").value = "";
