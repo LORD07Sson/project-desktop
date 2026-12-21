@@ -16,18 +16,25 @@ let autoTimer = null;
 let feedGen = 0;
 let baseEvents = [];
 const actorTids = new Map();
+const sharedNames = new Set();
+
+function rememberTid(name, tid) {
+  const known = actorTids.get(name);
+  if (known && known !== tid) sharedNames.add(name);
+  actorTids.set(name, tid);
+}
 
 function rememberTeam(names) {
-  for (const [key, name] of names || []) if (/^\d+$/.test(key) && name) actorTids.set(name, Number(key));
+  for (const [key, name] of names || []) if (/^\d+$/.test(key) && name) rememberTid(name, Number(key));
 }
 
 function rememberActors(events) {
-  for (const e of events || []) if (e.actor && e.actor_telegram_id) actorTids.set(e.actor, e.actor_telegram_id);
+  for (const e of events || []) if (e.actor && e.actor_telegram_id) rememberTid(e.actor, Number(e.actor_telegram_id));
 }
 
 function feedParams(offset) {
   const params = { offset, page_size: FEED_PAGE_SIZE };
-  const tid = person && actorTids.get(person);
+  const tid = person && !sharedNames.has(person) && actorTids.get(person);
   if (tid) params.actor = tid;
   return params;
 }
@@ -368,9 +375,11 @@ export async function loadFeed() {
   tabSkeleton(root, dialogSkeletonHtml(6));
   let d;
   try {
-    const [, , team] = await Promise.all([null, ensureUsers(), loadPeopleNames()]);
+    const early = person ? null : apiGet("/feed", feedParams(0));
+    early?.catch(() => {});
+    const [, team] = await Promise.all([ensureUsers(), loadPeopleNames()]);
     rememberTeam(team);
-    d = await apiGet("/feed", feedParams(0));
+    d = await (early || apiGet("/feed", feedParams(0)));
     humanizeEvents(d?.events);
     rememberActors(d?.events);
   } catch (e) {

@@ -11637,13 +11637,15 @@ fn fix_sense_ru(orig: &str, text: &str) -> String {
     let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
     let phrase = |a: &[&str], b: &str| words.windows(2).any(|w| a.contains(&w[0]) && w[1] == b);
     let mut swaps: Vec<(&str, &str)> = Vec::new();
-    if phrase(&["the", "your", "my", "his"], "tip") {
+    if phrase(&["the", "your", "my", "his"], "tip")
+        && !has(&["waiter", "waitress", "bill", "check", "dollar", "dollars", "bucks", "money", "cash", "table", "restaurant", "generous", "service", "tips", "iceberg"])
+    {
         swaps.extend([
             ("подсказка", "кончик"), ("чаевые", "кончик"), ("наконечник", "кончик"), ("кончик вошла", "кончик вошёл"),
             ("кончик могут", "кончик может"), ("кончик не вошли", "кончик не вошёл"), ("просто совет", "только кончик"),
         ]);
     }
-    if has(&["move", "moves", "moving", "moved"]) && !has(&["in", "to", "into", "house", "town", "city", "here", "since", "apartment"]) {
+    if has(&["move", "moves", "moving", "moved"]) && !has(&["in", "to", "into", "house", "town", "city", "here", "since", "apartment", "abroad", "flat", "home", "country", "neighborhood"]) {
         swaps.extend([
             ("переехал", "пошевелился"), ("переехала", "пошевелилась"), ("переезжает", "двигается"), ("переезжаешь", "двигаешься"),
             ("переезжай", "двигайся"), ("переехать", "двигаться"), ("переезжаю", "двигаюсь"),

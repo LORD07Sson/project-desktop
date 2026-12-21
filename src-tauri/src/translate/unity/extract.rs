@@ -299,7 +299,12 @@ fn be_u32(b: &[u8], o: usize) -> u32 {
     u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
 
+const MAX_BLOCK: usize = 256 << 20;
+
 fn decompress(kind: u32, data: &[u8], size: usize) -> Option<Vec<u8>> {
+    if size > MAX_BLOCK {
+        return None;
+    }
     match kind {
         0 => Some(data.to_vec()),
         1 => {
@@ -335,6 +340,9 @@ fn scan_bundle(path: &Path, sc: &mut Scanner) -> Option<()> {
         let pos = f.stream_position().ok()?;
         f.seek(SeekFrom::Start((pos + 15) & !15)).ok()?;
     }
+    if csz as u64 > file_len || usz > MAX_BLOCK {
+        return None;
+    }
     let mut info = vec![0u8; csz];
     if flags & 0x80 != 0 {
         let back = f.stream_position().ok()?;
@@ -357,6 +365,9 @@ fn scan_bundle(path: &Path, sc: &mut Scanner) -> Option<()> {
         let o = 20 + k * 10;
         let b = info.get(o..o + 10)?;
         let (u, c, fl) = (be_u32(b, 0) as usize, be_u32(b, 4) as usize, u16::from_be_bytes([b[8], b[9]]) as u32);
+        if c as u64 > file_len || u > MAX_BLOCK {
+            return None;
+        }
         buf.resize(c, 0);
         f.read_exact(&mut buf).ok()?;
         let block = decompress(fl & 0x3f, &buf, u)?;
@@ -677,7 +688,7 @@ pub fn unity_extract_strings(root: &Path, work: &Path) -> Vec<String> {
     }
     let results: Vec<Mutex<Vec<String>>> = files.iter().map(|_| Mutex::new(Vec::new())).collect();
     let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 16);
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8);
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| loop {

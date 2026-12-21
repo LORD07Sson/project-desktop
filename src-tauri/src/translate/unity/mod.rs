@@ -78,13 +78,14 @@ const TMP_FONT_PREFIX: &str = "arialuni_sdf";
 const TMP_FONT_PLUGIN: &[u8] = include_bytes!("game/PdTmpFont.dll");
 const TMP_FONT_PLUGIN_DIR: &str = "PdTmpFont";
 
-fn tmp_font_bundle(root: &Path) -> Option<&'static str> {
+fn tmp_font_bundle(root: &Path, il2cpp: bool) -> Option<&'static str> {
     Some(match unity_major(root)? {
         0..=2017 => "arialuni_sdf-u55to2017",
         2018 => "arialuni_sdf_u2018",
         2019 | 2020 => "arialuni_sdf_u2019",
         2021 => "arialuni_sdf_u2021",
         2022 | 2023 => "arialuni_sdf_u2022",
+        6000..=6999 if il2cpp => "arialuni_sdf_u6000",
         _ => return None,
     })
 }
@@ -140,7 +141,7 @@ async fn install_tmp_font(client: &reqwest::Client, cache: &Path, root: &Path, i
             set_ini_key(&ini, "Behaviour", "OverrideFontTextMeshPro", "")?;
         }
     }
-    let Some(bundle) = tmp_font_bundle(root) else {
+    let Some(bundle) = tmp_font_bundle(root, il2cpp) else {
         remove_tmp_fonts(root);
         return if il2cpp { Ok(()) } else { install_tmp_font_plugin(root, "") };
     };
@@ -649,6 +650,21 @@ pub fn unity_edit_translation(root: &Path, orig: &str, new_tr: &str) -> Result<(
 const IL2CPP_MAGIC: [u8; 4] = [0xAF, 0x1B, 0xB1, 0xFA];
 const IL2CPP_MAX_METADATA: u32 = 31;
 
+fn has_native_russian(root: &Path) -> bool {
+    let entries = |p: PathBuf| fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
+    entries(root.to_path_buf())
+        .map(|data| data.join("StreamingAssets").join("aa"))
+        .filter(|aa| aa.is_dir())
+        .flat_map(entries)
+        .filter(|platform| platform.is_dir())
+        .flat_map(entries)
+        .any(|f| {
+            f.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).is_some_and(|n| {
+                n.starts_with("localization-string-tables-russian") && n.ends_with(".bundle")
+            })
+        })
+}
+
 fn il2cpp_unsupported(root: &Path) -> Option<&'static str> {
     let path = fs::read_dir(root)
         .ok()?
@@ -680,10 +696,19 @@ pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Pat
         && fs::read_to_string(root.join("BepInEx").join(UNITY_MARKER)).is_ok_and(|v| v.trim() != BEP5_VERSION);
     let needs_bep = wrong_arch || outdated || proxy_dll(root).is_none() || !root.join("BepInEx").join("core").is_dir();
     let needs_xunity = !root.join("BepInEx").join("plugins").join("XUnity.AutoTranslator").is_dir();
-    if il2cpp && (needs_bep || root.join("BepInEx").join(UNITY_MARKER).is_file()) {
-        if let Some(reason) = il2cpp_unsupported(root) {
-            return Err(reason.into());
+    let ours = root.join("BepInEx").join(UNITY_MARKER).is_file();
+    let refusal = if has_native_russian(root) {
+        Some("В игре уже есть официальный русский язык: включи его в настройках игры")
+    } else if il2cpp && (needs_bep || ours) {
+        il2cpp_unsupported(root)
+    } else {
+        None
+    };
+    if let Some(reason) = refusal {
+        if ours {
+            let _ = unity_clear(root);
         }
+        return Err(reason.into());
     }
 
     if needs_bep {

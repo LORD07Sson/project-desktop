@@ -35,6 +35,7 @@ namespace PdTmpFont
         static readonly Dictionary<int, string> last = new Dictionary<int, string>();
         static readonly StringBuilder buffer = new StringBuilder();
         static bool logFull;
+        static bool seenFull;
         static string mapPath;
         static string seenPath;
         static DateTime mapTime;
@@ -59,6 +60,7 @@ namespace PdTmpFont
                 seenPath = Path.Combine(tlDir, "seen.log");
                 LoadMap();
                 logFull = File.Exists(logPath) && new FileInfo(logPath).Length > LogLimit;
+                seenFull = File.Exists(seenPath) && new FileInfo(seenPath).Length > LogLimit;
             }
             catch
             {
@@ -577,7 +579,7 @@ namespace PdTmpFont
 
         static void NoteUnknown(string text)
         {
-            if (seenPath == null || text.Length < 2 || text.Length > 2000 || HasCyrillic(text) || unknown.Count > 20000) return;
+            if (seenPath == null || seenFull || text.Length < 2 || text.Length > 2000 || HasCyrillic(text) || unknown.Count > 20000) return;
             int letters = 0, other = 0, depth = 0;
             foreach (var ch in text)
             {
@@ -632,6 +634,7 @@ namespace PdTmpFont
                 {
                     File.AppendAllText(seenPath, seenBuffer.ToString(), new UTF8Encoding(false));
                     seenBuffer.Length = 0;
+                    if (new FileInfo(seenPath).Length > LogLimit) seenFull = true;
                 }
                 catch
                 {

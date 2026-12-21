@@ -711,6 +711,15 @@ function stageVoteHtml(t) {
 async function renderStage(wrap) {
   const seq = titlesRequestSeq, run = ++stageSeq, ids = byRank().map(t => t.id), find = id => currentTitles.find(t => t.id === id);
   const order = () => ids.map(find).filter(Boolean).map(channelOf), stale = () => seq !== titlesRequestSeq || run !== stageSeq || !wrap.isConnected;
+  const fullTitles = new Map();
+  const fullTitle = id => {
+    if (!fullTitles.has(id)) {
+      const p = apiGet(`/public/titles/${id}`);
+      p.catch(() => fullTitles.delete(id));
+      fullTitles.set(id, p);
+    }
+    return fullTitles.get(id);
+  };
   addNewEpisodeButton();
   await fetchTitleDetails(ids);
   if (stale()) return;
@@ -730,14 +739,14 @@ async function renderStage(wrap) {
       pickSeason: id => { state.titleSeasonId = id; renderTitlesForSeason(currentSeasons); },
       rankOf: t => byRank().findIndex(x => x.id === t.id) + 1,
       isLeader: t => t.id === leaderOf(currentTitles),
-      details: async t => adaptDetails(t, await apiGet(`/public/titles/${t.id}`), { art: imgProxy(find(t.id)?.poster_url), image: imgProxy }),
+      details: async t => adaptDetails(t, await fullTitle(t.id), { art: imgProxy(find(t.id)?.poster_url), image: imgProxy }),
       voteHtml: t => stageVoteHtml(find(t.id) || t),
       takeHtml: t => takeButtonHtml(find(t.id) || t, true),
       wire: wireVoteButtons,
       openPage: t => openTitleDetail(t.id),
       watch: async t => {
         try {
-          const d = await apiGet(`/public/titles/${t.id}`);
+          const d = await fullTitle(t.id);
           if (!d.shiki_id) { toast("Для этого тайтла плеер пока недоступен", "error"); return; }
           const { openAnimePlayer } = await import("./player-anime.js");
           openAnimePlayer({ shikiId: d.shiki_id, name: d.name || t.name, pick: true });
