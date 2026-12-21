@@ -1474,6 +1474,9 @@ init 998 python hide:
         return (has_cyr, kind, avg_ratio)
 
     def _match_cyr_font(orig_font):
+        name = os.path.basename(_to_text(orig_font)).lower()
+        if any(w in name for w in ("emoji", "symbol", "icon", "awesome", "material", "dingbat", "wingding", "webding", "glyph")):
+            return orig_font
         has_cyr, kind, _ = _inspect_font(orig_font)
         if has_cyr:
             return orig_font
