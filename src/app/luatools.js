@@ -711,51 +711,61 @@ async function renderBuilds(el) {
 async function renderHome(el) {
   const ps = pluginStatus;
   const ver = ps?.version ? ` · v${esc(String(ps.version).replace(/^v/i, ""))}` : "";
+  const upd = modeUpdate();
   el.innerHTML = `
     <div class="lt-home-head">
       <h2 class="lt-page-title">Добро пожаловать в LuaProject <span class="lt-beta">Beta</span></h2>
       <button class="lt-btn lt-btn-sm lt-btn-ghost lt-home-refresh" id="lt-home-refresh" title="Перечитать Steam, плагин и список игр">${UI_ICONS.refresh} Обновить</button>
     </div>
-    <div class="lt-hs">
-      <button class="lt-hs-card lt-hs-link" data-page="manage" title="Открыть «Управление»">
-        <span class="lt-hs-num">${installedList.length}</span>
-        <span class="lt-hs-label">Lua на борту</span>
-        <span class="lt-hs-go">Управление ${UI_ICONS.chevR}</span>
+    <div class="lt-hst">
+      <button class="lt-hst-cell" data-page="manage" title="Открыть «Управление»">
+        <span class="lt-hst-ic">${UI_ICONS.manage}</span>
+        <span class="lt-hst-text"><span class="lt-hst-label">Lua на борту</span><span class="lt-hst-val">${installedList.length}</span></span>
+        <span class="lt-hst-go">${UI_ICONS.chevR}</span>
       </button>
-      <div class="lt-hs-card lt-hs-link" data-page="${ps?.installed ? "plugin" : "mode"}" role="button" tabindex="0" title="${ps?.installed ? "Открыть «Плагин»" : "Открыть «Режим»"}">
-        <span class="lt-hs-label">Статус плагина</span>
-        <span class="lt-hs-status ${ps?.installed ? "is-ok" : ""}">${ps?.installed ? `Установлен${ver}` : "Не установлен"}</span>
-        ${ps?.installed ? `<span class="lt-hs-go">Плагин ${UI_ICONS.chevR}</span>` : '<button class="lt-btn lt-hs-btn" data-page="mode">Установить</button>'}
+      <button class="lt-hst-cell ${ps?.installed ? "is-ok" : "is-warn"}" data-page="${ps?.installed ? "plugin" : "mode"}" title="${ps?.installed ? "Открыть «Плагин»" : "Выбрать режим и установить плагин"}">
+        <span class="lt-hst-ic">${UI_ICONS.puzzle}</span>
+        <span class="lt-hst-text"><span class="lt-hst-label">Плагин</span><span class="lt-hst-val">${ps?.installed ? `Установлен${ver}` : "Не установлен"}</span></span>
+        ${ps?.installed ? "" : '<span class="lt-hst-cta">Установить</span>'}
+        <span class="lt-hst-go">${UI_ICONS.chevR}</span>
+      </button>
+      <button class="lt-hst-cell ${upd ? "is-warn" : ""}" data-page="mode" title="Открыть «Режим»">
+        <span class="lt-hst-ic">${HOME_ICONS.mode}</span>
+        <span class="lt-hst-text"><span class="lt-hst-label">${upd ? `Режим · есть ${esc(upd.latest)}` : "Режим"}</span><span class="lt-hst-val">${ps?.mode ? esc(ps.mode) : "Не выбран"}</span></span>
+        <span class="lt-hst-go">${UI_ICONS.chevR}</span>
+      </button>
+      <div class="lt-hst-cell ${steamInfo?.path ? "is-ok" : "is-bad"}">
+        <span class="lt-hst-ic">${HOME_ICONS.steam}</span>
+        <span class="lt-hst-text"><span class="lt-hst-label">Steam</span>${steamInfo?.path
+          ? `<span class="lt-hst-val" title="${esc(steamInfo.path)}">${esc(steamInfo.path)}</span>`
+          : '<span class="lt-hst-val">Не найден</span>'}</span>
+        ${steamInfo?.path ? `<span class="lt-hst-acts">
+          <button class="lt-hst-act" data-home="folder" title="Открыть папку Steam" aria-label="Открыть папку Steam">${HOME_ICONS.folder}</button>
+          <button class="lt-hst-act" data-home="restart" title="Перезапустить Steam: он перечитает lua при запуске" aria-label="Перезапустить Steam">${UI_ICONS.refresh}</button>
+        </span>` : ""}
       </div>
     </div>
     <div class="lt-hi">
-      <div class="lt-hi-row">${HOME_ICONS.steam}${steamInfo?.path
-        ? `<span>Steam обнаружен · ${esc(steamInfo.path)}</span>
-           <span class="lt-hi-acts">
-             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-home="folder" title="Открыть папку Steam">${HOME_ICONS.folder} Папка</button>
-             <button class="lt-btn lt-btn-sm lt-btn-ghost" data-home="restart" title="Steam перечитает lua при запуске">${UI_ICONS.refresh} Перезапустить</button>
-           </span>`
-        : '<span class="lt-error">Steam не найден</span>'}</div>
-      ${ps?.mode ? `<button class="lt-hi-row lt-hi-link" data-page="mode">${HOME_ICONS.mode}<span>Режим · ${esc(ps.mode)}${modeUpdate() ? ` · <span class="lt-warn">доступно обновление ${esc(modeUpdate().latest)}</span>` : ""}</span><span class="lt-hi-chev">${UI_ICONS.chevR}</span></button>` : ""}
       ${steamInfo?.running && !ps?.installed ? `<div class="lt-hi-row lt-hi-warn">${HOME_ICONS.warn}<span>Steam запущен, установка плагина его перезапустит</span></div>` : ""}
       <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-outdated" data-page="manage" hidden></button>
       <button class="lt-hi-row lt-hi-warn lt-hi-link" id="lt-home-drift" ${driftedLaunch.length ? "" : "hidden"}>${HOME_ICONS.warn}<span>Steam сбросил параметры запуска у ${driftedLaunch.length} ${plural(driftedLaunch.length, "игры", "игр", "игр")} (восстановить)</span></button>
-      ${ltIsLoggedIn() ? "" : `<div class="lt-hi-row">${HOME_ICONS.user}<span class="lt-muted">Вход в lua.tools не выполнен, без него недоступен основной источник</span><button class="lt-btn lt-btn-sm lt-hi-action" id="lt-login-btn">Войти</button></div>`}
+      ${ltIsLoggedIn() ? "" : `<div class="lt-hi-row">${HOME_ICONS.user}<span>Вход в lua.tools не выполнен, без него недоступен основной источник</span><button class="lt-btn lt-btn-sm lt-hi-action" id="lt-login-btn">Войти</button></div>`}
     </div>
-    <div class="lt-drop-zone lt-hd" id="lt-drop-home">
-      <span class="lt-hd-icon">${HOME_ICONS.drop}</span>
-      <div class="lt-hd-text">
-        <strong>Перетащите сюда файлы .lua, .manifest, .zip, .st, .vdf или cream_api.ini</strong>
-        <span class="lt-muted">…или перетащите сюда ссылку SteamDB / магазина Steam, список AppID или пару depot:gid. Ctrl+V тоже работает.</span>
-        <div class="lt-row-gap u-mt8">
-          <button class="lt-btn lt-btn-sm lt-hd-browse" id="lt-browse-files">${HOME_ICONS.folder} Обзор файлов…</button>
-          <button class="lt-btn lt-btn-sm" id="lt-pair-add" title="Ввести depot_id и manifest_gid вручную">${UI_ICONS.plus} Depot + GID</button>
-          ${installedList.length ? `<button class="lt-btn lt-btn-sm" id="lt-bulk-fetch" title="Проверить все установленные lua и догрузить недостающие манифесты">${UI_ICONS.download} Догрузить все манифесты</button>` : ""}
-        </div>
+    <div class="lt-drop-zone lt-hd lt-hdrop" id="lt-drop-home">
+      <span class="lt-hdrop-ic">${HOME_ICONS.drop}</span>
+      <div class="lt-hdrop-text">
+        <strong>Перетащите файлы, ссылку или AppID</strong>
+        <span>.lua, .manifest, .zip, .st, .vdf, cream_api.ini, ссылка SteamDB или магазина Steam, пара depot:gid</span>
+        <span>Скопированное можно вставить через <kbd>Ctrl</kbd> <kbd>V</kbd></span>
+      </div>
+      <div class="lt-hdrop-acts">
+        <button class="lt-btn lt-btn-sm lt-btn-primary" id="lt-browse-files">${HOME_ICONS.folder} Обзор файлов…</button>
+        <button class="lt-btn lt-btn-sm" id="lt-pair-add" title="Ввести depot_id и manifest_gid вручную">${UI_ICONS.plus} Depot + GID</button>
+        ${installedList.length ? `<button class="lt-btn lt-btn-sm" id="lt-bulk-fetch" title="Проверить все установленные lua и догрузить недостающие манифесты">${UI_ICONS.download} Догрузить манифесты</button>` : ""}
       </div>
     </div>
-    <section class="lt-section"><div class="lt-section-head"><h3>Недавно добавленные</h3>${installedList.length > 8 ? `<button class="lt-link-btn" data-page="manage">Все ${installedList.length} ${UI_ICONS.chevR}</button>` : ""}</div><div class="lt-grid" id="lt-recent-grid"></div></section>
-    <section class="lt-section"><h3>Популярное</h3><div class="lt-grid lt-grid-featured" id="lt-featured-grid"><div class="lt-loading">Загружаю…</div></div></section>`;
+    <section class="lt-section"><div class="lt-section-head"><h3>Недавно добавленные</h3>${installedList.length > 8 ? `<button class="lt-link-btn" data-page="manage">Все ${installedList.length} ${UI_ICONS.chevR}</button>` : ""}</div><div class="lt-grid lt-grid-recent" id="lt-recent-grid"></div></section>
+    <section class="lt-section"><h3>Популярное и новинки</h3><div class="lt-grid lt-grid-featured" id="lt-featured-grid"><div class="lt-loading">Загружаю…</div></div></section>`;
   el.querySelector("#lt-browse-files")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
     try {
       const paths = await pickInputFiles({ multiple: true, filters: [{ name: "LuaProject", extensions: ["lua", "manifest", "zip", "st", "vdf", "ini"] }] });
@@ -782,7 +792,6 @@ async function renderHome(el) {
     toast(`Восстановлено параметров запуска: ${ok}`, "ok");
     if (currentPage === "home") renderHome(el);
   }));
-  el.querySelector('.lt-hs-link[role="button"]')?.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } });
   updateAuthUI();
   renderRecentCards();
   loadFeaturedStrip();
@@ -800,12 +809,16 @@ async function renderHome(el) {
 function renderRecentCards() {
   const grid = $("#lt-recent-grid");
   if (!grid) return;
-  if (!installedList.length) { grid.innerHTML = '<div class="lt-empty">Пока ничего не установлено</div>'; return; }
+  const addTile = installedList.length < 4 ? `
+    <button class="lt-card lt-card-add" data-page="add">
+      <span class="lt-card-add-ic">${UI_ICONS.plus}</span>
+      <span class="lt-card-info"><span class="lt-card-name">${installedList.length ? "Добавить ещё" : "Добавить первую игру"}</span><span class="lt-card-date">Поиск по названию или AppID</span></span>
+    </button>` : "";
   grid.innerHTML = installedList.slice(0, 8).map(i => `
     <button class="lt-card" data-appid="${i.app_id}">
       <img data-lt-img="${i.app_id}" src="${esc(steamHeader(i.app_id))}" alt="" loading="lazy">
-      <div class="lt-card-info"><span class="lt-card-name">${esc(gameName(i.app_id))}</span><span class="lt-card-date">${i.app_id} · ${fmtDate(i.modified)}</span></div>
-    </button>`).join("");
+      <span class="lt-card-info"><span class="lt-card-name">${esc(gameName(i.app_id))}</span><span class="lt-card-date">${i.app_id} · ${fmtDate(i.modified)}</span></span>
+    </button>`).join("") + addTile;
   for (const i of installedList.slice(0, 8)) {
     if (gameNames[i.app_id]) continue;
     headerImageFor(i.app_id).then(() => {
@@ -820,12 +833,15 @@ async function loadFeaturedStrip() {
   const grid = $("#lt-featured-grid");
   if (!grid) return;
   try {
-    const topSellers = dropHardware((await ltFeatured()).topSellers);
-    if (!topSellers.length) { grid.innerHTML = '<div class="lt-empty">—</div>'; return; }
-    grid.innerHTML = topSellers.slice(0, 8).map(i => `
+    const { topSellers, newReleases } = await ltFeatured();
+    const top = dropHardware(topSellers).slice(0, 10);
+    const fresh = dropHardware(newReleases).filter(i => !top.some(t => t.appId === i.appId)).map(i => ({ ...i, fresh: true }));
+    const items = [...top, ...fresh].slice(0, 10);
+    if (!items.length) { grid.innerHTML = '<div class="lt-empty">Steam не отдал подборку, попробуйте «Обновить»</div>'; return; }
+    grid.innerHTML = items.map(i => `
       <button class="lt-card lt-card-featured" data-appid="${i.appId}">
         <span class="lt-cf-img"><img src="${esc(i.image)}" alt="" loading="lazy"><span class="lt-cf-cta">${UI_ICONS.plus} Подробнее и добавить</span></span>
-        <div class="lt-card-info"><span class="lt-card-name">${esc(i.name)}</span>${i.discount ? `<span class="lt-discount">-${i.discount}%</span>` : ""}</div>
+        <span class="lt-card-info"><span class="lt-card-name" title="${esc(i.name)}">${esc(i.name)}</span><span class="lt-cf-meta">${i.fresh ? "Новинка" : "Лидер продаж"}${i.discount ? `<span class="lt-cf-off">-${i.discount}%</span>` : ""}</span></span>
       </button>`).join("");
   } catch { grid.innerHTML = ''; }
 }
