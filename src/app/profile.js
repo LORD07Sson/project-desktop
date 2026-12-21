@@ -249,17 +249,15 @@ export async function loadTitlebarTeam() {
     if (!users.length) { el.hidden = true; return; }
     const on = users.filter(u => u.online);
     const preview = (on.length ? on : users).slice(0, 4);
-    const overflow = users.length - preview.length;
-    const names = on.slice(0, 8).map(u => u.name).join(", ") + (on.length > 8 ? " и др." : "");
+    const names = on.slice(0, 8).map(u => personName(u.telegram_id, u.name)).join(", ") + (on.length > 8 ? " и др." : "");
     const head = on.length ? `В сети ${on.length} из ${users.length}: ${names}` : `Сейчас никого в сети · ${users.length} ${pluralColleagues(users.length)}`;
     el.title = `${head}\nКлик — вся команда`;
     el.setAttribute("aria-label", `${head}. Клик — вся команда`);
     const sig = `${preview.map(u => `${u.telegram_id}:${u.online ? 1 : 0}`).join(",")}|${on.length}|${users.length}`;
     if (sig !== tbTeamSig) {
       tbTeamSig = sig;
-      const stack = preview.map(u => avatarHtml(u.telegram_id, u.name, "sm").replace('class="avatar', `class="avatar${u.online ? " is-on" : ""}`)).join("")
-        + (overflow > 0 ? `<span class="avatar sm avatar-overflow">+${overflow}</span>` : "");
-      el.innerHTML = `<span class="stack">${stack}</span>${on.length ? `<em class="tb-on" aria-hidden="true">${on.length}</em>` : ""}<span class="tt">${users.length} ${pluralColleagues(users.length)}</span>`;
+      const stack = preview.map(u => avatarHtml(u.telegram_id, u.name, "sm").replace('class="avatar', `class="avatar${u.online ? " is-on" : ""}`)).join("");
+      el.innerHTML = `<span class="stack">${stack}</span><em class="tb-on${on.length ? "" : " is-none"}" aria-hidden="true">${on.length}<i>из ${users.length}</i></em><span class="tt">${users.length} ${pluralColleagues(users.length)}</span>`;
       loadAvatars(el);
     }
     el.hidden = false;
@@ -1084,25 +1082,71 @@ export async function openTeamSheet() {
     overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
     return;
   }
-  const rows = (d.users || []).map(u => `
-    <div class="team-row" data-open-user="${u.telegram_id}" data-username="${esc(u.username || "")}">
-      ${avatarHtml(u.telegram_id, u.name, "sm")}
-      <span class="online-dot${u.online ? "" : " off"}"></span>
-      <div class="nm"><div class="n">${esc(u.name)}${u.is_owner ? ` <span class="dev-pill">DEV</span>` : ""}</div><div class="r">${esc(u.role || "без роли")}</div></div>
-      <div class="stat">${u.assigned} сейчас · ${u.completed_total} закрыто</div>
-    </div>
-  `).join("");
+  await loadPeopleNames();
+  const users = (d.users || []).map(u => ({ ...u, name: personName(u.telegram_id, u.name), roles: (u.roles || [u.role]).filter(r => r && r.toLowerCase() !== "user") }));
+  const online = users.filter(u => u.online).length;
+  const late = users.filter(u => u.waiting_overdue).length;
+  const roles = [...new Set(users.flatMap(u => u.roles))].sort((a, b) => a.localeCompare(b, "ru"));
+  const metaOf = u => [
+    u.roles.length ? `<span>${esc(u.roles.join(", "))}</span>` : u.is_owner ? "" : "<span>без роли</span>",
+    u.paused_until ? `<span class="crew-pause">на паузе до ${esc(fmtDay(u.paused_until))}</span>` : "",
+    !u.online && u.seen_at ? `<span>в сети ${esc(relTime(new Date(u.seen_at * 1000).toISOString()))}</span>` : "",
+  ].join("");
+  const statOf = u => (u.waiting
+    ? `<b>ждём ${u.waiting}</b>${u.waiting_overdue ? `<span class="crew-late">просрочено ${u.waiting_overdue}</span>` : ""}`
+    : u.waiting === 0 && u.assigned ? `<span class="crew-ok">всё сдано</span>` : "");
+  const tipOf = u => (u.waiting ? `Серий, которые сейчас стоят на этом человеке: ${u.waiting}` : "") + (u.assigned ? `${u.waiting ? "\n" : ""}Всего назначено открытых: ${u.assigned}, закрыто: ${u.completed_total}` : "");
+  const rowOf = u => `
+    <div class="team-row crew-row" role="button" tabindex="0" data-open-user="${u.telegram_id}" data-username="${esc(u.username || "")}" data-role-list="${esc(u.roles.join("|"))}">
+      <span class="crew-av">${avatarHtml(u.telegram_id, u.name)}${u.online ? '<i title="В сети"></i>' : ""}</span>
+      <div class="nm"><div class="n">${esc(u.name)}${u.is_owner ? ` <span class="dev-pill">DEV</span>` : ""}</div><div class="r crew-meta">${metaOf(u)}</div></div>
+      <div class="crew-stat" title="${esc(tipOf(u))}">${statOf(u)}</div>
+    </div>`;
+  const byLoad = (a, b) => (b.waiting_overdue || 0) - (a.waiting_overdue || 0) || (b.waiting || 0) - (a.waiting || 0) || a.name.localeCompare(b.name, "ru");
+  const groupOf = (label, list) => (list.length ? `<div class="crew-group"><div class="as-h">${label} <span>${list.length}</span></div>${list.sort(byLoad).map(rowOf).join("")}</div>` : "");
+  overlay.querySelector(".sheet").classList.add("crew-sheet");
   overlay.querySelector(".sheet").innerHTML = `
-    <h2>Команда · ${d.users.length}</h2>
-    <div class="team-list">${rows || `<div class="bento-empty">Пока никого нет.</div>`}</div>
-    <div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>
+    <h2>Команда <span class="as-id">${online} из ${users.length} в сети</span></h2>
+    <div class="as-sub">${late ? `Просрочка сейчас у ${late} ${plural(late, "человека", "человек", "человек")}` : ""}</div>
+    <input type="search" class="field-input" id="crew-q" placeholder="Имя или роль…" aria-label="Найти человека">
+    <div class="as-roles" id="crew-roles">${roles.length > 1 ? ["", ...roles].map(r => `<button type="button" class="qchip${r ? "" : " on"}" data-role="${esc(r)}">${esc(r || "Все")}</button>`).join("") : ""}</div>
+    <div class="as-list" id="crew-list">${groupOf("В сети", users.filter(u => u.online)) + groupOf("Не в сети", users.filter(u => !u.online)) || `<div class="as-empty">Пока никого нет</div>`}<div class="as-empty" id="crew-none" hidden>Никого не нашлось</div></div>
+    <div class="as-foot"><span class="as-note"></span><button type="button" class="btn" data-close>Закрыть</button></div>
   `;
   const sheet = overlay.querySelector(".sheet");
   loadAvatars(sheet);
   sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
+  const search = sheet.querySelector("#crew-q");
+  const rolesEl = sheet.querySelector("#crew-roles");
+  let role = "";
+  const filterCrew = () => {
+    const q = search.value.trim().toLowerCase();
+    sheet.querySelectorAll(".crew-group").forEach(g => {
+      let n = 0;
+      g.querySelectorAll(".crew-row").forEach(row => {
+        const own = row.dataset.roleList.split("|");
+        const text = `${row.querySelector(".n").textContent} ${row.dataset.username} ${own.join(" ")}`.toLowerCase();
+        row.hidden = !!(q && !text.includes(q)) || !!(role && !own.includes(role));
+        if (!row.hidden) n++;
+      });
+      g.hidden = !n;
+      g.querySelector(".as-h span").textContent = n;
+    });
+    sheet.querySelector("#crew-none").hidden = !users.length || !!sheet.querySelector(".crew-row:not([hidden])");
+  };
+  search.addEventListener("input", filterCrew);
+  search.focus();
+  rolesEl.addEventListener("click", e => {
+    const chip = e.target.closest("[data-role]");
+    if (!chip) return;
+    role = role === chip.dataset.role ? "" : chip.dataset.role;
+    rolesEl.querySelectorAll("[data-role]").forEach(x => x.classList.toggle("on", x.dataset.role === role));
+    filterCrew();
+  });
   sheet.querySelectorAll("[data-open-user]").forEach(row => {
     const telegramId = parseInt(row.dataset.openUser, 10);
     row.addEventListener("click", () => openUserProfile(telegramId));
+    row.addEventListener("keydown", e => { if (e.key === "Enter") openUserProfile(telegramId); });
     row.addEventListener("contextmenu", e => {
       e.preventDefault();
       const username = row.dataset.username;

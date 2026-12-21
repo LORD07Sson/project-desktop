@@ -124,7 +124,10 @@ body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #me-wrap { margin: 0 10px 0
   body:has(#tabstrip.fan) #open-cmdk .tb-search-lbl { display: none; }
 }
 .titlebar-team .stack .avatar.is-on { border-color: var(--s-done); }
-.titlebar-team .tb-on { display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; font: 700 11px var(--font); font-style: normal; color: var(--s-done); }
+.titlebar-team .tb-on { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; font: 700 11px var(--font); font-style: normal; color: var(--s-done); white-space: nowrap; }
+.titlebar-team .tb-on i { font-style: normal; font-weight: 600; color: rgba(232, 238, 255, .66); }
+.titlebar-team .tb-on.is-none { color: rgba(232, 238, 255, .66); }
+.titlebar-team .tb-on.is-none::before { background: var(--ink-dim); box-shadow: none; }
 .titlebar-team .tb-on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--s-done); box-shadow: 0 0 6px var(--s-done); }
 #me-version span { white-space: nowrap; }
 
