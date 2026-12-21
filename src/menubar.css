@@ -48,7 +48,7 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
 #tabstrip .fan-it {
   position: absolute; right: 0; bottom: 6px; display: flex; align-items: center; gap: 10px;
   height: 36px; width: auto; padding: 0 8px 0 14px; margin: 0; border: 0; border-radius: var(--radius-lg);
-  background: rgba(12, 12, 16, .55); backdrop-filter: blur(10px);
+  background: rgba(14, 14, 19, .94);
   color: var(--c); font: inherit; font-size: var(--fs-base); font-weight: 650; letter-spacing: .005em; white-space: nowrap; cursor: pointer;
   text-shadow: 0 0 12px color-mix(in srgb, var(--c) 55%, transparent);
   transform-origin: calc(100% - 24px) 50%;
@@ -65,7 +65,7 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
   transition: transform .12s var(--fan-in), opacity .07s ease-in .013s;
 }
 #tabstrip.fan-picking .fan-it.fan-chosen {
-  transform: none; opacity: 1; background: transparent; box-shadow: none; backdrop-filter: none;
+  transform: none; opacity: 1; background: transparent; box-shadow: none;
   transition: transform .48s var(--fan-spring) .017s, background .08s, box-shadow .08s;
 }
 
@@ -87,20 +87,31 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
   width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c) 70%, transparent));
 }
+#tabstrip .fan-it.active {
+  background: color-mix(in srgb, var(--c) 20%, rgb(14, 14, 19));
+}
 #tabstrip .fan-it:is(:hover, :focus) {
-  outline: none; background: color-mix(in srgb, var(--c) 18%, rgba(12, 12, 16, .8));
+  outline: none; background: color-mix(in srgb, var(--c) 14%, rgb(14, 14, 19));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent), 0 0 20px -6px var(--c);
 }
-#tabstrip .fan-it.active::after {
-  content: ""; position: absolute; right: -9px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%;
-  background: var(--c); box-shadow: 0 0 8px var(--c);
+#tabstrip .fan-it.active:is(:hover, :focus) { background: color-mix(in srgb, var(--c) 28%, rgb(14, 14, 19)); }
+#tabstrip .fan-h {
+  position: absolute; right: 0; bottom: 14px; height: 20px; padding: 0 12px;
+  color: var(--ink-dim); text-shadow: 0 0 6px #08080c, 0 0 12px #08080c, 0 1px 2px #08080c;
+  font-size: 11.5px; font-weight: 600; line-height: 20px; white-space: nowrap; pointer-events: none;
+  transform-origin: calc(100% - 24px) 50%;
+  transform: translate(calc(var(--x) * .3), calc(var(--y) * .3)) rotate(calc(var(--r) * .3));
+  opacity: 0;
+  transition: transform .42s var(--fan-spring), opacity .09s ease-out .017s;
 }
+#tabstrip.fan-open .fan-h { transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(var(--fan-s, 1)); opacity: 1; }
+#tabstrip.fan-closing .fan-h { transform: translate(0, 0) scale(.6); opacity: 0; transition: transform .12s var(--fan-in), opacity .07s ease-in .013s; }
 #tabstrip .fan-it.active .tab-lbl { font-weight: 750; }
 :root[data-motion="off"] #tabstrip.fan { transition: none; }
-:root[data-motion="off"] #tabstrip :is(.fan-it, .fan-it .tab-lbl, .fan-btn, .fan-scrim) { transition: none !important; }
+:root[data-motion="off"] #tabstrip :is(.fan-it, .fan-h, .fan-it .tab-lbl, .fan-btn, .fan-scrim) { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   #tabstrip.fan { transition: none; }
-  #tabstrip :is(.fan-it, .fan-it .tab-lbl, .fan-btn, .fan-scrim) { transition: none !important; }
+  #tabstrip :is(.fan-it, .fan-h, .fan-it .tab-lbl, .fan-btn, .fan-scrim) { transition: none !important; }
 }
 body:has(#tabstrip.fan) .titlebar-apps .tb-actions { flex: 1; min-width: 0; gap: 4px; }
 body:has(#tabstrip.fan) #titlebar-team { margin-left: 4px; }

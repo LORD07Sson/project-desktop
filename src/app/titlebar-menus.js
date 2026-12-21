@@ -53,8 +53,12 @@ const fanMenu = $("#fan-menu");
 const scrim = $("#fan-scrim");
 const STEP = 40;
 const GAP = 10;
-const TH_BOT = -6 * Math.PI / 180;
-const TH_TOP = 15 * Math.PI / 180;
+const HEAD_UP = 31;
+const HEAD_GAP = 35;
+const COL_GAP = 16;
+const ONE_ARC = { groups: [["0", "1", "2", "3"]], bot: -6 * Math.PI / 180, top: 15 * Math.PI / 180 };
+const TWO_ARCS = { groups: [["0", "2"], ["1", "3"]], bot: -3 * Math.PI / 180, top: 8 * Math.PI / 180 };
+const ONE_ARC_MAX = 9;
 const PICK_MS = 420;
 const CLOSE_MS = 140;
 let fanTimer = 0;
@@ -62,37 +66,51 @@ let fanTimer = 0;
 const fanItems = () => fanMenu ? [...fanMenu.querySelectorAll(".fan-it")].filter(isShown) : [];
 const fanOpen = () => !!fanMenu && !fanMenu.hidden && !fan.classList.contains("fan-closing");
 
+let fanCols = [];
+
 function layoutFan() {
   const items = fanItems();
   if (!items.length) return;
-  const groups = new Set(items.map(it => it.dataset.grp)).size - 1;
+  const two = items.length > ONE_ARC_MAX && window.innerWidth >= 480;
+  const { groups, bot, top } = two ? TWO_ARCS : ONE_ARC;
+  const heads = [...fanMenu.querySelectorAll(".fan-h")];
+  fanCols = [];
+  heads.forEach(h => { h.style.display = "none"; });
+  const cols = groups.map(list => {
+    const rows = [];
+    let y = 0, bottom = true;
+    list.forEach(grp => {
+      const its = items.filter(it => it.dataset.grp === grp);
+      if (!its.length) return;
+      if (!bottom) y += two ? HEAD_GAP : STEP + GAP;
+      bottom = false;
+      its.forEach((el, i) => { if (i) y += STEP; rows.push({ el, y }); });
+      const head = two && heads.find(h => h.dataset.grp === grp);
+      if (head) { head.style.display = ""; y += HEAD_UP; rows.push({ el: head, y }); }
+    });
+    return rows;
+  }).filter(rows => rows.length);
+  fanCols = cols.map(rows => rows.map(r => r.el).filter(el => el.classList.contains("fan-it")));
+  const widths = cols.map(rows => Math.max(...rows.map(r => r.el.offsetWidth)));
+  const itemH = items[0].offsetHeight || 36;
   const tbBottom = document.querySelector(".titlebar")?.getBoundingClientRect().bottom || 48;
-  const topItem = items[items.length - 1];
-  const itemH = topItem.offsetHeight || 36;
-  const topW = topItem.offsetWidth || 140;
-  const baseBottom = 24 + 6 + itemH / 2;
-  const topRise = (Math.max(0, topW - 24) * Math.sin(TH_TOP)) + (itemH / 2) * Math.cos(TH_TOP);
-  const room = Math.max(120, window.innerHeight - baseBottom - tbBottom - topRise - 12);
-  const naturalH = (items.length - 1) * STEP + groups * GAP;
-  const ratio = Math.min(1, room / Math.max(1, naturalH));
-  const step = STEP * ratio;
-  const gap = GAP * ratio;
-  const scale = Math.max(0.72, Math.min(1, step / 34));
+  const span = widths.reduce((a, w) => a + w, 0) + COL_GAP * (cols.length - 1);
+  const rise = Math.max(0, span - 24) * Math.sin(top) + (itemH / 2) * Math.cos(top);
+  const room = Math.max(120, window.innerHeight - (24 + 6 + itemH / 2) - tbBottom - rise - 12);
+  const naturalH = Math.max(1, ...cols.map(rows => rows[rows.length - 1].y));
+  const ratio = Math.min(1, room / naturalH);
+  const scale = Math.max(0.72, Math.min(1, STEP * ratio / 34));
   fan.style.setProperty("--fan-s", scale.toFixed(3));
-  const ys = [];
-  let y = 0, prev = items[0].dataset.grp;
-  items.forEach(it => {
-    if (it.dataset.grp !== prev) { y += gap; prev = it.dataset.grp; }
-    ys.push(y);
-    y += step;
-  });
-  const H = Math.max(1, ys[ys.length - 1]);
-  const R = H / (Math.sin(TH_TOP) - Math.sin(TH_BOT));
-  items.forEach((it, i) => {
-    const th = Math.asin(Math.sin(TH_BOT) + ys[i] / R);
-    it.style.setProperty("--x", `${(-R * (Math.cos(th) - Math.cos(TH_TOP))).toFixed(1)}px`);
-    it.style.setProperty("--y", `${(-ys[i]).toFixed(1)}px`);
-    it.style.setProperty("--r", `${(th * 180 / Math.PI).toFixed(2)}deg`);
+  const R = naturalH * ratio / (Math.sin(top) - Math.sin(bot));
+  let out = 0;
+  cols.forEach((rows, k) => {
+    rows.forEach(({ el, y }) => {
+      const th = Math.asin(Math.sin(bot) + y * ratio / R);
+      el.style.setProperty("--x", `${(-R * (Math.cos(th) - Math.cos(top)) - out * Math.cos(th)).toFixed(1)}px`);
+      el.style.setProperty("--y", `${(-y * ratio - out * Math.sin(th)).toFixed(1)}px`);
+      el.style.setProperty("--r", `${(th * 180 / Math.PI).toFixed(2)}deg`);
+    });
+    out += (widths[k] + COL_GAP) * scale;
   });
 }
 
@@ -186,8 +204,25 @@ if (fan && fanBtn && fanMenu) {
     const items = fanItems();
     const i = items.indexOf(document.activeElement);
     const go = j => { e.preventDefault(); items[(j + items.length) % items.length]?.focus(); };
-    if (e.key === "ArrowUp") return go(i + 1);
-    if (e.key === "ArrowDown") return go(i < 0 ? 0 : i - 1);
+    const col = fanCols.findIndex(list => list.includes(document.activeElement));
+    const row = col < 0 ? -1 : fanCols[col].indexOf(document.activeElement);
+    const move = d => {
+      if (col < 0) return go(0);
+      e.preventDefault();
+      const list = fanCols[col];
+      list[(row + d + list.length) % list.length].focus();
+    };
+    if (e.key === "ArrowUp") return move(1);
+    if (e.key === "ArrowDown") return move(-1);
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const side = fanCols[col + (e.key === "ArrowLeft" ? 1 : -1)];
+      if (col < 0 || !side) return;
+      const at = parseFloat(document.activeElement.style.getPropertyValue("--y"));
+      const far = el => Math.abs(parseFloat(el.style.getPropertyValue("--y")) - at);
+      side.reduce((a, b) => (far(b) < far(a) ? b : a)).focus();
+      return;
+    }
     if (e.key === "Home") return go(0);
     if (e.key === "End") return go(-1);
     if (e.key === "Escape") { e.stopPropagation(); closeFan(); fanBtn.focus({ preventScroll: true }); return; }
