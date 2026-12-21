@@ -1336,6 +1336,29 @@ fn speaker_keys(z: &ZenPkg, k: &Kismet) -> HashMap<usize, String> {
     out
 }
 
+/// Размер шрифта текстового блока сразу после его текста: ссылка на шрифт (импорт),
+/// имя начертания (FName) и размер (float).
+fn font_size_after(d: &[u8], z: &ZenPkg, from: usize, end: usize) -> Option<usize> {
+    let stop = (from + 48).min(end.saturating_sub(16));
+    for p in from..stop {
+        let obj = rd_i32(d, p)?;
+        if !(-(z.imports.len() as i32)..0).contains(&obj) {
+            continue;
+        }
+        for q in p + 4..p + 20 {
+            let (name, num) = (rd_u32(d, q)? as usize, rd_u32(d, q + 4)?);
+            if num != 0 || name >= z.names.len() || !z.names[name].chars().all(|c| c.is_ascii_alphanumeric()) {
+                continue;
+            }
+            let size = f32::from_le_bytes(d.get(q + 8..q + 12)?.try_into().ok()?);
+            if (4.0..=200.0).contains(&size) && size.fract() * 4.0 == (size.fract() * 4.0).round() {
+                return Some(q + 8);
+            }
+        }
+    }
+    None
+}
+
 fn process_package(d: &[u8], f: &mut dyn FnMut(&str, &str) -> Option<String>) -> Option<Vec<u8>> {
     let z = ZenPkg::parse(d)?;
     let uber = z.exports.iter().position(|e| e.name.starts_with("ExecuteUbergraph_"));
@@ -1411,6 +1434,14 @@ fn process_package(d: &[u8], f: &mut dyn FnMut(&str, &str) -> Option<String>) ->
                 continue;
             }
             if let Some(ru) = f(&src, "") {
+                let grow = ru.chars().count() as f32 / src.chars().count().max(1) as f32;
+                if grow > 1.1 {
+                    if let Some(at) = font_size_after(d, &z, s1, b) {
+                        let size = f32::from_le_bytes(d[at..at + 4].try_into().ok()?);
+                        let k = (0.95 / grow.sqrt()).clamp(0.7, 1.0);
+                        list.push((at, at + 4, (size * k).to_le_bytes().to_vec(), 0));
+                    }
+                }
                 list.push((s0, s1, fstring_bytes(&ru), 0));
             }
         }
