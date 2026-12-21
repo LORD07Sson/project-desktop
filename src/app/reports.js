@@ -1,7 +1,7 @@
 
 import { state } from "./state.js";
 import { pipelinePct } from "./utils.js";
-import { pauseSuffix } from "./people.js";
+import { assignDialog } from "./assign.js";
 import { apiGet, apiPost, openSheet, toast, mediaUrl } from "./api.js";
 import { $, $all, esc, initials, isOverdue, STATUS_DOT_CLASS, STATUS_COLOR_VAR, PRIORITY_LABELS, showContextMenu } from "./utils.js";
 import { openReportDetail } from "./report-detail.js";
@@ -956,11 +956,6 @@ function statusOptionsHtml(selected) {
     `<option value="${v}" ${v === selected ? "selected" : ""}>${esc(label)}</option>`).join("");
 }
 
-function usersChecksHtml() {
-  if (!state.users.length) return `<div class="no-assignee">Нет доступных исполнителей</div>`;
-  return state.users.map(u => `<label class="assign-pick"><input type="checkbox" value="${u.telegram_id}"><span>${esc(u.name)}${esc(pauseSuffix(u))}</span></label>`).join("");
-}
-
 export function changeStatusDialog(publicIds, onDone, currentStatus) {
   const overlay = openSheet(`
     <h2>Сменить статус — ${publicIds.length > 1 ? publicIds.length + " отчётов" : esc(publicIds[0])}</h2>
@@ -987,53 +982,6 @@ export function changeStatusDialog(publicIds, onDone, currentStatus) {
       if (onDone) await onDone();
     } catch (e) {
       toast(`Не удалось сменить статус: ${e.message}`, "error");
-    }
-  });
-}
-
-export function assignDialog(publicIds, onDone) {
-  const overlay = openSheet(`
-    <h2>Исполнители / кого уведомить — ${publicIds.length > 1 ? publicIds.length + " отчётов" : esc(publicIds[0])}</h2>
-    <input type="search" class="field-input assign-q" id="dlg-user-q" placeholder="Найти человека…" aria-label="Найти человека">
-    <div class="assign-list" id="dlg-users">${usersChecksHtml()}</div>
-    <div class="sheet-actions">
-      <button class="btn ghost" data-close>Отмена</button>
-      <button class="btn primary" id="dlg-apply" disabled>Назначить</button>
-    </div>
-  `);
-  const apply = overlay.querySelector("#dlg-apply");
-  const picked = () => [...overlay.querySelectorAll("#dlg-users input:checked")].map(i => Number(i.value));
-  overlay.querySelector("#dlg-users").addEventListener("change", () => {
-    const n = picked().length;
-    apply.disabled = !n;
-    apply.textContent = n > 1 ? `Назначить (${n})` : "Назначить";
-  });
-  overlay.querySelector("#dlg-user-q").addEventListener("input", e => {
-    const q = e.target.value.trim().toLowerCase();
-    overlay.querySelectorAll(".assign-pick").forEach(l => { l.hidden = !!q && !l.textContent.toLowerCase().includes(q); });
-  });
-  overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
-  apply.addEventListener("click", async () => {
-    const ids = picked();
-    if (!ids.length) return;
-    apply.disabled = true;
-    try {
-      for (const telegramId of ids) {
-        if (publicIds.length === 1) {
-          await apiPost(`/report/${publicIds[0]}/assign`, { telegram_id: telegramId });
-        } else {
-          await apiPost("/reports/bulk/assign", { public_ids: publicIds, telegram_id: telegramId });
-        }
-      }
-      toast(ids.length > 1 ? `Назначено исполнителей: ${ids.length}.` : "Исполнитель назначен.", "success");
-      overlay.remove();
-      state.selected.clear();
-      await loadReports();
-      if (onDone) await onDone();
-    } catch (e) {
-      toast(`Не удалось назначить: ${e.message}`, "error");
-      apply.disabled = false;
-      await loadReports();
     }
   });
 }
