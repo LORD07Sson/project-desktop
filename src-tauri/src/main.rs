@@ -1529,6 +1529,8 @@ fn allowed_attachment_path(api_path: &str) -> bool {
         ["kodik", "dump", key] => !key.is_empty() && key.len() <= 60,
         ["parser", "download", id, "file"] => id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()),
         ["report", _pid, "notes", id, "file"] => numeric(id),
+        ["report", _pid, "files", id, "download"] => numeric(id),
+        ["report", _pid, "sources", "files", id, "file"] => numeric(id),
         ["tickets", t, "posts", id, "file"] => numeric(t) && numeric(id),
         ["report", _pid, "raws", kind, "file"] => matches!(*kind, "voice" | "mix" | "subs"),
         ["report", _pid, "raws", "files", id, "file"] => numeric(id),
