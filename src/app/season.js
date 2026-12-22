@@ -283,6 +283,7 @@ const REACH = 24;
 const IDLE_MS = 1000 / 24;
 
 let bar = null, barCtx = null, barRaf = 0, barLast = 0, barHeat = 0, barObs = null, barDirty = 0;
+let barSettle = 0;
 let strands = [], shelves = [], bits = [], art = null, spider = null, flakeDebt = 0;
 let globe = null, globeCtx = null, globeDots = [], globeSpin = 0;
 const mouse = { x: -1e4, y: -1e4, vx: 0, vy: 0, t: 0 };
@@ -1005,7 +1006,11 @@ function dressBar() {
     window.addEventListener("pointermove", trackBar, { passive: true });
     tb.addEventListener("click", e => { if (barLive()) shakeShelf(e.target); });
     tb.querySelector(".titlebar-left .brand-logo")?.addEventListener("pointerenter", () => shakeGlobe());
-    barObs = new window.ResizeObserver(() => { barDirty ||= window.requestAnimationFrame(layoutBar); });
+    barObs = new window.ResizeObserver(() => {
+      barDirty ||= window.requestAnimationFrame(layoutBar);
+      clearTimeout(barSettle);
+      barSettle = setTimeout(() => { barDirty ||= window.requestAnimationFrame(layoutBar); }, 340);
+    });
     barObs.observe(tb);
     for (const sel of BAR_STOPS) { const el = tb.querySelector(sel); if (el) barObs.observe(el); }
   }
