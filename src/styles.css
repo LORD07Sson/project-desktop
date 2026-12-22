@@ -3763,9 +3763,7 @@ body.watch-open #app-screen { pointer-events: none; }
 
 
 
-.tm-stat.busy b { color: var(--fire); }
 .tm-stat.free b { color: var(--s-review); }
-.tm-stat.paused b { color: var(--amber); }
 .tm-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
 .tm-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .tm-search { margin-left: auto; width: 240px; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
@@ -3788,14 +3786,6 @@ body.watch-open #app-screen { pointer-events: none; }
 
 
 .tm-role.none { color: var(--ink-dim); background: var(--surface-2); font-weight: 500; }
-
-.tm-state.busy { color: var(--ink); }
-
-
-
-
-
-
 
 .tm-card:hover .tm-actions { opacity: 1; }
 

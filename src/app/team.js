@@ -1,11 +1,13 @@
 
 import { apiGet, tabSkeleton, mediaUrl } from "./api.js";
 import { can } from "./state.js";
-import { $, esc, plural } from "./utils.js";
+import { $, esc, plural, relTime } from "./utils.js";
 import { avatarHtml, loadAvatars, openUserProfile } from "./profile.js";
 import { openRolesSheet } from "./roles.js";
 import { switchTab } from "./tabs.js";
 import { openDmWith } from "./messages.js";
+import { openReportDetail } from "./report-detail.js";
+import { seriesParts } from "./reports.js";
 
 const displayRolesOf = u => {
   const roles = Array.isArray(u.roles) ? u.roles : (u.role ? [u.role] : []);
@@ -21,12 +23,14 @@ const roleOf = u => rolesOf(u).join(", ");
 const FILTERS = [
   ["all", "Все"],
   ["online", "В сети"],
-  ["busy", "С серией"],
+  ["busy", "Ждём"],
+  ["late", "Просрочили"],
   ["free", "Свободны"],
   ["paused", "На паузе"],
 ];
 
 let teamData = null;
+let tasks = new Map();
 let filter = "all";
 let query = "";
 let roleFilter = "";
@@ -47,24 +51,62 @@ function fmtDay(iso) {
   return d && m ? `${d}.${m}` : iso;
 }
 
+const owes = u => u.waiting ?? u.assigned ?? 0;
+const isFree = u => !owes(u) && !u.paused_until;
+const dayShift = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const daysTo = iso => Math.round((new Date(`${String(iso).slice(0, 10)}T00:00`) - new Date(`${dayShift(0)}T00:00`)) / 864e5);
+
+async function loadTasks() {
+  const d = can("reports.calendar") ? await apiGet("/calendar/deadlines", { from: dayShift(-46), to: dayShift(16) }).catch(() => null) : null;
+  tasks = new Map();
+  for (const r of [...(d?.reports || []), ...(d?.undated || [])]) {
+    if (r.status === "completed" || r.status === "cancelled") continue;
+    for (const id of new Set((r.waiting_for || []).map(w => w.telegram_id).filter(Boolean))) {
+      if (!tasks.has(id)) tasks.set(id, []);
+      tasks.get(id).push(r);
+    }
+  }
+}
+
+function nextTask(u) {
+  const list = tasks.get(u.telegram_id) || [], dated = list.filter(r => r.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline));
+  return dated.find(r => daysTo(r.deadline) >= 0) || dated.at(-1) || list[0] || null;
+}
+
+function dueText(r) {
+  if (!r.deadline) return ["", "без срока"];
+  const n = daysTo(r.deadline);
+  if (n < 0) return ["late", `опоздание ${-n} ${plural(-n, "день", "дня", "дней")}`];
+  return n === 0 ? ["soon", "сдать сегодня"] : n === 1 ? ["soon", "сдать завтра"] : ["", `через ${n} ${plural(n, "день", "дня", "дней")}`];
+}
+
+function taskHtml(u) {
+  if (u.paused_until) return `<div class="tm-task off"><b>В отпуске</b><span>до ${esc(fmtDay(u.paused_until))}</span></div>`;
+  if (!owes(u)) return `<div class="tm-task off"><b>Сейчас ничего не ждём</b><span>${u.assigned ? `впереди ${u.assigned} ${plural(u.assigned, "серия", "серии", "серий")}` : "ничего не назначено"}</span></div>`;
+  const r = nextTask(u);
+  if (!r) return `<div class="tm-task off"><b>${esc(u.current || "Есть работа")}</b><span>${owes(u)} ${plural(owes(u), "серия", "серии", "серий")} на руках</span></div>`;
+  const ep = /(\d+)$/.exec(seriesParts(r).ep)?.[1], [cls, due] = dueText(r), poster = r.poster_url ? mediaUrl("/img_proxy", { url: r.poster_url }) : "";
+  return `<button type="button" class="tm-task" data-tm-report="${esc(r.public_id)}" title="${esc(r.title_name || r.title)}">${poster ? `<img src="${poster}" alt="" loading="lazy">` : "<i></i>"}<span><b>${esc(r.title_name || r.title)}</b><span>${ep ? `${Number(ep)} серия, ` : ""}<em class="${cls}">${due}</em></span></span></button>`;
+}
+
+function loadBarHtml(u, maxLoad) {
+  const late = Math.min(owes(u), u.waiting_overdue || 0), soon = (tasks.get(u.telegram_id) || []).filter(r => r.deadline && daysTo(r.deadline) >= 0 && daysTo(r.deadline) <= 3).length, rest = Math.max(0, owes(u) - late - soon);
+  const part = (n, cls) => (n ? `<i class="${cls}" style="flex-basis:${(n / maxLoad * 100).toFixed(1)}%"></i>` : "");
+  return `<div class="tm-load" title="${esc(`Просрочено: ${late}, сдать за три дня: ${soon}, остальное: ${rest}`)}">${part(late, "late")}${part(soon, "soon")}${part(rest, "")}</div>`;
+}
+
 function matches(u) {
   if (query && !`${u.name} ${u.username || ""} ${roleOf(u)}`.toLowerCase().includes(query)) return false;
   if (filter === "online") return u.online;
-  if (filter === "busy") return u.assigned > 0;
-  if (filter === "free") return !u.assigned && !u.paused_until;
+  if (filter === "busy") return owes(u) > 0;
+  if (filter === "late") return u.waiting_overdue > 0;
+  if (filter === "free") return isFree(u);
   if (filter === "paused") return !!u.paused_until;
   return true;
 }
 
 function personHtml(u, maxLoad) {
   const roles = displayRolesOf(u);
-  const load = maxLoad ? Math.round((u.assigned / maxLoad) * 100) : 0;
-  const extra = u.current && u.assigned > 1 ? `<em>+${u.assigned - 1}</em>` : "";
-  const work = u.paused_until
-    ? `<span class="tm-state paused">в отпуске до ${esc(fmtDay(u.paused_until))}</span>`
-    : u.assigned
-      ? `<span class="tm-state busy" title="${esc(u.current ? `${u.current}${u.assigned > 1 ? ` (всего ${u.assigned})` : ""}` : `Серий на руках: ${u.assigned}`)}">${u.current ? `<span>${esc(u.current)}</span>${extra}` : `на руках ${u.assigned}`}</span>`
-      : `<span class="tm-state free">свободен</span>`;
   const banSrc = u.has_banner ? mediaUrl(`/banner/${encodeURIComponent(u.telegram_id)}`) : "";
   const banPos = Math.min(100, Math.max(0, Number(u.banner_pos_y ?? 50) || 0));
   const ban = banSrc ? `<div class="tm-ban" style="background-image:url('${esc(banSrc)}');background-position:50% ${banPos}%"></div>` : "";
@@ -75,12 +117,14 @@ function personHtml(u, maxLoad) {
       <div class="tm-who">
         <div class="tm-name">${u.is_owner ? `<span class="tm-name-dev">${esc(u.name)}</span><span class="dev-pill">DEV</span>` : esc(u.name)}</div>
         <div class="tm-role${roles.length ? "" : " none"}">${roles.length ? roles.map(esc).join(" · ") : "без роли"}</div>
+        <div class="tm-seen">${u.online ? "в сети" : u.seen_at ? `в сети ${esc(relTime(new Date(u.seen_at * 1000).toISOString()))}` : "ещё не было в сети"}</div>
       </div>
-      ${work}
-      <div class="tm-load" title="Серий на руках: ${u.assigned}"><i style="width:${load}%"></i></div>
+      ${taskHtml(u)}
+      ${loadBarHtml(u, maxLoad)}
       <div class="tm-foot">
-        <span><b>${u.assigned}</b> сейчас</span>
-        <span><b>${u.completed_month ?? u.completed_total}</b> ${u.completed_month != null ? "за месяц" : "закрыто"}</span>
+        <span title="Серии, которые сейчас ждут именно этого человека"><b>${owes(u)}</b>ждём</span>
+        <span${u.waiting_overdue ? ` class="late"` : ""}><b>${u.waiting_overdue || 0}</b>просрочено</span>
+        <span><b>${u.completed_total || 0}</b>закрыто</span>
       </div>
       <div class="tm-actions">
         <button class="tm-act" data-tm-msg="${u.telegram_id}" title="Написать в «Сообщения»">
@@ -92,7 +136,7 @@ function personHtml(u, maxLoad) {
 }
 
 function rank(u) {
-  return [u.online ? 0 : 1, u.assigned ? 0 : 1, roleOf(u) ? 0 : 1, roleOf(u), u.name];
+  return [u.online ? 0 : 1, -(u.waiting_overdue || 0), -owes(u), roleOf(u) ? 0 : 1, u.name];
 }
 function byRank(a, b) {
   const ra = rank(a), rb = rank(b);
@@ -105,7 +149,7 @@ function byRank(a, b) {
 
 function renderPeople(root) {
   const users = (teamData.users || []).filter(u => matches(u) && (!roleFilter || (roleFilter === "—" ? !rolesOf(u).length : rolesOf(u).includes(roleFilter)))).sort(byRank);
-  const maxLoad = Math.max(1, ...(teamData.users || []).map(u => u.assigned || 0));
+  const maxLoad = Math.max(1, ...(teamData.users || []).map(owes));
   const host = root.querySelector("#tm-groups");
   const noRole = roleFilter === "—" && can("roles.manage") ? `<div class="tm-hint">Роль видна на карточке и в пайплайне. <button class="pf-link" data-tm-roles>Назначить роли →</button></div>` : "";
   host.innerHTML = users.length
@@ -115,6 +159,10 @@ function renderPeople(root) {
   host.querySelectorAll("[data-open-user]").forEach(card => {
     card.addEventListener("click", () => openUserProfile(parseInt(card.dataset.openUser, 10)));
   });
+  host.querySelectorAll("[data-tm-report]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    openReportDetail(b.dataset.tmReport);
+  }));
   host.querySelectorAll("[data-tm-open]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     openUserProfile(parseInt(b.dataset.tmOpen, 10));
@@ -130,10 +178,13 @@ function renderPeople(root) {
 function teamHtml(d) {
   const users = d.users || [];
   const online = users.filter(u => u.online).length;
-  const busy = users.filter(u => u.assigned > 0).length;
+  const busy = users.filter(u => owes(u) > 0).length;
+  const late = users.filter(u => u.waiting_overdue > 0).length;
+  const lateAll = new Set([...tasks.values()].flat().filter(r => r.deadline && daysTo(r.deadline) < 0).map(r => r.public_id)).size;
+  const soonAll = new Set([...tasks.values()].flat().filter(r => r.deadline && [0, 1].includes(daysTo(r.deadline))).map(r => r.public_id)).size;
   const paused = users.filter(u => u.paused_until).length;
-  const free = users.filter(u => !u.assigned && !u.paused_until).length;
-  const counts = { online, busy, free, paused };
+  const free = users.filter(isFree).length;
+  const counts = { online, busy, late, free, paused };
   const stat = (n, l, cls) => `<div class="tm-stat ${cls || ""}"><b>${n}</b><span>${l}</span></div>`;
   return `
     <div class="page-header">
@@ -146,11 +197,10 @@ function teamHtml(d) {
       </div>
     </div>
     <div class="tm-stats">
-      ${stat(users.length, "в команде")}
-      ${stat(online, "в сети", "on")}
-      ${stat(busy, "с серией на руках", "busy")}
-      ${stat(free, "свободны", "free")}
-      ${paused ? stat(paused, "на паузе", "paused") : ""}
+      ${stat(online, `из ${users.length} в сети`, "on")}
+      ${tasks.size ? stat(soonAll, `${plural(soonAll, "серия", "серии", "серий")} сдать до завтра`, soonAll ? "soon" : "") : ""}
+      ${tasks.size ? stat(lateAll, `${plural(lateAll, "серия просрочена", "серии просрочены", "серий просрочено")}`, lateAll ? "late" : "") : ""}
+      ${stat(free, plural(free, "свободен", "свободны", "свободны"), "free")}
     </div>
     <div class="tm-bar">
       <div class="tm-chips">${FILTERS.map(([k, l]) => `<button class="qf-chip${k === filter ? " active" : ""}" data-tm-filter="${k}">${l}<span class="n">${counts[k] ?? users.length}</span></button>`).join("")}</div>
@@ -165,7 +215,7 @@ export async function loadTeam() {
   const root = $("#team-body");
   tabSkeleton(root, `<div class="skeleton-wrap"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>`);
   try {
-    teamData = await apiGet("/team");
+    [teamData] = await Promise.all([apiGet("/team"), loadTasks()]);
   } catch (e) {
     root.innerHTML = `<div class="bento-empty">Не удалось загрузить команду: ${esc(e.message)}</div>`;
     return false;
