@@ -1860,6 +1860,8 @@ pub(crate) fn fix_female_words(orig: &str, text: &str, speaker: char, listener: 
         return text.to_string();
     }
     let alone = low.contains("alone") || low.contains("by myself") || low.contains("on my own");
+    let you_alone = low.contains("alone") || low.contains("by yourself") || low.contains("on your own");
+    let first = en.contains(&"first");
     let slave = low.contains("slave");
     let to_be = en.iter().any(|w| matches!(*w, "be" | "being" | "become"));
     let mut toks = split(text);
@@ -1878,6 +1880,12 @@ pub(crate) fn fix_female_words(orig: &str, text: &str, speaker: char, listener: 
         let word = toks[i].0.to_lowercase();
         let one = match word.as_str() {
             "один" if alone && mine && (ends || prev.starts_with("остал") || prev.starts_with("остан")) && !matches!(prev, "ещё" | "хотя" | "только") => Some("одна".to_string()),
+            "один" | "первым" if her && !me && ends && before.iter().any(|w| w == "ты")
+                && !has(&["я", "он", "мы", "вы", "они", "кто", "никто", "ни", "ещё", "хотя", "только"])
+                && if word == "один" { you_alone && !low.contains("alone with") } else { first && !low.contains("me first") } =>
+            {
+                Some(if word == "один" { "одна" } else { "первой" }.to_string())
+            }
             "раб" if slave && (mine && ends && has(&["я"]) || her && (prev == "ты" || prev.ends_with("ый") && before.get(1).is_some_and(|w| w == "ты"))) => Some("рабыня".to_string()),
             "рабом" if slave && matches!(prev, "была" | "стала") => Some("рабыней".to_string()),
             w if her && after_ty && ends && (w.ends_with("ый") || w.ends_with("ий") && w.trim_end_matches("ий").ends_with(['ж', 'ш', 'щ', 'ч', 'к', 'г', 'х'])) => {

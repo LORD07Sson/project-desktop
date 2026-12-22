@@ -12193,6 +12193,42 @@ fn tidy_commas_ru(orig: &str, text: &str) -> String {
     out.into_iter().collect()
 }
 
+fn fix_tag_gaps_ru(orig: &str, text: &str) -> String {
+    let braces = |s| split_tags(s).into_iter().map(|(tag, piece): (bool, &str)| (tag && piece.starts_with('{'), piece)).collect::<Vec<_>>();
+    let en = braces(orig);
+    let ru = braces(text);
+    let tags = |parts: &[(bool, &str)]| parts.iter().filter(|p| p.0).map(|p| p.1.to_string()).collect::<Vec<_>>();
+    if !ru.iter().any(|p| p.0) || tags(&en) != tags(&ru) {
+        return text.to_string();
+    }
+    let around = |parts: &[(bool, &str)]| {
+        (0..parts.len())
+            .filter(|&i| parts[i].0)
+            .map(|i| {
+                let before = i.checked_sub(1).is_some_and(|k| !parts[k].0 && parts[k].1.ends_with(' '));
+                let after = parts.get(i + 1).is_some_and(|p| !p.0 && p.1.starts_with(' '));
+                (before, after)
+            })
+            .collect::<Vec<_>>()
+    };
+    let (theirs, ours) = (around(&en), around(&ru));
+    let mut out = String::with_capacity(text.len());
+    let mut tag = 0;
+    let mut cut_next = false;
+    for (i, (is_tag, piece)) in ru.iter().enumerate() {
+        if !is_tag {
+            let piece = if std::mem::take(&mut cut_next) { piece.trim_start_matches(' ') } else { piece };
+            let double_before = ru.get(i + 1).is_some_and(|p| p.0) && ours[tag] == (true, true) && theirs[tag] == (false, true);
+            out.push_str(if double_before { piece.trim_end_matches(' ') } else { piece });
+            continue;
+        }
+        cut_next = ours[tag] == (true, true) && theirs[tag] == (true, false);
+        tag += 1;
+        out.push_str(piece);
+    }
+    out
+}
+
 fn tidy_ru(orig: &str, text: &str) -> String {
     let low = orig.to_ascii_lowercase();
     let mut out = text.replace(", \u{42f} ", ", \u{44f} ").replace("; \u{42f} ", "; \u{44f} ");
@@ -12956,6 +12992,7 @@ pub(crate) fn polish_line_full(
     let fixed = unify_name_spelling_ru(orig, &fixed, game_genders);
     let fixed = tidy_ru(orig, &fixed);
     let fixed = copy_question_runs(orig, &shrink_grown_ru(orig, &fixed));
+    let fixed = fix_tag_gaps_ru(orig, &fixed);
     let sounded = polish_sounds(orig, &fixed, kind, game_genders);
     if sounded == fixed {
         return sounded;
@@ -14071,4 +14108,3 @@ pub async fn lt_renpy_tl_start(
         }
     }
 }
-
