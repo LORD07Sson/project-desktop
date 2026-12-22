@@ -14,6 +14,7 @@ const STATIONS: [(&str, &str); 8] = [
     ("nightwave", "https://radio.plaza.one/mp3"),
 ];
 const STALL: Duration = Duration::from_secs(20);
+const AGENT: &str = concat!("ProjectDesktop/", env!("CARGO_PKG_VERSION"));
 
 static CURRENT: AtomicU64 = AtomicU64::new(0);
 
@@ -24,7 +25,7 @@ pub fn stop(token: u64) {
 pub async fn relay(client: &reqwest::Client, station: &str, token: u64, on_chunk: Channel<Response>) -> Result<(), String> {
     let (_, url) = STATIONS.into_iter().find(|(id, _)| *id == station).ok_or("unknown station")?;
     CURRENT.store(token, Ordering::SeqCst);
-    let mut resp = tokio::time::timeout(STALL, client.get(url).send())
+    let mut resp = tokio::time::timeout(STALL, client.get(url).header(reqwest::header::USER_AGENT, AGENT).send())
         .await
         .map_err(|_| "timeout".to_string())?
         .and_then(|r| r.error_for_status())
