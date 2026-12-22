@@ -9,7 +9,7 @@ function labelOf(sel) {
 
 function closeAll() {
   document.querySelectorAll(".fsel-pop").forEach(p => p.remove());
-  document.querySelectorAll(".fsel.open").forEach(b => b.classList.remove("open"));
+  document.querySelectorAll(".fsel.open, select.open").forEach(b => b.classList.remove("open"));
 }
 
 function openPop(sel, btn) {
@@ -30,18 +30,30 @@ function openPop(sel, btn) {
     q.autocomplete = "off";
     pop.appendChild(q);
   }
+  let group = null;
   [...sel.options].forEach((o, i) => {
+    const g = o.parentElement.tagName === "OPTGROUP" ? o.parentElement : null;
+    if (g && g !== group) {
+      const t = document.createElement("div");
+      t.className = "fsel-grp";
+      t.textContent = g.label;
+      pop.appendChild(t);
+    }
+    group = g;
     const it = document.createElement("button");
     it.type = "button";
     it.className = "fsel-opt" + (i === sel.selectedIndex ? " on" : "");
     it.setAttribute("role", "option");
     it.textContent = o.textContent;
-    it.disabled = o.disabled;
+    it.disabled = o.disabled || !!g?.disabled;
+    if (o.hidden) it.style.display = "none";
     it.addEventListener("click", () => {
       closeAll();
       if (sel.selectedIndex === i) return;
       sel.selectedIndex = i;
+      sel.dispatchEvent(new window.Event("input", { bubbles: true }));
       sel.dispatchEvent(new window.Event("change", { bubbles: true }));
+      if (btn === sel) sel.focus({ preventScroll: true });
     });
     pop.appendChild(it);
   });
@@ -63,6 +75,7 @@ function openPop(sel, btn) {
     q.focus({ preventScroll: true });
     q.addEventListener("input", () => {
       const needle = q.value.trim().toLowerCase();
+      pop.classList.toggle("is-filtered", !!needle);
       pop.querySelectorAll(".fsel-opt").forEach((it, i) => {
         it.hidden = !!needle && i > 0 && !it.textContent.toLowerCase().includes(needle);
       });
@@ -84,6 +97,7 @@ function openPop(sel, btn) {
       n?.focus();
     } else if (e.key === "Escape" || e.key === "Tab") {
       e.preventDefault();
+      e.stopPropagation();
       closeAll();
       btn.focus();
     }
@@ -123,9 +137,31 @@ export function enhanceSelects(root, selector = "select.board-sort") {
 }
 
 document.addEventListener("pointerdown", e => {
-  if (!e.target.closest?.(".fsel-pop, .fsel")) closeAll();
+  if (!e.target.closest?.(".fsel-pop, .fsel, select.open")) closeAll();
 }, true);
 window.addEventListener("resize", closeAll);
 document.addEventListener("scroll", e => {
   if (!e.target.closest?.(".fsel-pop")) closeAll();
+}, true);
+
+function nativeOf(e) {
+  const sel = e.target.closest?.("select");
+  return sel && !sel.multiple && sel.size < 2 && !sel.disabled ? sel : null;
+}
+
+function toggleNative(e, sel) {
+  e.preventDefault();
+  if (sel.classList.contains("open")) closeAll(); else openPop(sel, sel);
+}
+
+document.addEventListener("mousedown", e => {
+  const sel = e.button === 0 && nativeOf(e);
+  if (!sel) return;
+  sel.focus({ preventScroll: true });
+  toggleNative(e, sel);
+}, true);
+
+document.addEventListener("keydown", e => {
+  const sel = [" ", "Enter", "F4"].includes(e.key) || (e.altKey && e.key === "ArrowDown") ? nativeOf(e) : null;
+  if (sel) toggleNative(e, sel);
 }, true);

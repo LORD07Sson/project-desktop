@@ -133,7 +133,7 @@ function poolSelectHtml(selectId, selectedIndex, filterFn) {
     .filter(({ f }) => !filterFn || filterFn(f));
   return `
     <select id="${selectId}" class="mt-pool-select">
-      <option value="">— выбрать из пула —</option>
+      <option value="">Выберите файл</option>
       ${options.map(({ f, i }) => `<option value="${i}" ${i === selectedIndex ? "selected" : ""} title="${esc(f.path)}">${esc(baseName(f.path))}</option>`).join("")}
     </select>`;
 }
@@ -245,7 +245,7 @@ function convertPanelHtml() {
     return `
       ${picker}
       <div class="mt-empty">
-        <p>Выберите файл из пула выше для перекодирования в другой контейнер/кодек/разрешение.</p>
+        <p>Выберите файл выше, и его можно будет перевести в другой формат, кодек или разрешение.</p>
       </div>`;
   }
   const custom = convertState.preset === "custom";
@@ -361,7 +361,7 @@ function audioPanelHtml() {
     return `
       ${picker}
       <div class="mt-empty">
-        <p>Выберите файл со звуковой дорожкой из пула выше, чтобы извлечь звук
+        <p>Выберите файл со звуковой дорожкой выше, чтобы извлечь звук
         из видео, перевести в другой формат или нормализовать громкость
         (EBU R128 loudnorm, два прохода, динамика дубля не меняется).</p>
       </div>`;
@@ -468,7 +468,7 @@ function concatPanelHtml() {
 function wireConcatPanel(root) {
   root.querySelector("#mt-concat-add-picked").addEventListener("click", () => {
     const sel = root.querySelector("#mt-concat-pick");
-    if (sel.value === "") { toast("Выберите файл из пула.", "error"); return; }
+    if (sel.value === "") { toast("Выберите файл.", "error"); return; }
     concatState.paths.push(filePool[Number(sel.value)].path);
     renderActivePanel(root);
   });
@@ -579,7 +579,7 @@ function wireMuxPanel(root) {
     if (!addBtn) return;
     addBtn.addEventListener("click", () => {
       const sel = root.querySelector(`#mt-mux-pick-${section.key}`);
-      if (sel.value === "") { toast("Выберите файл из пула.", "error"); return; }
+      if (sel.value === "") { toast("Выберите файл.", "error"); return; }
       const path = filePool[Number(sel.value)].path;
       const tracks = muxState[section.key];
       tracks.push({ path, language: "und", title: stemOf(path), isDefault: tracks.length === 0 });
@@ -751,7 +751,7 @@ const framesState = {
 function framesPanelHtml() {
   const picker = `<div class="mt-file-row">${poolSelectHtml("mt-frames-pick", framesState.poolIndex, f => f.info && f.info.video)}${framesState.path ? infoLineHtml(framesState.info) : ""}</div>`;
   if (!framesState.path) {
-    return `${picker}<div class="mt-empty"><p>Выберите видео из пула выше, чтобы снять кадр, собрать контактный лист или сделать GIF.</p></div>`;
+    return `${picker}<div class="mt-empty"><p>Выберите видео выше, чтобы снять кадр, собрать контактный лист или сделать GIF.</p></div>`;
   }
   const kinds = [["single", "Один кадр"], ["sheet", "Контактный лист"], ["gif", "GIF"]];
   return `
@@ -868,7 +868,7 @@ function speedDurationHtml() {
 function speedPanelHtml() {
   const picker = `<div class="mt-file-row">${poolSelectHtml("mt-speed-pick", speedState.poolIndex, f => f.info && (f.info.video || f.info.audio))}${speedState.path ? infoLineHtml(speedState.info) : ""}</div>`;
   if (!speedState.path) {
-    return `${picker}<div class="mt-empty"><p>Выберите файл из пула выше, чтобы изменить скорость и картинки, и звука разом.</p></div>`;
+    return `${picker}<div class="mt-empty"><p>Выберите файл выше, чтобы изменить скорость и картинки, и звука разом.</p></div>`;
   }
   const speed = Number(speedState.speed) || 1;
   return `
@@ -1006,7 +1006,7 @@ function wireSubsPanel(root) {
     const stem = stemOf(video.path);
     if (subsState.mode === "burn") {
       const subs = filePool[subsState.subsIndex];
-      if (!subs) { toast("Выберите файл субтитров из пула.", "error"); return; }
+      if (!subs) { toast("Выберите файл субтитров.", "error"); return; }
       const outPath = await pickOutputFile(`${stem}_sub.mp4`, [{ name: "MP4", extensions: ["mp4"] }]);
       if (!outPath) return;
       const ok = await runJob(root, {
@@ -1044,7 +1044,7 @@ const reaperState = { selected: new Set(), markers: "", sampleRate: "48000" };
 function reaperPanelHtml() {
   const audio = filePool.map((f, i) => ({ f, i })).filter(({ f }) => f.info && f.info.audio);
   if (!audio.length) {
-    return `<div class="mt-empty"><p>Добавьте звуковые файлы в пул выше, каждый станет дорожкой проекта Reaper.</p></div>`;
+    return `<div class="mt-empty"><p>Добавьте звуковые файлы выше, каждый станет дорожкой проекта Reaper.</p></div>`;
   }
   return `
     <div class="mt-form-row" style="flex-direction:column;align-items:flex-start;gap:6px;">

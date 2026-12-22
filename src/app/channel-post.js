@@ -257,7 +257,7 @@ export async function openChannelPostSheet(openId = null) {
 
       <section class="cp-sec">
         <div class="cp-label">Вид и подпись</div>
-        <label class="cp-check"><input type="checkbox" id="cp-inline"${d.inline ? " checked" : ""}> Люди в строку, как в постах канала: «🎙 Роли озвучивали: Имя, Имя»</label>
+        <label class="cp-check"><input type="checkbox" id="cp-inline"${d.inline ? " checked" : ""}><span>Люди в строку, как в постах канала: «🎙 Роли озвучивали: Имя, Имя»</span></label>
         <label class="cp-label cp-sub" for="cp-footer">Подпись под блоками</label>
         <textarea id="cp-footer" rows="2" placeholder="Например: Всем приятного просмотра!">${esc(d.footer || "")}</textarea>
         <label class="cp-label cp-sub" for="cp-tags">Хештеги</label>

@@ -1,4 +1,5 @@
 
+import { personName, loadPeopleNames } from "./people-names.js";
 import { apiGet, apiPost, apiDelete, openSheet, toast, dialogSkeletonHtml, askConfirm } from "./api.js";
 import { openNoticeEditor } from "./team-notice.js";
 import { openTicketsSheet } from "./tickets.js";
@@ -9,7 +10,7 @@ import { openChannelPostSheet } from "./channel-post.js";
 import { openMentionsSheet } from "./mentions.js";
 import { openPublishRequestsSheet, fetchPendingPublishCount } from "./publish-requests.js";
 import { can } from "./state.js";
-import { esc, plural } from "./utils.js";
+import { esc } from "./utils.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
 
 const ADM_IC = {
@@ -42,8 +43,8 @@ function accessRowHtml(u) {
   const tag = u.is_owner
     ? `<span class="dev-pill">DEV</span>`
     : (u.is_admin ? `<span class="adm-role-pill">админ</span>` : "");
-  const label = u.name || `ID ${u.telegram_id}`;
-  return `<div class="adm-user-row" data-adm-q="${esc(`${label} ${u.telegram_id}`.toLowerCase())}">
+  const label = personName(u.telegram_id, u.name) || `ID ${u.telegram_id}`;
+  return `<div class="adm-user-row" data-adm-q="${esc(`${label} ${u.name || ""} ${u.telegram_id}`.toLowerCase())}">
     ${avatarHtml(u.telegram_id, u.name, "sm")}
     <div class="adm-user-main">
       <span class="adm-user-name">${esc(label)}${tag}</span>
@@ -64,7 +65,7 @@ export async function openAdminPanel() {
     const slot = sheet.querySelector("#admin-access-slot");
     if (!slot) return;
     try {
-      const res = await apiGet("/admin/access");
+      const [res] = await Promise.all([apiGet("/admin/access"), loadPeopleNames()]);
       const users = res.users || [];
       slot.innerHTML = `
         <div class="ta-sec-head">
@@ -144,19 +145,15 @@ export async function openAdminPanel() {
   async function refreshSystem() {
     const slot = sheet.querySelector("#admin-system-slot");
     const reqSlot = sheet.querySelector("#admin-requests-slot");
-    const subEl = sheet.querySelector("#adm-head-sub");
     if (!slot) return;
     try {
       const [s, pendingPublish] = await Promise.all([apiGet("/admin/system"), fetchPendingPublishCount()]);
       const ffmpegOk = s.ffmpeg_available && s.ffprobe_available;
-      if (subEl) {
-        subEl.textContent = `${s.allowed_users_count} ${plural(s.allowed_users_count, "участник", "участника", "участников")} · БД ${fmtBytes(s.db_size_bytes)} · ${ffmpegOk ? "ffmpeg OK" : "ffmpeg нет"}`;
-      }
       slot.innerHTML = `
         <div class="ta-kpi"><span>Допущено</span><b>${s.allowed_users_count}</b></div>
         <div class="ta-kpi${s.schema_up_to_date ? " is-ok" : " is-warn"}"><span>Схема БД</span><b>${s.schema_version}/${s.schema_total}</b></div>
         <div class="ta-kpi"><span>Размер базы</span><b>${esc(fmtBytes(s.db_size_bytes))}</b></div>
-        <div class="ta-kpi${ffmpegOk ? " is-ok" : " is-warn"}"><span>ffmpeg / ffprobe</span><b>${ffmpegOk ? "OK" : "Нет"}</b></div>
+        <div class="ta-kpi${ffmpegOk ? " is-ok" : " is-warn"}"><span>ffmpeg / ffprobe</span><b>${ffmpegOk ? "на месте" : "нет"}</b></div>
       `;
       if (reqSlot) {
         reqSlot.innerHTML = `
@@ -217,7 +214,7 @@ export async function openAdminPanel() {
           <span class="ta-head-ic">${ADM_IC.shield}</span>
           <div class="ta-head-txt">
             <h2>Админ-панель</h2>
-            <p id="adm-head-sub">Доступ команды, очереди и состояние сервера</p>
+            <p>Доступ команды, очереди и состояние сервера</p>
           </div>
         </div>
         <button type="button" class="ta-close" data-close aria-label="Закрыть">${ADM_IC.close}</button>

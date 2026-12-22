@@ -39,6 +39,16 @@ function fmtWhen(iso) {
   return `${d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+function squash(list) {
+  const out = [];
+  for (const e of list) {
+    const p = out.at(-1);
+    if (p && ["actor_telegram_id", "action_type", "target", "detail"].every(k => p[k] === e[k])) p.times++;
+    else out.push({ ...e, times: 1 });
+  }
+  return out;
+}
+
 function rowHtml(e) {
   const m = TYPE_META[e.action_type] || { c: "var(--ink-dim)", ic: '<circle cx="12" cy="12" r="3"/>' };
   const isReport = /^R-\d+$/.test(e.target || "") && e.action_type !== "delete_report";
@@ -48,9 +58,9 @@ function rowHtml(e) {
     <tr data-al-q="${esc(hay)}">
       <td class="al-when" title="${esc(relTime(e.created_at))}">${fmtWhen(e.created_at)}</td>
       <td class="al-actor"><span class="avatar-bubble al-av" data-avatar-for="${e.actor_telegram_id || ""}">${esc(String(e.actor).charAt(0).toUpperCase())}</span>${esc(e.actor)}</td>
-      <td><span class="al-action" style="--c:${m.c}"><svg viewBox="0 0 24 24" aria-hidden="true">${m.ic}</svg>${esc(label)}</span></td>
-      <td class="al-target" title="${esc(e.target || "")}">${e.target ? (isReport ? `<button type="button" class="al-rid" data-al-report="${esc(e.target)}">${esc(e.target)}</button>` : esc(e.target)) : "—"}</td>
-      <td class="al-detail" title="${esc(e.detail || "")}">${e.detail ? esc(e.detail) : `<span class="tt-dim">—</span>`}</td>
+      <td><span class="al-action" style="--c:${m.c}"><svg viewBox="0 0 24 24" aria-hidden="true">${m.ic}</svg>${esc(label)}</span>${e.times > 1 ? `<span class="al-times" title="Одинаковых записей подряд: ${e.times}">×${e.times}</span>` : ""}</td>
+      <td class="al-target" title="${esc(e.target || "")}">${e.target ? (isReport ? `<button type="button" class="al-rid" data-al-report="${esc(e.target)}">${esc(e.target)}</button>` : esc(e.target)) : ""}</td>
+      <td class="al-detail" title="${esc(e.detail || "")}">${esc(e.detail || "")}</td>
     </tr>`;
 }
 
@@ -122,7 +132,7 @@ export async function openAdminLogSheet() {
           ${d.entries.length ? `
           <table class="al-table">
             <thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Что</th><th>Подробности</th></tr></thead>
-            <tbody>${d.entries.map(rowHtml).join("")}</tbody>
+            <tbody>${squash(d.entries).map(rowHtml).join("")}</tbody>
           </table>` : `<div class="ta-empty"><b>Записей нет</b><p>По выбранному фильтру событий не найдено.</p></div>`}
         </div>
       </div>
