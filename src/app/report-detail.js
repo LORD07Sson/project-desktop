@@ -31,7 +31,7 @@ import { openStudioWatermark } from "./watermark-editor.js";
 import { openNyaaForReport } from "./nyaa.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
-import { RAW_SUBS_RE, STATUS_PATH, rosterPeople, titleCastArt, reportNow, wayHtml, teamHtml, recentHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
+import { RAW_SUBS_RE, STATUS_PATH, rosterPeople, titleCastArt, reportNow, wayHtml, teamHtml, recentHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, wirePipeline, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
 export { personalDeadlineDialog };
 
 const assemblyWatchers = new Set();
@@ -298,6 +298,7 @@ export async function openReportDetail(publicId) {
   let notesByTime = false;
   let player = null;
   let heroObs = null;
+  let pipeSeen = null;
 
   const goTo = targetId => {
     if (!targetId) return;
@@ -536,7 +537,7 @@ export async function openReportDetail(publicId) {
               <div id="notes-list">${openNotes.map(noteThread).join("")}${doneNotes.length ? `<details class="notes-done"><summary>Исправлено · ${doneNotes.length}</summary>${doneNotes.map(noteThread).join("")}</details>` : ""}</div>
               ${canEdit ? `${replyTo ? `<div class="note-replying">Ответ для <b>${esc(replyTo.author)}</b><button type="button" class="icon-btn" id="note-reply-cancel" aria-label="Отменить ответ">✕</button></div>` : ""}<div class="add-row note-add-row">
                 <label class="note-tc" title="Привязать к моменту дорожки (необязательно): 04:12 или 1:02:03"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg><input id="note-time" class="note-time-input" placeholder="мм:сс" maxlength="8" inputmode="numeric" aria-label="Время на дорожке"></label>
-                <textarea id="note-new" rows="1" placeholder="${replyTo ? "Ответ…" : "Правка или комментарий…"}"></textarea>
+                <textarea id="note-new" data-keep rows="1" placeholder="${replyTo ? "Ответ…" : "Правка или комментарий…"}"></textarea>
                 <button class="icon-btn note-attach" id="note-attach" title="Приложить картинку к заметке (или Ctrl+V скриншота)" aria-label="Приложить картинку к заметке">${CLIP_ICON}</button>
                 <button class="btn" id="note-add">Добавить</button>
               </div><div class="note-hint">Ctrl+Enter — отправить · Ctrl+V — вставить скриншот · @ник — упомянуть</div><div class="note-pending" id="note-pending"></div>` : ""}
@@ -638,6 +639,7 @@ export async function openReportDetail(publicId) {
     sheet.querySelector("#pipeline-parallel")?.addEventListener("change", e => { if (pipeEdit) pipeEdit.parallel = e.target.checked; });
     sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
     loadAvatars(sheet);
+    pipeSeen = wirePipeline(sheet.querySelector(".rd-timeline"), pipeSeen);
     hydrateVoice(sheet);
     sheet.querySelectorAll("[data-roster-bind]").forEach(el => {
       const open = () => el.dataset.rosterParts

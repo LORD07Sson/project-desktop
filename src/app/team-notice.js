@@ -91,7 +91,7 @@ export function openNoticeEditor() {
         </div>
       </div>
       <label class="ta-dock-lbl" for="tn-input">Текст объявления</label>
-      <textarea id="tn-input" class="tn-input" maxlength="${maxLength}" rows="4" placeholder="Например: Никита в отпуске до 30 сентября, не назначайте ему серии">${esc(current ? current.text : "")}</textarea>
+      <textarea id="tn-input" data-keep class="tn-input" maxlength="${maxLength}" rows="4" placeholder="Например: Никита в отпуске до 30 сентября, не назначайте ему серии">${esc(current ? current.text : "")}</textarea>
       <div class="tn-meta-bar">
         <span class="tn-tip">Не для срочного, а для фонового «важно помнить». Ctrl+Enter отправит сразу.</span>
         <span class="tn-count" id="tn-count-wrap"><span id="tn-count">0</span> / ${maxLength}</span>

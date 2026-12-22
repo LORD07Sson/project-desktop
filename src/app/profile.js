@@ -931,7 +931,7 @@ function editProfileDialog(me) {
   const overlay = openSheet(`
     <h2>Статус и о себе</h2>
     <div class="row"><input type="text" id="dlg-status" maxlength="80" placeholder="Короткий статус" value="${esc(me.status_text || "")}"></div>
-    <div class="row"><textarea id="dlg-bio" rows="3" maxlength="300" placeholder="О себе">${esc(me.bio || "")}</textarea></div>
+    <div class="row"><textarea id="dlg-bio" data-keep rows="3" maxlength="300" placeholder="О себе">${esc(me.bio || "")}</textarea></div>
     <div class="sheet-actions">
       <button class="btn ghost" data-close>Отмена</button>
       <button class="btn primary" id="dlg-apply">Сохранить</button>

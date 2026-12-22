@@ -348,8 +348,8 @@ async function buildSettings() {
           </div>
           <div class="st-group" data-st-find="своя тема размытие стекла скругления углы блюр">
             <div class="st-group-h">Своя тема</div>
-            ${row(ICONS.backdrop, "Размытие стекла", "От чёткого фона до плотного матового", `<input type="range" class="st-range" id="s-tune-blur" min="${TUNE_LIMITS.blur[0]}" max="${TUNE_LIMITS.blur[1]}" value="${currentTune().blur}">`, "блюр стекло")}
-            ${row(ICONS.density, "Скругления", "Острые углы или мягкие, как у таблетки", `<input type="range" class="st-range" id="s-tune-round" min="${TUNE_LIMITS.round[0]}" max="${TUNE_LIMITS.round[1]}" value="${currentTune().round}">`, "углы радиус")}
+            ${row(ICONS.backdrop, "Размытие стекла", "От чёткого фона до плотного матового", `<input type="range" class="st-range" id="s-tune-blur" min="${TUNE_LIMITS.blur[0]}" max="${TUNE_LIMITS.blur[1]}" value="${currentTune().blur}"><output class="st-range-val" id="s-tune-blur-val">${currentTune().blur} px</output>`, "блюр стекло")}
+            ${row(ICONS.density, "Скругления", "Острые углы или мягкие, как у таблетки", `<input type="range" class="st-range" id="s-tune-round" min="${TUNE_LIMITS.round[0]}" max="${TUNE_LIMITS.round[1]}" value="${currentTune().round}"><output class="st-range-val" id="s-tune-round-val">${currentTune().round}%</output>`, "углы радиус")}
             ${row(ICONS.motion, "Сбросить", "Вернуть размытие и скругления по умолчанию", `<button type="button" class="btn" id="s-tune-reset">Сбросить</button>`)}
           </div>
           <select id="s-theme" hidden><option value="dark">Тёмная</option></select>
@@ -590,13 +590,18 @@ async function buildSettings() {
     finally { btn.disabled = false; }
   });
   overlay.querySelector("#s-desktop-notify").addEventListener("change", e => setDesktopNotifyEnabled(e.target.checked));
-  const tuneNow = () => applyTune({ blur: overlay.querySelector("#s-tune-blur").value, round: overlay.querySelector("#s-tune-round").value });
+  const tuneShow = () => {
+    overlay.querySelector("#s-tune-blur-val").textContent = `${overlay.querySelector("#s-tune-blur").value} px`;
+    overlay.querySelector("#s-tune-round-val").textContent = `${overlay.querySelector("#s-tune-round").value}%`;
+  };
+  const tuneNow = () => { applyTune({ blur: overlay.querySelector("#s-tune-blur").value, round: overlay.querySelector("#s-tune-round").value }); tuneShow(); };
   overlay.querySelector("#s-tune-blur").addEventListener("input", tuneNow);
   overlay.querySelector("#s-tune-round").addEventListener("input", tuneNow);
   overlay.querySelector("#s-tune-reset").addEventListener("click", () => {
     applyTune(TUNE_DEFAULT);
     overlay.querySelector("#s-tune-blur").value = TUNE_DEFAULT.blur;
     overlay.querySelector("#s-tune-round").value = TUNE_DEFAULT.round;
+    tuneShow();
   });
   overlay.querySelector("#s-selfcheck").addEventListener("click", async e => {
     const btn = e.currentTarget, out = overlay.querySelector("#s-selfcheck-out");

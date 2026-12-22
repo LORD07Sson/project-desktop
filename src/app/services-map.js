@@ -28,8 +28,23 @@ export const NODES = {
 const EDGES = [["me", "edge"], ["edge", "api_rs"], ["edge", "dashboard_api"], ["api_rs", "database"], ["dashboard_api", "database"], ["telegram_bot", "database"], ["telegram_bot", "bot_api"], ["bot_api", "telegram"], ["bot_api", "disk"], ["database", "disk"]];
 const DEAD = new Set(["down", "gone"]);
 
+function routeOf(key) {
+  const nodes = new Set([key]), wires = new Set();
+  const walk = (at, from, to) => {
+    for (const e of EDGES) {
+      if (e[from] !== at || wires.has(e.join("-"))) continue;
+      wires.add(e.join("-"));
+      nodes.add(e[to]);
+      walk(e[to], from, to);
+    }
+  };
+  walk(key, 0, 1);
+  walk(key, 1, 0);
+  return { nodes, wires };
+}
+
 export function mountMap(host, onPick) {
-  host.innerHTML = `<svg class="sv-wires" aria-hidden="true">${EDGES.map(([a, b]) => `<path data-e="${a}-${b}"/>`).join("")}</svg><div class="sv-dots" aria-hidden="true"></div>${Object.entries(NODES).map(([k, n]) => `
+  host.innerHTML = `<svg class="sv-wires" aria-hidden="true"><marker id="sv-tip" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="sv-tip" d="M2 1.2 8.5 5 2 8.8"/></marker>${EDGES.map(([a, b]) => `<path data-e="${a}-${b}"/>`).join("")}</svg><div class="sv-dots" aria-hidden="true"></div>${Object.entries(NODES).map(([k, n]) => `
     <button type="button" class="sv-n" data-node="${k}" data-s="wait" aria-pressed="false"><span class="sv-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg></span><span class="sv-nt"><b>${esc(n.name)}</b><small>…</small></span><i class="sv-load"></i></button>`).join("")}`;
   const nodes = Object.fromEntries([...host.querySelectorAll("[data-node]")].map(b => [b.dataset.node, b]));
   const wires = Object.fromEntries([...host.querySelectorAll("[data-e]")].map(p => [p.dataset.e, p]));
@@ -100,6 +115,17 @@ export function mountMap(host, onPick) {
     }
   };
 
+  const trace = key => {
+    const way = key && !sim ? routeOf(key) : null;
+    host.classList.toggle("trace", !!way);
+    for (const [k, el] of Object.entries(nodes)) el.classList.toggle("off", !!way && !way.nodes.has(k));
+    for (const [k, p] of Object.entries(wires)) p.classList.toggle("lit", !!way?.wires.has(k));
+  };
+  host.addEventListener("pointerover", e => trace(e.target.closest("[data-node]")?.dataset.node));
+  host.addEventListener("pointerleave", () => trace(null));
+  host.addEventListener("focusin", e => { if (e.target.matches(":focus-visible")) trace(e.target.closest("[data-node]")?.dataset.node); });
+  host.addEventListener("focusout", () => trace(null));
+
   host.addEventListener("click", e => {
     const b = e.target.closest("[data-node]");
     if (b) onPick(b.dataset.node);
@@ -115,6 +141,6 @@ export function mountMap(host, onPick) {
       nodes[key].style.setProperty("--load", Math.min(1, load || 0).toFixed(3));
     },
     paint,
-    simulate(key) { sim = key; dots.replaceChildren(); paint(); },
+    simulate(key) { sim = key; dots.replaceChildren(); trace(null); paint(); },
   };
 }

@@ -15,6 +15,7 @@ import { linkifyProject } from "./deeplink-core.js";
 import { imgProxy } from "./title-page.js";
 import { artSlidesHtml } from "./art-slides.js";
 import { iconHtml } from "./icons.js";
+import { still } from "./motion.js";
 
 export const FILE_ICONS = { photo: "🖼", video: "🎬", audio: "🎵", voice: "🎙", document: "📄" };
 export const rawIcon = name => {
@@ -278,7 +279,7 @@ export function noteHtml(n, ctx = {}) {
   const editing = ctx.editing === n.id;
   const tally = body && !editing ? tallyHtml(body, ctx.roster) : null;
   const text = editing
-    ? `<div class="note-edit"><textarea rows="2">${esc(n.text)}</textarea><div class="note-edit-act"><button type="button" class="btn ghost" data-note-act="cancel">Отмена</button><button type="button" class="btn" data-note-act="save">Сохранить</button></div></div>`
+    ? `<div class="note-edit"><textarea rows="2" data-keep>${esc(n.text)}</textarea><div class="note-edit-act"><button type="button" class="btn ghost" data-note-act="cancel">Отмена</button><button type="button" class="btn" data-note-act="save">Сохранить</button></div></div>`
     : tally || (body ? `<span class="note-text">${decorateNote(linkifyProject(esc(body)))}</span>` : "");
   const canDelete = n.can_delete !== undefined ? !!n.can_delete : (ctx.canEdit && (mine || ctx.owner));
   const acts = !editing && (ctx.canEdit || canDelete) ? `<span class="note-acts">
@@ -442,6 +443,92 @@ export function pipelineTimelineHtml(pipeline, parallel = false, canManage = fal
   }).join("")}</div>`;
 }
 
+const rowKey = r => `${r.querySelector(".rd-tl-p")?.textContent}|${r.querySelector(".rd-tl-t")?.textContent}`;
+
+export function wirePipeline(line, seen) {
+  if (!line) return seen;
+  const steps = [...line.children].map(el => ({
+    el, dot: el.querySelector(".rd-tl-dot"), done: el.classList.contains("done"), cur: el.classList.contains("cur"),
+    rows: [...el.querySelectorAll(".rd-tl-ent")].map(row => ({ row, sub: row.classList.contains("sub"), key: rowKey(row) })),
+  }));
+  const handed = new Set(steps.flatMap(s => s.rows.filter(r => r.sub || s.done).map(r => r.key)));
+  if (steps.length < 2 && (steps[0]?.rows.length || 0) < 2) return handed;
+  const news = new Set(seen ? [...handed].filter(k => !seen.has(k)) : []);
+  line.insertAdjacentHTML("afterbegin", `<svg class="rd-wires" aria-hidden="true"></svg><i class="rd-spark" aria-hidden="true"></i>`);
+  const svgEl = line.querySelector(".rd-wires"), spark = line.querySelector(".rd-spark");
+  let fresh = !seen, shown = false;
+
+  const layout = () => {
+    const box = line.getBoundingClientRect();
+    if (!box.width) return false;
+    const k = line.offsetWidth / box.width;
+    const at = el => { const r = el.getBoundingClientRect(); return { l: (r.left - box.left) * k, t: (r.top - box.top) * k, w: r.width * k, h: r.height * k }; };
+    let html = "";
+    steps.forEach((s, i) => {
+      const d = at(s.dot), x = +(d.l + d.w / 2).toFixed(1), next = steps[i + 1], many = s.rows.length > 1;
+      const from = d.t + d.h + 5, to = next ? at(next.dot).t - 6 : 0;
+      const tone = r => (r.sub || s.done ? " ok" : s.cur ? " wait" : "");
+      s.rows.forEach((r, n) => {
+        const b = at(r.row), y = +(b.t + b.h / 2).toFixed(1), edge = (b.l - 3).toFixed(1);
+        r.way = "";
+        if (!many) { if (next) r.way = `M${x} ${from}V${to}`; return; }
+        const arm = next ? `M${edge} ${y}H${x + 9}Q${x} ${y} ${x} ${y + 9}` : `M${x} ${y - 9}Q${x} ${y} ${x + 9} ${y}H${edge}`;
+        r.way = next ? `${arm}V${to}` : `M${x} ${from}V${y - 9}Q${x} ${y} ${x + 9} ${y}H${edge}`;
+        html += `<path class="arm${tone(r)}" pathLength="1" style="--i:${n + 1}" d="${arm}"/>`;
+      });
+      const end = next ? to : many ? at(s.rows.at(-1).row).t + at(s.rows.at(-1).row).h / 2 - 9 : 0;
+      if (end > from) html = `<path class="stem${s.done ? " ok" : ""}" pathLength="1" d="M${x} ${from}V${end}"/>${html}`;
+      s.tip = next ? `M${x - 4} ${to - 4.5}L${x} ${to}L${x + 4} ${to - 4.5}` : "";
+      if (s.tip) html += `<path class="tip${s.done ? " ok" : ""}" d="${s.tip}"/>`;
+    });
+    svgEl.innerHTML = `${html}<path class="hot" d=""/>`;
+    return true;
+  };
+
+  const run = way => {
+    if (!way || still()) return;
+    spark.style.offsetPath = `path("${way}")`;
+    spark.animate([{ offsetDistance: "0%", opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .85 }, { offsetDistance: "100%", opacity: 0 }], { duration: 1100, delay: 300, easing: "cubic-bezier(.5,.1,.3,1)" });
+  };
+  const enter = () => {
+    if (!shown || !svgEl.childElementCount) return;
+    if (fresh && !still()) { svgEl.classList.add("draw"); setTimeout(() => svgEl.classList.remove("draw"), 1400); }
+    fresh = false;
+    svgEl.classList.remove("hold");
+    for (const s of steps) for (const r of s.rows) if (news.delete(r.key)) run(r.way);
+  };
+
+  const light = target => {
+    const hot = svgEl.querySelector(".hot");
+    if (!hot) return;
+    const i = steps.findIndex(s => s.el.contains(target));
+    const step = steps[i], prev = steps[i - 1];
+    const mine = step?.rows.find(r => r.row.contains(target));
+    const waits = prev && !prev.done && (mine || step.dot.contains(target)) ? prev.rows.filter(r => !r.sub) : [];
+    const list = waits.length ? waits : mine ? [mine] : [];
+    const goal = waits.length ? step : mine ? steps[i + 1] : null;
+    const d = list.length ? list.map(r => r.way).join("") + ((waits.length ? prev : step).tip || "") : "";
+    if (hot.getAttribute("d") !== d) hot.setAttribute("d", d);
+    hot.classList.toggle("on", !!d);
+    hot.classList.toggle("ok", !waits.length && !!mine && (mine.sub || step.done));
+    steps.forEach(s => {
+      s.dot.classList.toggle("lit", s === goal && !!d);
+      s.rows.forEach(r => r.row.classList.toggle("holds", waits.includes(r)));
+    });
+  };
+  line.addEventListener("pointerover", e => light(e.target));
+  line.addEventListener("pointerleave", () => light(null));
+
+  new ResizeObserver(() => { if (layout()) enter(); }).observe(line);
+  new window.IntersectionObserver((list, io) => {
+    if (!list.some(e => e.isIntersecting)) return;
+    io.disconnect();
+    shown = true;
+    enter();
+  }, { threshold: .2 }).observe(line);
+  svgEl.classList.toggle("hold", fresh && !still());
+  return handed;
+}
 
 const LOG_EMOJI_RE = /[\p{Extended_Pictographic}\uFE0F\u200D]+/gu;
 const stripLogIcons = s => String(s ?? "").replace(LOG_EMOJI_RE, "").replace(/\s+/g, " ").trim();

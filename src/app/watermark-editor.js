@@ -129,7 +129,6 @@ export function wireWatermarkSection(sheet, titleId, wm, rerender) {
     sheet.querySelector("#wm-pos-label").textContent = spot >= 0 ? "" : `${Math.round(wmX * 100)}% слева, ${Math.round(wmY * 100)}% сверху`;
     for (const id of ["wm-scale", "wm-opacity"]) {
       const input = sheet.querySelector(`#${id}`);
-      input.style.setProperty("--p", `${(input.value - input.min) / (input.max - input.min) * 100}%`);
       sheet.querySelector(`#${id}-val`).textContent = id === "wm-scale" ? `${input.value}% · ${Math.round(19.2 * input.value)} px` : `${input.value}%`;
     }
     const warn = sheet.querySelector("#wm-warn"), k = field("wm-opacity") / 100;

@@ -507,15 +507,23 @@ export function openSheet(html, variant) {
   return overlay;
 }
 
-export function dismissSheet(overlay) {
+const unsaved = overlay => [...overlay.querySelectorAll("textarea[data-keep]")].find(t => t.value.trim().length > 7 && t.value.trim() !== t.defaultValue.trim());
+
+export async function dismissSheet(overlay) {
   if (!overlay || !overlay.isConnected) return;
+  const text = unsaved(overlay);
+  if (text) {
+    text.focus({ preventScroll: true });
+    if (!await askConfirm("Закрыть без сохранения? Набранный текст пропадёт.", { yes: "Закрыть", no: "Вернуться к тексту", danger: true, safe: true })) { text.focus(); return; }
+    if (!overlay.isConnected) return;
+  }
   overlay.remove();
   overlay.dispatchEvent(new CustomEvent("sheet-dismissed"));
 }
 
-export function askConfirm(text, { yes = "Да", no = "Отмена", danger = /удал|отозв|снять|сотр|навсегда|карантин|заверш/i.test(String(text)) } = {}) {
+export function askConfirm(text, { yes = "Да", no = "Отмена", danger = /удал|отозв|снять|сотр|навсегда|карантин|заверш/i.test(String(text)), safe = false } = {}) {
   if (yes === "Да") yes = verbOf(text, yes);
-  const quick = askDrop(String(text), { yes, no, danger });
+  const quick = safe ? null : askDrop(String(text), { yes, no, danger });
   if (quick) return quick;
   return new Promise(resolve => {
     const overlay = openSheet(`
@@ -530,8 +538,8 @@ export function askConfirm(text, { yes = "Да", no = "Отмена", danger = /
     overlay.querySelector('[data-ask="yes"]').addEventListener("click", () => finish(true));
     overlay.querySelector('[data-ask="no"]').addEventListener("click", () => finish(false));
     overlay.addEventListener("sheet-dismissed", () => finish(false));
-    overlay.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); finish(true); } });
-    overlay.querySelector('[data-ask="yes"]').focus();
+    overlay.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); finish(!safe || document.activeElement?.dataset.ask === "yes"); } });
+    overlay.querySelector(safe ? '[data-ask="no"]' : '[data-ask="yes"]').focus();
   });
 }
 

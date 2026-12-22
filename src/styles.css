@@ -3194,12 +3194,14 @@ body.watch-open #app-screen { pointer-events: none; }
 .mn-auto-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mn-auto-text b { font-size: var(--fs-md); }
 .mn-auto-text span { font-size: var(--fs-xs); color: var(--ink-dim); }
-.mn-switch { position: relative; width: 38px; height: 22px; flex: none; cursor: pointer; }
+.mn-switch { position: relative; width: 40px; height: 22px; flex: none; cursor: pointer; }
 .mn-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
 .mn-switch span { position: absolute; inset: 0; border-radius: var(--radius-pill); background: var(--surface-4); transition: background .2s; }
-.mn-switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s var(--ease); }
+.mn-switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 16px; border-radius: var(--radius-pill); background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); transition: transform .24s cubic-bezier(.3, 1.3, .5, 1), width .18s ease; }
 .mn-switch input:checked + span { background: var(--fire); }
-.mn-switch input:checked + span::after { transform: translateX(16px); }
+.mn-switch input:checked + span::after { transform: translateX(14px); }
+.mn-switch:active input:not(:disabled) + span::after { width: 25px; }
+.mn-switch:active input:checked:not(:disabled) + span::after { transform: translateX(9px); }
 .mn-switch input:focus-visible + span { outline: 2px solid var(--fire); outline-offset: 2px; }
 .mn-add { display: grid; grid-template-columns: minmax(0, 1fr) 190px auto; gap: 8px; margin-bottom: 12px; }
 .mn-add select, .mn-add input { height: 36px; padding: 0 10px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: var(--fs-sm); min-width: 0; }

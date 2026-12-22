@@ -56,7 +56,7 @@ function threadHtml(d) {
       <div class="tk-pending" id="tk-pending"></div>
       <div class="tk-input-row">
         <button type="button" class="icon-btn" id="tk-attach" title="Приложить картинку (или Ctrl+V скриншота)" aria-label="Приложить картинку">${CLIP_ICON}</button>
-        <textarea id="tk-input" rows="2" maxlength="${MAX_REPLY}" placeholder="Ответ уйдёт человеку в Telegram от бота…"></textarea>
+        <textarea id="tk-input" data-keep rows="2" maxlength="${MAX_REPLY}" placeholder="Ответ уйдёт человеку в Telegram от бота…"></textarea>
         <button type="button" class="btn primary tk-send" id="tk-send" title="Отправить (Ctrl+Enter)" aria-label="Отправить">${SEND_ICON}</button>
       </div>
     </div>` : `<div class="tk-closed-note">Обращение закрыто. Откройте заново, чтобы ответить.</div>`}`;

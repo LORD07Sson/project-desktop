@@ -37,6 +37,10 @@
 .sv-n[data-node="telegram"] { grid-area: 3 / 5; }
 .sv-wires, .sv-dots { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .sv-wires path { fill: none; stroke: color-mix(in srgb, var(--fire) 38%, rgba(255, 255, 255, .12)); stroke-width: 1.6; transition: stroke .3s, stroke-dashoffset .3s; }
+.sv-wires path.lit { stroke: color-mix(in srgb, var(--fire) 82%, #fff); stroke-width: 2; marker-end: url(#sv-tip); }
+.sv-map.trace .sv-wires path:not(.lit, .cut, .sv-tip) { stroke: rgba(255, 255, 255, .07); }
+.sv-wires .sv-tip { stroke: color-mix(in srgb, var(--fire) 82%, #fff); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sv-n.off { opacity: .38; }
 .sv-wires path.cut { stroke: color-mix(in srgb, var(--s-stop) 60%, transparent); stroke-dasharray: 3 7; }
 .sv-dots i { position: absolute; left: 0; top: 0; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--fire) 55%, #fff); offset-rotate: 0deg; }
 .sv-dots i.mine { width: 9px; height: 9px; background: var(--s-done); }

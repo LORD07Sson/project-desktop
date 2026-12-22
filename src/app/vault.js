@@ -241,7 +241,7 @@ function renderEdit(box, item) {
       ${item?.aliases?.length ? `<div class="pf-quiet">Прежние названия: ${item.aliases.map(esc).join(", ")}</div>` : ""}
       <input class="field-input" name="login" placeholder="Логин или почта (необязательно)" maxlength="200" autocomplete="off" value="${esc(item?.login || "")}">
       <textarea class="field-input" name="value" rows="3" autocomplete="off" placeholder="${item ? "Новое значение (оставь пустым, чтобы не менять)" : "Пароль, токен или ключ"}" ${item ? "" : "required"}></textarea>
-      <textarea class="field-input" name="note" rows="2" maxlength="1000" placeholder="Заметка: где используется, когда менять">${esc(item?.note || "")}</textarea>
+      <textarea class="field-input" name="note" data-keep rows="2" maxlength="1000" placeholder="Заметка: где используется, когда менять">${esc(item?.note || "")}</textarea>
       <div class="sheet-actions">
         <button type="button" class="btn ghost" data-back>Назад</button>
         <button type="submit" class="btn primary">Сохранить</button>
