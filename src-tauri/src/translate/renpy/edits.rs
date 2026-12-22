@@ -554,7 +554,7 @@ pub(crate) fn build_ru_and_at_maps(
             per_show[i] = Some(ed.to_string());
         } else if let Some(gl) = glossary_exact_match(t, glossary) {
             per_show[i] = Some(gl.to_string());
-        } else if let Some(raw_hit) = tm_lookup(tm_map, &crate::translate::renpy::terms::hint_source(t, game_terms))
+        } else if let Some(raw_hit) = tm_lookup(tm_map, &crate::translate::renpy::engine::clarify_en(crate::translate::renpy::terms::hint_source(t, game_terms)))
             .map(|s| s.as_str())
             .or_else(|| ru_map.get(t).map(|s| s.as_str()))
         {

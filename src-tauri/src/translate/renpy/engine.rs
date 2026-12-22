@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub(crate) use crate::translate::renpy::dict::{
-    base_dict, base_dict_lookup, builtin_ui_lookup, fold_latin, name_dict_lookup,
+    base_dict, base_dict_lookup, builtin_ui_lookup, game_ui_lookup, fold_latin, name_dict_lookup,
     name_gender_big, names_dict, phrasebook_lookup,
 };
 pub(crate) use crate::translate::renpy::voice::{
@@ -6171,11 +6171,6 @@ fn idioms_ru_table() -> &'static Vec<(String, String, String)> {
     })
 }
 
-fn idioms_en_table() -> &'static Vec<(&'static str, &'static str)> {
-    static TABLE: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
-    TABLE.get_or_init(|| include_str!("data/idioms_en.tsv").lines().filter_map(|l| l.trim().split_once('\t')).collect())
-}
-
 fn fix_idioms_ru(en_low: &str, text: &str) -> String {
     let mut s = text.to_string();
     for (en_needle, bad_ru, good_ru) in idioms_ru_table() {
@@ -8630,6 +8625,14 @@ fn vocative_gender(en: &str, speaker: &str, game_genders: &HashMap<String, char>
         if let Some(g) = trailing_vocative_gender(&words, &me, game_genders) {
             return Some(g);
         }
+        let end: Vec<String> = words.iter().rev().take(2).map(|w| w.to_ascii_lowercase()).collect();
+        if end.len() == 1 || end.get(1).is_some_and(|w| !matches!(w.as_str(), "a" | "an" | "the" | "my" | "your" | "his" | "her" | "our" | "their" | "this" | "that" | "young" | "little" | "own" | "no" | "s")) {
+            match end.first().map(String::as_str) {
+                Some("lad" | "laddie" | "son") => return Some('M'),
+                Some("lass" | "lassie") => return Some('F'),
+                _ => {}
+            }
+        }
         if words.is_empty() || words.len() > 2 {
             continue;
         }
@@ -9072,8 +9075,206 @@ fn shield_en_sentence_start(text: &str, tokens: &mut Vec<String>, from: &str, ru
     }
 }
 
+struct Clarify {
+    from: Vec<char>,
+    key: &'static str,
+    to: &'static str,
+    starts: bool,
+    ends: bool,
+}
+
+fn clarify_table() -> &'static Vec<Clarify> {
+    static TABLE: OnceLock<Vec<Clarify>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        include_str!("data/idioms_en.tsv")
+            .lines()
+            .filter_map(|l| l.trim_end_matches('\r').split_once('\t'))
+            .map(|(from, to)| {
+                let (starts, ends) = (from.starts_with('^'), from.ends_with('$'));
+                let key = from.trim_start_matches('^').trim_end_matches('$');
+                Clarify { from: key.chars().collect(), key, to, starts, ends }
+            })
+            .collect()
+    })
+}
+
+fn at_sentence_start(before: &[char]) -> bool {
+    let mut i = before.len();
+    while i > 0 {
+        match before[i - 1] {
+            '}' => match before[..i].iter().rposition(|&c| c == '{') {
+                Some(open) => i = open,
+                None => return false,
+            },
+            c if c.is_whitespace() || matches!(c, '"' | '“' | '(' | '*' | '-') => i -= 1,
+            c => return matches!(c, '.' | '!' | '?' | '…' | '~' | '—' | ':'),
+        }
+    }
+    true
+}
+
+fn at_phrase_end(after: &[char]) -> bool {
+    after.first().is_none_or(|c| matches!(c, '.' | ',' | '!' | '?' | '…' | '~' | ';' | ':' | '—' | '"' | '”' | '{' | ')'))
+}
+
+fn clarify_phrase(text: &str, c: &Clarify) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let n = c.from.len();
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut i = 0;
+    while i < chars.len() {
+        let hit = i + n <= chars.len()
+            && (0..n).all(|k| chars[i + k].eq_ignore_ascii_case(&c.from[k]))
+            && (i == 0 || !is_en_word_char(c.from[0]) || !is_en_word_char(chars[i - 1]))
+            && (i + n == chars.len() || !is_en_word_char(c.from[n - 1]) || !is_en_word_char(chars[i + n]))
+            && (!c.starts || at_sentence_start(&chars[..i]))
+            && (!c.ends || at_phrase_end(&chars[i + n..]))
+            && !(c.starts && c.to.starts_with("I'") && chars[i + n..].iter().find(|ch| matches!(ch, '.' | '!' | '?' | '…')) == Some(&'?'));
+        if !hit {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let first = c.from.iter().position(|ch| ch.is_ascii_alphabetic()).unwrap_or(0);
+        if chars[i + first].is_ascii_uppercase() {
+            out.push_str(&capitalize_first(c.to));
+        } else {
+            out.push_str(c.to);
+        }
+        i += n;
+    }
+    out
+}
+
+const LIKE_KIN: &[&str] = &[
+    "bear", "bird", "bunny", "cat", "cow", "deer", "dog", "dragon", "ferret", "fox", "goat", "hippo", "horse", "hyena",
+    "lion", "lizard", "mouse", "otter", "panda", "rabbit", "raccoon", "shark", "sheep", "snake", "squirrel", "tiger", "wolf",
+];
+
+fn clarify_words(text: &str) -> String {
+    let mut words: Vec<String> = text.split(' ').map(str::to_string).collect();
+    let low: Vec<String> = words.iter().map(|w| w.to_ascii_lowercase()).collect();
+    let bare = |w: &str| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()).to_string();
+    let cores: Vec<String> = low.iter().map(|w| bare(w)).collect();
+    let has = |list: &[&str]| cores.iter().any(|w| list.contains(&w.as_str()));
+    let swap = |word: &str, core: &str, put: &str| {
+        let at = word.to_ascii_lowercase().find(core).unwrap_or(0);
+        let put = if word[at..].starts_with(|c: char| c.is_ascii_uppercase()) { capitalize_first(put) } else { put.to_string() };
+        format!("{}{}{}", &word[..at], put, &word[at + core.len()..])
+    };
+    let ball = has(&["throw", "throws", "ball", "baseball", "team", "mound", "inning", "bat", "game", "catcher", "league"]);
+    for i in 0..words.len() {
+        let core = cores[i].as_str();
+        let prev = if i > 0 { cores[i - 1].as_str() } else { "" };
+        let next = cores.get(i + 1).map_or("", String::as_str);
+        let ends = !words[i].ends_with(|c: char| c.is_ascii_alphanumeric()) || i + 1 == words.len();
+        if matches!(core, "pitcher" | "pitchers") && !ball {
+            words[i] = swap(&words[i], core, if core == "pitcher" { "jug" } else { "jugs" });
+        } else if core == "bar" && prev == "the" && i >= 2 && cores[i - 2] == "on" && ends && has(&["placing", "place", "places", "put", "puts", "putting", "set", "sets", "slams", "leaning", "lean", "leans", "drops", "elbows", "glass", "glasses"]) {
+            words[i] = swap(&words[i], "bar", "bar counter");
+        } else if core == "odd" && prev == "the" && matches!(next, "tourist" | "drink" | "customer" | "visitor" | "job" | "beer" | "pint" | "night" | "day" | "occasion" | "weekend" | "joke" | "glance" | "message" | "text") {
+            words[i - 1] = swap(&words[i - 1], "the", "an");
+            words[i] = swap(&words[i], "odd", "occasional");
+        } else if core == "half" && i > 0 && !matches!(next, "" | "a" | "an" | "as" | "bad" | "of" | "the" | "way" | "done" | "full" | "empty" | "finished" | "ready" | "my" | "your" | "his" | "her" | "that" | "what") && !next.starts_with(|c: char| c.is_ascii_digit()) {
+            let put = match prev {
+                "aren't" => Some("are so"),
+                "isn't" => Some("is so"),
+                "wasn't" => Some("was so"),
+                "ain't" => Some(if matches!(i.checked_sub(2).map(|k| cores[k].as_str()), Some("you" | "we" | "they")) { "are so" } else { "is so" }),
+                "can't" => Some("can really"),
+                "don't" | "doesn't" | "didn't" => Some("really"),
+                _ => None,
+            };
+            if let Some(put) = put {
+                words[i - 1] = swap(&words[i - 1], prev, put);
+                words[i].clear();
+            }
+        } else if core == "table" && prev == "the" && !(i >= 2 && matches!(cores[i - 2].as_str(), "at" | "on" | "around" | "under" | "from" | "across" | "to")) && matches!(next, "cracks" | "laughs" | "laugh" | "lets" | "erupts" | "chuckles" | "cheers" | "bursts" | "giggles" | "nods") {
+            words[i - 1] = swap(&words[i - 1], "the", "everyone at the");
+        } else if core == "cheers" && !next.is_empty() && next != "to" && next != "for" && next != "and" && !words[i].ends_with(['!', '.', '~']) && at_sentence_start(&words[..i].join(" ").chars().collect::<Vec<_>>()) {
+            words[i] = swap(&words[i], "cheers", if words[i].ends_with(',') { "thanks" } else { "thanks," });
+        } else if core == "hard" && !matches!(next, "on" | "to" | "at" | "of" | "with" | "about" | "work" | "working" | "enough") && (ends || matches!(next, "again" | "already" | "for" | "from" | "just" | "now" | "and" | "right" | "as")) {
+            let mut k = i;
+            while k > 0 && matches!(cores[k - 1].as_str(), "already" | "still" | "so" | "getting" | "rock" | "that" | "this" | "really" | "all" | "completely" | "again") {
+                k -= 1;
+            }
+            let whose = match k.checked_sub(1).map(|k| cores[k].as_str()) {
+                Some("i'm") => "my",
+                Some("you're") => "your",
+                Some("he's") => "his",
+                _ => continue,
+            };
+            let who = cores[k - 1].clone();
+            let lead = at_sentence_start(&words[..k - 1].join(" ").chars().collect::<Vec<_>>());
+            let whose = if lead { capitalize_first(whose) } else { whose.to_string() };
+            words[k - 1] = words[k - 1].to_ascii_lowercase().replacen(&who, &format!("{whose} dick is"), 1);
+        } else if let Some(kin) = core.strip_suffix("-likes").or_else(|| core.strip_suffix("-like")).filter(|k| LIKE_KIN.contains(k)) {
+            let many = core.ends_with('s');
+            let named = cores[i.saturating_sub(3)..i].iter().any(|w| matches!(w.as_str(), "a" | "an" | "the" | "of" | "another" | "some"));
+            if many || named && ends {
+                let kin = match (kin, many) {
+                    ("sheep" | "deer", _) | (_, false) => kin.to_string(),
+                    ("wolf", _) => "wolves".into(),
+                    ("mouse", _) => "mice".into(),
+                    ("fox", _) => "foxes".into(),
+                    ("bunny", _) => "bunnies".into(),
+                    _ => format!("{kin}s"),
+                };
+                words[i] = swap(&words[i], core, &format!("half-{kin}"));
+                if prev == "canine" || prev == "feline" {
+                    words[i - 1].clear();
+                }
+            }
+        }
+    }
+    words.retain(|w| !w.is_empty());
+    words.join(" ")
+}
+
+fn clarify_visits(text: &str) -> String {
+    let parts: Vec<&str> = text.split_inclusive(['.', '!', '?', '…']).collect();
+    let mut out = String::with_capacity(text.len() + 8);
+    for (i, part) in parts.iter().enumerate() {
+        let body = part.trim_start();
+        let low = body.to_ascii_lowercase();
+        let verb = low.split(' ').next().unwrap_or("");
+        let often = [" often", " all the time", " a lot", " every day", " every night", " every week", " regularly", " every now and then"].iter().any(|w| low.contains(w));
+        let about = i.checked_sub(1).map(|k| parts[k].trim_start().to_ascii_lowercase()).unwrap_or_default();
+        let many = ["these are ", "those are ", "they're ", "they are ", "they "].iter().any(|w| about.starts_with(w));
+        if often && many && matches!(verb, "come" | "live" | "work" | "drink" | "hang" | "stop" | "drop" | "visit" | "love" | "spend" | "play") {
+            out.push_str(&part[..part.len() - body.len()]);
+            out.push_str("They ");
+            out.push_str(verb);
+            out.push_str(&body[verb.len()..]);
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
+}
+
+pub(crate) fn clarify_en<'a>(text: std::borrow::Cow<'a, str>) -> std::borrow::Cow<'a, str> {
+    let plain = text.replace(['\u{2019}', '\u{2018}'], "'");
+    let mut low = plain.to_ascii_lowercase();
+    let mut out = plain.clone();
+    for c in clarify_table() {
+        if low.contains(c.key) {
+            out = clarify_phrase(&out, c);
+            low = out.to_ascii_lowercase();
+        }
+    }
+    let odd = ["pitcher", " bar", " odd ", " half ", " table ", "cheers ", "cheers,", " hard", "-like"];
+    if odd.iter().any(|w| low.contains(w)) {
+        out = clarify_words(&out);
+    }
+    if low.contains("the") {
+        out = clarify_visits(&out);
+    }
+    if out == plain { text } else { std::borrow::Cow::Owned(out) }
+}
+
 fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: bool, scene_nsfw: bool) -> String {
-    let straight = shielded.replace(['’', '‘'], "'");
+    let straight = clarify_en(shielded.into()).replace(['’', '‘'], "'");
     let mut s = shield_title_case_brands(&straight, tokens);
     s = normalize_en_tokens(&s, tokens);
     if s.contains("- ") {
@@ -9642,12 +9843,6 @@ fn preprocess_en_for_nmt(shielded: &str, tokens: &mut Vec<String>, colloquial: b
     ];
     for &(from, to) in IDIOM_REWRITES {
         s = replace_en_phrase(&s, from, to);
-    }
-    let en_low = en_lower(&s);
-    for (from, to) in idioms_en_table() {
-        if en_low.contains(from) {
-            s = replace_en_phrase(&s, from, to);
-        }
     }
     s = rewrite_hit_on_flirt(&s);
 
@@ -10314,7 +10509,7 @@ fn load_extracted_data(game: &Path) -> (Vec<ExtractedItem>, Vec<crate::translate
     let p = game.join(RENPY_TL_STRINGS);
     if let Ok(text) = std::fs::read_to_string(&p) {
         if let Ok(parsed) = serde_json::from_str::<ExtractedStringsFile>(&text) {
-            if parsed.version < 8 {
+            if parsed.version < 9 {
                 return (Vec::new(), Vec::new());
             }
             let items = if !parsed.items.is_empty() {
@@ -10369,6 +10564,18 @@ fn shield_text(src: &str) -> (String, Vec<String>) {
             }
             i = start + 1;
             out.push(c);
+        } else if c == '$' && chars.get(i + 1) == Some(&'[') && chars.get(i + 2) != Some(&'[') && chars[i..].contains(&']') {
+            let end = i + chars[i..].iter().position(|&ch| ch == ']').unwrap_or(0) + 1;
+            let inner = &chars[i + 2..end - 1];
+            if inner.contains(&'[') {
+                out.push(c);
+                i += 1;
+                continue;
+            }
+            let idx = tokens.len();
+            tokens.push(chars[i..end].iter().collect());
+            out.push_str(&format!("⟦{idx}⟧"));
+            i = end;
         } else if c == '[' {
             if i + 1 < n && chars[i + 1] == '[' {
                 let mut j = i + 2;
@@ -12261,6 +12468,20 @@ fn fix_sense_ru(orig: &str, text: &str) -> String {
     if has(&["owe"]) {
         swaps.extend([("не нужно ничего мне должен", "не нужно мне ничего задолжать"), ("не нужно ничего мне должна", "не нужно мне ничего задолжать")]);
     }
+    if phrase(&["your", "my", "his", "hard", "throbbing", "erect", "stiff", "swollen", "aching"], "member")
+        && !has(&["team", "club", "band", "family", "crew", "gang", "party", "staff", "group", "guild", "council", "fraternity"])
+    {
+        swaps.extend([("участник", "член"), ("участника", "члена"), ("участнику", "члену"), ("участником", "членом"), ("участнике", "члене")]);
+    }
+    if phrase(&["date"], "score") {
+        swaps.extend([("оценку даты", "оценку свидания"), ("оценка даты", "оценка свидания"), ("оценки даты", "оценки свидания")]);
+    }
+    if words == ["end", "date"] {
+        swaps.extend([("дата окончания", "закончить свидание"), ("конечная дата", "закончить свидание")]);
+    }
+    if has(&["anthro", "anthros"]) {
+        swaps.extend([("антросами", "антро"), ("антросов", "антро"), ("антросам", "антро"), ("антросах", "антро"), ("антросы", "антро"), ("антрос", "антро")]);
+    }
     if phrase(&["cheers"], "to") {
         swaps.extend([("привет", "за"), ("ура", "за")]);
     } else if words == ["cheers"] {
@@ -12286,7 +12507,90 @@ fn fix_sense_ru(orig: &str, text: &str) -> String {
             from = at + new.len();
         }
     }
+    let low = en_lower(orig);
+    if low.contains(" by ") && !low.contains("times") && !low.contains("factor") {
+        for n in low.split(" by ").skip(1).map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>()).filter(|n| !n.is_empty()) {
+            for tail in [" раза", " раз"] {
+                out = out.replace(&format!(" в {n}{tail}"), &format!(" на {n}"));
+            }
+        }
+    }
+    if crate::translate::renpy::address::is_called(&low, "kids") {
+        for (from, to) in [(", дети", ", ребята"), ("Дети,", "Ребята,"), ("Дети!", "Ребята!")] {
+            for end in [",", ".", "!", "?", "…"] {
+                let (from, to) = if from.starts_with(',') { (format!("{from}{end}"), format!("{to}{end}")) } else { (from.to_string(), to.to_string()) };
+                out = out.replace(&from, &to);
+            }
+        }
+    }
+    drop_twins_ru(&words, out)
+}
+
+fn fix_dollars_ru(orig: &str, text: &str, label: bool) -> String {
+    if !orig.contains('$') || orig.contains("USD") {
+        return text.to_string();
+    }
+    let mut out = text.to_string();
+    for part in orig.split('$').skip(1) {
+        let sum: &str = if part.starts_with('[') {
+            part.find(']').map_or("", |end| &part[..=end])
+        } else {
+            part.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("")
+        };
+        if sum.is_empty() {
+            continue;
+        }
+        let names = [" долларов США", " доллара США", " доллар США", " долларах США", " долларами США"];
+        for name in names {
+            let long = format!("{sum}{name}");
+            if out.contains(&long) {
+                let put = if label || sum.starts_with('[') || orig.contains(&format!("(${sum})")) { format!("${sum}") } else { format!("{sum}{}", name.trim_end_matches(" США")) };
+                out = out.replace(&long, &put);
+            }
+        }
+        if label && !out.contains(&format!("${sum}")) {
+            for tail in ["$", " $", " долларов", " доллара", " доллар"] {
+                let long = format!("{sum}{tail}");
+                if out.contains(&long) {
+                    out = out.replacen(&long, &format!("${sum}"), 1);
+                    break;
+                }
+            }
+        }
+    }
     out
+}
+
+fn game_label(s: &str) -> Option<String> {
+    if let Some(hit) = builtin_ui_lookup(s).or_else(|| game_ui_lookup(s)) {
+        return Some(hit.to_string());
+    }
+    let inner = s.strip_prefix("{b}").and_then(|r| r.strip_suffix("{/b}"))?;
+    let hit = builtin_ui_lookup(inner).or_else(|| game_ui_lookup(inner))?;
+    Some(format!("{{b}}{hit}{{/b}}"))
+}
+
+fn drop_twins_ru(en: &[&str], text: String) -> String {
+    if en.windows(2).any(|w| w[0] == w[1]) {
+        return text;
+    }
+    let words: Vec<&str> = text.split(' ').collect();
+    let twin = |i: usize| i > 0 && words[i - 1].chars().count() > 4 && words[i - 1].chars().all(char::is_alphabetic) && words[i].trim_end_matches(['.', ',', '!', '?', '…', '~']).to_lowercase() == words[i - 1].to_lowercase();
+    if !(1..words.len()).any(twin) {
+        return text;
+    }
+    let mut out: Vec<String> = Vec::with_capacity(words.len());
+    for i in 0..words.len() {
+        if twin(i) {
+            let tail: String = words[i].chars().skip(words[i - 1].chars().count()).collect();
+            if let Some(last) = out.last_mut() {
+                last.push_str(&tail);
+            }
+        } else {
+            out.push(words[i].to_string());
+        }
+    }
+    out.join(" ")
 }
 
 fn fix_titled_name_ru(text: &str) -> String {
@@ -13122,7 +13426,7 @@ pub(crate) fn polish_line_full(
         let done = polish_line_full(&plain, &bare, kind, mood, gender, listener, speaker, address_reg, profile, game_genders, game_terms, colloquial);
         return keep_emphasis(orig, hit, &done);
     }
-    let mut fixed = postprocess_ru(orig, hit, colloquial);
+    let mut fixed = postprocess_ru(orig, &fix_dollars_ru(orig, hit, kind == "ui"), colloquial);
     if kind == "say" && colloquial {
         fixed = fix_dialogue_imperatives(orig, &fixed);
     }
@@ -13364,6 +13668,7 @@ async fn translate_plain_strings(
                     cfg.colloquial,
                 )
             };
+            let source = clarify_en(s.as_str().into());
             if let Some(ov_hit) = overrides.get(s) {
                 ru_map.insert(s.clone(), ov_hit.clone());
                 cached_count += 1;
@@ -13373,7 +13678,7 @@ async fn translate_plain_strings(
             } else if let Some(ui_hit) = builtin_ui_lookup(s) {
                 ru_map.insert(s.clone(), ui_hit.to_string());
                 cached_count += 1;
-            } else if let Some(hit) = tm_lookup(&tm_guard, s).filter(|hit| english_left(hit).is_empty() && !emphasis_in_english(hit) && !keeps_split_brand(s, hit)) {
+            } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| english_left(hit).is_empty() && !emphasis_in_english(hit) && !keeps_split_brand(s, hit)) {
                 ru_map.insert(s.clone(), polish(hit));
                 cached_count += 1;
             } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -13386,11 +13691,11 @@ async fn translate_plain_strings(
                 ru_map.insert(s.clone(), polish(&postprocess_ru(s, &base_hit, cfg.colloquial)));
                 cached_count += 1;
             } else {
-                let (shielded, tokens) = shield_for_nmt(s, &glossary, cfg.colloquial, line_nsfw);
-                let plain = short_emphasis(s).map(|(p, _)| shield_for_nmt(&p, &glossary, cfg.colloquial, line_nsfw));
+                let (shielded, tokens) = shield_for_nmt(&source, &glossary, cfg.colloquial, line_nsfw);
+                let plain = short_emphasis(&source).map(|(p, _)| shield_for_nmt(&p, &glossary, cfg.colloquial, line_nsfw));
                 todo.push(TodoItem {
                     orig: s.clone(),
-                    source: s.clone(),
+                    source: source.to_string(),
                     shielded,
                     tokens,
                     gender: line_gender,
@@ -13653,7 +13958,9 @@ async fn translate_items_pipeline(
                 let listener = listener_flags[item_idx];
                 let source = crate::translate::renpy::terms::hint_source(s, &game_terms);
                 let hinted = matches!(source, std::borrow::Cow::Owned(_));
-                let ready = ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty() && !keeps_split_brand(s, ru) && !emphasis_in_english(ru));
+                let source = clarify_en(source);
+                let clarified = !hinted && matches!(source, std::borrow::Cow::Owned(_));
+                let ready = (!clarified || ru_map.contains_key(source.as_ref())) && ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty() && !keeps_split_brand(s, ru) && !emphasis_in_english(ru));
                 if let Some(ov_hit) = overrides.get(s) {
                     ru_map.insert(s.clone(), ov_hit.clone());
                     cached_count += 1;
@@ -13663,8 +13970,8 @@ async fn translate_items_pipeline(
                 } else if let Some(gl_hit) = glossary_exact_match(s, &game_glossary) {
                     ru_map.insert(s.clone(), gl_hit.to_string());
                     cached_count += 1;
-                } else if item.k == "ui" && builtin_ui_lookup(s).is_some() {
-                    ru_map.insert(s.clone(), builtin_ui_lookup(s).unwrap().to_string());
+                } else if let Some(ui_hit) = Some(item.k.as_str()).filter(|k| *k == "ui").and_then(|_| game_label(s)) {
+                    ru_map.insert(s.clone(), ui_hit);
                     cached_count += 1;
                 } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
                     ru_map.insert(s.clone(), phrase_hit);
@@ -13919,6 +14226,9 @@ async fn translate_items_pipeline(
                             let mut tm = tm_c.lock().unwrap_or_else(|e| e.into_inner());
                             let mut ntm = new_tm_c.lock().unwrap_or_else(|e| e.into_inner());
                             for (orig, source, tm_val, polished, save_to_tm) in finals {
+                                if source != orig && matches!(clarify_en(orig.as_str().into()), std::borrow::Cow::Owned(_)) {
+                                    rm.insert(source.clone(), polished.clone());
+                                }
                                 if save_to_tm {
                                     tm.insert(source.clone(), tm_val.clone());
                                     ntm.insert(source, tm_val);

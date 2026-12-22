@@ -23,7 +23,7 @@ third time's the charm	the third attempt will be lucky
 threw me under the bus	set me up
 throw me under the bus	set me up
 water under the bridge	all in the past
-can't hold a candle to	is no match for
+can't hold a candle to	can't compare with
 let sleeping dogs lie	it's better not to stir up the past
 get it off your chest	tell me everything
 get this off my chest	finally say this
@@ -37,7 +37,7 @@ cat's out of the bag	secret is out
 chip on his shoulder	grudge against everyone
 you missed out then	then you lost a lot
 you're off the hook	you got away with it
-pulled some strings	used my connections
+pulled some strings	used some connections
 popped the question	made a marriage proposal
 wet behind the ears	young and inexperienced
 threw in the towel	gave up
@@ -51,7 +51,7 @@ runs in the family	is a family trait
 take the high road	act with dignity
 kicked the bucket	died
 shit hits the fan	everything goes to hell
-pull some strings	use my connections
+pull some strings	use some connections
 just my two cents	just my opinion
 not my cup of tea	not to my taste
 saved by the bell	rescued at the last moment
@@ -97,3 +97,187 @@ have the nerve to	have the audacity to
 has the nerve to	has the audacity to
 had the nerve to	had the audacity to
 the nerve of	the audacity of
+^get a fair few	We get quite a few
+a fair few	quite a few
+had the chat on the phone	already talked on the phone
+had a chat on the phone	already talked on the phone
+can't half put it away	can really drink a lot
+can't half put them away	can really drink a lot
+up for taking	willing to take
+up for doing	willing to do
+young'uns	youngsters
+young'un	youngster
+^not exactly selling it to ya am i$	That's not the best advertisement, is it
+^not exactly selling it to you, am i$	That's not the best advertisement, is it
+keeps the lights on	keeps the business running
+helps keep the lights on	helps keep the business running
+^that about does it	That's about all
+^right-o	Okay
+^righto	Okay
+too right$	absolutely right
+gaffer	boss
+fair few	quite a few
+take you up on that	accept your offer
+take you up on it	accept your offer
+taking you up on that	accepting your offer
+super sketch$	super shady
+looks sketch$	looks shady
+kinda sketch$	kind of shady
+^sup$	What's up
+'sup	what's up
+rub my shoulders	massage my shoulders
+rub your shoulders	massage your shoulders
+rub her shoulders	massage her shoulders
+^having a look$	Looking around
+a gross	a disgusting
+skint	out of money
+a right mess	a real mess
+hit the hay	go to bed
+hit the sack	go to bed
+^beats me	I have no idea
+^knock yourself out$	Sure, go ahead
+^be my guest$	Sure, go ahead
+call it a night	finish for tonight
+call it a day	finish for today
+take a rain check	do it another time
+stood me up$	didn't show up for our date
+stand me up$	not show up for our date
+stood you up$	didn't show up for our date
+is on the house$	is free of charge
+are on the house$	are free of charge
+wing it$	improvise
+winging it$	improvising
+zoned out	got lost in thought
+hold your horses	don't rush
+real piece of work	really difficult person
+head over heels in love	madly in love
+head over heels for	madly in love with
+head over heels	madly in love
+crack up$	burst out laughing
+cracks up	bursts out laughing
+cracked up$	burst out laughing
+cracking up$	bursting out laughing
+leave you to it	leave you alone
+leave them to it	leave them alone
+leave her to it	leave her alone
+leave him to it	leave him alone
+do a double take	stare in surprise
+does a double take	stares in surprise
+did a double take	stared in surprise
+double takes	surprised looks
+hit me up	message me
+hit you up	message you
+hit her up	message her
+hit him up	message him
+pretty buzzed	slightly drunk
+a little buzzed	slightly drunk
+a bit buzzed	slightly drunk
+kinda buzzed	slightly drunk
+a little bit hammered	a bit drunk
+a little hammered	a bit drunk
+a bit hammered	a bit drunk
+so hammered	so drunk
+got hammered	got very drunk
+get hammered	get very drunk
+totally hammered	totally drunk
+completely hammered	completely drunk
+so wasted$	so drunk
+totally wasted$	totally drunk
+playing hard to get	acting unapproachable
+play hard to get	act unapproachable
+plays hard to get	acts unapproachable
+^let's dig in	Let's eat
+^dig in$	Go ahead and eat
+bury the hatchet	make peace
+hit the spot$	was just what I needed
+hits the spot$	is just what I needed
+^you're on$	Challenge accepted
+a quickie	quick sex
+a quick quickie	quick sex
+cop a feel of	grope
+cop a feel	grope me
+a bit of room service	some room service food
+get rung up	pay at the checkout
+the names [	my name is [
+the name's	my name is
+^name's	My name is
+by they way	by the way
+can't bare to	can't bear to
+couldn't bare to	couldn't bear to
+^bare with me	Bear with me
+strip of our	strip off our
+strip of my	strip off my
+strip of her	strip off her
+didn'tya	didn't you
+don'tya	don't you
+dontcha	don't you
+didntcha	didn't you
+^totes$	Definitely
+dweeb	nerd
+dweebs	nerds
+clearing up time	time to clean up
+clean up time	time to clean up
+^know your way around$	know what you're doing
+you know your way around$	you know what you're doing
+^other side of the bar this time	I'll be on the other side of the bar this time
+^look forward to	I look forward to
+^looking forward to	I'm looking forward to
+^good to have you	It's good to have you here
+^always been that way	It's always been that way
+^been a while	It's been a while
+^been thinking	I've been thinking
+^been feeling	I've been feeling
+^been meaning	I've been meaning
+^been wondering	I've been wondering
+^been looking	I've been looking
+^been busy	I've been busy
+^couldn't agree more	I completely agree
+^couldn't care less	I don't care at all
+^if i had to guess, i'd say	I'd say
+^if i had to guess,	I'd say
+thick bushy	bushy
+, till...	, cash register...
+young table	youngsters
+bar snacks	snacks
+she's out of my league	she's too good for me
+he's out of my league	he's too good for me
+you're out of my league	you're too good for me
+way out of my league	much too good for me
+^rain check$	Let's do it another time
+^never really gets too busy	It's never too crowded here
+quickies	quick sex
+hurled right in	threw up right in
+hurled all over	threw up all over
+if you're not inter-	if you're not interested-
+all over this guy	clinging to this guy
+all over that guy	clinging to that guy
+there's no way you're	you are definitely not
+at yours$	at your place
+at mine tonight	at my place tonight
+back to mine$	back to my place
+back to yours$	back to your place
+cringing at myself	embarrassed by myself
+double-take	surprised look
+that'd rock$	that'd be great
+shut-eye	sleep
+shuteye	sleep
+got the hots for	is attracted to
+smooch on	kiss on
+^it's a date$	Then we have a date
+^restock by	Add to the stock
+go into debt for stock	go into debt to buy supplies
+drain your account	empty your bank account
+^fire employee	Dismiss an employee
+^date invites:	Invitations on a date:
+^no dates!$	No romantic meetings yet!
+^input name:	Enter a name:
+first round's on me	the first drinks are on me
+^getting hit on$	Someone is flirting
+^dropping hints$	Hinting
+^what gives?	What's going on?
+skipping town	leaving town
+^looking very smart!	You look very elegant!
+you're the whole package	you have it all: looks, brains and heart
+^bump in the street$	Accidental meeting on the street
+back rub	back massage
+chin scratch	scratch the chin

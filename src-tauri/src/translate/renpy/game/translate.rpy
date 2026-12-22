@@ -48,6 +48,8 @@ init -1999 python:
         re_py_assign_str = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*\)?\s*$', re.M)
         re_py_assign_char = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*(Dynamic)?Character\s*\(\s*(?:_\(\s*)?(?:(["\'])((?:\\.|(?!\3)[^\\])*)\3|([A-Za-z_]\w*))', re.M)
         re_py_char_rename = re.compile(r'^\s*([A-Za-z_]\w*)\.name\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,40})\2\s*\)?\s*$', re.M)
+        re_class = re.compile(r"^\s*class\s+(\w+)", re.M)
+        re_class_label = re.compile(r"\b([A-Z]\w*)\s*\(\s*([\"'])([A-Z][a-z]{2,})\2\s*,")
         re_interp_name = re.compile(r'\[([A-Za-z_]\w*)\]')
         placeholder_names = set((
             u"?", u"??", u"???", u"????", u"unknown", u"stranger", u"voice",
@@ -669,6 +671,11 @@ init -1999 python:
             except Exception:
                 pass
 
+        def class_labels(src):
+            for m in re_class_label.finditer(to_text(src)):
+                if m.group(1) in own_classes:
+                    add(m.group(3), u"", u"ui")
+
         def node_values(node):
             for cls in type(node).__mro__:
                 slots = cls.__dict__.get("__slots__", ())
@@ -680,6 +687,7 @@ init -1999 python:
             for val in list(getattr(node, "__dict__", {}).values()):
                 yield val
 
+        sources = []
         scanned = set()
         pending = [x[2] for x in filtered_stmts]
         while pending:
@@ -690,8 +698,10 @@ init -1999 python:
             kind = type(node).__name__
             if kind == "PyExpr":
                 code_literals(node)
+                sources.append(to_text(node))
             elif kind == "PyCode":
                 code_literals(getattr(node, "source", u""))
+                sources.append(to_text(getattr(node, "source", u"") or u""))
             elif (type(node).__module__ or "").startswith(("renpy.ast", "renpy.sl2", "renpy.atl", "renpy.parameter")):
                 pending.extend(node_values(node))
             elif isinstance(node, tuple) or hasattr(node, "append"):
@@ -714,11 +724,16 @@ init -1999 python:
                             used_vars.add(vn)
             for vn in used_vars:
                 add(var_defaults[vn], u"", u"name")
+        own_classes = set()
+        for src in sources:
+            own_classes.update(re_class.findall(src))
+        for src in sources:
+            class_labels(src)
 
         try:
             tmp_path = strings_path + ".tmp"
             with io.open(tmp_path, "w", encoding="utf-8") as f:
-                f.write(to_text(json.dumps({"version": 8, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
+                f.write(to_text(json.dumps({"version": 9, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
             if os.path.exists(strings_path):
                 try:
                     os.remove(strings_path)
@@ -972,6 +987,7 @@ init 998 python hide:
     AT_MAP = json.loads("{}")
     TL_TEMPLATES = []
     TPL_CACHE = json.loads("{}")
+    TPL_RX = json.loads("{}")
     TL_META = json.loads('{"extracted": 0, "translated": 0, "mtime": 0.0, "at_mtime": 0.0, "checked": 0.0}')
     ORIG_FONTS = json.loads("{}")
     ORIG_STYLE_FONTS = json.loads("{}")
@@ -1082,11 +1098,10 @@ init 998 python hide:
         del TL_TEMPLATES[:]
         TPL_CACHE.clear()
         seen_tpl = set()
-        for tk, tv in TL_MAP.items():
-            if len(TL_TEMPLATES) >= 250:
+        with_vars = [(len(tk), tk, tv) for tk, tv in TL_MAP.items() if u"[" in tk and u"]" in tk and u"\n" not in tk and len(tk) <= 100 and tk != tv]
+        for _size, tk, tv in sorted(with_vars):
+            if len(TL_TEMPLATES) >= 1500:
                 break
-            if u"[" not in tk or u"]" not in tk or u"\n" in tk or len(tk) > 100 or tk == tv:
-                continue
             if not RE_CYRILLIC.search(tv):
                 continue
             ck = RE_TAG_SPLIT.sub(u"", tk).strip() if (tk.startswith(u"{") and tk.endswith(u"}")) else tk
@@ -1134,11 +1149,7 @@ init 998 python hide:
                 else:
                     pat.append(u"(.+)" if (pi == last_i - 1 and not kparts[last_i]) else u"(.+?)")
             pat.append(u"$")
-            try:
-                rx = re.compile(u"".join(pat))
-            except Exception:
-                continue
-            TL_TEMPLATES.append((anchor_prefix, anchor_sub, rx, out_parts))
+            TL_TEMPLATES.append((anchor_prefix, anchor_sub, u"".join(pat), out_parts))
 
     def _lookup_template(t):
         if not TL_TEMPLATES or not t or len(t) > 140 or u"\n" in t:
@@ -1146,11 +1157,14 @@ init 998 python hide:
         if t in TPL_CACHE:
             return TPL_CACHE[t]
         res = None
-        for anchor_prefix, anchor_sub, rx, out_parts in TL_TEMPLATES:
+        for anchor_prefix, anchor_sub, pat, out_parts in TL_TEMPLATES:
             if anchor_prefix and not t.startswith(anchor_prefix):
                 continue
             if anchor_sub and anchor_sub not in t:
                 continue
+            rx = TPL_RX.get(pat)
+            if rx is None:
+                rx = TPL_RX[pat] = re.compile(pat)
             m = rx.match(t)
             if not m:
                 continue
@@ -2070,7 +2084,7 @@ init 998 python hide:
         if not isinstance(v, (str, text_type)):
             return v
         t = _to_text(v)
-        if u"{" not in t:
+        if u"{" not in t and u"[" not in t and u"\n" not in t:
             return v
         hit = TL_MAP.get(t)
         return v if hit is None else hit
@@ -2148,6 +2162,77 @@ init 998 python hide:
 
     if _orig_apply_tags is not None:
         _text_cls.apply_custom_tags = staticmethod(_pd_apply_tags)
+
+    _orig_update = getattr(_text_cls, "_pd_orig_update", None) or getattr(_text_cls, "update", None)
+
+    def _pd_update(self, *args, **kwargs):
+        rv = _orig_update(self, *args, **kwargs)
+        fit = getattr(self, "_pd_fit", None)
+        if fit and not self.tokenized and self.tokens:
+            tag = renpy.text.text.TAG
+            self.tokens = [(tag, u"size=*%.2f" % fit)] + list(self.tokens) + [(tag, u"/size")]
+        return rv
+
+    if _orig_update is not None and _size_star:
+        _text_cls._pd_orig_update = _orig_update
+        _text_cls.update = _pd_update
+
+    _grid_cls = getattr(renpy.display.layout, "Grid", None)
+    _orig_grid = getattr(_grid_cls, "_pd_orig_render", None) or getattr(_grid_cls, "render", None)
+
+    def _pd_shrink(cell, scale):
+        found = []
+        cell.visit_all(found.append)
+        for d in found:
+            if isinstance(d, _text_cls):
+                d._pd_fit = max(0.5, (getattr(d, "_pd_fit", None) or 1.0) * scale)
+                d.dirty = True
+        for d in found:
+            renpy.display.render.invalidate(d)
+
+    def _pd_has_cyr(cell):
+        found = []
+        cell.visit_all(found.append)
+        for d in found:
+            if isinstance(d, _text_cls):
+                for k, v in getattr(d, "tokens", None) or ():
+                    if k == renpy.text.text.TEXT and RE_CYRILLIC.search(_to_text(v)):
+                        return True
+        return False
+
+    def _pd_grid_render(self, width, height, st, at):
+        rv = _orig_grid(self, width, height, st, at)
+        if getattr(persistent, "pd_tl_off", False) or self.transpose or self.style.xfill:
+            return rv
+        try:
+            for _step in range(3):
+                over = rv.width - width
+                if over <= 1:
+                    break
+                sizes = [renpy.display.render.render(c, width, height, st, at).width for c in self.children]
+                room = max(sizes) - float(over) / self.cols
+                if room <= 0:
+                    break
+                done = False
+                every = [w for c, w in zip(self.children, sizes) if w > room and _pd_has_cyr(c)]
+                span = len(sizes) if every and room / max(every) >= 0.7 else self.cols
+                for row in range(0, len(sizes), span):
+                    cells = list(zip(self.children, sizes))[row:row + span]
+                    wide = [w for c, w in cells if w > room and _pd_has_cyr(c)]
+                    if wide:
+                        done = True
+                        for c, _w in cells:
+                            _pd_shrink(c, room / max(wide) * 0.98)
+                if not done:
+                    break
+                rv = _orig_grid(self, width, height, st, at)
+        except Exception:
+            pass
+        return rv
+
+    if _orig_grid is not None and _orig_update is not None and _size_star and hasattr(_text_cls, "visit_all"):
+        _grid_cls._pd_orig_render = _orig_grid
+        _grid_cls.render = _pd_grid_render
 
     def _pd_notify(ru, latin):
         game_font = getattr(persistent, "pd_tl_off", False) or getattr(persistent, "pd_tl_keep_font", False)

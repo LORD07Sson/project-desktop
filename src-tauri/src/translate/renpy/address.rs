@@ -59,7 +59,7 @@ fn plain(name: &str) -> String {
 /// а не говорят о них («What do you think of the girls?»). `low` — строка в нижнем регистре.
 pub(crate) fn is_called(low: &str, word: &str) -> bool {
     const BEFORE: &[&str] = &[
-        "hey", "hi", "hello", "thanks", "you", "morning", "evening", "afternoon", "night", "bye", "goodbye", "ok", "okay", "alright", "welcome", "on", "sorry", "listen", "now", "well", "yes", "no", "dear",
+        "hey", "hi", "hello", "thanks", "you", "morning", "evening", "afternoon", "night", "bye", "goodbye", "ok", "okay", "alright", "welcome", "on", "sorry", "listen", "now", "well", "yes", "no", "dear", "cheers", "later",
     ];
     const ORDERS: &[&str] = &["just", "get", "stay", "stop", "shut", "calm", "listen", "look", "run", "out", "back", "be", "hold", "stand", "move", "please", "keep", "take", "go", "come", "sit"];
     const ENDS: [char; 12] = [',', '.', '!', '?', '~', '-', '—', '…', '{', '"', ')', '*'];
@@ -240,7 +240,7 @@ pub(crate) fn finish_ty(text: &str, listener: char) -> String {
 pub(crate) fn finish_one(orig: &str, text: &str, listener: char) -> String {
     let low = orig.to_ascii_lowercase();
     let mut en = low.split(|c: char| !(c.is_alphanumeric() || c == '\'')).filter(|w| !w.is_empty());
-    if listener == 'U' || en.any(|w| matches!(w, "we" | "we're" | "they" | "they're" | "them" | "all" | "both" | "everyone")) {
+    if listener == 'U' || en.any(|w| matches!(w, "we" | "we're" | "they" | "they're" | "them" | "both" | "everyone")) || ["you all", "all of you", "you're all", "all ready", "you guys", "y'all"].iter().any(|p| low.contains(p)) {
         return text.to_string();
     }
     let mut toks = split(text);
