@@ -1,3 +1,5 @@
+import { iconHtml } from "./icons.js";
+import { glide, moveRowIcon } from "./icon-moves.js";
 
 export function $(sel) { return document.querySelector(sel); }
 export function $all(sel) { return Array.from(document.querySelectorAll(sel)); }
@@ -135,35 +137,57 @@ export const STATUS_COLOR_VAR = {
 export const BADGE_RARITY_ORDER = { legendary: 0, epic: 1, rare: 2, common: 3, custom: 0 };
 
 let menuEl = null;
+let menuBack = null;
 function closeContextMenu() {
-  if (menuEl) { menuEl.remove(); menuEl = null; }
+  if (menuEl) {
+    const back = menuEl.contains(document.activeElement) ? menuBack : null;
+    menuEl.remove();
+    menuEl = null;
+    if (back?.isConnected) back.focus({ preventScroll: true });
+  }
   document.removeEventListener("click", closeContextMenu);
   document.removeEventListener("contextmenu", closeOnNextContextMenu, true);
   window.removeEventListener("blur", closeContextMenu);
   window.removeEventListener("scroll", closeContextMenu, true);
-  document.removeEventListener("keydown", onMenuKeydown);
+  document.removeEventListener("keydown", onMenuKeydown, true);
 }
-function onMenuKeydown(e) { if (e.key === "Escape") closeContextMenu(); }
+function onMenuKeydown(e) {
+  const rows = [...menuEl.querySelectorAll(".context-menu-item")];
+  const i = rows.indexOf(document.activeElement);
+  const to = { ArrowDown: i + 1, ArrowUp: i < 0 ? -1 : i - 1, Home: 0, End: -1 }[e.key];
+  if (to != null) rows[(to + rows.length) % rows.length].focus();
+  else if (e.key === "Escape" || e.key === "Tab") closeContextMenu();
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+}
 function closeOnNextContextMenu() { closeContextMenu(); }
 
 export function showContextMenu(x, y, items) {
   closeContextMenu();
+  menuBack = document.activeElement;
   menuEl = document.createElement("div");
   menuEl.className = "context-menu";
+  menuEl.setAttribute("role", "menu");
   menuEl.innerHTML = items.map((it, i) =>
-    `<button class="context-menu-item${it.danger ? " danger" : ""}" data-i="${i}">${esc(it.label)}</button>`
+    `<button type="button" role="menuitem" class="context-menu-item${it.danger ? " danger" : ""}" data-i="${i}">${it.icon ? iconHtml(it.icon) : ""}<span>${esc(it.label)}</span></button>`
   ).join("");
   document.body.appendChild(menuEl);
 
-  const rect = menuEl.getBoundingClientRect();
-  const left = Math.min(x, window.innerWidth - rect.width - 8);
-  const top = Math.min(y, window.innerHeight - rect.height - 8);
-  menuEl.style.left = `${Math.max(8, left)}px`;
-  menuEl.style.top = `${Math.max(8, top)}px`;
+  const [w, h] = [menuEl.offsetWidth, menuEl.offsetHeight];
+  const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - h - 8));
+  menuEl.style.left = `${left}px`;
+  menuEl.style.top = `${top}px`;
+  menuEl.style.transformOrigin = `${x - left}px ${y - top}px`;
 
+  glide(menuEl, ".context-menu-item");
   menuEl.querySelectorAll(".context-menu-item").forEach(btn => {
+    const item = items[Number(btn.dataset.i)];
+    const stir = () => moveRowIcon(btn.querySelector(".ei"), item.icon);
+    btn.addEventListener("pointerenter", stir);
+    btn.addEventListener("focus", stir);
     btn.addEventListener("click", () => {
-      const item = items[Number(btn.dataset.i)];
       closeContextMenu();
       if (item && item.action) item.action();
     });
@@ -173,7 +197,7 @@ export function showContextMenu(x, y, items) {
     document.addEventListener("contextmenu", closeOnNextContextMenu, true);
     window.addEventListener("blur", closeContextMenu);
     window.addEventListener("scroll", closeContextMenu, true);
-    document.addEventListener("keydown", onMenuKeydown);
+    document.addEventListener("keydown", onMenuKeydown, true);
   }, 0);
 }
 

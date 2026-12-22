@@ -223,7 +223,8 @@ function renderList() {
     e.preventDefault();
     const on = isChatMuted(id);
     showContextMenu(e.clientX, e.clientY, [{
-      label: on ? `🔔 Включить уведомления ${what}` : `🔕 Без уведомлений ${what}`,
+      label: on ? `Включить уведомления ${what}` : `Без уведомлений ${what}`,
+      icon: on ? "bell" : "bellOff",
       action: () => { setChatMuted(id, !on); toast(on ? "Уведомления включены." : "Уведомления выключены, но @упоминания всё равно придут."); },
     }]);
   };

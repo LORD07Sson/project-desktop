@@ -243,8 +243,8 @@ export function renderPresetChips() {
     chip.addEventListener("contextmenu", e => {
       e.preventDefault();
       showContextMenu(e.clientX, e.clientY, [
-        { label: "Применить", action: () => applySnapshot(preset.filters) },
-        { label: "Удалить", action: () => deletePreset(preset.id) },
+        { label: "Применить", icon: "checkcircle", action: () => applySnapshot(preset.filters) },
+        { label: "Удалить", icon: "trash", danger: true, action: () => deletePreset(preset.id) },
       ]);
     });
   });
@@ -928,13 +928,13 @@ export function renderReports() {
       e.preventDefault();
       const favNow = isFavorite(r.public_id);
       showContextMenu(e.clientX, e.clientY, [
-        { label: "Открыть карточку", action: () => openReportDetail(r.public_id) },
-        { label: favNow ? "Убрать из избранного" : "В избранное", action: () => applyFavToggle(null) },
-        { label: "Сменить статус", action: () => changeStatusDialog([r.public_id], () => loadReports(), r.status) },
-        { label: "Назначить исполнителя", action: () => assignDialog([r.public_id], () => loadReports()) },
-        { label: "Приоритет", action: () => priorityDialog(r.public_id, () => loadReports(), r.priority) },
-        { label: "Срок", action: () => deadlineDialog(r.public_id, r.deadline, () => loadReports()) },
-        { label: "Скопировать номер", action: () => {
+        { label: "Открыть карточку", icon: "expand", action: () => openReportDetail(r.public_id) },
+        { label: favNow ? "Убрать из избранного" : "В избранное", icon: "star", action: () => applyFavToggle(null) },
+        { label: "Сменить статус", icon: "queue", action: () => changeStatusDialog([r.public_id], () => loadReports(), r.status) },
+        { label: "Назначить исполнителя", icon: "team", action: () => assignDialog([r.public_id], () => loadReports()) },
+        { label: "Приоритет", icon: "flag", action: () => priorityDialog(r.public_id, () => loadReports(), r.priority) },
+        { label: "Срок", icon: "clock", action: () => deadlineDialog(r.public_id, r.deadline, () => loadReports()) },
+        { label: "Скопировать номер", icon: "copy", action: () => {
           navigator.clipboard.writeText(r.public_id)
             .then(() => toast(`${r.public_id} скопирован.`))
             .catch(() => toast("Не удалось скопировать.", "error"));

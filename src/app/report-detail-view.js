@@ -38,14 +38,6 @@ export const FILE_ACT_ICONS = {
 };
 export const prettySize = label => String(label || "").replace(/\.0(?=\s)/, "").replace(/(\d)\.(\d)/, "$1,$2");
 
-export function checklistItemHtml(item, editable = true) {
-  return `<div class="checklist-item ${item.done ? "done" : ""}" data-id="${item.id}">
-    ${editable ? `<input type="checkbox" ${item.done ? "checked" : ""} tabindex="-1">` : `<span class="rd-check-readonly" aria-label="${item.done ? "Готово" : "Не готово"}">${item.done ? "✓" : "○"}</span>`}
-    <span style="flex:1;">${esc(item.text)}</span>
-    ${editable ? `<button class="icon-btn" data-checklist-del="${item.id}" title="Удалить">✕</button>` : ""}
-  </div>`;
-}
-
 const NOTE_INLINE_TC = /(^|[^\w:/.])(\d{1,2}:[0-5]\d(?::[0-5]\d)?)(?![\w:])/g;
 const NOTE_INLINE_AT = /(^|[^\w@])@([A-Za-z][A-Za-z0-9_]{3,31})\b/g;
 export function decorateNote(escapedHtml) {

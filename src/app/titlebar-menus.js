@@ -5,6 +5,7 @@ import { loadAvatars } from "./profile.js";
 import { getVersion } from "./tauri.js";
 import { toast } from "./api.js";
 import { switchTab } from "./tabs.js";
+import { glide, moveIcon } from "./icon-moves.js";
 
 const reducedMotion = () => document.documentElement.dataset.motion === "off"
   || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -20,12 +21,17 @@ function closeMenus(except) {
   MENUS.forEach(m => {
     if (m === except || m.menu.hidden) return;
     m.menu.hidden = true;
+    m.glide?.off();
     m.btn.setAttribute("aria-expanded", "false");
   });
 }
 
 MENUS.forEach(m => {
   const { btn, menu } = m;
+  m.glide = glide(menu, ".tb-mi");
+  const stir = e => { const it = e.target.closest(".tb-mi"); if (it) moveIcon(it, it.id, "menu"); };
+  menu.addEventListener("pointerover", e => { if (!e.relatedTarget?.closest || e.relatedTarget.closest(".tb-mi") !== e.target.closest(".tb-mi")) stir(e); });
+  menu.addEventListener("focusin", stir);
   btn.addEventListener("click", e => {
     e.stopPropagation();
     closeMenus(m);
@@ -114,6 +120,22 @@ function layoutFan() {
   });
 }
 
+let glow = null;
+function moveGlow(it) {
+  if (!glow) {
+    glow = document.createElement("i");
+    glow.className = "fan-glow";
+    glow.setAttribute("aria-hidden", "true");
+    fanMenu.append(glow);
+  }
+  const first = !glow.classList.contains("on");
+  if (first) glow.style.transition = "none";
+  for (const k of ["--x", "--y", "--r", "--c"]) glow.style.setProperty(k, it.style.getPropertyValue(k));
+  glow.style.width = `${it.offsetWidth}px`;
+  if (first) { void glow.offsetWidth; glow.style.transition = ""; }
+  glow.classList.add("on");
+}
+
 const setTint = color => fan.style.setProperty("--fan-c", color);
 
 function syncFanButton() {
@@ -133,6 +155,7 @@ function syncFanButton() {
 function resetFan() {
   fan.classList.remove("fan-open", "fan-closing", "fan-picking");
   fanMenu.querySelector(".fan-chosen")?.classList.remove("fan-chosen");
+  glow?.classList.remove("on");
 }
 
 function openFan(focus) {
@@ -192,7 +215,7 @@ if (fan && fanBtn && fanMenu) {
     fanBtn.focus({ preventScroll: true });
     setTimeout(() => { replaying = true; try { it.click(); } finally { replaying = false; } }, 40);
   }, true);
-  const tintFrom = it => { if (it && fanOpen()) setTint(it.style.getPropertyValue("--c")); };
+  const tintFrom = it => { if (it && fanOpen()) { setTint(it.style.getPropertyValue("--c")); moveGlow(it); } };
   fanMenu.addEventListener("focusin", e => tintFrom(e.target.closest(".fan-it")));
   fanMenu.addEventListener("pointermove", e => {
     const it = e.target.closest(".fan-it");
@@ -240,7 +263,7 @@ if (fan && fanBtn && fanMenu) {
     e.preventDefault();
     if (fanOpen()) closeFan(); else openFan();
   });
-  window.addEventListener("resize", () => { if (fanOpen()) layoutFan(); });
+  window.addEventListener("resize", () => { if (fanOpen()) { layoutFan(); glow?.classList.remove("on"); } });
 
   let queued = false;
   const queue = () => { if (!queued) { queued = true; setTimeout(() => { queued = false; syncFanButton(); if (fanOpen()) layoutFan(); }); } };

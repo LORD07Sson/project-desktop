@@ -1103,12 +1103,13 @@ export async function openTeamSheet() {
     row.addEventListener("contextmenu", e => {
       e.preventDefault();
       const username = row.dataset.username;
-      const items = [{ label: "Открыть профиль", action: () => openUserProfile(telegramId) }];
+      const items = [{ label: "Открыть профиль", icon: "profile", action: () => openUserProfile(telegramId) }];
       if (username) {
-        items.push({ label: "Написать в Telegram", action: () => openTelegramProfile(username) });
+        items.push({ label: "Написать в Telegram", icon: "send", action: () => openTelegramProfile(username) });
       }
       items.push({
         label: "Скопировать Telegram ID",
+        icon: "copy",
         action: () => {
           navigator.clipboard.writeText(String(telegramId))
             .then(() => toast("ID скопирован."))

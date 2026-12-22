@@ -1,4 +1,5 @@
 import { sfxOn, currentMotion } from "./ui-prefs.js";
+import { moveIcon } from "./icon-moves.js";
 
 let ctx = null;
 let noiseBuf = null;
@@ -437,23 +438,23 @@ export function mountTactileBoard(container) {
 }
 
 const NAV_DUOTONE = {
-  queue: { sfx: "gift", anim: "pop", p: "#facc15", s: "#fef08a", bg: "rgba(250,204,21,.18)", svg: `<rect class="ti-s" x="3.5" y="3.5" width="17" height="17" rx="4"/><path class="ti-p" d="M9.6 15.6 6.8 12.8l1.5-1.5 1.3 1.3 4.9-4.9 1.5 1.5Z"/>` },
-  overview: { sfx: "bulb", anim: "glow", p: "#fb923c", s: "#fed7aa", bg: "rgba(251,146,60,.18)", svg: `<rect class="ti-p" x="3.5" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect class="ti-s" x="13" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect class="ti-s" x="3.5" y="13" width="7.5" height="7.5" rx="2.2"/><rect class="ti-p" x="13" y="13" width="7.5" height="7.5" rx="2.2"/>` },
-  list: { sfx: "notebook", anim: "turn", p: "#f97316", s: "#fdba74", bg: "rgba(249,115,22,.18)", svg: `<rect class="ti-s" x="4" y="4" width="16" height="16" rx="3"/><path class="ti-p" d="M8.5 8h7.5v2H8.5Zm0 3.5h7.5v2H8.5Zm0 3.5h5.5v2H8.5Z"/><circle class="ti-p" cx="6.6" cy="9" r="1"/><circle class="ti-p" cx="6.6" cy="12.5" r="1"/><circle class="ti-p" cx="6.6" cy="16" r="1"/>` },
-  board: { sfx: "cart", anim: "roll", p: "#fb7185", s: "#fecdd3", bg: "rgba(251,113,133,.18)", svg: `<path class="ti-s" d="M3.5 6.8A2.8 2.8 0 0 1 6.3 4h4.2l1.8 2h5.4a2.8 2.8 0 0 1 2.8 2.8v8.4a2.8 2.8 0 0 1-2.8 2.8H6.3a2.8 2.8 0 0 1-2.8-2.8Z"/><rect class="ti-p" x="6.5" y="10" width="4.4" height="6.5" rx="1.2"/><rect class="ti-p" x="13.1" y="10" width="4.4" height="4.2" rx="1.2"/>` },
-  calendar: { sfx: "clock", anim: "tick", p: "#ec4899", s: "#f9a8d4", bg: "rgba(236,72,153,.18)", svg: `<rect class="ti-s" x="3.5" y="5" width="17" height="15.5" rx="3"/><path class="ti-p" d="M3.5 8a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v2.4h-17Z"/><rect class="ti-p" x="7.5" y="2.6" width="2" height="4" rx="1"/><rect class="ti-p" x="14.5" y="2.6" width="2" height="4" rx="1"/><circle class="ti-p" cx="9" cy="14.5" r="1.3"/><circle class="ti-p" cx="15" cy="14.5" r="1.3"/>` },
-  titles: { sfx: "key", anim: "turn", p: "#14b8a6", s: "#99f6e4", bg: "rgba(20,184,166,.18)", svg: `<rect class="ti-s" x="4.5" y="3.5" width="15" height="17" rx="2.8"/><path class="ti-p" d="M9 3.5h6v7.8l-3-2.1-3 2.1Z"/>` },
-  nyaa: { sfx: "rocket", anim: "launch", p: "#38bdf8", s: "#bae6fd", bg: "rgba(56,189,248,.18)", svg: `<path class="ti-s" d="M5 19c.3-2.5 1.7-3.8 3.2-4.2l1 1c-.4 1.5-1.7 2.9-4.2 3.2ZM6.5 11.5 4 13.5l3 1 1-2.5ZM12.5 17.5l-2 2.5-1-3 2.5-1Z"/><path class="ti-p" d="M19.8 4.2c-5.4.2-9.6 3.5-11.6 8.3l3.3 3.3c4.8-2 8.1-6.2 8.3-11.6Z"/>` },
-  a365: { sfx: "camera", anim: "shutter", p: "#60a5fa", s: "#bfdbfe", bg: "rgba(96,165,250,.18)", svg: `<rect class="ti-s" x="3" y="4.5" width="18" height="12.5" rx="2.8"/><rect class="ti-s" x="8" y="18.6" width="8" height="1.9" rx=".95"/><path class="ti-p" d="M10 8.2 15.6 10.8 10 13.4Z"/>` },
-  parser: { sfx: "plane", anim: "glide", p: "#818cf8", s: "#c7d2fe", bg: "rgba(129,140,248,.18)", svg: `<rect class="ti-s" x="3.5" y="4.5" width="17" height="11.5" rx="2.6"/><path class="ti-p" d="M12 18.8 8.4 15.2h2.4v-5h2.4v5h2.4Z"/>` },
-  luatools: { sfx: "gamepad", anim: "wiggle", p: "#22d3ee", s: "#a5f3fc", bg: "rgba(34,211,238,.18)", svg: `<path class="ti-s" d="M7.2 7.5h9.6a4.2 4.2 0 0 1 4.1 4.9l-.6 3.5a2.4 2.4 0 0 1-4 1.3l-1.6-1.7H9.3l-1.6 1.7a2.4 2.4 0 0 1-4-1.3l-.6-3.5a4.2 4.2 0 0 1 4.1-4.9Z"/><path class="ti-p" d="M7.5 10h1.4v1.4h1.4v1.4H8.9v1.4H7.5v-1.4H6.1v-1.4h1.4Z"/><circle class="ti-p" cx="15.4" cy="11.2" r=".95"/><circle class="ti-p" cx="17.1" cy="12.8" r=".95"/>` },
-  messages: { sfx: "envelope", anim: "glide", p: "#a78bfa", s: "#ddd6fe", bg: "rgba(167,139,250,.18)", svg: `<path class="ti-s" d="M4.5 5h15A2.5 2.5 0 0 1 22 7.5v8.2a2.5 2.5 0 0 1-2.5 2.5H9.2L4.5 21.5v-3.3A2.5 2.5 0 0 1 2 15.7V7.5A2.5 2.5 0 0 1 4.5 5Z"/><circle class="ti-p" cx="8.8" cy="11.6" r="1.2"/><circle class="ti-p" cx="12" cy="11.6" r="1.2"/><circle class="ti-p" cx="15.2" cy="11.6" r="1.2"/>` },
-  feed: { sfx: "bell", anim: "ring", p: "#e879f9", s: "#f5d0fe", bg: "rgba(232,121,249,.18)", svg: `<circle class="ti-s" cx="12" cy="12" r="8.5"/><path class="ti-p" d="M11.1 7h1.8v4.5l3 2-.9 1.4-3.9-2.5Z"/>` },
-  team: { sfx: "guitar", anim: "strum", p: "#34d399", s: "#a7f3d0", bg: "rgba(52,211,153,.18)", svg: `<circle class="ti-s" cx="16.5" cy="8.2" r="2.7"/><path class="ti-s" d="M14 19.5c0-2.6 2-4.6 4.6-4.6 1.2 0 2.3.5 3 1.3V19.5Z"/><circle class="ti-p" cx="9.2" cy="8.2" r="3.4"/><path class="ti-p" d="M3 19.5c0-3.3 2.8-5.6 6.2-5.6s6.2 2.3 6.2 5.6Z"/>` },
-  analytics: { sfx: "trophy", anim: "trophy", p: "#a3e635", s: "#d9f99d", bg: "rgba(163,230,53,.18)", svg: `<rect class="ti-s" x="4" y="11" width="4.2" height="9" rx="1.4"/><rect class="ti-p" x="9.9" y="4.5" width="4.2" height="15.5" rx="1.4"/><rect class="ti-s" x="15.8" y="8" width="4.2" height="12" rx="1.4"/>` },
-  services: { sfx: "lock", anim: "unlock", p: "#facc15", s: "#fef08a", bg: "rgba(250,204,21,.18)", svg: `<rect class="ti-p" x="3.5" y="4.5" width="17" height="6.8" rx="2"/><rect class="ti-s" x="3.5" y="13" width="17" height="6.8" rx="2"/><circle fill="var(--surface, #16110e)" cx="7.5" cy="7.9" r="1.2"/><circle fill="var(--surface, #16110e)" cx="7.5" cy="16.4" r="1.2"/>` },
-  profile: { sfx: "coin", anim: "flip", p: "#f472b6", s: "#fbcfe8", bg: "rgba(244,114,182,.18)", svg: `<circle class="ti-p" cx="12" cy="8.2" r="4"/><path class="ti-s" d="M4.5 20c0-3.8 3.4-6.4 7.5-6.4s7.5 2.6 7.5 6.4Z"/>` },
-  settings: { sfx: "hammer", anim: "strike", p: "#94a3b8", s: "#e2e8f0", bg: "rgba(148,163,184,.18)", svg: `<path class="ti-s" d="M19.4 13a7.6 7.6 0 0 0 .1-2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.5 2.5a7.6 7.6 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 .1 2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 1.7 1l.5 2.5h4l.5-2.5a7.6 7.6 0 0 0 1.7-1l2.3.9 2-3.4Z"/><circle class="ti-p" cx="13" cy="12" r="3.2"/>` },
+  queue: { sfx: "gift", p: "#facc15", s: "#fef08a", bg: "rgba(250,204,21,.18)", svg: `<rect class="ti-s" x="3.5" y="3.5" width="17" height="17" rx="4"/><path class="ti-p" d="M9.6 15.6 6.8 12.8l1.5-1.5 1.3 1.3 4.9-4.9 1.5 1.5Z"/>` },
+  overview: { sfx: "bulb", p: "#fb923c", s: "#fed7aa", bg: "rgba(251,146,60,.18)", svg: `<rect class="ti-p" x="3.5" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect class="ti-s" x="13" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect class="ti-s" x="3.5" y="13" width="7.5" height="7.5" rx="2.2"/><rect class="ti-p" x="13" y="13" width="7.5" height="7.5" rx="2.2"/>` },
+  list: { sfx: "notebook", p: "#f97316", s: "#fdba74", bg: "rgba(249,115,22,.18)", svg: `<rect class="ti-s" x="4" y="4" width="16" height="16" rx="3"/><path class="ti-p" d="M8.5 8h7.5v2H8.5Zm0 3.5h7.5v2H8.5Zm0 3.5h5.5v2H8.5Z"/><circle class="ti-p" cx="6.6" cy="9" r="1"/><circle class="ti-p" cx="6.6" cy="12.5" r="1"/><circle class="ti-p" cx="6.6" cy="16" r="1"/>` },
+  board: { sfx: "cart", p: "#fb7185", s: "#fecdd3", bg: "rgba(251,113,133,.18)", svg: `<path class="ti-s" d="M3.5 6.8A2.8 2.8 0 0 1 6.3 4h4.2l1.8 2h5.4a2.8 2.8 0 0 1 2.8 2.8v8.4a2.8 2.8 0 0 1-2.8 2.8H6.3a2.8 2.8 0 0 1-2.8-2.8Z"/><rect class="ti-p" x="6.5" y="10" width="4.4" height="6.5" rx="1.2"/><rect class="ti-p" x="13.1" y="10" width="4.4" height="4.2" rx="1.2"/>` },
+  calendar: { sfx: "clock", p: "#ec4899", s: "#f9a8d4", bg: "rgba(236,72,153,.18)", svg: `<rect class="ti-s" x="3.5" y="5" width="17" height="15.5" rx="3"/><path class="ti-p" d="M3.5 8a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v2.4h-17Z"/><rect class="ti-p" x="7.5" y="2.6" width="2" height="4" rx="1"/><rect class="ti-p" x="14.5" y="2.6" width="2" height="4" rx="1"/><circle class="ti-p" cx="9" cy="14.5" r="1.3"/><circle class="ti-p" cx="15" cy="14.5" r="1.3"/>` },
+  titles: { sfx: "key", p: "#14b8a6", s: "#99f6e4", bg: "rgba(20,184,166,.18)", svg: `<rect class="ti-s" x="4.5" y="3.5" width="15" height="17" rx="2.8"/><path class="ti-p" d="M9 3.5h6v7.8l-3-2.1-3 2.1Z"/>` },
+  nyaa: { sfx: "rocket", p: "#38bdf8", s: "#bae6fd", bg: "rgba(56,189,248,.18)", svg: `<path class="ti-s" d="M5 19c.3-2.5 1.7-3.8 3.2-4.2l1 1c-.4 1.5-1.7 2.9-4.2 3.2ZM6.5 11.5 4 13.5l3 1 1-2.5ZM12.5 17.5l-2 2.5-1-3 2.5-1Z"/><path class="ti-p" d="M19.8 4.2c-5.4.2-9.6 3.5-11.6 8.3l3.3 3.3c4.8-2 8.1-6.2 8.3-11.6Z"/>` },
+  a365: { sfx: "camera", p: "#60a5fa", s: "#bfdbfe", bg: "rgba(96,165,250,.18)", svg: `<rect class="ti-s" x="3" y="4.5" width="18" height="12.5" rx="2.8"/><rect class="ti-s" x="8" y="18.6" width="8" height="1.9" rx=".95"/><path class="ti-p" d="M10 8.2 15.6 10.8 10 13.4Z"/>` },
+  parser: { sfx: "plane", p: "#818cf8", s: "#c7d2fe", bg: "rgba(129,140,248,.18)", svg: `<rect class="ti-s" x="3.5" y="4.5" width="17" height="11.5" rx="2.6"/><path class="ti-p" d="M12 18.8 8.4 15.2h2.4v-5h2.4v5h2.4Z"/>` },
+  luatools: { sfx: "gamepad", p: "#22d3ee", s: "#a5f3fc", bg: "rgba(34,211,238,.18)", svg: `<path class="ti-s" d="M7.2 7.5h9.6a4.2 4.2 0 0 1 4.1 4.9l-.6 3.5a2.4 2.4 0 0 1-4 1.3l-1.6-1.7H9.3l-1.6 1.7a2.4 2.4 0 0 1-4-1.3l-.6-3.5a4.2 4.2 0 0 1 4.1-4.9Z"/><path class="ti-p" d="M7.5 10h1.4v1.4h1.4v1.4H8.9v1.4H7.5v-1.4H6.1v-1.4h1.4Z"/><circle class="ti-p" cx="15.4" cy="11.2" r=".95"/><circle class="ti-p" cx="17.1" cy="12.8" r=".95"/>` },
+  messages: { sfx: "envelope", p: "#a78bfa", s: "#ddd6fe", bg: "rgba(167,139,250,.18)", svg: `<path class="ti-s" d="M4.5 5h15A2.5 2.5 0 0 1 22 7.5v8.2a2.5 2.5 0 0 1-2.5 2.5H9.2L4.5 21.5v-3.3A2.5 2.5 0 0 1 2 15.7V7.5A2.5 2.5 0 0 1 4.5 5Z"/><circle class="ti-p" cx="8.8" cy="11.6" r="1.2"/><circle class="ti-p" cx="12" cy="11.6" r="1.2"/><circle class="ti-p" cx="15.2" cy="11.6" r="1.2"/>` },
+  feed: { sfx: "bell", p: "#e879f9", s: "#f5d0fe", bg: "rgba(232,121,249,.18)", svg: `<circle class="ti-s" cx="12" cy="12" r="8.5"/><path class="ti-p" d="M11.1 7h1.8v4.5l3 2-.9 1.4-3.9-2.5Z"/>` },
+  team: { sfx: "guitar", p: "#34d399", s: "#a7f3d0", bg: "rgba(52,211,153,.18)", svg: `<circle class="ti-s" cx="16.5" cy="8.2" r="2.7"/><path class="ti-s" d="M14 19.5c0-2.6 2-4.6 4.6-4.6 1.2 0 2.3.5 3 1.3V19.5Z"/><circle class="ti-p" cx="9.2" cy="8.2" r="3.4"/><path class="ti-p" d="M3 19.5c0-3.3 2.8-5.6 6.2-5.6s6.2 2.3 6.2 5.6Z"/>` },
+  analytics: { sfx: "trophy", p: "#a3e635", s: "#d9f99d", bg: "rgba(163,230,53,.18)", svg: `<rect class="ti-s" x="4" y="11" width="4.2" height="9" rx="1.4"/><rect class="ti-p" x="9.9" y="4.5" width="4.2" height="15.5" rx="1.4"/><rect class="ti-s" x="15.8" y="8" width="4.2" height="12" rx="1.4"/>` },
+  services: { sfx: "lock", p: "#facc15", s: "#fef08a", bg: "rgba(250,204,21,.18)", svg: `<rect class="ti-p" x="3.5" y="4.5" width="17" height="6.8" rx="2"/><rect class="ti-s" x="3.5" y="13" width="17" height="6.8" rx="2"/><circle fill="var(--surface, #16110e)" cx="7.5" cy="7.9" r="1.2"/><circle fill="var(--surface, #16110e)" cx="7.5" cy="16.4" r="1.2"/>` },
+  profile: { sfx: "coin", p: "#f472b6", s: "#fbcfe8", bg: "rgba(244,114,182,.18)", svg: `<circle class="ti-p" cx="12" cy="8.2" r="4"/><path class="ti-s" d="M4.5 20c0-3.8 3.4-6.4 7.5-6.4s7.5 2.6 7.5 6.4Z"/>` },
+  settings: { sfx: "hammer", p: "#94a3b8", s: "#e2e8f0", bg: "rgba(148,163,184,.18)", svg: `<path class="ti-s" d="M19.4 13a7.6 7.6 0 0 0 .1-2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.5 2.5a7.6 7.6 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 .1 2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 1.7 1l.5 2.5h4l.5-2.5a7.6 7.6 0 0 0 1.7-1l2.3.9 2-3.4Z"/><circle class="ti-p" cx="13" cy="12" r="3.2"/>` },
 };
 
 function upgradeNavIcons() {
@@ -465,13 +466,13 @@ function upgradeNavIcons() {
     if (!spec || !ic || ic.dataset.tiUpgraded === "1") return;
     ic.dataset.tiUpgraded = "1";
     ic.classList.add("ti-nav");
-    ic.dataset.anim = spec.anim;
     ic.style.setProperty("--ti-p", spec.p);
     ic.style.setProperty("--ti-s", spec.s);
     ic.style.setProperty("--ti-bg", spec.bg);
     ic.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${spec.svg}</svg>`;
     const pulse = (vol) => {
       if (sfxOn()) playSfx(spec.sfx, { volume: vol });
+      moveIcon(ic, key);
       if (currentMotion() !== "off") {
         ic.classList.remove("is-lit");
         void ic.offsetWidth;
@@ -482,6 +483,7 @@ function upgradeNavIcons() {
     };
     btn.addEventListener("pointerenter", () => pulse(0.28), { passive: true });
     btn.addEventListener("pointerdown", () => pulse(0.45), { passive: true });
+    btn.addEventListener("focus", () => moveIcon(ic, key));
   });
 
   const tbMap = [

@@ -11,6 +11,7 @@ import { devModeActive, fillReportDevPanel } from "./devmode.js";
 import { overviewKpis } from "./report-overview-core.js";
 import { pickOutputFile, pickInputFile, pinReportWindow, openExternal } from "./tauri.js";
 import { cyclePill } from "./motion.js";
+import { checklistHtml, wireChecklist } from "./checklist.js";
 import { esc, initials, PRIORITY_LABELS, PRIORITY_ICONS, STATUS_COLOR_VAR, isOverdue, parseNoteTime, secondsFromTimeInput, noteTimePrefix, formatRange, formatWhen } from "./utils.js";
 import { runQcAnalysis, QC_EXTENSIONS } from "./qc.js";
 import { changeStatusDialog, deadlineDialog, loadReports, listNeighbors, seriesParts, posterSrc } from "./reports.js";
@@ -30,7 +31,7 @@ import { openStudioWatermark } from "./watermark-editor.js";
 import { openNyaaForReport } from "./nyaa.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
-import { RAW_SUBS_RE, STATUS_PATH, checklistItemHtml, rosterPeople, titleCastArt, reportNow, wayHtml, teamHtml, recentHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
+import { RAW_SUBS_RE, STATUS_PATH, rosterPeople, titleCastArt, reportNow, wayHtml, teamHtml, recentHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
 export { personalDeadlineDialog };
 
 const assemblyWatchers = new Set();
@@ -415,7 +416,6 @@ export async function openReportDetail(publicId) {
     const banner = titleArt(detail.title_id, "banner", 1080);
     const authorName = (detail.author && (detail.author.first_name || detail.author.username)) || "?";
     const hasPipe = detail.pipeline && detail.pipeline.length;
-    const doneItems = checklist.items.filter(i => i.done).length;
     const rawFileCount = (raws.raws || []).reduce((n, r) => n + (r.files?.length || (r.present ? 1 : 0)), 0);
     const rawFileCountTail = rawFileCount % 10 === 1 && rawFileCount % 100 !== 11
       ? "файл"
@@ -537,14 +537,7 @@ export async function openReportDetail(publicId) {
             ${wayBlock}
             ${kpisHtml}
             ${prodHtml || `<div class="rd-sec" id="rd-pipe-sec">${pipeInner}</div>`}
-            <div class="rd-sec rd-checklist${checklist.items.length ? "" : " empty"}">
-              <h3>Чек-лист ${checklist.items.length ? `<span class="n">${doneItems} из ${checklist.items.length}</span>` : ""}</h3>
-              <div id="checklist-list">${checklist.items.map(item => checklistItemHtml(item, canEdit)).join("")}</div>
-              ${canEdit ? `<div class="add-row">
-                <input id="checklist-new" placeholder="${checklist.items.length ? "Ещё пункт…" : "+ Добавить пункт: например, «сверить имена»"}">
-                <button class="btn" id="checklist-add">+</button>
-              </div>` : ""}
-            </div>
+            ${checklistHtml(checklist.items, canEdit)}
 
             <div class="rd-sec" id="rd-notes">
               <h3>Заметки ${notes.notes.length ? `<span class="n">${notes.notes.length}</span>` : ""}
@@ -719,23 +712,7 @@ export async function openReportDetail(publicId) {
     }
     import("./local-render.js").then(m => m.attachLocalRenderCard(publicId, overlay)).catch(() => { });
 
-    if (canEdit) sheet.querySelectorAll(".checklist-item").forEach(el => {
-      el.addEventListener("click", async () => {
-        try {
-          await apiPost(`/report/${publicId}/checklist/${el.dataset.id}/toggle`, {});
-          await render();
-        } catch (e) { toast(`Не удалось изменить пункт: ${e.message}`, "error"); }
-      });
-    });
-    if (canEdit) sheet.querySelectorAll("[data-checklist-del]").forEach(btn => {
-      btn.addEventListener("click", async (ev) => {
-        ev.stopPropagation();
-        try {
-          await apiPost(`/report/${publicId}/checklist/${btn.dataset.checklistDel}/delete`, {});
-          await render();
-        } catch (e) { toast(`Не удалось удалить пункт: ${e.message}`, "error"); }
-      });
-    });
+    wireChecklist(sheet.querySelector(".rd-checklist"), publicId, canEdit);
     if (canEdit) sheet.querySelectorAll("[data-unassign]").forEach(btn => {
       btn.addEventListener("click", async () => {
         btn.disabled = true;
@@ -891,18 +868,6 @@ export async function openReportDetail(publicId) {
         if (res.advanced) { toast(`Передано: ${res.role}.`); await render(); }
         else { toast(res.detail || "Не удалось передать.", "error"); advanceBtn.disabled = false; }
       } catch (e) { toast(`Не удалось передать этап: ${e.message}`, "error"); advanceBtn.disabled = false; }
-    });
-    sheet.querySelector("#checklist-new")?.addEventListener("keydown", e => {
-      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); sheet.querySelector("#checklist-add")?.click(); }
-    });
-    sheet.querySelector("#checklist-add")?.addEventListener("click", async () => {
-      const input = sheet.querySelector("#checklist-new");
-      const text = input.value.trim();
-      if (!text) return;
-      try {
-        await apiPost(`/report/${publicId}/checklist`, { text });
-        await render();
-      } catch (e) { toast(`Не удалось добавить пункт: ${e.message}`, "error"); }
     });
     const notesSortBtn = sheet.querySelector("#notes-sort");
     if (notesSortBtn) notesSortBtn.addEventListener("click", async () => {
