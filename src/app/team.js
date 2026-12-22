@@ -7,7 +7,7 @@ import { openRolesSheet } from "./roles.js";
 import { switchTab } from "./tabs.js";
 import { openDmWith } from "./messages.js";
 import { openReportDetail } from "./report-detail.js";
-import { seriesParts } from "./reports.js";
+import { seriesParts, nearDeadlines, daysTo, dueText } from "./reports.js";
 
 const displayRolesOf = u => {
   const roles = Array.isArray(u.roles) ? u.roles : (u.role ? [u.role] : []);
@@ -53,14 +53,12 @@ function fmtDay(iso) {
 
 const owes = u => u.waiting ?? u.assigned ?? 0;
 const isFree = u => !owes(u) && !u.paused_until;
-const dayShift = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const daysTo = iso => Math.round((new Date(`${String(iso).slice(0, 10)}T00:00`) - new Date(`${dayShift(0)}T00:00`)) / 864e5);
 
 async function loadTasks() {
-  const d = can("reports.calendar") ? await apiGet("/calendar/deadlines", { from: dayShift(-46), to: dayShift(16) }).catch(() => null) : null;
+  const list = await nearDeadlines();
   tasks = new Map();
-  for (const r of [...(d?.reports || []), ...(d?.undated || [])]) {
-    if (r.status === "completed" || r.status === "cancelled") continue;
+  for (const r of list) {
+    if (r.status === "completed") continue;
     for (const id of new Set((r.waiting_for || []).map(w => w.telegram_id).filter(Boolean))) {
       if (!tasks.has(id)) tasks.set(id, []);
       tasks.get(id).push(r);
@@ -71,13 +69,6 @@ async function loadTasks() {
 function nextTask(u) {
   const list = tasks.get(u.telegram_id) || [], dated = list.filter(r => r.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline));
   return dated.find(r => daysTo(r.deadline) >= 0) || dated.at(-1) || list[0] || null;
-}
-
-function dueText(r) {
-  if (!r.deadline) return ["", "без срока"];
-  const n = daysTo(r.deadline);
-  if (n < 0) return ["late", `опоздание ${-n} ${plural(-n, "день", "дня", "дней")}`];
-  return n === 0 ? ["soon", "сдать сегодня"] : n === 1 ? ["soon", "сдать завтра"] : ["", `через ${n} ${plural(n, "день", "дня", "дней")}`];
 }
 
 function taskHtml(u) {

@@ -5,9 +5,11 @@ import { $, esc, plural, whenText } from "./utils.js";
 import { devModeActive, appendTitleDevPanel } from "./devmode.js";
 import { openSeasonsAdminSheet } from "./titles-admin.js";
 import { clearTitleHoverCache } from "./title-hover.js";
-import { imgProxy, hdPosterAttrs, titleArt, titlePageHtml, wireTitlePage, sheetRoleVotesHtml } from "./title-page.js";
+import { imgProxy, hdPosterAttrs, titleArt, titlePageHtml, wireTitlePage, approvalTile } from "./title-page.js";
 import { loadAvatars, openUserProfile } from "./profile.js";
 import { openTakeWork } from "./take-work.js";
+import { nearDeadlines, daysTo } from "./reports.js";
+import { openReportDetail } from "./report-detail.js";
 import { loadRospisTitles, openNewEpisodeSheet } from "./rospis.js";
 import { adaptDetails } from "./night/night-data.js";
 import { playSfx } from "./ui-sfx.js";
@@ -69,11 +71,9 @@ const nextText = det => (det?.next_episode_at && new Date(det.next_episode_at) >
 
 let lateByTitle = new Map();
 async function loadLate() {
+  const list = await nearDeadlines();
   lateByTitle = new Map();
-  if (!can("reports.calendar")) return;
-  const ymd = n => new Date(Date.now() - n * 864e5).toLocaleDateString("sv");
-  const d = await apiGet("/calendar/deadlines", { from: ymd(61), to: ymd(1) }).catch(() => null);
-  for (const r of d?.reports || []) if (r.title_id && r.status !== "completed" && r.status !== "cancelled") lateByTitle.set(r.title_id, (lateByTitle.get(r.title_id) || 0) + 1);
+  for (const r of list) if (r.title_id && r.deadline && r.status !== "completed" && daysTo(r.deadline) < 0) lateByTitle.set(r.title_id, (lateByTitle.get(r.title_id) || 0) + 1);
 }
 
 function cardMetaText(det) {
@@ -92,7 +92,7 @@ const ROLE_META = [
   ["other", "Без роли", "Без роли"],
 ];
 
-export function roleVotesHtml(vr, mode = "card") {
+function roleVotesHtml(vr, mode = "card") {
   const data = vr || {};
   const total = (data.dub || 0) + (data.sound || 0) + (data.subs || 0) + (data.other || 0);
   if (!total) return mode === "table" ? `<span class="tt-dim">—</span>` : "";
@@ -103,14 +103,6 @@ export function roleVotesHtml(vr, mode = "card") {
     const tip = list.length ? `${full}: ${list.join(", ")}` : `${full}: пока никого`;
     return `<span class="vr-pill vr-${k}${n ? "" : " is-zero"}" data-vr-tip="${esc(tip)}">${short} <b>${n}</b></span>`;
   }).filter(Boolean).join("");
-  if (mode === "sheet") {
-    const lines = ROLE_META.map(([k, , full]) => {
-      const list = Array.isArray(data[`${k}_names`]) ? data[`${k}_names`] : [];
-      if (!list.length) return "";
-      return `<div class="vr-line vr-${k}"><span>${full}:</span> <b>${esc(list.join(", "))}</b></div>`;
-    }).filter(Boolean).join("");
-    return `${items ? `<div class="vr-row vr-sheet">${items}</div>` : ""}${lines ? `<div class="vr-who">${lines}</div>` : ""}`;
-  }
   return items ? `<div class="vr-row vr-${mode}">${items}</div>` : "";
 }
 
@@ -287,7 +279,7 @@ function heroBodyHtml(t, seasonName, pool) {
   const rank = ranked.findIndex(x => x.id === t.id) + 1;
   const isLeader = t.id === leaderOf(currentTitles);
   const idx = pool.findIndex(x => x.id === t.id);
-  const meta = [seasonName, det && det.kind_label, det && det.studio, det && det.aired_on && det.aired_on.slice(0, 4)].filter(Boolean);
+  const meta = [seasonName, det && det.kind_label, det && det.studio, det?.aired_on && !String(seasonName).includes(det.aired_on.slice(0, 4)) && det.aired_on.slice(0, 4)].filter(Boolean);
   const eps = episodesText(det);
   const genres = det && Array.isArray(det.genres) ? det.genres.slice(0, 4) : [];
   return `
@@ -479,16 +471,10 @@ async function castVote(titleId, choice, btn) {
     else if (grid) renderTitlesDynamic(grid);
     const sheet = btn.closest(".sheet");
     if (sheet) {
-      setCount(sheet.querySelector(".td-stat-pill.like"), `👍 ${r.likes}`);
-      setCount(sheet.querySelector(".td-stat-pill.dislike"), `👎 ${r.dislikes}`);
-      const bar = sheet.querySelector(".tpg-approval i");
-      const total = r.likes + r.dislikes;
-      if (bar) bar.style.width = `${total ? Math.round((r.likes / total) * 100) : 0}%`;
-      setCount(bar && bar.closest(".tpg-card").querySelector(".tpg-score-row b"), total ? `${Math.round((r.likes / total) * 100)}%` : "—");
-      const vrHost = sheet.querySelector("[data-tpg-vr]");
-      if (vrHost && r.votes_by_role) {
-        vrHost.innerHTML = sheetRoleVotesHtml(r.votes_by_role);
-        loadAvatars(vrHost);
+      const tile = sheet.querySelector(".tpg-card");
+      if (tile) {
+        tile.outerHTML = approvalTile(r);
+        loadAvatars(sheet.querySelector(".tpg-card"));
       }
     }
   } catch (e) {
@@ -526,7 +512,9 @@ export async function openTitleDetail(titleId) {
   sheet.classList.add("tpg-sheet");
   let d;
   try {
-    d = await apiGet(`/public/titles/${titleId}`);
+    let work;
+    [d, work] = await Promise.all([apiGet(`/public/titles/${titleId}`), nearDeadlines()]);
+    d.work = work.filter(r => r.title_id === titleId);
   } catch (e) {
     sheet.classList.remove("tpg-sheet");
     sheet.innerHTML = `<div style="color:var(--s-stop);">Не удалось загрузить тайтл: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
@@ -538,6 +526,7 @@ export async function openTitleDetail(titleId) {
   wireVoteButtons(sheet);
   wireTitlePage(sheet, d, {
     openProfile: id => openUserProfile(id),
+    openReport: openReportDetail,
   });
   if (devModeActive()) appendTitleDevPanel(sheet, titleId);
 }

@@ -403,7 +403,7 @@ export async function fillReportDevPanel(box, publicId) {
 export async function appendTitleDevPanel(sheet, titleId) {
   const box = document.createElement("section");
   box.className = "tpg-dev";
-  sheet.querySelector(".tp")?.appendChild(box);
+  sheet.querySelector(".tpg")?.appendChild(box);
   const fill = async () => {
     let row;
     try { row = await apiGet(`/dev/title/${titleId}/raw`); }

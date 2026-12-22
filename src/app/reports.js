@@ -1,5 +1,5 @@
 
-import { state } from "./state.js";
+import { state, can } from "./state.js";
 import { pipelinePct, plural } from "./utils.js";
 import { personName, loadPeopleNames } from "./people-names.js";
 import { assignDialog } from "./assign.js";
@@ -310,6 +310,19 @@ export function seriesParts(r) {
   }
   if (m && m[1].trim()) return { name: m[1].trim(), ep: `серия ${num}`, sub: "" };
   return { name: raw || r.public_id, ep: "", sub: "" };
+}
+
+const dayShift = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv"); };
+export const daysTo = iso => Math.round((new Date(`${String(iso).slice(0, 10)}T00:00`) - new Date(`${dayShift(0)}T00:00`)) / 864e5);
+export async function nearDeadlines() {
+  const d = can("reports.calendar") ? await apiGet("/calendar/deadlines", { from: dayShift(-46), to: dayShift(16) }).catch(() => null) : null;
+  return [...(d?.reports || []), ...(d?.undated || [])].filter(r => r.status !== "cancelled");
+}
+export function dueText(r) {
+  if (!r.deadline) return ["", "без срока"];
+  const n = daysTo(r.deadline);
+  if (n < 0) return ["late", `опоздание ${-n} ${plural(-n, "день", "дня", "дней")}`];
+  return n === 0 ? ["soon", "сдать сегодня"] : n === 1 ? ["soon", "сдать завтра"] : ["", `через ${n} ${plural(n, "день", "дня", "дней")}`];
 }
 
 export function posterSrc(url) {

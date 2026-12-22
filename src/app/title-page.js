@@ -2,8 +2,10 @@
 import { mediaUrl, forceMediaToken, apiGet, apiPost, toast } from "./api.js";
 import { voiceSlotHtml, hydrateVoice, openVoicePicker, canCast } from "./voice-sample.js";
 import { state } from "./state.js";
-import { esc, plural } from "./utils.js";
+import { esc, plural, whenText } from "./utils.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
+import { personName } from "./people-names.js";
+import { daysTo, dueText } from "./reports.js";
 
 export function imgProxy(url) {
   return url ? mediaUrl("/img_proxy", { url }) : "";
@@ -49,19 +51,8 @@ function infoRows(det) {
   if (!det) return [];
   const rows = [];
   const add = (label, value) => { if (value) rows.push([label, value]); };
-  add("Тип", det.kind_label);
-  if (det.episodes_total || det.episodes_aired) {
-    add("Эпизоды", det.episodes_aired != null && det.episodes_total
-      ? `${det.episodes_aired} из ${det.episodes_total}` : String(det.episodes_total || det.episodes_aired));
-  }
   add("Длительность", det.duration_min && `${det.duration_min} мин.`);
   add("Статус", det.status_label);
-  if (det.next_episode_at) {
-    const at = new Date(det.next_episode_at);
-    if (!Number.isNaN(at.getTime())) {
-      add("Следующая серия", `${det.next_episode ? `${det.next_episode}-я · ` : ""}${at.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`);
-    }
-  }
   if (det.aired_on) {
     const d = new Date(det.aired_on);
     add("Выход", Number.isNaN(d.getTime()) ? det.aired_on : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }));
@@ -100,25 +91,25 @@ function voterInitial(name) {
   return String(name || "?").trim().slice(0, 1).toUpperCase() || "?";
 }
 
-export function sheetRoleVotesHtml(vr) {
-  if (!vr) return "";
-  const total = (vr.dub || 0) + (vr.sound || 0) + (vr.subs || 0) + (vr.other || 0);
-  if (!total) return "";
-  const meta = [
-    ["dub", "Даб", "Даббер"],
-    ["sound", "Звук", "Звукарь"],
-    ["subs", "Саб", "Саббер"],
-    ["other", "Без роли", "Без роли"],
-  ];
-  const parts = meta.map(([k, short, full]) => {
-    const n = Number(vr[k]) || 0;
-    if (!n && k === "other") return "";
+const VOTE_ROLES = [
+  ["dub", "Даб", "Даббер"],
+  ["sound", "Звук", "Звукарь"],
+  ["subs", "Саб", "Саббер"],
+  ["other", "Без роли", "Без роли"],
+];
+
+function rolePillsHtml(vr) {
+  const parts = VOTE_ROLES.filter(([k]) => Number(vr?.[k])).map(([k, short, full]) => {
     const list = Array.isArray(vr[`${k}_names`]) ? vr[`${k}_names`] : [];
-    const tip = list.length ? `${full}: ${list.join(", ")}` : `${full}: пока никого`;
-    return `<span class="vr-pill vr-${k}${n ? "" : " is-zero"}" data-vr-tip="${esc(tip)}">${short} <b>${n}</b></span>`;
-  }).filter(Boolean).join("");
+    return `<span class="vr-pill vr-${k}"${list.length ? ` data-vr-tip="${esc(`${full}: ${list.join(", ")}`)}"` : ""}>${short} <b>${Number(vr[k])}</b></span>`;
+  }).join("");
+  return parts ? `<div class="vr-row">${parts}</div>` : "";
+}
+
+function voteStackHtml(vr) {
+  if (!vr) return "";
   const people = [];
-  for (const [k, , roleLabel] of meta) {
+  for (const [k, , roleLabel] of VOTE_ROLES) {
     const list = Array.isArray(vr[`${k}_names`]) ? vr[`${k}_names`] : [];
     for (const nm of list) {
       const u = findVoterUser(nm);
@@ -133,24 +124,18 @@ export function sheetRoleVotesHtml(vr) {
       ${bubble(p)}
       <span class="nt-fan-txt"><b>${esc(p.name)}</b><small class="vr-role-${p.kind}">${esc(p.role)}</small></span>
     </div>`).join("")}</div>` : "";
-  const stack = people.length ? `<div class="vr-stack">
-    <span class="nt-avs">${shown.map(bubble).join("")}${more}</span>
-    <span class="vr-stack-lbl">${esc(people.map(p => p.name).join(", "))}</span>
-    ${fan}
-  </div>` : "";
-  return `<div class="vr-row vr-sheet">${parts}</div>${stack}`;
+  return people.length ? `<div class="vr-stack"><span class="nt-avs">${shown.map(bubble).join("")}${more}</span>${fan}</div>` : "";
 }
 
-function approvalTile(d) {
+export function approvalTile(d) {
   const total = d.likes + d.dislikes;
   const pct = total ? Math.round((d.likes / total) * 100) : null;
   return `
     <div class="tpg-tile tpg-card">
       <span class="tpg-tile-label">Одобрение команды</span>
-      <span class="tpg-tile-value tpg-score-row"><b>${pct == null ? "—" : `${pct}%`}</b></span>
+      <span class="tpg-tile-value"><b>${pct == null ? "—" : `${pct}%`}</b><span class="tpg-tile-sub">${total ? `${d.likes} за${d.dislikes ? `, ${d.dislikes} против` : ""}` : "голосов пока нет"}</span>${voteStackHtml(d.votes_by_role)}</span>
       <span class="tpg-approval"><i style="width:${pct ?? 0}%"></i></span>
-      <span class="tpg-tile-sub tpg-votes"><span class="td-stat-pill like">👍 ${d.likes}</span><span class="td-stat-pill dislike">👎 ${d.dislikes}</span><span>${total ? `${total} ${plural(total, "голос", "голоса", "голосов")}` : "голосов пока нет"}</span></span>
-      <div data-tpg-vr>${sheetRoleVotesHtml(d.votes_by_role)}</div>
+      ${rolePillsHtml(d.votes_by_role) || (total ? "" : `<span class="tpg-tile-sub">Проголосуйте первым</span>`)}
     </div>`;
 }
 
@@ -159,10 +144,7 @@ function episodesTile(det) {
   const aired = det.episodes_aired, total = det.episodes_total;
   const value = aired != null && total ? `${aired}<small> / ${total}</small>` : String(total || aired);
   let sub = det.status_label || "";
-  if (det.next_episode_at) {
-    const at = new Date(det.next_episode_at);
-    if (!Number.isNaN(at.getTime())) sub = `следующая ${at.toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}`;
-  }
+  if (det.next_episode_at && new Date(det.next_episode_at) > new Date()) sub = `${det.next_episode ? `${det.next_episode} серия` : "следующая"} ${whenText(det.next_episode_at)}`;
   return `
     <div class="tpg-tile">
       <span class="tpg-tile-label">Серии</span>
@@ -172,19 +154,37 @@ function episodesTile(det) {
     </div>`;
 }
 
+const epNum = label => Number(/(\d+)\D*$/.exec(String(label || ""))?.[1]) || 0;
+
+function waitText(r) {
+  const names = [...new Set((r.waiting_for || []).map(w => (w.telegram_id ? personName(w.telegram_id, w.name) : w.name || w.role)).filter(Boolean))];
+  if (names.length) return `ждём: ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` и ещё ${names.length - 2}` : ""}`;
+  return r.pipeline_roles?.length && (r.pipeline_done || 0) >= r.pipeline_roles.length ? "все этапы сданы, осталось закрыть" : "";
+}
+
 function progressHtml(d) {
-  const eps = d.episodes || [];
-  const crew = d.crew || [];
-  const done = eps.filter(e => e.pct === 100).length;
+  const crew = d.crew || [], work = new Map((d.work || []).map(r => [r.episode || epNum(r.title), r]));
+  const eps = (d.episodes || []).map(e => ({ ...e, n: epNum(e.label), r: work.get(epNum(e.label)) }));
+  const ready = eps.filter(e => e.pct === 100).sort((a, b) => a.n - b.n), open = eps.filter(e => e.pct !== 100).sort((a, b) => a.n - b.n);
+  const late = open.filter(e => e.r?.deadline && daysTo(e.r.deadline) < 0).length;
+  const name = e => (e.n ? `${e.n} серия` : e.label);
+  const cell = e => {
+    const [cls, due] = e.r ? dueText(e.r) : ["", `${e.completed} из ${e.total}`], roles = e.r?.pipeline_roles?.length || 0;
+    const segs = roles > 1 ? Array.from({ length: roles }, (_, i) => `<i${i < (e.r.pipeline_done || 0) ? ` class="on"` : ""}></i>`).join("") : `<i${e.pct ? ` class="on"` : ""}></i>`;
+    const wait = e.r ? waitText(e.r) : "";
+    return `
+        <${e.r ? `button type="button" data-tpg-report="${esc(e.r.public_id)}"` : "div"} class="tpg-ep" title="${esc([e.label, e.r && roles && `этапов готово: ${e.r.pipeline_done || 0} из ${roles}`, e.r && (e.r.waiting_for || []).map(w => `${w.role}: ${personName(w.telegram_id, w.name)}`).join("\n")].filter(Boolean).join("\n"))}">
+          <span class="tpg-ep-label">${esc(name(e))}</span>
+          <span class="tpg-ep-val ${cls}">${due}</span>
+          <span class="tpg-ep-bar">${segs}</span>
+          ${wait ? `<span class="tpg-ep-wait">${esc(wait)}</span>` : ""}
+        </${e.r ? "button" : "div"}>`;
+  };
   return `
     <section class="tpg-section">
-      <div class="tpg-section-head"><h3>Ход озвучки</h3>${eps.length ? `<span>${done} из ${eps.length} серий готово</span>` : ""}</div>
-      ${eps.length ? `<div class="tpg-eps">${eps.map(e => `
-        <div class="tpg-ep${e.pct === 100 ? " done" : ""}" title="${esc(e.label)}: готово ${e.completed} из ${e.total}">
-          <span class="tpg-ep-label">${esc(e.label)}</span>
-          <span class="tpg-ep-bar"><i style="width:${e.pct}%"></i></span>
-          <span class="tpg-ep-val">${e.completed}/${e.total}</span>
-        </div>`).join("")}</div>` : `<div class="tpg-empty">Серии ещё не заведены.</div>`}
+      <div class="tpg-section-head"><h3>Ход озвучки</h3>${eps.length ? `<span>${ready.length} из ${eps.length} ${plural(eps.length, "серии", "серий", "серий")} готово${late ? `, <em>${late} ${plural(late, "просрочена", "просрочены", "просрочено")}</em>` : ""}</span>` : ""}</div>
+      ${eps.length ? `${open.length ? `<div class="tpg-eps">${open.map(cell).join("")}</div>` : ""}
+      ${ready.length ? `<div class="tpg-ready"><span>${open.length ? "Готовы" : "Все серии готовы"}</span>${ready.map(e => (e.r ? `<button type="button" data-tpg-report="${esc(e.r.public_id)}" title="${esc(e.label)}">${e.n || esc(e.label)}</button>` : `<b title="${esc(e.label)}">${e.n || esc(e.label)}</b>`)).join("")}</div>` : ""}` : `<div class="tpg-empty">Серии ещё не заведены.</div>`}
       ${crew.length ? `<div class="tpg-crew">${crew.map(c => `
         <span class="tpg-crew-chip"${c.telegram_id ? ` data-open-profile="${c.telegram_id}"` : ""}>
           ${avatarHtml(c.telegram_id, c.name, "sm")}<span><b>${esc(c.name || "не назначен")}</b><small>${esc(c.role || "")}</small></span>
@@ -197,13 +197,14 @@ function charactersHtml(chars) {
   const order = { main: 0, supporting: 1, background: 2 };
   const list = chars.slice().sort((a, b) => (order[a.role] ?? 3) - (order[b.role] ?? 3));
   const voiced = list.filter(c => c.voiced_by).length;
+  const shown = (c, i) => i < 9 || c.voiced_by || c.role === "main", rest = list.filter((c, i) => !shown(c, i)).length;
   return `
     <section class="tpg-section">
       <div class="tpg-section-head"><h3>Персонажи и голоса</h3><span>озвучено ${voiced} из ${list.length}</span></div>
-      <div class="tpg-chars">${list.map(c => {
+      <div class="tpg-chars">${list.map((c, i) => {
         const img = imgProxy(c.image_url);
         return `
-        <div class="tpg-char${c.voiced_by ? " voiced" : ""}" data-tpg-cast="${c.id}">
+        <div class="tpg-char${c.voiced_by ? " voiced" : ""}${shown(c, i) ? "" : " rest"}" data-tpg-cast="${c.id}">
           ${img ? `<img class="tpg-char-img" src="${img}" alt="" loading="lazy">` : `<span class="tpg-char-img ph"></span>`}
           <div class="tpg-char-body">
             <b class="tpg-char-name">${esc(c.name)}</b>
@@ -214,16 +215,22 @@ function charactersHtml(chars) {
           </div>
         </div>`;
       }).join("")}</div>
+      ${rest ? `<button type="button" class="tpg-more" data-tpg-chars>Показать ещё ${rest} ${plural(rest, "персонажа", "персонажей", "персонажей")}</button>` : ""}
     </section>`;
 }
+
+const openAllChars = root => {
+  root.querySelector(".tpg-chars")?.classList.add("all");
+  root.querySelector("[data-tpg-chars]")?.remove();
+};
 
 export function titlePageHtml(d) {
   const det = d.details && !Array.isArray(d.details) ? d.details : null;
   const year = det && det.aired_on ? det.aired_on.slice(0, 4) : "";
-  const eyebrow = [d.season_name, det && det.kind_label, year].filter(Boolean);
+  const eyebrow = [d.season_name, det && det.kind_label, !String(d.season_name).includes(year) && year].filter(Boolean);
   const rows = infoRows(det);
   return `
-    <div class="tp">
+    <div class="tpg">
       <header class="tpg-hero">
         <div class="tpg-hero-bg${d.has_banner ? "" : " from-poster"}" data-tpg-banner></div>
         <button class="tpg-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -253,7 +260,7 @@ export function titlePageHtml(d) {
           ${det && det.description ? `
           <section class="tpg-section">
             <div class="tpg-section-head"><h3>Описание</h3></div>
-            <p class="tpg-desc clamped" data-tpg-desc>${esc(det.description)}</p>
+            <p class="tpg-desc clamped" data-tpg-desc>${esc(det.description.replace(/([а-яё][.!?…])([А-ЯЁ])/g, "$1\n$2"))}</p>
             <button class="tpg-more" data-tpg-more hidden>Показать полностью</button>
           </section>` : ""}
           ${progressHtml(d)}
@@ -269,7 +276,8 @@ export function titlePageHtml(d) {
     </div>`;
 }
 
-export function wireTitlePage(root, d, { openProfile } = {}) {
+export function wireTitlePage(root, d, { openProfile, openReport } = {}) {
+  root.querySelectorAll("[data-tpg-report]").forEach(b => b.addEventListener("click", () => openReport?.(b.dataset.tpgReport)));
   const banner = root.querySelector("[data-tpg-banner]");
   if (banner) {
     const setBg = src => { banner.style.backgroundImage = `url("${src}")`; banner.classList.add("ready"); };
@@ -304,6 +312,7 @@ export function wireTitlePage(root, d, { openProfile } = {}) {
       more.textContent = open ? "Показать полностью" : "Свернуть";
     });
   }
+  root.querySelector("[data-tpg-chars]")?.addEventListener("click", () => openAllChars(root));
   root.querySelector("[data-tpg-upscale]")?.addEventListener("click", () => import("./upscale-ui.js").then(m => m.openUpscale(d)));
   loadAvatars(root);
   hydrateVoice(root);
@@ -339,6 +348,8 @@ async function wireCasting(root, d, openProfile) {
             tpl.innerHTML = charactersHtml(d.characters);
             const section = card.closest(".tpg-section");
             const fresh = tpl.firstElementChild;
+            fresh.querySelector("[data-tpg-chars]")?.addEventListener("click", () => openAllChars(fresh));
+            if (section.querySelector(".tpg-chars.all")) openAllChars(fresh);
             section.replaceWith(fresh);
             loadAvatars(fresh);
             hydrateVoice(fresh);
