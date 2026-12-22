@@ -362,32 +362,17 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
         None
     } else {
         match core_en.as_str() {
-        "fuck you" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
-            ["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]
-        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
-            ["К чёрту", "Да ну вас", "Отстаньте"][h3]
-        } else if profile.profanity >= 1 {
-            ["Да иди ты", "Иди к чёрту", "К чёрту тебя"][h3]
-        } else {
-            ["Да иди ты", "Иди к чёрту", "Да ну тебя"][h3]
-        }),
-        "fuck off" | "piss off" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
+        "fuck you" => Some(["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]),
+        "fuck off" => Some(["Отъебись", "Вали нахуй", "Отвали нахуй"][h3]),
+        "piss off" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
             ["Отъебись", "Вали нахуй", "Отвали нахуй"][h3]
         } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
             ["Оставьте меня в покое", "Уйдите отсюда", "Отстаньте"][h3]
         } else {
             ["Отвали", "Отстань", "Вали отсюда"][h3]
         }),
-        "go fuck yourself" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
-            ["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]
-        } else {
-            ["Иди к чёрту", "Да иди ты", "К чёрту тебя"][h3]
-        }),
-        "shut the fuck up" | "stfu" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
-            ["Заткнись нахуй", "Ебало закрой", "Завали хлебало"][h3]
-        } else {
-            ["Заткнись уже", "Да заткнись ты", "Захлопнись"][h3]
-        }),
+        "go fuck yourself" => Some(["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]),
+        "shut the fuck up" | "stfu" => Some(["Заткнись нахуй", "Ебало закрой", "Завали хлебало"][h3]),
         "shut up" => Some(if profile.tsundere {
             ["Заткнись уже", "Да замолчи ты", "Молчи"][h3]
         } else if profile.register == VoiceRegister::Rude {
@@ -397,13 +382,7 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
         } else {
             ["Заткнись", "Да заткнись ты", "Замолчи"][h3]
         }),
-        "what the fuck" | "wtf" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
-            ["Какого хуя", "Чё за херня", "Что за пиздец"][h3]
-        } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
-            ["Что здесь происходит", "Что творится", "Да что это такое"][h3]
-        } else {
-            ["Какого чёрта", "Что за фигня", "Чё за бред"][h3]
-        }),
+        "what the fuck" | "wtf" => Some(["Какого хуя", "Чё за херня", "Что за пиздец"][h3]),
         "what the hell" => Some(if profile.register == VoiceRegister::Rude {
             ["Какого чёрта", "Чё за хрень", "Чё за фигня"][h3]
         } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
@@ -440,13 +419,7 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
         } else {
             ["Да ладно", "Не может быть", "Да ну"][h3]
         }),
-        "bullshit" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
-            ["Пиздёж", "Хуйня какая-то", "Полный пиздёж"][h3]
-        } else if profile.register == VoiceRegister::Rude || profile.register == VoiceRegister::Casual {
-            ["Чушь собачья", "Бред какой-то", "Фигня"][h3]
-        } else {
-            ["Вздор", "Чепуха", "Ерунда"][h3]
-        }),
+        "bullshit" => Some(["Пиздёж", "Хуйня какая-то", "Полный пиздёж"][h3]),
         "damn it" | "dammit" | "goddammit" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
             ["Блядь", "Твою ж мать", "Пиздец"][h3]
         } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
