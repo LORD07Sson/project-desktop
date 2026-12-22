@@ -51,7 +51,7 @@ const NOTE_INLINE_AT = /(^|[^\w@])@([A-Za-z][A-Za-z0-9_]{3,31})\b/g;
 export function decorateNote(escapedHtml) {
   return String(escapedHtml).split(/(<a [^>]*>.*?<\/a>)/).map(part => part.startsWith("<a ") ? part : part
     .replace(NOTE_INLINE_TC, (_, pre, tc) => `${pre}<span class="note-time inline" role="button" data-seek="${tc.split(":").reduce((acc, x) => acc * 60 + Number(x), 0)}" title="Перемотать дорожку на ${tc}">${tc}</span>`)
-    .replace(NOTE_INLINE_AT, (_, pre, nick) => `${pre}<span class="note-mention" title="Упоминание: человеку придёт уведомление">@${nick}</span>`)).join("");
+    .replace(NOTE_INLINE_AT, (_, pre, nick) => `${pre}<span class="note-mention" data-peek="nick:${nick}">@${nick}</span>`)).join("");
 }
 
 const TALLY_RE = /([^\s—–\-:\d,;][^—–\n]*?)\s*[—–-]\s*(\d+)(?=[\s,;]|$)/g;

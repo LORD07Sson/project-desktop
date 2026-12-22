@@ -12,6 +12,7 @@ import { desktopNotifyEnabled, setDesktopNotifyEnabled, NOTIFY_KINDS, notifyKind
 import { ACCENTS, SCALES, START_TABS, currentAccent, applyAccent, currentScale, applyScale, currentMotion, applyMotion, backdropOn, applyBackdrop, startTab, setStartTab, sfxOn, applySfx } from "./ui-prefs.js";
 import { GROUPS as SHORTCUT_GROUPS } from "./shortcuts-help.js";
 import { SEASONS, seasonPref, applySeason, seasonFxOn, applySeasonFx } from "./season.js";
+import { selectBarOn, setSelectBar } from "./select-bar.js";
 import { ATMOS_MIX, atmosMix, setAtmosMix, refreshAppAtmos } from "./nyaa-atmos.js";
 import { openNoticeEditor } from "./team-notice.js";
 import { openTicketsSheet } from "./tickets.js";
@@ -332,6 +333,7 @@ async function buildSettings() {
             ${row(ICONS.bell, "Звуки и живые иконки", "Короткий отклик и микродвижение дуотон-иконок в меню и кнопках", sw("s-sfx", sfxOn()), "звуки иконки тактильный отклик клик")}
             ${row(ICONS.look, "Сезонное оформление", "Снег зимой, сакура весной, светлячки летом, листопад осенью", seg("data-st-season", Object.entries(SEASONS), seasonPref()), "сезон зима весна лето осень снег листья сакура светлячки")}
             ${row(ICONS.motion, "Эффекты сезона", "Листья, снег, свечение и гирлянда за окном. Значок на логотипе и цвета остаются", sw("s-season-fx", seasonFxOn()), "сезон эффекты частицы листья снег гирлянда")}
+            ${row(ICONS.motion, "Панелька при выделении", "Выделите текст, и рядом появятся «Копировать», «Искать на Nyaa», цитата в заметку и переход по таким же словам", sw("s-select-bar", selectBarOn()), "выделение текст панель копировать цитата найти")}
             ${row(ICONS.backdrop, "Фон из кадра тайтла", "Размытая обложка серии за интерфейсом", sw("s-backdrop", backdropOn()), "фон обложка размытие")}
           </div>
           <div class="st-group" data-st-find="своя тема размытие стекла скругления углы блюр">
@@ -1056,6 +1058,7 @@ async function buildSettings() {
   }));
   overlay.querySelector("#s-backdrop").addEventListener("change", e => applyBackdrop(e.target.checked));
   overlay.querySelector("#s-season-fx").addEventListener("change", e => applySeasonFx(e.target.checked));
+  overlay.querySelector("#s-select-bar").addEventListener("change", e => setSelectBar(e.target.checked));
   overlay.querySelector("#s-sfx").addEventListener("change", e => applySfx(e.target.checked));
 
   overlay.querySelectorAll("[data-st-kind]").forEach(inp => inp.addEventListener("change", () => setNotifyKind(inp.dataset.stKind, inp.checked)));

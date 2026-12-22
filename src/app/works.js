@@ -10,19 +10,18 @@ const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></
 const MIC = svg("M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21");
 
 function worksOf(d) {
-  if (Array.isArray(d.works)) return d.works;
-  return (d.voiced_roles || []).filter(g => g.characters?.length).map(g => ({ ...g, episodes: 0, done: 0, helped: 0, roles: [] }));
+  if (Array.isArray(d.works)) return d.works.filter(w => w.episodes || w.roles?.length || w.characters?.length);
+  return (d.voiced_roles || []).filter(g => g.characters?.length).map(g => ({ ...g, episodes: 0, done: 0, roles: [] }));
 }
 
 const series = n => plural(n, "серия", "серии", "серий");
-const rolesOf = w => (w.roles?.length ? w.roles.join(", ") : w.characters?.length ? "Озвучка" : w.helped ? "Помощь" : "В составе");
+const rolesOf = w => (w.roles?.length ? w.roles.join(", ") : w.characters?.length ? "Озвучка" : "В составе");
 
 function lineOf(w) {
   if (w.episodes) return w.done >= w.episodes ? (w.episodes === 1 ? "серия, закрыта" : `${series(w.episodes)}, все закрыты`) : `${series(w.episodes)}${w.done ? `, закрыто ${w.done}` : " в работе"}`;
-  if (w.helped) return `${series(w.helped)} с моими правками и заметками`;
   return w.characters?.length ? plural(w.characters.length, "персонаж", "персонажа", "персонажей") : "";
 }
-const bigOf = w => w.episodes || w.helped || w.characters?.length || "";
+const bigOf = w => w.episodes || w.characters?.length || "";
 
 function charsHtml(w) {
   const list = w.characters || [];
@@ -33,8 +32,8 @@ function charsHtml(w) {
   }).join("")}</div>`;
 }
 
-const textHtml = (w, isSelf) => {
-  const line = isSelf ? lineOf(w) : lineOf(w).replace("с моими правками", "с правками");
+const textHtml = w => {
+  const line = lineOf(w);
   return `${bigOf(w) ? `<b>${bigOf(w)}</b>` : ""}${line ? `<p>${esc(line)}</p>` : ""}${charsHtml(w)}`;
 };
 const nameSize = s => {
@@ -50,7 +49,7 @@ function shotHtml(w, i) {
   </button>`;
 }
 
-export function worksHtml(d, isSelf = true) {
+export function worksHtml(d) {
   const list = worksOf(d);
   if (!list.length) return "";
   const chars = list.reduce((s, w) => s + (w.characters?.length || 0), 0);
@@ -60,7 +59,7 @@ export function worksHtml(d, isSelf = true) {
     chars ? `${chars} ${plural(chars, "персонаж", "персонажа", "персонажей")}` : "",
   ].filter(Boolean).join(" · ");
   return `
-    <section class="pf-card pw" data-pw${isSelf ? " data-self" : ""}>
+    <section class="pf-card pw" data-pw>
       <div class="pf-card-head"><h3>Портфолио <span class="n">${list.length}</span></h3>${sum ? `<span class="pf-voiced-m">${sum}</span>` : ""}</div>
       <div class="pw-stage">
         <h4 class="pw-name" data-pw-fly></h4>
@@ -91,7 +90,6 @@ export function wireWorks(root, d) {
   const card = root.querySelector("[data-pw]");
   if (!card) return;
   const list = worksOf(d);
-  const isSelf = card.hasAttribute("data-self");
   const n = list.length;
   const $ = s => card.querySelector(s);
   const [stage, shots, thumbs, name, text] = [".pw-stage", ".pw-shots", ".pw-thumbs", ".pw-name", ".pw-text"].map($);
@@ -111,7 +109,7 @@ export function wireWorks(root, d) {
     const title = w.title_name || "Без названия";
     name.textContent = title;
     name.dataset.size = nameSize(title);
-    text.innerHTML = textHtml(w, isSelf);
+    text.innerHTML = textHtml(w);
     $(".pw-by").textContent = [w.season, rolesOf(w)].filter(Boolean).join("\n");
     $(".pw-cap").textContent = n > 1 ? `Дальше\n${list[(at + 1) % n].title_name || ""}` : "";
   };

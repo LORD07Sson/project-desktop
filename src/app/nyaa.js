@@ -344,8 +344,9 @@ export async function attachVideoToReport() {
   paintReportBar();
 }
 
+export const searchNyaa = query => openNyaaForReport(null, query);
 export function openNyaaForReport(publicId, query) {
-  reportTarget = { publicId, query };
+  reportTarget = publicId ? { publicId, query } : null;
   document.querySelector('[data-tab="nyaa"]')?.click();
   let tries = 0;
   const timer = setInterval(() => {

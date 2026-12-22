@@ -23,6 +23,8 @@ import "./chat-notify.js";
 import "./presence.js";
 import "./telemetry.js";
 import "./command-palette.js";
+import "./select-bar.js";
+import "./ref-peek.js";
 import "./titlebar-menus.js";
 import "./shortcuts-help.js";
 import "./idle-scene.js";

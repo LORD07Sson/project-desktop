@@ -1168,7 +1168,7 @@ export async function openUserProfile(telegramId) {
       <section class="pff-sec pff-rv" id="pff-work">
         <h2 class="pff-h">Работа</h2>
         ${prepHtml(d)}
-        ${worksHtml(d, false)}
+        ${worksHtml(d)}
         ${myWorkHtml(d, true)}
         <div class="pff-two">
           <section class="pf-card pf-tenure"><h3>Стаж в команде</h3>${tenureProgressHtml(d.member_since_days) || `<div class="pf-quiet">стаж появится позже</div>`}</section>

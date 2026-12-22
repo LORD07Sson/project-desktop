@@ -19,5 +19,8 @@ export function parseProjectLink(value) {
 }
 
 export function linkifyProject(escapedText) {
-  return String(escapedText).replace(RE_INLINE, url => `<a href="#" class="pl" data-plink="${url}">${url}</a>`);
+  return String(escapedText).replace(RE_INLINE, url => {
+    const id = url.slice(url.lastIndexOf("/") + 1);
+    return `<a href="#" class="ref-chip" data-plink="${url}" data-peek="report:${id}">${id}</a>`;
+  });
 }
