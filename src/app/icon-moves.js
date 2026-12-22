@@ -123,6 +123,10 @@ const MENU = {
     mv(box, seq(["none", "scale(.95)", "none"]), { ms: 380 }),
   ],
   "me-profile": ([head, body]) => NAV.profile([head, body]),
+  "me-news": ([star, spark]) => [
+    mv(star, seq(["none", "scale(.7) rotate(40deg)", "scale(1.1) rotate(90deg)", "rotate(90deg)"]), { ms: 520 }),
+    mv(spark, seq(["scale(0)", "scale(1.5)", "none"]), { ms: 360, at: 160 }),
+  ],
   "me-version": ([front, back]) => [
     mv(front, seq(["none", by(1.8, 1.8), "none"]), { ms: 420 }),
     mv(back, seq(["none", by(-1.8, -1.8), "none"]), { ms: 420 }),

@@ -223,6 +223,7 @@ export function showApp() {
   loadTitlebarTeam();
   refreshQueueBadge();
   refreshInbox();
+  import("./news.js").then(m => m.maybeNews()).catch(() => { });
   maybeWelcome();
   maybeAskNda();
 }
