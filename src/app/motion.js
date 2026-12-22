@@ -131,6 +131,34 @@ export function railDone(btn, text) {
   }, 1500);
 }
 
+export function pressDone(btn, text, ms = 1000) {
+  if (!btn?.isConnected) return Promise.resolve();
+  btn.style.minWidth = `${btn.offsetWidth}px`;
+  btn.classList.add("pd-ok");
+  btn.innerHTML = `${TICK}<span class="pd-t"></span>`;
+  btn.querySelector(".pd-t").textContent = text;
+  return new Promise(done => { setTimeout(done, still() ? 500 : ms); });
+}
+
+export function flip(root, sel, key, change) {
+  const box = el => el.getBoundingClientRect();
+  const was = still() ? null : new Map([...root.querySelectorAll(sel)].map(el => [key(el), box(el)]));
+  change();
+  if (!was) return;
+  root.classList.add("flipping");
+  setTimeout(() => root.classList.remove("flipping"), 600);
+  root.querySelectorAll(sel).forEach(el => {
+    const from = was.get(key(el));
+    const to = box(el);
+    if (!from) { el.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" }); return; }
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    if (Math.abs(dx) + Math.abs(dy) < 2) return;
+    el.style.zIndex = "2";
+    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: Math.min(560, 300 + Math.hypot(dx, dy) * .3), easing: "cubic-bezier(.25,.9,.3,1)" }).finished.finally(() => { el.style.zIndex = ""; });
+  });
+}
+
 document.addEventListener("pointerover", e => {
   const b = railBtn(e.target);
   if (!b || b.classList.contains("rl-open")) return;

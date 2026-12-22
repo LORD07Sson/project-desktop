@@ -9,22 +9,12 @@ import { personLines, rosterPeople } from "./report-detail-view.js";
 import { switchTab } from "./tabs.js";
 import { seriesParts } from "./reports.js";
 import { setBackdrop } from "./backdrop.js";
+import { flip, pressDone, still } from "./motion.js";
+import { daysLeft, dueText, isLate, leadHtml, lineHtml, rank, swapLead, untilDue } from "./queue-plan.js";
 
 const DAY_MS = 86400000;
 let skipStatusOpenUntil = 0;
-
-function daysLeft(deadline, today) {
-  if (!deadline) return null;
-  return Math.round((Date.parse(deadline.slice(0, 10)) - Date.parse(today)) / DAY_MS);
-}
-
-function dueText(left) {
-  if (left === null) return "без срока";
-  if (left < 0) return `просрочено на ${-left} ${plural(-left, "день", "дня", "дней")}`;
-  if (left === 0) return "сегодня";
-  if (left === 1) return "завтра";
-  return `через ${left} ${plural(left, "день", "дня", "дней")}`;
-}
+let personal = null;
 
 const COLUMNS = [
   { key: "hot", label: "Горит", hint: "просрочено, сегодня и завтра", test: (it, l) => !it.personal_submitted_by_deadline && l !== null && l <= 1 },
@@ -57,43 +47,50 @@ function bindViewSwitch(root) {
   }));
 }
 
-function countdown() {
-  const now = new Date();
-  const end = new Date(now);
-  end.setHours(23, 59, 59, 0);
-  const sec = Math.max(0, Math.floor((end - now) / 1000));
-  return `${pad2(Math.floor(sec / 3600))}:${pad2(Math.floor((sec % 3600) / 60))}:${pad2(sec % 60)}`;
-}
+const linesOf = (it, aliases) => personLines(it.tally_notes, { people: rosterPeople(it.assignees), aliases }, state.telegramId);
 
-function linesHtml(it, aliases) {
-  const r = personLines(it.tally_notes, { people: rosterPeople(it.assignees), aliases }, state.telegramId);
+function linesHtml(r) {
   if (!r) return "";
   return `<span class="kd-qr-ln" title="Ваши реплики по последнему подсчёту. Всего в серии ${r.total}"><b>${r.n}</b> ${plural(r.n, "реплика", "реплики", "реплик")}</span>`;
 }
 
-function rowHtml(it, today, aliases) {
+const MOVES = {
+  "Очередь": { to: "В работе", label: "В работу", icon: "M5 12h13M12.5 6l6 6-6 6", done: "Взяли", title: "Отметить у себя, что серия в работе" },
+  "В работе": { to: "Сдано", label: "Сдано", icon: "m5 12.5 4.5 4.5L19 7.5", done: "Сдано", title: "Отметить у себя, что серия сдана. Файл по-прежнему отправляется боту" },
+};
+const stepOf = (view, it) => view.steps.get(it.public_id)?.name || "Очередь";
+
+function moveBtn(view, it, main) {
+  const go = MOVES[stepOf(view, it)];
+  if (!go || !view.columns[go.to] || it.personal_submitted_by_deadline) return "";
+  return `<button type="button" class="btn${main ? " primary" : ""} q-do" data-q-do="${esc(it.public_id)}" title="${go.title}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${go.icon}"/></svg>${go.label}</button>`;
+}
+
+function rowHtml(it, view) {
   const submitted = !!it.personal_submitted_by_deadline;
-  const left = daysLeft(it.deadline, today);
+  const left = daysLeft(it.deadline, view.today);
   const src = it.poster_url ? imgProxy(it.poster_url) : null;
   const head = it.title_name || it.title;
   const ep = it.title_name ? it.episode : "";
   const pct = STATUS_PCT[it.status] ?? 0;
   const hot = !submitted && left !== null && left <= 1;
-  const due = submitted ? "Сдано вовремя" : left === 0 ? countdown() : dueText(left);
+  const ticks = !submitted && left === 0;
+  const step = view.steps.get(it.public_id);
+  const since = step?.name === "В работе" ? doneAgo(step.at) : null;
   return `
     <div class="kd-gl kd-qr${hot ? " hot" : ""} q-open" data-q-open="${esc(it.public_id)}" role="button" tabindex="0" aria-label="Открыть отчёт ${esc(it.public_id)}">
       ${src ? `<img class="kd-qr-pc" src="${src}" alt="" loading="lazy">` : `<span class="kd-qr-pc kd-qr-ph"></span>`}
       <div class="kd-qr-t">
         <small>${esc(it.public_id)}${ep ? ` · ${esc(String(ep).toUpperCase())}` : ""}</small>
         <b>${esc(head)}</b>
-        <span>${it.role ? `Моя роль — ${esc(it.role)}` : esc(cleanLabel(it.status_label))}</span>${linesHtml(it, aliases)}
+        <span>${it.role ? `Моя роль — ${esc(it.role)}` : esc(cleanLabel(it.status_label))}</span>${linesHtml(linesOf(it, view.aliases))}${step?.name === "В работе" ? `<span class="q-step">в работе${since ? ` · ${esc(since.ago)}` : ""}</span>` : ""}
       </div>
       <div class="kd-qr-pr"><small><span>Готовность</span><span>${pct}%</span></small><span class="kd-track"><i style="width:${pct}%"></i></span></div>
       <div class="kd-qr-cd">
-        <small>${submitted ? "Статус" : left === 0 ? "Осталось" : "Срок"}</small>
-        <b ${!submitted && left === 0 ? "data-q-cd" : ""}>${due}</b>
+        <small>${submitted ? "Статус" : ticks ? (isLate(it.deadline) ? "Срок вышел" : "Осталось") : "Срок"}</small>
+        <b ${ticks ? `data-q-cd="${esc(it.deadline)}"` : ""}>${submitted ? "Сдано вовремя" : ticks ? untilDue(it.deadline) : dueText(left)}</b>
       </div>
-      <div class="kd-qr-ac"><button class="btn${!submitted && left !== null && left <= 0 ? " primary" : ""}" type="button">Открыть отчёт</button>${state.isAdmin ? "" : `<span class="kd-qr-bot">сдать работу — в боте</span>`}</div>
+      <div class="kd-qr-ac">${moveBtn(view, it, false)}<button class="kd-link" type="button" data-q-view>Открыть отчёт</button></div>
     </div>`;
 }
 
@@ -109,8 +106,7 @@ function startTicker(root) {
   const tick = () => {
     if (!root.isConnected) return;
     rollText(root.querySelector("[data-q-clock]"), clockText());
-    const v = countdown();
-    root.querySelectorAll("[data-q-cd]").forEach(el => rollText(el, v));
+    root.querySelectorAll("[data-q-cd]").forEach(el => rollText(el, untilDue(el.dataset.qCd)));
     tickTimer = setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
   };
   tick();
@@ -123,9 +119,12 @@ async function fillNearest(root, today) {
   try { list = (await apiGet("/calendar/deadlines", { from: today, to })).reports || []; } catch (_) { return; }
   if (!box?.isConnected) return;
   list = list.filter(r => r.deadline && r.status !== "completed" && r.status !== "cancelled" && daysLeft(r.deadline, today) >= 0)
-    .sort((a, b) => a.deadline.localeCompare(b.deadline)).slice(0, 6);
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
   if (!list.length) return;
+  const line = lineHtml(list, today, "data-q-near");
+  list = list.slice(0, 6);
   box.innerHTML = `<div class="kd-sh"><h2>Ближайшее у команды</h2><span class="kd-label">сроки на две недели</span><span class="kd-orn"></span><button type="button" class="kd-link" data-q-cal>Календарь</button></div>
+    ${line}
     <div class="q-near-grid">${list.map(r => {
       const left = daysLeft(r.deadline, today);
       const src = r.poster_url ? imgProxy(r.poster_url) : "";
@@ -134,7 +133,7 @@ async function fillNearest(root, today) {
       return `<button type="button" class="kd-gl q-near-card${left <= 1 ? " hot" : ""}" data-q-near="${esc(r.public_id)}">
         ${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<span class="q-near-ph"></span>`}
         <span class="q-near-t"><b>${esc(name)}</b><small>${esc([ep && `${Number(ep)} серия`, r.public_id].filter(Boolean).join(" · "))}</small></span>
-        <em>${dueText(left)}</em></button>`;
+        <em>${dueText(left, r.deadline)}</em></button>`;
     }).join("")}</div>`;
   box.hidden = false;
   box.querySelector("[data-q-cal]").addEventListener("click", () => switchTab("calendar"));
@@ -146,47 +145,65 @@ export async function loadQueue() {
   const root = $("#queue-body");
   if (!root) return;
   tabSkeleton(root, `<div class="skeleton-wrap"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>`);
-  let d, roster;
+  let d, roster, board;
   try {
-    [d, roster] = await Promise.all([apiGet("/me/queue"), apiGet("/roster/aliases").catch(() => ({}))]);
+    [d, roster, board] = await Promise.all([apiGet("/me/queue"), apiGet("/roster/aliases").catch(() => ({})), apiGet("/me/board").catch(() => ({}))]);
   } catch (e) {
     root.innerHTML = `<div class="bento-empty">Не удалось загрузить очередь: ${esc(e.message)}</div>`;
     return false;
   }
-  const today = d.today;
-  const items = d.items || [];
-  const lead = items.find(it => it.title_id || it.poster_url);
+  const view = {
+    today: d.today,
+    items: d.items || [],
+    week: d.completed_week || 0,
+    aliases: roster.aliases || {},
+    columns: Object.fromEntries((board.columns || []).map(c => [c.name, c.id])),
+    steps: new Map((board.items || []).map(it => [it.public_id, { name: it.column_name, at: it.moved_at }])),
+    skip: 0,
+  };
+  const lead = view.items.find(it => it.title_id || it.poster_url);
   if (lead) setBackdrop(titleArt(lead.title_id, "banner", 1440), imgProxy(lead.poster_url));
-  const activeItems = items.filter(it => !it.personal_submitted_by_deadline);
-  const lefts = activeItems.map(it => daysLeft(it.deadline, today)).filter(l => l !== null);
-  const nearest = lefts.length ? Math.min(...lefts) : null;
-  const overdue = lefts.filter(l => l < 0).length;
+  root.classList.remove("q-calm");
+  paintQueue(root, view);
+  refreshQueueBadge();
+}
 
-  const hot = lefts.filter(l => l <= 1).length;
+function sums(view) {
+  const lefts = view.items.filter(it => !it.personal_submitted_by_deadline && it.deadline).map(it => ({ n: daysLeft(it.deadline, view.today), late: isLate(it.deadline) }));
+  const overdue = lefts.filter(l => l.late).length;
+  const nearest = lefts.length ? Math.min(...lefts.map(l => l.n)) : null;
+  return { all: view.items.length, hot: lefts.filter(l => l.n <= 1).length, overdue, nearest, week: view.week };
+}
+
+function headHtml(view) {
   const now = new Date();
-  const head = `
+  const n = sums(view);
+  return `
     <div class="page-header">
       <div>
         <span class="kd-label">Моё · ${WEEKDAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}</span>
         <h1>Моя очередь</h1>
-        ${state.isAdmin ? "" : `<div class="sub">Отметить, что вы сдали серию, можно во вкладке «Мои статусы».</div>`}
+        ${view.items.length && view.columns["Сдано"] ? `<div class="sub">Кнопки «В работу» и «Сдано» меняют только ваши личные статусы. Файлы сдаются боту.</div>` : ""}
       </div>
       <div class="kd-sum">
         <div class="kd-now"><small>Сейчас</small><b class="q-clock" data-q-clock></b></div>
-        <div><small>Активные</small><b>${items.length}</b></div>
-        <div><small>Горит</small><b class="${hot ? "hot" : ""}">${hot}</b></div>
-        <div><small>${overdue ? "Просрочено" : "Ближайший срок"}</small><b class="${overdue ? "hot" : ""}">${overdue || (nearest === null ? "—" : dueText(nearest))}</b></div>
-        <div><small>Сдано за неделю</small><b>${d.completed_week}</b></div>
+        <div><small>Активные</small><b data-q-sum="all">${n.all}</b></div>
+        <div><small>Горит</small><b class="${n.hot ? "hot" : ""}" data-q-sum="hot">${n.hot}</b></div>
+        <div><small>${n.overdue ? "Просрочено" : "Ближайший срок"}</small><b class="${n.overdue ? "hot" : ""}">${n.overdue || (n.nearest === null ? "—" : dueText(n.nearest))}</b></div>
+        <div><small>Сдано за неделю</small><b data-q-sum="week">${n.week}</b></div>
       </div>
     </div>`;
+}
 
+function paintQueue(root, view) {
+  const { items, today } = view;
   if (!items.length) {
     clearTimeout(tickTimer);
-    root.innerHTML = head + viewSwitch() + `
+    root.innerHTML = headHtml(view) + viewSwitch() + `
       <div class="q-empty">
         <div class="q-empty-ic">☕</div>
-        <b>На руках пусто</b>
-        <p>Когда вам назначат серию, она появится здесь с обратным отсчётом до срока.</p>
+        <b>${view.cleared ? "Всё сдано" : "На руках пусто"}</b>
+        <p>${view.cleared ? "Больше серий на вас нет. Можно выдохнуть или взять что-нибудь свободное." : "Когда вам назначат серию, она появится здесь с обратным отсчётом до срока."}</p>
         <div class="q-empty-acts">${can("reports.list") ? `<button class="btn primary" data-q-free>Серии без исполнителя</button>` : ""}<button class="btn" data-q-titles>Проголосовать за тайтлы</button></div>
       </div>
       <section class="q-near" hidden></section>`;
@@ -203,18 +220,93 @@ export async function loadQueue() {
     if (!list.length) return "";
     return `
       <div class="kd-sh"><h2>${col.label}</h2><span class="kd-label">${list.length} · ${col.hint}</span><span class="kd-orn"></span></div>
-      <div class="kd-qlist">${list.map(it => rowHtml(it, today, roster.aliases || {})).join("")}</div>`;
+      <div class="kd-qlist">${list.map(it => rowHtml(it, view)).join("")}</div>`;
   }).join("");
-  root.innerHTML = head + viewSwitch() + `<div class="kd-queue">${groups}</div>`;
+  root.innerHTML = headHtml(view) + viewSwitch() + `<div class="q-lead-box"></div>${items.length > 1 ? lineHtml(items.filter(it => !it.personal_submitted_by_deadline), today, "data-q-find") : ""}<div class="kd-queue">${groups}</div>`;
   bindViewSwitch(root);
+  paintLead(root, view);
   startTicker(root);
-  refreshQueueBadge();
-  root.querySelectorAll("[data-q-open]").forEach(el => {
+  wireRows(root, view);
+}
+
+function paintLead(root, view, slide = false) {
+  const box = root.querySelector(".q-lead-box");
+  const list = rank(view.items.filter(it => !it.personal_submitted_by_deadline), view.today, it => stepOf(view, it), it => linesOf(it, view.aliases));
+  if (list.length < 2) { box.innerHTML = ""; return; }
+  const pick = list[view.skip % list.length];
+  const html = leadHtml(pick, { many: list.length > 1, actions: `${moveBtn(view, pick.it, true)}<button type="button" class="btn" data-q-lead-open>Открыть отчёт</button>` });
+  if (slide) swapLead(box, html); else box.innerHTML = html;
+  const card = box.firstElementChild;
+  card.querySelector("[data-q-lead-open]").addEventListener("click", () => openReportDetail(pick.it.public_id));
+  card.querySelector("[data-q-other]")?.addEventListener("click", () => { view.skip++; paintLead(root, view, true); });
+  card.querySelector("[data-q-do]")?.addEventListener("click", e => advance(root, view, e.currentTarget));
+}
+
+function wireRows(root, view) {
+  const rows = [...root.querySelectorAll("[data-q-open]")];
+  rows.forEach((el, i) => {
     const open = () => openReportDetail(el.dataset.qOpen);
     el.addEventListener("click", e => { if (!e.target.closest("button")) open(); });
-    el.addEventListener("keydown", e => { if (e.target.closest("button")) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
-    el.querySelector("button")?.addEventListener("click", open);
+    el.addEventListener("keydown", e => {
+      if (e.target.closest("button")) return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+      const go = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (go && rows[i + go]) { e.preventDefault(); rows[i + go].focus(); }
+    });
+    el.querySelector("[data-q-view]").addEventListener("click", open);
+    el.querySelector("[data-q-do]")?.addEventListener("click", e => advance(root, view, e.currentTarget));
   });
+  root.querySelectorAll("[data-q-find]").forEach(pin => pin.addEventListener("click", () => {
+    const row = rows.find(r => r.dataset.qOpen === pin.dataset.qFind);
+    if (!row) return;
+    row.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
+    row.focus({ preventScroll: true });
+    row.classList.remove("q-flash");
+    void row.offsetWidth;
+    row.classList.add("q-flash");
+  }));
+}
+
+async function sendMove(publicId, columnId) {
+  await apiPost(`/me/board/items/${encodeURIComponent(publicId)}/move`, { column_id: Number(columnId) });
+}
+
+async function advance(root, view, btn) {
+  const id = btn.dataset.qDo;
+  const it = view.items.find(x => x.public_id === id);
+  const go = it && MOVES[stepOf(view, it)];
+  if (!go || view.busy) return;
+  view.busy = true;
+  btn.disabled = true;
+  try {
+    await sendMove(id, view.columns[go.to]);
+  } catch (e) {
+    view.busy = false;
+    btn.disabled = false;
+    toast(`Не удалось отметить: ${e.message}`, "error");
+    return;
+  }
+  await pressDone(btn, go.done, 750);
+  view.busy = false;
+  if (!root.contains(btn)) return;
+  view.steps.set(id, { name: go.to, at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+  const gone = go.to === "Сдано";
+  root.classList.add("q-calm");
+  if (gone) {
+    const row = root.querySelector(`.kd-qr[data-q-open="${window.CSS.escape(id)}"]`);
+    if (row && !still()) await row.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(48px)" }], { duration: 240, easing: "ease-in", fill: "forwards" }).finished.catch(() => { });
+    view.items = view.items.filter(x => x !== it);
+    view.week++;
+    view.cleared = !view.items.length;
+    toast("Отмечено у вас: сдано.", "success", { label: "Отменить", onClick: async () => {
+      try { await sendMove(id, view.columns["В работе"]); await loadQueue(); } catch (e) { toast(`Не удалось вернуть: ${e.message}`, "error"); }
+    } });
+  }
+  const top = root.scrollTop;
+  view.skip = 0;
+  flip(root, ".kd-qr", el => el.dataset.qOpen, () => paintQueue(root, view));
+  root.scrollTop = top;
+  refreshQueueBadge();
 }
 
 async function loadPersonalStatuses() {
@@ -223,8 +315,10 @@ async function loadPersonalStatuses() {
   clearTimeout(tickTimer);
   tabSkeleton(root, `<div class="skeleton-wrap"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>`);
   try {
-    const data = await apiGet("/me/board");
-    renderPersonalStatuses(root, data);
+    personal = await apiGet("/me/board");
+    personal.items ||= [];
+    personal.columns ||= [];
+    renderPersonalStatuses(root, personal);
   } catch (error) {
     root.innerHTML = `${viewSwitch()}<div class="bento-empty">Не удалось загрузить личные статусы: ${esc(error.message)}</div>`;
     bindViewSwitch(root);
@@ -238,7 +332,7 @@ const STATUS_LOOK = {
 };
 
 function doneAgo(movedAt) {
-  const t = movedAt ? new Date(`${movedAt.replace(" ", "T")}Z`) : null;
+  const t = movedAt ? new Date(`${String(movedAt).slice(0, 19).replace(" ", "T")}Z`) : null;
   if (!t || isNaN(t)) return null;
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
   const ago = s < 60 ? "только что" : s < 3600 ? `${Math.floor(s / 60)} мин назад`
@@ -432,12 +526,30 @@ async function openAvailableReports() {
 }
 
 async function moveStatusCard(publicId, columnId) {
+  const root = $("#queue-body");
+  const data = personal;
+  const item = data?.items.find(x => x.public_id === publicId);
+  const column = data?.columns.find(c => c.id === Number(columnId));
+  if (!item || !column || item.column_id === column.id) return;
+  const was = { ...item };
+  const from = item.column_id;
+  const place = (target, patch) => {
+    Object.assign(item, patch);
+    flip(root, ".psb-card", el => el.dataset.qStatusOpen, () => renderPersonalStatuses(root, data));
+    if (!target) return;
+    const card = root.querySelector(`.psb-card[data-q-status-open="${window.CSS.escape(publicId)}"]`);
+    card?.classList.add("landed");
+  };
+  data.items = [item, ...data.items.filter(x => x !== item)];
+  place(true, { column_id: column.id, column_name: column.name, is_done: !!column.is_done, is_overdue: column.is_done ? false : item.is_overdue, moved_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
   try {
-    await apiPost(`/me/board/items/${encodeURIComponent(publicId)}/move`, { column_id: Number(columnId) });
-    toast("Статус обновлён. Общий статус серии не изменился.", "success");
-    await loadQueue();
+    await sendMove(publicId, column.id);
+    toast(`Теперь «${column.name}». Общий статус серии не изменился.`, "success", { label: "Отменить", onClick: () => moveStatusCard(publicId, from) });
     refreshQueueBadge();
-  } catch (error) { toast(`Не удалось переместить серию: ${error.message}`, "error"); }
+  } catch (error) {
+    if (data === personal && root.querySelector(".psb-board")) place(false, was);
+    toast(`Не удалось переместить серию: ${error.message}`, "error");
+  }
 }
 
 export async function refreshQueueBadge() {
