@@ -5,14 +5,14 @@
   --fire: #ff6a2b; --ember: #ff9448; --gold: #ffb444; --amber: #ffb444; --on-accent: #1b0a04;
   --violet: #a98bff;
   --s-work: #f5c542; --s-done: #33d17a; --s-stop: #ff6b6b;
-  --mono: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --disp: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
+  --disp: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --bg-2: #0e0806; --bg-glow-1: #8a2206; --bg-glow-2: #2a0e04;
   --fire-rgb: 255, 106, 43; --gold-rgb: 255, 180, 68; --glow-rgb: 255, 190, 120;
 }
 html, body { background: var(--bg); }
-body { color: var(--ink); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; }
+body { color: var(--ink); font: 14px/1.45 "Manrope Variable", "Segoe UI", system-ui, -apple-system, sans-serif; }
 .wrap { margin: 0 auto; padding-inline: 20px; }
 .head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
 .head h1 { margin: 0; font-weight: 800; text-wrap: balance; }

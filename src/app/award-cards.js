@@ -129,7 +129,7 @@ export async function openAwardCollection(focusLabel, userId = "") {
   wire(root, list);
   if (focusLabel) {
     const i = list.findIndex(b => b.label === focusLabel);
-    if (i >= 0) requestAnimationFrame(() => focusCard(grid.querySelector(`.ac-card[data-i="${i}"]`)));
+    if (i >= 0) requestAnimationFrame(() => { solo = true; focusCard(grid.querySelector(`.ac-card[data-i="${i}"]`)); });
   }
 }
 
@@ -143,6 +143,7 @@ function closeCollection() {
 }
 
 let focused = null;
+let solo = false;
 
 function onKey(e) {
   if (e.key !== "Escape" || !root) return;
@@ -272,12 +273,15 @@ function focusCard(card) {
 function unfocus() {
   if (!focused || !root) return;
   const { card, clone } = focused;
+  const leave = solo;
+  solo = false;
   const layer = root.querySelector(".ac-focus");
   focused = null;
   layer.onpointermove = null;
   layer.onclick = null;
   layer.classList.remove("on");
   const done = () => { layer.hidden = true; layer.innerHTML = ""; card.classList.remove("lifted"); };
+  if (leave) { focused = null; closeCollection(); return; }
   if (reduced()) { done(); return; }
   card.classList.remove("hot");
   resetTilt(clone);

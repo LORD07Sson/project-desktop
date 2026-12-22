@@ -1,4 +1,4 @@
-import { apiGet, apiPost, toast, clientHeaders, mediaUrl } from "./api.js";
+import { apiGet, apiPost, toast, clientHeaders, mediaUrl, openSheet, dismissSheet } from "./api.js";
 import { invoke, openExternal } from "./tauri.js";
 import { imgProxy } from "./title-page.js";
 
@@ -531,26 +531,21 @@ function openZoom(list, start = 0) {
 
 async function openCfSolveDialog(onChanged) {
   const existing = await invoke("lt_cf_list").catch(() => []);
-  const wrap = document.createElement("div");
-  wrap.className = "pc-cf-overlay";
-  wrap.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;";
   const rows = existing.length
-    ? existing.map(h => `<li style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0"><span>${esc(h)}</span><button type="button" class="btn sm" data-cf-del="${esc(h)}">Удалить</button></li>`).join("")
+    ? existing.map(h => `<li><span>${esc(h)}</span><button type="button" class="btn sm" data-cf-del="${esc(h)}">Удалить</button></li>`).join("")
     : '<li class="muted">Пока ничего нет.</li>';
-  wrap.innerHTML = `<div class="pc-cf-modal" style="background:var(--surface,#1a1a22);color:inherit;max-width:520px;width:100%;padding:20px;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);">
-    <h3 style="margin:0 0 8px">Проверка Cloudflare</h3>
-    <p class="muted" style="margin:0 0 12px">Вставьте полный URL сайта. Откроется окно приложения: пройдите проверку, дождитесь загрузки страницы и закройте окно. Cookie автоматически зашифруются и сохранятся.</p>
-    <div class="pr-cookies-row"><input type="text" id="pc-cf-url" class="pr-cookies-input" placeholder="https://example.com/" style="width:100%"></div>
-    <p class="muted" style="margin:14px 0 4px"><b>Сохранено:</b></p>
-    <ul id="pc-cf-list" style="list-style:none;padding:0;margin:0;max-height:180px;overflow:auto">${rows}</ul>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-      <button class="btn" data-d="no">Закрыть</button>
-      <button class="btn primary" id="pc-cf-go">Открыть</button>
-    </div>
-  </div>`;
-  const close = () => wrap.remove();
+  const wrap = openSheet(`<h2>Проверка Cloudflare</h2>
+    <p class="pc-cf-text">Вставьте полный адрес сайта. Откроется окно приложения: пройдите проверку, дождитесь загрузки страницы и закройте окно. Cookie сами зашифруются и сохранятся.</p>
+    <input type="text" id="pc-cf-url" class="field-input" placeholder="https://example.com/" aria-label="Адрес сайта" spellcheck="false">
+    <div class="pc-cf-label">Сохранено</div>
+    <ul id="pc-cf-list" class="pc-cf-list">${rows}</ul>
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost" data-d="no">Закрыть</button>
+      <button type="button" class="btn primary" id="pc-cf-go">Открыть</button>
+    </div>`);
+  const close = () => dismissSheet(wrap);
   wrap.querySelector('[data-d="no"]').addEventListener("click", close);
-  wrap.addEventListener("click", e => { if (e.target === wrap) close(); });
+  wrap.querySelector("#pc-cf-url").addEventListener("keydown", e => { if (e.key === "Enter") wrap.querySelector("#pc-cf-go").click(); });
   wrap.querySelector("#pc-cf-go").addEventListener("click", async e => {
     const btn = e.currentTarget;
     const url = wrap.querySelector("#pc-cf-url").value.trim();
@@ -572,7 +567,6 @@ async function openCfSolveDialog(onChanged) {
     try { await invoke("lt_cf_clear", { host }); invalidateCfHeader(); b.closest("li").remove(); toast(`${host}: сброшено`, "ok"); onChanged?.(); }
     catch (err) { toast(String(err?.message || err), "error"); }
   }));
-  document.body.appendChild(wrap);
   setTimeout(() => wrap.querySelector("#pc-cf-url")?.focus(), 30);
 }
 

@@ -6,6 +6,7 @@ import { $, esc, relTime, STATUS_COLOR_VAR, plural } from "./utils.js";
 import { openReportDetail } from "./report-detail.js";
 import { markFeedSeen, getFeedLastSeen } from "./feed-badge.js";
 import { loadAvatars } from "./profile.js";
+import { enhanceSelects } from "./fancy-select.js";
 import { buildStories, countKinds, eventMs, plainText } from "./feed-core.js";
 
 const FEED_PAGE_SIZE = 60;
@@ -392,6 +393,7 @@ export async function loadFeed() {
     </div>`;
   const sel = root.querySelector("#fd-person");
   const personChipBtn = root.querySelector("#fd-person-chip");
+  enhanceSelects(root, "#fd-person");
   const syncPersonUi = () => {
     sel.value = person;
     root.querySelectorAll("[data-fd-person]").forEach(x => x.classList.toggle("on", x.dataset.fdPerson === person));
@@ -443,7 +445,7 @@ export async function loadFeed() {
     if (gen !== feedGen || refreshing || document.hidden || state.activeTab !== "feed") return;
     const list = root.querySelector("#fd-list");
     if (!list || !list.isConnected) return;
-    if (document.activeElement === sel) return;
+    if (document.querySelector(".fsel-pop")) return;
     refreshing = true;
     const spin = root.querySelector("#fd-live-spin");
     const started = Date.now();

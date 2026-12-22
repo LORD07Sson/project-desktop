@@ -852,3 +852,7 @@ button.kk-tile.on { border-color: color-mix(in srgb, var(--fire) 60%, var(--line
 .kk-conv-day b { font-size: var(--fs-base); font-weight: 600; }
 .kk-conv-day span { font-size: var(--fs-sm); }
 @media (prefers-reduced-motion: reduce) { button.kk-tile { transition: none; } }
+
+.a3-seg i:empty { display: none; }
+.kk-skel.sm { height: 96px; }
+.kk-checks label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }

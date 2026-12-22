@@ -765,7 +765,7 @@ async function renderHome(el) {
       </div>
     </div>
     <section class="lt-section"><div class="lt-section-head"><h3>Недавно добавленные</h3>${installedList.length > 8 ? `<button class="lt-link-btn" data-page="manage">Все ${installedList.length} ${UI_ICONS.chevR}</button>` : ""}</div><div class="lt-grid lt-grid-recent" id="lt-recent-grid"></div></section>
-    <section class="lt-section"><h3>Популярное и новинки</h3><div class="lt-grid lt-grid-featured" id="lt-featured-grid"><div class="lt-loading">Загружаю…</div></div></section>`;
+    <section class="lt-section"><h3>Популярное и новинки</h3><div class="lt-grid lt-grid-featured" id="lt-featured-grid">${'<span class="lt-skeleton lt-skeleton-tile"></span>'.repeat(10)}</div></section>`;
   el.querySelector("#lt-browse-files")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
     try {
       const paths = await pickInputFiles({ multiple: true, filters: [{ name: "LuaProject", extensions: ["lua", "manifest", "zip", "st", "vdf", "ini"] }] });
@@ -840,7 +840,7 @@ async function loadFeaturedStrip() {
     if (!items.length) { grid.innerHTML = '<div class="lt-empty">Steam не отдал подборку, попробуйте «Обновить»</div>'; return; }
     grid.innerHTML = items.map(i => `
       <button class="lt-card lt-card-featured" data-appid="${i.appId}">
-        <span class="lt-cf-img"><img src="${esc(i.image)}" alt="" loading="lazy"><span class="lt-cf-cta">${UI_ICONS.plus} Подробнее и добавить</span></span>
+        <span class="lt-cf-img"><img src="${esc(i.image)}" data-lt-img="${i.appId}" alt="" loading="lazy"><span class="lt-cf-cta">${UI_ICONS.plus} Подробнее и добавить</span></span>
         <span class="lt-card-info"><span class="lt-card-name" title="${esc(i.name)}">${esc(i.name)}</span><span class="lt-cf-meta">${i.fresh ? "Новинка" : "Лидер продаж"}${i.discount ? `<span class="lt-cf-off">-${i.discount}%</span>` : ""}</span></span>
       </button>`).join("");
   } catch { grid.innerHTML = ''; }

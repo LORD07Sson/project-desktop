@@ -77,7 +77,7 @@ function historyStripHtml(history, incidents) {
       meta = STATUS_META.degraded;
       label = `короткий сбой, ~${mins} мин`;
     }
-    return `<span class="svc-history-bar" style="background:var(${meta.colorVar});" title="${esc(d.date)}: ${esc(label)}"></span>`;
+    return `<span class="svc-history-bar${meta === STATUS_META.no_data ? " none" : ""}" style="background:var(${meta.colorVar});" title="${esc(d.date)}: ${esc(label)}"></span>`;
   }).join("");
   return `
     <div class="svc-history-strip">${bars}</div>
@@ -140,6 +140,10 @@ function servicesHtml(d) {
         <span class="kd-label">Система · состояние серверов</span>
         <h1>Сервисы</h1>
       </div>
+      <div class="page-header-actions">
+        <span class="svc-checked">Проверено в ${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span>
+        <button type="button" class="btn" id="svc-refresh">Проверить снова</button>
+      </div>
     </div>
     <section class="kd-gl svc-hero" style="--c:var(${overallMeta.colorVar});">
       <span class="svc-orb"></span>
@@ -180,6 +184,7 @@ export async function loadServices() {
     return false;
   }
   root.innerHTML = servicesHtml(d) + `<div id="bot-status-slot"></div>`;
+  root.querySelector("#svc-refresh").addEventListener("click", e => { e.currentTarget.disabled = true; loadServices(); });
   fillBotStatus(root);
 }
 

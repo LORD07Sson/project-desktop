@@ -387,11 +387,11 @@ export function startPulse(DATA) {
     }
 
     const label = (txt, x, y, font, col, al, align = "left") => { g.globalAlpha = al; g.font = font; g.textAlign = align; g.lineWidth = 3; g.strokeStyle = "rgba(8,5,4,.8)"; g.strokeText(txt, x, y); g.fillStyle = col; g.fillText(txt, x, y); };
-    const badge = (txt, x, y, col, al) => { g.globalAlpha = al; g.font = "700 8.5px Segoe UI, system-ui, sans-serif"; g.textAlign = "left"; const w = g.measureText(txt).width + 7; g.fillStyle = "rgba(14,9,7,.9)"; g.beginPath(); g.roundRect(x, y - 8, w, 11, 3); g.fill(); g.fillStyle = col; g.fillText(txt, x + 3.5, y + .5); };
+    const badge = (txt, x, y, col, al) => { g.globalAlpha = al; g.font = "700 8.5px Manrope Variable, Segoe UI, system-ui, sans-serif"; g.textAlign = "left"; const w = g.measureText(txt).width + 7; g.fillStyle = "rgba(14,9,7,.9)"; g.beginPath(); g.roundRect(x, y - 8, w, 11, 3); g.fill(); g.fillStyle = col; g.fillText(txt, x + 3.5, y + .5); };
 
     const plate = (q2, al) => { g.globalAlpha = al * .42; g.fillStyle = "rgba(8,5,8,.9)"; g.beginPath(); g.roundRect(q2.x - 5, q2.y - 1, q2.w + 10, q2.h, 9); g.fill(); };
 
-    const titleFont = n => `600 ${Math.round(11 + 3 * n.pd)}px Segoe UI, system-ui, sans-serif`;
+    const titleFont = n => `600 ${Math.round(11 + 3 * n.pd)}px Manrope Variable, Segoe UI, system-ui, sans-serif`;
     const MAX_LABEL = 200;
     const fit = (txt, maxW) => {
       if (g.measureText(txt).width <= maxW) return txt;
@@ -417,7 +417,7 @@ export function startPulse(DATA) {
       n.lSub = `готово ${n.pct} %${lateN ? ` · просрочено ${lateN}` : ""}`;
       n.lAir = hasAir(n) ? `${n.nextEp} серия · эфир ${airText(n.air)}` : "";
       const nameW = g.measureText(n.lName).width;
-      g.font = `700 ${Math.round(8 + 2 * n.pd)}px Segoe UI, system-ui, sans-serif`;
+      g.font = `700 ${Math.round(8 + 2 * n.pd)}px Manrope Variable, Segoe UI, system-ui, sans-serif`;
       const w = Math.max(nameW, g.measureText(n.lSub).width, g.measureText(n.lAir).width) + 4, h = hasAir(n) ? 46 : 34, r = n.lR + 8;
       const spots = {
         left: { x: n.px + r, y: n.py - 16, w, h, tx: n.px + r, ty: n.py - 1 },
@@ -466,8 +466,8 @@ export function startPulse(DATA) {
           plate(pos, al * n.alpha);
           label(n.i === hoverTitle ? n.t.name : n.lName, pos.tx, pos.ty, nameFont, n.i === hoverTitle ? "#ffd99a" : "#f6ece6", al * (.3 + .7 * n.alpha), pos.align);
           const sub = n.lSub;
-          label(sub, pos.tx, pos.ty + 14, `700 ${Math.round(8 + 2 * n.pd)}px Segoe UI, system-ui, sans-serif`, hot ? "#ff8a8a" : "#ffc46a", al * .9 * n.alpha, pos.align);
-          if (hasAir(n)) label(n.lAir, pos.tx, pos.ty + 26, `600 ${Math.round(8 + 2 * n.pd)}px Segoe UI, system-ui, sans-serif`, n.air <= 1 ? "#ffb070" : "#a8968c", al * .85 * n.alpha, pos.align);
+          label(sub, pos.tx, pos.ty + 14, `700 ${Math.round(8 + 2 * n.pd)}px Manrope Variable, Segoe UI, system-ui, sans-serif`, hot ? "#ff8a8a" : "#ffc46a", al * .9 * n.alpha, pos.align);
+          if (hasAir(n)) label(n.lAir, pos.tx, pos.ty + 26, `600 ${Math.round(8 + 2 * n.pd)}px Manrope Variable, Segoe UI, system-ui, sans-serif`, n.air <= 1 ? "#ffb070" : "#a8968c", al * .85 * n.alpha, pos.align);
         });
         return;
       }
@@ -487,7 +487,7 @@ export function startPulse(DATA) {
         if (n.kind === "ep") { if (!CALM && !inTitle(n.px + 8 * n.pd, n.py - 16 * n.pd)) badge(String(n.e.ep), n.px + 8 * n.pd, n.py - 8 * n.pd, late(n) ? "#ff9a9a" : "#cdb8ff", n.alpha * b * dA); }
         else if (n.kind === "track") badge(String(n.n), n.px + 4, n.py - 5, "#ffd49a", n.alpha * b * dA);
         else {
-          const txt = ld.n ? `${n.p.n} · ${ld.n}` : n.p.n, font = `600 ${Math.round(9 + 2.5 * n.pd)}px Segoe UI, system-ui, sans-serif`, off = (cfg[3] * .7 + 6) * n.pd;
+          const txt = ld.n ? `${n.p.n} · ${ld.n}` : n.p.n, font = `600 ${Math.round(9 + 2.5 * n.pd)}px Manrope Variable, Segoe UI, system-ui, sans-serif`, off = (cfg[3] * .7 + 6) * n.pd;
           g.font = font; const w = g.measureText(txt).width;
           const busy = x => inTitle(x, n.py - 10, w, 16) || inHub(x, n.py - 10, w, 16) || inBalls(x, n.py - 10, w, 16) || inPeople(x, n.py - 10, w, 16);
           const side = !busy(n.px + off) ? "left" : !busy(n.px - off - w) ? "right" : null;
@@ -516,8 +516,8 @@ export function startPulse(DATA) {
       g.globalAlpha = 1; g.drawImage(SP.gold, CX - 34 * sc, CY - 34 * sc, 68 * sc, 68 * sc);
       const epCount = epNodes.filter(vis).length;
       deferred.push(() => {
-        label("Project", CX, CY + 52, "800 14px Segoe UI, system-ui, sans-serif", "#fff3e4", c01((it - 300) / 500), "center");
-        label(`${titleNodes.length} ${words(titleNodes.length, "тайтл", "тайтла", "тайтлов")} · ${epCount} ${words(epCount, "серия", "серии", "серий")}`, CX, CY + 66, "600 10px Segoe UI, system-ui, sans-serif", "#c9b3a5", c01((it - 500) / 500), "center");
+        label("Project", CX, CY + 52, "800 14px Manrope Variable, Segoe UI, system-ui, sans-serif", "#fff3e4", c01((it - 300) / 500), "center");
+        label(`${titleNodes.length} ${words(titleNodes.length, "тайтл", "тайтла", "тайтлов")} · ${epCount} ${words(epCount, "серия", "серии", "серий")}`, CX, CY + 66, "600 10px Manrope Variable, Segoe UI, system-ui, sans-serif", "#c9b3a5", c01((it - 500) / 500), "center");
       });
     };
 
@@ -556,7 +556,7 @@ export function startPulse(DATA) {
     g.globalCompositeOperation = "source-over";
     for (const ts of toasts) {
       const k = (t - ts.born) / 2600, a = Math.min(c01(k / .08), c01((1 - k) / .25));
-      g.font = "600 11px Segoe UI, system-ui, sans-serif";
+      g.font = "600 11px Manrope Variable, Segoe UI, system-ui, sans-serif";
       const tw = g.measureText(ts.text).width + 26;
       let x = ts.n.px + 14; if (x + tw > wR) x = ts.n.px - 14 - tw;
       x = Math.max(wL + 8, Math.min(x, wR - tw - 8));
@@ -566,7 +566,7 @@ export function startPulse(DATA) {
         y = up - 13 >= wT ? up : ts.n.py + 70;
       }
       y = Math.max(y, wT + 13);
-      g.font = "600 11px Segoe UI, system-ui, sans-serif"; g.textAlign = "left";
+      g.font = "600 11px Manrope Variable, Segoe UI, system-ui, sans-serif"; g.textAlign = "left";
       const w = g.measureText(ts.text).width + 26;
       g.globalAlpha = a; g.fillStyle = "rgba(16,10,8,.92)"; g.strokeStyle = `rgba(${ts.col},.55)`; g.lineWidth = 1;
       g.beginPath(); g.roundRect(x, y - 13, w, 20, 7); g.fill(); g.stroke();

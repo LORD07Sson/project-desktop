@@ -133,11 +133,13 @@ export async function loadKodik() {
   return true;
 }
 
+const openLink = url => openExternal(url).catch(err => toast(`Не удалось открыть ссылку: ${err?.message || err}`, "error"));
+
 function onClick(e) {
   const v = e.target.closest("[data-kk-view]");
   if (v) { view = v.dataset.kkView; store.set(VIEW_KEY, view); loadKodik(); return; }
   const open = e.target.closest("[data-kk-open]");
-  if (open) { openExternal(CABINET + open.dataset.kkOpen); return; }
+  if (open) { openLink(CABINET + open.dataset.kkOpen); return; }
   const copy = e.target.closest("[data-kk-copy]");
   if (copy) {
     const src = copy.dataset.kkCopy ? copy.dataset.kkCopy : copy.closest(".kk-code")?.querySelector("pre")?.textContent;
@@ -301,7 +303,7 @@ function openDetail(g) {
   overlay.addEventListener("click", e => {
     if (e.target.closest("[data-kc-close]")) { dismissSheet(overlay); return; }
     const ext = e.target.closest("[data-kc-ext]");
-    if (ext) { openExternal(ext.dataset.kcExt).catch(err => toast(String(err?.message || err), "error")); return; }
+    if (ext) { openLink(ext.dataset.kcExt); return; }
     const cp = e.target.closest("[data-kc-copy]");
     if (cp) { navigator.clipboard.writeText(cp.dataset.kcCopy).then(() => toast("Ссылка на плеер скопирована", "success"), () => toast("Не вышло скопировать", "error")); return; }
     const p = e.target.closest("[data-kk-play]");
@@ -601,7 +603,7 @@ export function openKodikPlayer(link, title) {
     try {
       const d = await apiGet("/kodik/api/search", { player_link: base, with_page_links: "true", limit: 1 });
       const page = d.results?.[0]?.link;
-      openExternal(page ? playerUrl(page) : base);
+      openLink(page ? playerUrl(page) : base);
     } catch (err) { toast(err.message, "error"); }
   });
   const frame = overlay.querySelector("iframe");
@@ -698,7 +700,7 @@ const DUMP_LABEL = {
 const fmtSize = b => !b ? "—" : b >= 1048576 ? `${(b / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(b / 1024))} КБ`;
 
 async function renderDumps(box) {
-  box.innerHTML = `<p class="kk-dim">Вся база одним файлом для программ и скриптов. Файлы пересобираются раз в час, API обновляется сразу. Данные КиноПоиска есть только в JSON. Скачивание идёт через наш сервер, токен в ссылку не попадает.</p><div class="kk-dumps kk-dim">Проверяю файлы…</div>`;
+  box.innerHTML = `<p class="kk-dim">Вся база одним файлом для программ и скриптов. Файлы пересобираются раз в час, API обновляется сразу. Данные КиноПоиска есть только в JSON. Скачивание идёт через наш сервер, токен в ссылку не попадает.</p><div class="kk-dumps"><div class="kk-skel"></div></div>`;
   const out = box.querySelector(".kk-dumps");
   try {
     const { files } = await apiGet("/kodik/dumps");
@@ -1187,12 +1189,12 @@ async function renderStats(box) {
           <div class="kk-tile live"><span class="kk-tile-k"><i class="kk-pulse"></i>Сегодня</span><b>${fmtN(last.count)}</b><span>${esc(last.date)} · день ещё идёт</span></div>
         </div>
         ${statsState.table ? `<div class="kk-table"><table><thead><tr><th>Дата</th><th>День</th><th>Показы</th><th>${backLabel}</th></tr></thead><tbody>${cur.map((r, i) => `<tr><td>${esc(r.date)}</td><td>${WEEKDAYS[(parseDay(r.date).getDay() + 6) % 7]}</td><td>${fmtN(r.count)}</td><td>${back[i] ? fmtN(back[i].count) : "—"}</td></tr>`).join("")}</tbody></table></div>`
-        : `<section class="kk-chart kk-chart-main"><div class="kk-chart-h"><div><b>Показы по дням</b><span class="kk-dim">${esc(srcTitle)} · ${esc(cur[0].date)} — ${esc(last.date)}</span></div><span class="kk-key"><i class="cur"></i>этот период<i class="prev"></i>${backLabel}<i class="avg"></i>среднее</span></div>
+        : `<section class="kk-chart kk-chart-main"><div class="kk-chart-h"><div><b>Показы по дням</b><span class="kk-dim">${srcTitle ? `${esc(srcTitle)} · ` : ""}${esc(cur[0].date)} — ${esc(last.date)}</span></div><span class="kk-key"><i class="cur"></i>этот период<i class="prev"></i>${backLabel}<i class="avg"></i>среднее</span></div>
             <div class="kk-linewrap">${lineChartSvg(cur, back, Math.max(480, Math.round(out.clientWidth - 40)))}<div class="kk-tip" hidden></div></div></section>`}
         <div class="kk-two">
           <section class="kk-chart"><div class="kk-chart-h"><div><b>По дням недели</b><span class="kk-dim">в среднем за день</span></div><span class="kk-best">пик — ${WEEKDAYS[bestWd]}</span></div>
             <div class="kk-wd">${wdAvg.map((v, i) => `<div title="${WEEKDAYS[i]}: в среднем ${fmtN(v)}" style="--i:${i}"><span>${fmtN(v)}</span><div class="kk-wd-bar"><i style="--h:${Math.max(3, v / wdMax * 100).toFixed(1)}%" class="${i === bestWd ? "top" : ""}"></i></div><b>${WEEKDAYS[i]}</b></div>`).join("")}</div></section>
-          <section class="kk-chart kk-srcs"><div class="kk-chart-h"><div><b>Откуда показы</b><span class="kk-dim">доля от всех показов · ${days} дн.</span></div></div><div class="kk-srclist kk-dim">Считаю…</div></section>
+          <section class="kk-chart kk-srcs"><div class="kk-chart-h"><div><b>Откуда показы</b><span class="kk-dim">доля от всех показов · ${days} дн.</span></div></div><div class="kk-srclist kk-dim"><div class="kk-skel sm"></div></div></section>
         </div>
         ${days >= 90 ? monthsHtml(cur) : ""}`;
       shown = { cur, back, backLabel };
@@ -1589,7 +1591,7 @@ async function renderConverter(box) {
       <button type="button" class="btn ghost" data-conv-open>Открыть конвертер ↗</button>
     </div><div class="kk-conv"><div class="kk-skel"></div></div>`;
   const out = box.querySelector(".kk-conv");
-  box.querySelector("[data-conv-open]").addEventListener("click", () => openExternal("https://converter.kodikres.com/media-files"));
+  box.querySelector("[data-conv-open]").addEventListener("click", () => openLink("https://converter.kodikres.com/media-files"));
   box.querySelectorAll("[data-cf]").forEach(b => b.addEventListener("click", () => { conv.filter = b.dataset.cf; conv.page = 1; renderConverter(box); }));
   let t = 0;
   box.querySelector("[data-cq]").addEventListener("input", e => { conv.query = e.target.value; clearTimeout(t); t = setTimeout(() => { conv.page = 1; load(); }, 450); });
@@ -1651,7 +1653,7 @@ async function renderConverter(box) {
     const pl = e.target.closest("[data-cv-play]");
     if (pl) { openKodikPlayer(pl.dataset.cvPlay, pl.dataset.cvTitle); return; }
     const sh = e.target.closest("[data-cv-shiki]");
-    if (sh) { openExternal(`https://shikimori.one/animes/${encodeURIComponent(sh.dataset.cvShiki)}`); return; }
+    if (sh) { openLink(`https://shikimori.one/animes/${encodeURIComponent(sh.dataset.cvShiki)}`); return; }
     const cp = e.target.closest("[data-cp]");
     if (cp) { conv.page += Number(cp.dataset.cp); conv.local = ""; load(); }
   });

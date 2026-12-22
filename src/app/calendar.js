@@ -180,7 +180,7 @@ function headerHtml() {
         <h1>Календарь</h1>
       </div>
       <div class="page-header-actions">
-        <div class="kd-seg kcal-layers">${Object.entries(LAYERS).map(([k, label]) => `<button type="button" class="${f[k] ? "on" : ""}" data-cal-layer="${k}" aria-pressed="${f[k]}">${label}</button>`).join("")}</div>
+        <div class="kd-seg kcal-layers">${Object.entries(LAYERS).map(([k, label]) => `<button type="button" class="${f[k] ? "on" : ""}" data-cal-layer="${k}" aria-pressed="${f[k]}"><i aria-hidden="true"></i>${label}</button>`).join("")}</div>
         <button type="button" class="btn kcal-ib" data-cal-nav="-1" title="Назад на неделю (←)" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
         <button type="button" class="btn" data-cal-nav="0">Сегодня</button>
         <button type="button" class="btn kcal-ib" data-cal-nav="1" title="Вперёд на неделю (→)" aria-label="Вперёд"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -274,8 +274,8 @@ function ganttHtml(data) {
       <div class="kcal-body">
         <div class="kcal-cols">${cols}</div>
         ${airLaneHtml(days, data)}
-        ${body + undatedBody || (overdueAll.length ? "" : `<div class="kcal-quiet">${f.deadlines ? "В эти две недели сроков нет." : "Сроки скрыты фильтром."}</div>`)}
-        ${nowIdx >= 0 && nowIdx < RANGE_DAYS ? `<div class="kcal-now" id="cal-now" style="left:calc(210px + (100% - 210px) * ${((nowIdx + frac) / RANGE_DAYS).toFixed(4)})"></div>` : ""}
+        ${body + undatedBody || (overdueAll.length ? "" : `<div class="kcal-quiet">${f.deadlines ? "<b>В эти две недели сроков нет</b><span>Посмотрите соседние недели стрелками ← и →</span>" : `<b>Сроки скрыты фильтром</b><button type="button" class="btn sm" data-cal-show>Показать сроки</button>`}</div>`)}
+        ${nowIdx >= 0 && nowIdx < RANGE_DAYS ? `<div class="kcal-now" id="cal-now" style="left:calc(var(--kcal-who) + (100% - var(--kcal-who)) * ${((nowIdx + frac) / RANGE_DAYS).toFixed(4)})"></div>` : ""}
       </div>
       ${overdueBlock}
       <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden}, показать все</button>` : showAllRows && upcomingRows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span>${f.episodes ? `<span><i class="kcal-air-k"></i>выход серии</span>` : ""}<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
@@ -317,7 +317,7 @@ function agendaHtml(data) {
   return `
     <div class="kcal-agh"><b>${pad2(selected.getDate())}</b><div><span>${MONTHS_GEN[selected.getMonth()]}</span><small>${WD_LONG[selected.getDay()]}${isToday ? " · сегодня" : ""}</small></div>
       <em class="chip${hot ? " hot" : ""}">${evs.length ? `${evs.length} ${word(evs.length)}` : "свободно"}</em></div>
-    <div class="kcal-al">${evs.length ? evs.map(item).join("") : `<div class="kcal-empty"><span>Свободный день, сроков и релизов нет</span>${nextD ? `<button type="button" class="kcal-next-btn" data-day="${ymd(nextD)}">Ближайшее: ${nextD.getDate()} ${MONTHS_GEN[nextD.getMonth()]} →</button>` : ""}</div>`}</div>
+    <div class="kcal-al${evs.length ? "" : " free"}">${evs.length ? evs.map(item).join("") : `<div class="kcal-empty"><span>Свободный день, сроков и релизов нет</span>${nextD ? `<button type="button" class="kcal-next-btn" data-day="${ymd(nextD)}">Ближайшее: ${nextD.getDate()} ${MONTHS_GEN[nextD.getMonth()]} →</button>` : ""}</div>`}</div>
     ${isToday && overdueN ? `<button type="button" class="kcal-ag-od" data-cal-overdue-jump><span class="kcal-od-dot"></span><span>Просрочено серий: <b>${overdueN}</b></span><i>${showOverdue ? "свернуть" : "показать"}</i></button>` : ""}`;
 }
 
@@ -342,7 +342,7 @@ function placeNowLine(root) {
   const now = new Date();
   const idx = dayDiff(now, weekStart);
   const frac = (now.getHours() + now.getMinutes() / 60) / 24;
-  line.style.left = `calc(210px + (100% - 210px) * ${((idx + frac) / RANGE_DAYS).toFixed(4)})`;
+  line.style.left = `calc(var(--kcal-who) + (100% - var(--kcal-who)) * ${((idx + frac) / RANGE_DAYS).toFixed(4)})`;
 }
 
 let cache = null;
@@ -357,6 +357,7 @@ function wireBody(body) {
     if (tid) openTitleDetail(tid);
   }));
   body.querySelectorAll("[data-day]").forEach(b => b.addEventListener("click", () => pickDay(parseDay(b.dataset.day))));
+  body.querySelector("[data-cal-show]")?.addEventListener("click", () => document.querySelector('[data-cal-layer="deadlines"]')?.click());
   body.querySelector("[data-cal-more]")?.addEventListener("click", () => { showAllRows = !showAllRows; renderWeek(); });
   body.querySelector("[data-cal-overdue]")?.addEventListener("click", () => { showOverdue = !showOverdue; renderWeek(); });
   body.querySelector("[data-cal-overdue-jump]")?.addEventListener("click", () => {

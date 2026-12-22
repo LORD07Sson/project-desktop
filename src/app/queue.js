@@ -7,6 +7,7 @@ import { imgProxy, titleArt } from "./title-page.js";
 import { openReportDetail } from "./report-detail.js";
 import { personLines, rosterPeople } from "./report-detail-view.js";
 import { switchTab } from "./tabs.js";
+import { seriesParts } from "./reports.js";
 import { setBackdrop } from "./backdrop.js";
 
 const DAY_MS = 86400000;
@@ -115,6 +116,31 @@ function startTicker(root) {
   tick();
 }
 
+async function fillNearest(root, today) {
+  const box = root.querySelector(".q-near");
+  const to = new Date(Date.parse(today) + 14 * DAY_MS).toISOString().slice(0, 10);
+  let list;
+  try { list = (await apiGet("/calendar/deadlines", { from: today, to })).reports || []; } catch (_) { return; }
+  if (!box?.isConnected) return;
+  list = list.filter(r => r.deadline && r.status !== "completed" && r.status !== "cancelled" && daysLeft(r.deadline, today) >= 0)
+    .sort((a, b) => a.deadline.localeCompare(b.deadline)).slice(0, 6);
+  if (!list.length) return;
+  box.innerHTML = `<div class="kd-sh"><h2>Ближайшее у команды</h2><span class="kd-label">сроки на две недели</span><span class="kd-orn"></span><button type="button" class="kd-link" data-q-cal>Календарь</button></div>
+    <div class="q-near-grid">${list.map(r => {
+      const left = daysLeft(r.deadline, today);
+      const src = r.poster_url ? imgProxy(r.poster_url) : "";
+      const name = r.title_name || String(r.title || r.public_id).replace(/\s*[,—–-]\s*сери[яи].*$/i, "");
+      const ep = (/(\d+)$/.exec(seriesParts(r).ep) || [])[1];
+      return `<button type="button" class="kd-gl q-near-card${left <= 1 ? " hot" : ""}" data-q-near="${esc(r.public_id)}">
+        ${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<span class="q-near-ph"></span>`}
+        <span class="q-near-t"><b>${esc(name)}</b><small>${esc([ep && `${Number(ep)} серия`, r.public_id].filter(Boolean).join(" · "))}</small></span>
+        <em>${dueText(left)}</em></button>`;
+    }).join("")}</div>`;
+  box.hidden = false;
+  box.querySelector("[data-q-cal]").addEventListener("click", () => switchTab("calendar"));
+  box.querySelectorAll("[data-q-near]").forEach(b => b.addEventListener("click", () => openReportDetail(b.dataset.qNear)));
+}
+
 export async function loadQueue() {
   if (queueMode === "statuses") return loadPersonalStatuses();
   const root = $("#queue-body");
@@ -162,11 +188,13 @@ export async function loadQueue() {
         <b>На руках пусто</b>
         <p>Когда вам назначат серию, она появится здесь с обратным отсчётом до срока.</p>
         <div class="q-empty-acts">${can("reports.list") ? `<button class="btn primary" data-q-free>Серии без исполнителя</button>` : ""}<button class="btn" data-q-titles>Проголосовать за тайтлы</button></div>
-      </div>`;
+      </div>
+      <section class="q-near" hidden></section>`;
     bindViewSwitch(root);
     root.querySelector("[data-q-titles]").addEventListener("click", () => switchTab("titles"));
     root.querySelector("[data-q-free]")?.addEventListener("click", () => { switchTab("list"); document.querySelector("[data-qf=\"unassigned\"]")?.click(); });
     startTicker(root);
+    fillNearest(root, today);
     return;
   }
 

@@ -1867,3 +1867,6 @@ button.lt-hst-cell:focus-visible, .lt-hst-act:focus-visible { outline: none; box
 .lt-tr-details[open] > summary::after { transform: rotate(225deg); }
 .lt-tr-details-body { padding: 14px 16px; }
 .lt-tr-refine-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(var(--lt-accent-rgb), .07); border: 1px solid rgba(var(--lt-accent-rgb), .25); }
+
+.lt-cf-img { background: linear-gradient(135deg, color-mix(in srgb, var(--lt-accent) 16%, transparent), rgba(255, 255, 255, .03)); }
+.lt-skeleton-tile { height: 211px; border-radius: var(--radius-md); }

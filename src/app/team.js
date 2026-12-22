@@ -59,11 +59,11 @@ function matches(u) {
 function personHtml(u, maxLoad) {
   const roles = displayRolesOf(u);
   const load = maxLoad ? Math.round((u.assigned / maxLoad) * 100) : 0;
-  const extra = u.current && u.assigned > 1 ? ` +${u.assigned - 1}` : "";
+  const extra = u.current && u.assigned > 1 ? `<em>+${u.assigned - 1}</em>` : "";
   const work = u.paused_until
     ? `<span class="tm-state paused">в отпуске до ${esc(fmtDay(u.paused_until))}</span>`
     : u.assigned
-      ? `<span class="tm-state busy" title="${esc(u.current ? `${u.current}${u.assigned > 1 ? ` (всего ${u.assigned})` : ""}` : `Серий на руках: ${u.assigned}`)}">${u.current ? `на руках: ${esc(u.current)}${extra}` : `на руках ${u.assigned}`}</span>`
+      ? `<span class="tm-state busy" title="${esc(u.current ? `${u.current}${u.assigned > 1 ? ` (всего ${u.assigned})` : ""}` : `Серий на руках: ${u.assigned}`)}">${u.current ? `<span>${esc(u.current)}</span>${extra}` : `на руках ${u.assigned}`}</span>`
       : `<span class="tm-state free">свободен</span>`;
   const banSrc = u.has_banner ? mediaUrl(`/banner/${encodeURIComponent(u.telegram_id)}`) : "";
   const banPos = Math.min(100, Math.max(0, Number(u.banner_pos_y ?? 50) || 0));
@@ -133,6 +133,7 @@ function teamHtml(d) {
   const busy = users.filter(u => u.assigned > 0).length;
   const paused = users.filter(u => u.paused_until).length;
   const free = users.filter(u => !u.assigned && !u.paused_until).length;
+  const counts = { online, busy, free, paused };
   const stat = (n, l, cls) => `<div class="tm-stat ${cls || ""}"><b>${n}</b><span>${l}</span></div>`;
   return `
     <div class="page-header">
@@ -152,8 +153,8 @@ function teamHtml(d) {
       ${paused ? stat(paused, "на паузе", "paused") : ""}
     </div>
     <div class="tm-bar">
-      <div class="tm-chips">${FILTERS.map(([k, l]) => `<button class="qf-chip${k === filter ? " active" : ""}" data-tm-filter="${k}">${l}</button>`).join("")}</div>
-      <input class="tm-search" id="tm-search" type="search" placeholder="Имя или роль…" value="${esc(query)}">
+      <div class="tm-chips">${FILTERS.map(([k, l]) => `<button class="qf-chip${k === filter ? " active" : ""}" data-tm-filter="${k}">${l}<span class="n">${counts[k] ?? users.length}</span></button>`).join("")}</div>
+      <label class="tm-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="tm-search" type="search" placeholder="Имя или роль…" aria-label="Поиск по команде" value="${esc(query)}"></label>
     </div>
     <div class="tm-roles">${roleChipsHtml(users)}</div>
     <div id="tm-groups"></div>

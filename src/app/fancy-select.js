@@ -115,6 +115,7 @@ export function enhanceSelects(root, selector = "select.board-sort") {
     btn.addEventListener("keydown", e => {
       if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") { e.preventDefault(); openPop(sel, btn); }
     });
+    new MutationObserver(() => { btn.disabled = sel.disabled; sync(); }).observe(sel, { childList: true, attributes: true, attributeFilter: ["disabled"] });
     sel.classList.add("fsel-native");
     sel.after(btn);
     OPEN.set(sel, btn);

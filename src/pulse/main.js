@@ -1,4 +1,4 @@
-
+import "@fontsource-variable/manrope";
 import { startPulse } from "./pulse.js";
 import { applyTheme, installColorMap } from "./theme.js";
 import { showTeam } from "./team.js";

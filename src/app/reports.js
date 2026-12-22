@@ -9,6 +9,7 @@ import { openReportDetail } from "./report-detail.js";
 import { isFavorite, toggleFavorite, favoriteIds } from "./favorites.js";
 import { loadAvatars } from "./profile.js";
 import { applyDensity } from "./density.js";
+import { enhanceSelects } from "./fancy-select.js";
 
 export const PAGE_SIZE = 100;
 const AUTO_PAGES = 10;
@@ -1007,6 +1008,7 @@ $("#search-input").addEventListener("input", () => {
   searchDebounce = setTimeout(loadReports, 320); // DevSkim: ignore DS172411
 });
 $("#search-input").addEventListener("keydown", e => { if (e.key === "Enter") { clearTimeout(searchDebounce); loadReports(); } });
+enhanceSelects(document, ".tab-panel[data-panel=\"list\"] .toolbar select");
 $("#status-filter").addEventListener("change", loadReports);
 $("#priority-filter").addEventListener("change", loadReports);
 $("#assignee-filter").addEventListener("change", loadReports);
