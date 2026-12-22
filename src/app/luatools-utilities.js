@@ -24,7 +24,7 @@ export function catalogizeUtilities(el) {
   }
 }
 
-export async function renderUtilities(el, opts = {}) {
+export function renderUtilities(el, opts = {}) {
   const { ltConfig = {}, gameName = id => String(id), ensureNames = async () => {}, cachedDownload } = opts;
   el.innerHTML = `<h3 class="lt-utils-title">Утилиты</h3>
     <div class="lt-tools-grid">
@@ -128,12 +128,13 @@ export async function renderUtilities(el, opts = {}) {
     } catch (err) { r.innerHTML = `<span class="lt-error">${esc(errMsg(err))}</span>`; }
   }));
 
-  if (ltIsLoggedIn()) {
-    const usage = await ltUsage();
+  if (ltIsLoggedIn()) ltUsage().then(usage => {
     const u = el.querySelector("#lt-usage-info");
+    if (!u) return;
     if (usage) { u.innerHTML = `<div class="lt-usage-bar"><div class="lt-usage-fill" style="width:${Math.min(100, usage.used / usage.limit * 100)}%"></div></div><span>${usage.used} / ${usage.limit}</span>`; }
     else { u.innerHTML = '<span class="lt-muted">Нет данных</span>'; }
-  } else { el.querySelector("#lt-usage-info").innerHTML = '<span class="lt-warn">Войдите</span>'; }
+  });
+  else { el.querySelector("#lt-usage-info").innerHTML = '<span class="lt-warn">Войдите</span>'; }
 
   invoke("lt_depot_downloader_info").then(info => {
     const e = el.querySelector("#lt-ddm-info"); if (!e) return;

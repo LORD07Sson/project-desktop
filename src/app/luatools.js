@@ -2566,7 +2566,7 @@ async function renderSettings(el) {
         ${cfg.steam_path_override ? '<button class="lt-btn lt-btn-sm lt-btn-ghost" id="lt-steam-reset">Авто</button>' : ""}</div>
       <div class="lt-info-row"><strong>stplug-in:</strong> ${steamInfo?.stplugin_dir ? `<code>${esc(steamInfo.stplugin_dir)}</code>` : '—'}</div>
       <div class="lt-info-row"><strong>depotcache:</strong> ${steamInfo?.depotcache_dir ? `<code>${esc(steamInfo.depotcache_dir)}</code>` : '—'}</div>
-      <div class="lt-info-row"><strong>Steam запущен:</strong> ${steamInfo?.running ? '<span class="lt-ok">Да</span>' : '<span class="lt-muted">Нет</span>'}</div>
+      <div class="lt-info-row"><strong>Steam запущен:</strong> <span id="lt-steam-running" class="${steamInfo?.running ? "lt-ok" : "lt-muted"}">${steamInfo?.running ? "Да" : "Нет"}</span></div>
       <label class="lt-info-row"><input type="checkbox" id="lt-cfg-block-updates"> Блокировать обновления Steam (steam.cfg)</label>
       <div class="lt-muted lt-note lt-note-indent">Создаёт steam.cfg с BootStrapperInhibitAll=enable. Снимите флажок, чтобы удалить файл.</div>
     </div></div>
@@ -2643,26 +2643,39 @@ async function renderSettings(el) {
   renderUtilities(utils, { ltConfig, gameName, ensureNames, cachedDownload });
   const saveOn = (id, key, boolVal = true) => el.querySelector(id)?.addEventListener("change", async e => {
     const v = boolVal ? e.target.checked : e.target.value;
-    try { await invoke("lt_config_set", { key, value: v }); ltConfig[key] = v; toast("Сохранено", "ok"); } catch (err) { toast(errMsg(err), "error"); }
+    try { await invoke("lt_config_set", { key, value: v }); ltConfig[key] = v; toast("Сохранено", "ok"); }
+    catch (err) { if (boolVal) e.target.checked = !v; toast(errMsg(err), "error"); }
   });
   saveOn("#lt-cfg-hardfilter", "filter_hardware");
   saveOn("#lt-src-hubcap", "src_hubcap");
   saveOn("#lt-src-kernelua", "src_kernelua");
   saveOn("#lt-cfg-doh", "use_doh");
+  invoke("lt_steam_info").then(info => {
+    steamInfo = info;
+    const s = el.querySelector("#lt-steam-running");
+    if (s) { s.className = info.running ? "lt-ok" : "lt-muted"; s.textContent = info.running ? "Да" : "Нет"; }
+  }).catch(() => {});
+  const applySteamPath = async path => {
+    steamInfo = await invoke("lt_steam_path_set", { path });
+    ltConfig.steam_path_override = path;
+    try { pluginStatus = await invoke("lt_plugin_status"); } catch { }
+    try { installedList = await fetchInstalled(); } catch { }
+    outdatedCache.clear();
+    syncNavBadges();
+    scanOutdated();
+  };
   el.querySelector("#lt-steam-pick")?.addEventListener("click", async () => {
     const dir = await pickOutputDir().catch(() => null);
     if (!dir) return;
     try {
-      steamInfo = await invoke("lt_steam_path_set", { path: dir });
-      ltConfig.steam_path_override = dir;
+      await applySteamPath(dir);
       toast("Папка Steam обновлена", "ok");
       renderSettings(el);
     } catch (e) { toast(errMsg(e), "error"); }
   });
   el.querySelector("#lt-steam-reset")?.addEventListener("click", async () => {
     try {
-      steamInfo = await invoke("lt_steam_path_set", { path: null });
-      ltConfig.steam_path_override = null;
+      await applySteamPath(null);
       toast("Автоопределение Steam восстановлено", "ok");
       renderSettings(el);
     } catch (e) { toast(errMsg(e), "error"); }
@@ -2722,7 +2735,13 @@ async function renderSettings(el) {
       scanOutdated();
     } catch (err) { toast(errMsg(err), "error"); }
   }));
-  el.querySelector("#lt-reset-onboard")?.addEventListener("click", () => { try { localStorage.removeItem("lt_onboarded"); } catch {} toast("Обучение сброшено", "ok"); });
+  el.querySelector("#lt-reset-onboard")?.addEventListener("click", () => {
+    currentPage = "home";
+    document.querySelectorAll("#luatools-body .lt-nav[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === "home"));
+    delete el.dataset.page;
+    scrollMainTop();
+    renderOnboarding(el);
+  });
   el.querySelector("#lt-cef-check")?.addEventListener("click", async () => {
     const out = el.querySelector("#lt-cef-out"); out.textContent = "Подключаюсь…";
     try {
@@ -2752,18 +2771,23 @@ async function renderSettings(el) {
     return errs;
   };
   const loadOstConfig = async () => {
-    try { ostEditor.value = await invoke("lt_ost_config_read"); } catch (e) { ostEditor.value = ""; ostEditor.placeholder = String(e); }
+    const save = el.querySelector("#lt-ost-save");
+    let ok = true;
+    try { ostEditor.value = await invoke("lt_ost_config_read"); ostEditor.placeholder = "Файл пустой или ещё не создан"; }
+    catch (e) { ok = false; ostEditor.value = ""; ostEditor.placeholder = `Файл не прочитался: ${errMsg(e)}`; }
+    if (save) { save.disabled = !ok; save.title = ok ? "" : "Файл не прочитался, сохранение затёрло бы его"; }
     check();
+    return ok;
   };
   loadOstConfig();
   ostEditor.addEventListener("input", check);
-  el.querySelector("#lt-ost-reload")?.addEventListener("click", async () => { await loadOstConfig(); toast("Перечитано", "ok"); });
+  el.querySelector("#lt-ost-reload")?.addEventListener("click", async () => { if (await loadOstConfig()) toast("Перечитано", "ok"); else toast("Файл не прочитался", "error"); });
   el.querySelector("#lt-ost-save")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
     if (check().length) { toast("В конфиге ошибки, плагин не сможет его прочитать. Исправьте перед сохранением.", "error"); return; }
     try {
-      const prev = await invoke("lt_ost_config_read").catch(() => null);
+      const prev = await invoke("lt_ost_config_read");
       await invoke("lt_ost_config_write", { content: ostEditor.value });
-      if (prev != null && prev !== ostEditor.value) { try { localStorage.setItem(BACKUP_KEY, prev); } catch { } ostUndo.hidden = false; }
+      if (prev !== ostEditor.value) { try { localStorage.setItem(BACKUP_KEY, prev); } catch { } ostUndo.hidden = false; }
       toast("opensteamtool.toml сохранён", "ok");
     } catch (err) { toast(errMsg(err), "error"); }
   }));
