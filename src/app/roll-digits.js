@@ -1,6 +1,4 @@
-
-const reduce = () => typeof window.Element?.prototype.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
+import { still } from "./motion.js";
 function cell(ch) {
   const c = document.createElement("span");
   c.className = /\d/.test(ch) ? "rd-c rd-d" : "rd-c";
@@ -17,7 +15,7 @@ function rollCell(c, ch) {
   next.className = "rd-g";
   next.textContent = ch;
   c.append(next);
-  if (reduce()) { old?.remove(); return; }
+  if (still()) { old?.remove(); return; }
   old?.animate([{ transform: "translateY(0)", filter: "blur(0)", opacity: 1 }, { transform: "translateY(-115%)", filter: "blur(3px)", opacity: .2 }], { duration: 115, easing: "cubic-bezier(.55,0,.9,.4)", fill: "forwards" })
     .finished.then(() => old.remove(), () => old.remove());
   next.animate([

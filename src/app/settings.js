@@ -804,7 +804,7 @@ async function buildSettings() {
   const INNER = {
     "st-av": ".av-sw, .av-actions label",
     "st-assemble": ".ar-card h4, .ar-row, .ar-label, .as-adv summary",
-    "st-auto": ".au-tabs button, .fc-l-title",
+    "st-auto": ".au-tabs button, .fl-t, .sp-card h4",
     "st-perms": ".pm-item",
   };
   const innerHits = q => Object.entries(INNER).flatMap(([id, sel]) => {

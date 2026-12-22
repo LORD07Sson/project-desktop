@@ -1,10 +1,10 @@
 
-import { apiGet, apiPost, toast } from "./api.js";
-import { esc } from "./utils.js";
+import { apiGet, apiPost, askConfirm, toast } from "./api.js";
+import { esc, plural } from "./utils.js";
 
 const TABS = [
   ["factory", "Завод", '<path d="M3 20V9l6 4V9l6 4V5h3v15zM7 20v-3M12 20v-3"/>'],
-  ["overview", "Обзор", '<path d="M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z"/>'],
+  ["overview", "Доска", '<path d="M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z"/>'],
   ["archive", "Архив серий", '<path d="M4 7h16M6 7v11h12V7M10 11h4"/>'],
   ["chats", "Чаты бота", '<path d="M4 5h16v11H9l-5 4z"/>'],
   ["reports", "Отчёты", '<path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"/>'],
@@ -15,13 +15,14 @@ const TABS = [
 ];
 const HELP = {
   factory: {
-    how: ["Схема показывает четыре линии: серии, отчёты, документы и производство финала. Зелёный огонёк — машина работает, синий — ждёт работу, жёлтый — пауза, красный — ошибки.",
-      "Кнопки «Пуск/Стоп» включают и выключают машину сразу; ⚙ открывает её настройки. Конвейер бежит, когда есть что везти."],
-    news: ["Новая вкладка: все автоматизации на одной схеме, с живыми счётчиками."],
+    how: ["Четыре линии: серии, отчёты, документы и сборка финалов. Слева лежит то, что ждёт, справа то, что уже готово. Пресс работает, пока линии есть что делать.",
+      "«Остановить» и «Запустить» действуют сразу, кнопка рядом открывает настройки линии."],
+    news: ["Завод показывает, какой файл идёт прямо сейчас, а счётчики и стопки меняются на глазах."],
   },
   overview: {
-    how: ["Сводка: что включено, сколько в очередях, сколько уже перенесено и что сломалось.", "Блок «Нужно внимание» собирает всё, что требует действия: невыбранная группа, ошибки, мало места на диске."],
-    news: ["Сводка и список проблем в одном месте."],
+    how: ["Доска собирает всё в три колонки: что ждёт вашего решения, что в работе и что готово. Нажмите на карточку, чтобы увидеть ход и открыть отчёт или настройки.",
+      "Когда заливка или сборка заканчивается, карточка сама переезжает в «Готово»."],
+    news: ["Доска вместо сводки: видно каждую серию, отчёт и финал, а придержанную серию можно отправить прямо отсюда."],
   },
   archive: {
     how: ["Бот ловит новые серии в канале-источнике, определяет тайтл и номер серии, создаёт тему тайтла в архивной группе и заливает серию строго по порядку.",
@@ -51,47 +52,17 @@ const HELP = {
   speed: {
     how: ["Каждый вид загрузки имеет свой потолок скорости, чтобы хостинг не включал ограничение канала (оно приходит выше ~50 Мбит/с надолго).",
       "Ночной режим меняет лимиты по часам, а общий потолок делит канал между архивом и торрентами, когда они идут вместе."],
-    news: ["Ночной режим и общий потолок."],
+    news: ["Лимиты теперь ставятся ручками и сохраняются сами.", "Часы ночного режима задаются дугой на циферблате."],
   },
   logs: {
     how: ["Здесь все логи сервера: журнал служб, bot.log, системные логи и записи в базе. Автоочистка раз в сутки оставляет последние N дней.", "Журнал действий админов не очищается: это след безопасности."],
-    news: ["Вкладка добавлена: размеры, очистка вручную и автоочистка."],
+    news: ["Полосы показывают, какой лог занимает больше места.", "Перед очисткой вкладка переспрашивает, а срок хранения сохраняется сам."],
   },
 };
 
 const svg = d => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
 const fmtBytes = n => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} ГБ` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.round(n / 1024)} КБ`);
-
-async function mountOverview(root, go) {
-  let d;
-  try { d = await apiGet("/automation/overview"); }
-  catch (e) { root.innerHTML = `<div class="bc-warn">Не удалось загрузить: ${esc(e.message)}</div>`; return; }
-  const mb = d.speed.total ? ` · общий потолок ${d.speed.total}` : "";
-  const lim = v => (v ? `${v} Мбит/с` : "без лимита");
-  const state = (on, paused) => (!on ? ["выключен", "off"] : paused ? ["на паузе", "warn"] : ["работает", "ok"]);
-  const card = (tab, title, st, lines) => {
-    const [label, cls] = st;
-    return `<button type="button" class="ar-card au-ov-card" data-au-go="${tab}">
-      <div class="ar-card-head"><h4>${title}</h4><span class="bcn-badge ${cls === "ok" ? "work" : cls === "warn" ? "warn" : "gone"}">${label}</span></div>
-      <div class="au-ov-lines">${lines.map(l => `<span class="ar-hint u-m0">${l}</span>`).join("")}</div>
-    </button>`;
-  };
-  root.innerHTML = `
-    <div class="ar u-grid-14">
-      ${d.problems.length ? `<div class="ar-card au-ov-warn"><div class="ar-card-head"><h4>Нужно внимание <em>${d.problems.length}</em></h4></div>
-        <div class="au-ov-probs">${d.problems.map(p => `<div class="ar-row"><span>${esc(p.text)}</span><button type="button" class="btn" data-au-go="${p.tab}">Открыть →</button></div>`).join("")}</div></div>`
-        : `<div class="ar-card au-ov-ok"><div class="ar-card-head"><h4><i class="au-ok-dot"></i>Всё в порядке</h4><span class="ar-meta">Свободно на диске: <b>${(d.disk_free / 1024 ** 3).toFixed(1)} ГБ</b></span></div><p class="ar-hint u-m0">Ошибок и зависших очередей нет.</p></div>`}
-      <div class="au-ov-grid">
-        ${card("archive", "Архив серий", state(d.archive.enabled, d.archive.paused), [`В очереди: ${d.archive.queue}${d.archive.held ? ` · ждут решения: ${d.archive.held}` : ""}`, `Лимит заливки: ${lim(d.archive.limit)}`])}
-        ${card("reports", "Архив отчётов", state(d.reports.enabled, d.reports.paused), [`В очереди: ${d.reports.queue} · перенесено: ${d.reports.done}`, d.reports.failed ? `Ошибок: ${d.reports.failed}` : "Ошибок нет"])}
-        ${card("docs", "Архив документов", state(d.docs.enabled, d.docs.paused), [`В очереди: ${d.docs.queue} · отправлено: ${d.docs.done}`, d.docs.failed ? `Ошибок: ${d.docs.failed}` : "Ошибок нет"])}
-        ${card("speed", "Скорость", ["действует", "ok"], [`Архив: ${lim(d.speed.archive)} · торренты: ${lim(d.speed.torrent)}${mb}`, d.speed.night_now ? "Сейчас ночной режим" : "Обычный режим"])}
-        ${card("logs", "Логи", ["действует", d.logs.auto ? "ok" : "warn"], [`Занимают ${(d.logs.bytes / 1048576).toFixed(0)} МБ`, d.logs.auto ? `Автоочистка: хранить ${d.logs.days} дн.` : "Автоочистка выключена"])}
-      </div>
-    </div>`;
-  root.querySelectorAll("[data-au-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.auGo)));
-}
 
 async function mountLogs(root) {
   let d;
@@ -101,43 +72,45 @@ async function mountLogs(root) {
 
   const paint = () => {
     const total = d.sources.reduce((a, x) => a + (x.bytes || 0), 0);
+    const top = Math.max(1, ...d.sources.map(x => x.bytes || 0));
+    const sized = d.sources.filter(x => x.bytes > 0).sort((a, b) => b.bytes - a.bytes);
     root.innerHTML = `
     <div class="ar u-grid-14">
       <div class="ar-card">
-        <div class="ar-card-head"><h4>Хранение логов</h4></div>
-        <p class="ar-hint u-mb10">Раз в сутки сервер сам оставляет только последние дни во всех логах ниже. Журнал действий админов (кто что менял) не очищается: это след безопасности.</p>
-        <div class="ar-fields u-row-wrap">
-          <label class="bcn-feature" style="gap:10px;"><span>Автоочистка</span><span class="ar-switch sm"><input type="checkbox" id="lg-auto" ${d.auto ? "checked" : ""}><i></i></span></label>
-          <input class="field-input u-mw100" type="number" min="1" max="365" id="lg-days" value="${d.keep_days}">
-          <span class="ar-meta">дней хранить</span>
-          <button type="button" class="btn primary" id="lg-save">Сохранить</button>
-        </div>
+        <div class="ar-card-head"><h4>Автоочистка</h4><label class="ar-switch sm"><input type="checkbox" id="lg-auto" aria-label="Автоочистка" ${d.auto ? "checked" : ""}><i></i></label></div>
+        <p class="ar-hint u-mb10">Раз в сутки сервер оставляет в логах только последние дни. Журнал действий админов не очищается: это след безопасности.</p>
+        <label class="lg-keep">Хранить <input class="field-input" type="number" min="1" max="365" id="lg-days" value="${d.keep_days}"> <span>${plural(d.keep_days, "день", "дня", "дней")}</span></label>
       </div>
       <div class="ar-card">
         <div class="ar-card-head"><h4>Все логи${total ? ` <em>${fmtBytes(total)}</em>` : ""}</h4>
-          <button type="button" class="btn" data-lg-clean="all">Очистить всё (по сроку)</button></div>
+          <button type="button" class="btn" data-lg-clean="all">Убрать старое</button></div>
+        ${sized.length > 1 ? `<div class="lg-bar" aria-hidden="true">${sized.map((x, i) => `<i style="flex-grow:${x.bytes}; --i:${i}"></i>`).join("")}</div>` : ""}
         <div class="au-list">
           ${d.sources.map(x => `
           <div class="ar-row au-log-row">
-            <div class="u-flex1-200"><b>${esc(x.title)}</b><div class="ar-hint u-m0">${esc(x.sub)}</div></div>
-            <span class="ar-meta au-log-sz">${x.bytes != null ? fmtBytes(x.bytes) : `${Number(x.rows).toLocaleString("ru-RU")} записей`}</span>
+            <div class="lg-t"><b>${esc(x.title)}</b><div class="ar-hint u-m0">${esc(x.sub)}</div>${x.bytes != null ? `<span class="lg-line"><i style="width:${Math.max(1, x.bytes / top * 100).toFixed(1)}%; --i:${Math.max(0, sized.indexOf(x))}"></i></span>` : ""}</div>
+            <span class="ar-meta au-log-sz">${x.bytes != null ? fmtBytes(x.bytes) : `${Number(x.rows).toLocaleString("ru-RU")} ${plural(Number(x.rows), "запись", "записи", "записей")}`}</span>
             <button type="button" class="btn" data-lg-clean="${x.key}">Очистить</button>
           </div>`).join("")}
         </div>
       </div>
     </div>`;
-    root.querySelector("#lg-save").addEventListener("click", async e => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
+    const save = async () => {
+      const days = root.querySelector("#lg-days");
+      days.value = Math.max(1, Math.min(365, parseInt(days.value, 10) || d.keep_days));
       try {
-        d = await apiPost("/logs", { auto: root.querySelector("#lg-auto").checked, keep_days: Number(root.querySelector("#lg-days").value) });
-        toast("Настройки логов сохранены.", "success");
-        paint();
-      } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); btn.disabled = false; }
-    });
+        d = await apiPost("/logs", { auto: root.querySelector("#lg-auto").checked, keep_days: Number(days.value) });
+        toast("Сохранено.", "success");
+      } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); }
+      paint();
+    };
+    root.querySelector("#lg-auto").addEventListener("change", save);
+    root.querySelector("#lg-days").addEventListener("change", save);
     root.querySelectorAll("[data-lg-clean]").forEach(b => b.addEventListener("click", async () => {
       const src = b.dataset.lgClean;
       const everything = src !== "all";
+      const name = d.sources.find(x => x.key === src)?.title;
+      if (!await askConfirm(everything ? `Стереть «${name}» целиком? Вернуть записи не получится.` : `Убрать из всех логов записи старше ${d.keep_days} ${plural(d.keep_days, "дня", "дней", "дней")}?`, { danger: everything })) return;
       b.disabled = true;
       try {
         const r = await apiPost("/logs/clean", { source: src, everything });
@@ -154,85 +127,6 @@ async function mountLogs(root) {
         toast(parts.length ? `Очищено: ${parts.join(" · ")}.` : (everything ? "Уже пусто." : "Очищено: старше срока хранения ничего не было."), "success");
         paint();
       } catch (err) { toast(`Не получилось очистить: ${err.message}`, "error"); b.disabled = false; }
-    }));
-  };
-  paint();
-}
-
-async function mountSpeed(root) {
-  let d;
-  try { d = await apiGet("/speed"); }
-  catch (e) { root.innerHTML = `<div class="bc-warn">Не удалось загрузить: ${esc(e.message)}</div>`; return; }
-
-  const field = (key, title, sub, value) => `
-    <div class="ar-card">
-      <div class="ar-card-head"><h4>${title}</h4></div>
-      <p class="ar-hint u-mb10">${sub}</p>
-      <div class="ar-fields u-row-wrap">
-        <input class="field-input" type="number" min="0" max="1000" step="1" id="sp-${key}" value="${value}" style="max-width:140px;">
-        <span class="ar-meta">Мбит/с</span>
-        <button type="button" class="btn" data-sp-preset="${key}:45">45 Мбит/с</button>
-        <button type="button" class="btn" data-sp-preset="${key}:30">30 Мбит/с</button>
-        <button type="button" class="btn" data-sp-preset="${key}:0">Без лимита</button>
-        <button type="button" class="btn primary" data-sp-save="${key}">Сохранить</button>
-      </div>
-    </div>`;
-
-  const paint = () => {
-    root.innerHTML = `
-    <div class="ar u-grid-14">
-      <p class="ar-hint u-m0">Хостинг сервера включает ограничение канала, если нагрузка долго держится выше ~50 Мбит/с. Задайте потолок для каждого вида загрузки: изменения подхватываются на ходу, перезапуск не нужен.</p>
-      ${field("archive", "Заливка архива серий в Telegram", "Сколько бот заливает в архивную группу. Когда очередь пуста, бот сам снимает лимит; для большой пачки серий верните 45.", d.archive_mbit)}
-      ${field("torrent", "Скачивание торрентов на сервере", "Очередь Nyaa и кнопка ☁ «Видео с Nyaa» в отчёте. Действует на новые скачивания.", d.torrent_mbit)}
-      ${field("a365", "Заливка на Anime 365", "Серии, которые бот заливает на smotret-anime.org (финалы и архив, «Ещё → Anime 365»). Подхватывается на ходу, даже посреди заливки.", d.a365_mbit ?? 40)}
-      ${field("social", "Скачивание видео по ссылкам", "Видео с YouTube и других сайтов, которые бот качает по ссылке из чата. Действует на новые скачивания.", d.social_mbit)}
-      <div class="ar-card">
-        <div class="ar-card-head"><h4>Ночной режим</h4>
-          <label class="ar-switch sm"><input type="checkbox" id="sp-night-on" ${d.night_on ? "checked" : ""}><i></i></label></div>
-        <p class="ar-hint u-mb10">В заданные часы по Москве действуют свои лимиты, например ночью, когда студия не работает, можно качать быстрее.
-          Сейчас: <b>${d.night_now ? "ночной режим включён" : "обычный режим"}</b>; действующие лимиты: архив ${d.effective_archive || "без ограничения"}, торренты ${d.effective_torrent || "без ограничения"}, Anime 365 ${d.effective_a365 || "без ограничения"} (Мбит/с).</p>
-        <div class="au-sp-night">
-          <label class="au-sp-f"><span>С (час МСК)</span><input class="field-input" type="number" min="0" max="23" id="sp-night-from" value="${d.night_from}"></label>
-          <label class="au-sp-f"><span>До (час МСК)</span><input class="field-input" type="number" min="0" max="23" id="sp-night-to" value="${d.night_to}"></label>
-          <label class="au-sp-f"><span>Архив, Мбит/с</span><input class="field-input" type="number" min="0" max="1000" id="sp-night-archive" value="${d.night_archive}"></label>
-          <label class="au-sp-f"><span>Торренты</span><input class="field-input" type="number" min="0" max="1000" id="sp-night-torrent" value="${d.night_torrent}"></label>
-          <label class="au-sp-f"><span>Anime 365</span><input class="field-input" type="number" min="0" max="1000" id="sp-night-a365" value="${d.night_a365 ?? d.a365_mbit ?? 40}"></label>
-          <button type="button" class="btn primary au-sp-btn" id="sp-night-save">Сохранить</button>
-        </div>
-      </div>
-      ${field("total", "Общий потолок", "Если одновременно идут две большие загрузки — архив, торренты или заливка на Anime 365, — канал делится: каждая получает не больше половины этого потолка. 0 — не делить.", d.total_mbit)}
-    </div>`;
-
-    root.querySelectorAll("[data-sp-preset]").forEach(b => b.addEventListener("click", () => {
-      const [key, v] = b.dataset.spPreset.split(":");
-      root.querySelector(`#sp-${key}`).value = v;
-    }));
-    root.querySelector("#sp-night-save").addEventListener("click", async e => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      try {
-        d = await apiPost("/speed", {
-          night_on: root.querySelector("#sp-night-on").checked,
-          night_from: Number(root.querySelector("#sp-night-from").value),
-          night_to: Number(root.querySelector("#sp-night-to").value),
-          night_archive: Number(root.querySelector("#sp-night-archive").value),
-          night_torrent: Number(root.querySelector("#sp-night-torrent").value),
-          night_a365: Number(root.querySelector("#sp-night-a365").value),
-        });
-        toast("Ночной режим сохранён.", "success");
-        paint();
-      } catch (err) { toast(`Не сохранилось: ${err.message}`, "error"); btn.disabled = false; }
-    });
-    root.querySelectorAll("[data-sp-save]").forEach(b => b.addEventListener("click", async () => {
-      const key = b.dataset.spSave;
-      const v = Number(root.querySelector(`#sp-${key}`).value);
-      b.disabled = true;
-      try {
-        d = await apiPost("/speed", { [key]: v });
-        const saved = d[key + "_mbit"] ?? d[key];
-        toast(`Сохранено: ${saved || "без ограничения"}${saved ? " Мбит/с" : ""}.`, "success");
-        paint();
-      } catch (e) { toast(`Не сохранилось: ${e.message}`, "error"); b.disabled = false; }
     }));
   };
   paint();
@@ -512,18 +406,16 @@ export function mountAutomation(root) {
     <div class="u-mt14" id="au-pane"></div>`;
   const pane = root.querySelector("#au-pane");
   const mounted = {};
+  let refreshBoard = null;
   const show = name => {
     root.querySelectorAll("[data-au-tab]").forEach(b => b.classList.toggle("on", b.dataset.auTab === name));
     pane.querySelectorAll("[data-au-pane]").forEach(p => { p.hidden = p.dataset.auPane !== name; });
     if (mounted[name]) {
-      if (name === "overview" || name === "logs") {
+      if (name === "logs") {
         const existing = pane.querySelector(`[data-au-pane="${name}"]`);
         const target = existing?.__body || existing;
-        if (target) {
-          if (name === "overview") mountOverview(target, show);
-          else mountLogs(target);
-        }
-      }
+        if (target) mountLogs(target);
+      } else if (name === "overview") refreshBoard?.();
       return;
     }
     mounted[name] = true;
@@ -547,14 +439,14 @@ export function mountAutomation(root) {
     }
     const target = host.__body || host;
     if (name === "factory") import("./automation-factory.js").then(m => m.mountFactory(target, show));
-    else if (name === "overview") mountOverview(target, show);
+    else if (name === "overview") import("./automation-board.js").then(m => { refreshBoard = m.mountBoard(target, show); });
     else if (name === "archive") import("./archive.js").then(m => m.mountArchive(target));
     else if (name === "chats") import("./bot-chats.js").then(m => m.mountBotChats(target));
     else if (name === "reports") import("./reports-archive.js").then(m => m.mountReportsArchive(target));
     else if (name === "docs") mountDocs(target);
     else if (name === "logs") mountLogs(target);
     else if (name === "lua") import("./lua-cache.js").then(m => m.mountLuaCache(target));
-    else mountSpeed(target);
+    else import("./automation-speed.js").then(m => m.mountSpeed(target));
   };
   root.querySelectorAll("[data-au-tab]").forEach(b => b.addEventListener("click", () => show(b.dataset.auTab)));
   show("factory");

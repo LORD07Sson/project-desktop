@@ -1,136 +1,164 @@
-
 import { apiGet, apiPost, toast } from "./api.js";
-import { esc } from "./utils.js";
+import { esc, plural } from "./utils.js";
+import { rollText } from "./roll-digits.js";
+import { pressDone, still } from "./motion.js";
 
-const fmtLimit = v => (v ? `${v} Мбит/с` : "без лимита");
-const fmtGb = n => `${(n / 1024 ** 3).toFixed(1)} ГБ`;
+const POLL_MS = 6000;
+const STATE = { off: "Выключена", run: "Работает", idle: "Ждёт работу", pause: "На паузе", err: "Есть ошибки" };
+const ENDPOINT = { archive: "/archive", reports: "/reports-archive", docs: "/docs-archive" };
+const GEAR = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>`;
 
-function led(on, paused, queue, failed) {
-  if (failed) return "err";
+const num = n => Number(n || 0).toLocaleString("ru-RU");
+const named = x => [x.title || x.public_id || "Без названия", x.sub].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase());
+const inTopics = n => (n ? `в ${num(n)} ${plural(n, "теме", "темах", "темах")} группы` : "тем пока нет");
+
+function ledOf({ on, paused, failed, busy }) {
   if (!on) return "off";
+  if (failed) return "err";
   if (paused) return "pause";
-  return queue > 0 ? "run" : "idle";
-}
-const LED_LABEL = { off: "Выключена", run: "Работает", idle: "Ждёт работу", pause: "Пауза", err: "Есть ошибки" };
-
-function machine(m) {
-  const k = m.led || "idle";
-  return `
-  <button type="button" class="fc-machine" data-led="${k}" ${m.tab ? `data-fc-go="${m.tab}"` : "disabled"} title="${esc(LED_LABEL[k])}${m.tab ? " · открыть настройки" : ""}">
-    <span class="fc-m-head"><i class="fc-led"></i><b>${esc(m.title)}</b></span>
-    <span class="fc-m-body"><span class="fc-count">${m.count ?? "—"}</span><span class="fc-sub">${esc(m.unit || "")}</span></span>
-    <span class="fc-m-lines">${(m.lines || []).map(l => `<span>${esc(l)}</span>`).join("")}</span>
-  </button>`;
+  return busy ? "run" : "idle";
 }
 
-const LINE_ORDER = ["err", "pause", "run", "idle", "off"];
-const lineLed = machines => LINE_ORDER.find(k => machines.some(m => (m.led || "idle") === k)) || "idle";
+export function linesOf(d) {
+  const going = d.feed?.going || [];
+  const now = kind => going.find(x => x.kind === kind && !x.wait);
+  const topics = d.flow?.topics || {};
+  const { archive: a, reports: r, docs: c } = d;
+  const render = now("render");
+  const torrents = d.flow?.torrents || 0;
+  const onDisk = d.flow?.local_videos || 0;
+  return [
+    {
+      key: "archive", title: "Серии", tab: "archive", toggle: true, on: a.enabled,
+      led: ledOf({ on: a.enabled, paused: a.paused, busy: a.queue > 0 }), now: now("archive"), verb: "Заливается",
+      wait: a.queue, waitText: "ждут заливки", done: a.done ?? 0, doneText: "в архиве", under: inTopics(topics.archive),
+      calm: a.held ? `${num(a.held)} ${plural(a.held, "серия ждёт", "серии ждут", "серий ждут")} вашего решения` : "Новые серии из канала бот поймает сам",
+    },
+    {
+      key: "reports", title: "Отчёты", tab: "reports", toggle: true, on: r.enabled,
+      led: ledOf({ on: r.enabled, paused: r.paused, failed: r.failed, busy: r.queue > 0 }), verb: "Переносится",
+      wait: r.queue, waitText: "ждут срока", done: r.done, doneText: "перенесено", under: inTopics(topics.reports),
+      calm: r.failed ? `Не перенеслись: ${num(r.failed)}` : "Готовый отчёт уедет карточкой в тему своего тайтла",
+    },
+    {
+      key: "docs", title: "Документы", tab: "docs", toggle: true, on: c.enabled,
+      led: ledOf({ on: c.enabled, paused: c.paused, failed: c.failed, busy: c.queue > 0 }), verb: "Отправляется",
+      wait: c.queue, waitText: "ждут отправки", done: c.done, doneText: "отправлено", under: inTopics(topics.docs),
+      calm: c.failed ? `Не отправились: ${num(c.failed)}` : "Видео, звук и субтитры копируются пачками раз в минуту",
+    },
+    {
+      key: "render", title: "Сборка финалов", tab: "speed", on: true,
+      led: ledOf({ on: true, busy: !!render || torrents > 0 }), now: render, verb: "Собирается",
+      wait: torrents + onDisk, waitText: torrents ? `${plural(torrents, "раздача качается", "раздачи качаются", "раздач качаются")}` : "видео на диске",
+      done: d.feed?.finals ?? 0, doneText: "собрано", under: `свободно ${(d.disk_free / 1024 ** 3).toFixed(1)} ГБ`,
+      calm: torrents ? "Сервер качает исходники с раздач" : "Финал собирается по кнопке в отчёте",
+    },
+  ];
+}
 
-const belt = (active, load = 1) => `<div class="fc-belt${active ? " on" : ""}" style="--fc-speed:${Math.max(0.8, 3 - load * 0.4)}s"><span></span><span></span><span></span></div>`;
+const pile = n => (n > 0 ? Math.min(8, n) : 0);
+const shelf = n => (n > 0 ? Math.min(9, 2 + Math.floor(Math.log2(n))) : 0);
+const sheets = n => Array.from({ length: n }, (_, i) => `<i style="--n:${i}; --s:${(i * 37) % 7 - 3}px"></i>`).join("");
 
-const GEAR_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>`;
-const MODE_SVG = night => night
-  ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>`
-  : `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
-
-function line(title, sub, machines, belts) {
-  const k = lineLed(machines);
-  const ctl = machines.find(m => m.toggle);
-  const tab = (machines.find(m => m.tab) || {}).tab;
-  return `
-  <section class="fc-line" data-led="${k}">
+const frame = l => `
+  <section class="fl" data-line="${l.key}">
     <header>
-      <div class="fc-l-title"><h4>${esc(title)}</h4><span>${esc(sub)}</span></div>
-      <div class="fc-l-ctl">
-        <span class="fc-pill" data-led="${k}"><i class="fc-led"></i>${LED_LABEL[k]}</span>
-        ${ctl ? `<button type="button" class="fc-btn ${ctl.on ? "stop" : "go"}" data-fc-toggle="${ctl.toggle}" data-on="${ctl.on ? 1 : 0}">${ctl.on ? "Остановить" : "Запустить"}</button>` : ""}
-        ${tab ? `<button type="button" class="fc-btn fc-gear" data-fc-go="${tab}" title="Настройки линии" aria-label="Настройки линии">${GEAR_SVG}</button>` : ""}
-      </div>
+      <div class="fl-t"><h4>${esc(l.title)}</h4><p class="fl-now"></p></div>
+      <span class="fl-led"><i></i><span></span></span>
+      ${l.toggle ? `<button type="button" class="btn fl-toggle" data-fl-toggle="${l.key}"></button>` : ""}
+      <button type="button" class="icon-btn" data-fl-go="${l.tab}" title="Настройки" aria-label="Настройки: ${esc(l.title)}">${GEAR}</button>
     </header>
-    <div class="fc-row">
-      ${machines.map((m, i) => machine(m) + (i < machines.length - 1 ? belt(belts[i], m.count || 1) : "")).join("")}
+    <div class="fl-scene">
+      <div class="fl-pile in"><span class="fl-stack"></span><span class="fl-lab"><b></b><small></small></span></div>
+      <div class="fl-belt"><span><i></i><i></i></span></div>
+      <div class="fl-press"><span class="fl-bed"><i></i></span><span class="fl-post"></span><span class="fl-head"></span><span class="fl-beam"><em></em></span></div>
+      <div class="fl-belt b"><span><i></i><i></i></span></div>
+      <div class="fl-pile out"><span class="fl-stack"></span><span class="fl-lab"><b></b><small></small><small class="fl-under"></small></span></div>
     </div>
   </section>`;
+
+function put(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+function stackTo(box, n, drop) {
+  if (box.childElementCount !== n) box.innerHTML = sheets(n);
+  const top = box.lastElementChild;
+  if (drop && top && !still()) top.animate([{ transform: "translate(calc(var(--s) - 46px), -34px) skewX(-42deg)", opacity: 0 }, { transform: "translate(var(--s), 0) skewX(-42deg)", opacity: 1, offset: .7 }, { transform: "translate(var(--s), 0) skewX(-42deg)" }], { duration: 620, easing: "cubic-bezier(.3,.7,.3,1)" });
+}
+
+function paintLine(el, l, was) {
+  el.dataset.led = l.led;
+  put(el.querySelector(".fl-led span"), STATE[l.led]);
+  const now = l.led === "run" && l.now;
+  const line = el.querySelector(".fl-now");
+  put(line, now ? `${l.verb}: ${named(l.now)}${Number.isFinite(l.now.pct) ? `, ${l.now.pct}%` : ""}` : l.on ? l.calm : "Линия выключена, новые файлы не забираются");
+  line.classList.toggle("live", !!now);
+  const btn = el.querySelector(".fl-toggle");
+  if (btn && !btn.disabled) { put(btn, l.on ? "Остановить" : "Запустить"); btn.dataset.on = l.on ? "1" : ""; }
+  const [input, out] = el.querySelectorAll(".fl-pile");
+  rollText(input.querySelector("b"), num(l.wait));
+  put(input.querySelector("small"), l.waitText);
+  stackTo(input.querySelector(".fl-stack"), pile(l.wait));
+  rollText(out.querySelector("b"), num(l.done));
+  put(out.querySelector("small"), l.doneText);
+  put(out.querySelector(".fl-under"), l.under);
+  stackTo(out.querySelector(".fl-stack"), shelf(l.done), was && l.done > was.done);
 }
 
 export function mountFactory(root, go) {
-  let timer = null;
+  let timer = 0;
   let busy = false;
+  let last = null;
 
   const draw = d => {
-    const f = d.flow || { torrents: 0, assembling: 0, local_videos: 0, topics: {} };
-    const a = d.archive, r = d.reports, c = d.docs, s = d.speed;
-    const backbone = Math.max(s.archive || 0, s.torrent || 0);
-    const diskUsed = d.disk_free;
-
-    const lineSeries = [
-      { title: "Канал", count: "TG", unit: "новые серии", lines: ["Бот ловит посты сам"], led: a.enabled ? "run" : "off", tab: "archive" },
-      { title: "Очередь", count: a.queue, unit: "ждёт заливки", lines: [a.held ? `Ждут решения: ${a.held}` : "Порядок по сериям"], led: led(a.enabled, a.paused, a.queue, 0), tab: "archive" },
-      { title: "Заливка", count: a.limit || "∞", unit: a.limit ? "Мбит/с" : "без лимита", lines: [s.night_now ? "Ночной режим" : "Обычный режим"], led: led(a.enabled, a.paused, a.queue, 0), toggle: "archive", on: a.enabled, tab: "speed" },
-      { title: "Группа", count: f.topics.archive || 0, unit: "тем тайтлов", lines: ["Тема на каждый тайтл"], led: a.enabled ? "idle" : "off", tab: "archive" },
-    ];
-    const lineReports = [
-      { title: "Готовые", count: r.queue + r.done, unit: "прошли / ждут", lines: ["Фильтры по статусам"], led: r.enabled ? "run" : "off", tab: "reports" },
-      { title: "Очередь", count: r.queue, unit: "ждёт срока", lines: [r.paused ? "Пауза общего архива" : "По одному за раз"], led: led(r.enabled, r.paused, r.queue, r.failed), tab: "reports" },
-      { title: "Перенос", count: r.done, unit: "перенесено", lines: [r.failed ? `Ошибок: ${r.failed}` : "Ошибок нет"], led: led(r.enabled, r.paused, r.queue, r.failed), toggle: "reports", on: r.enabled, tab: "reports" },
-      { title: "Группа", count: f.topics.reports || 0, unit: "тем тайтлов", lines: ["Заметки и файлы"], led: r.enabled ? "idle" : "off", tab: "reports" },
-    ];
-    const lineDocs = [
-      { title: "Файлы", count: c.queue + c.done, unit: "всего", lines: ["Видео, звук, сабы"], led: c.enabled ? "run" : "off", tab: "docs" },
-      { title: "Очередь", count: c.queue, unit: "ждёт отправки", lines: [c.paused ? "На паузе" : "Пачками раз в минуту"], led: led(c.enabled, c.paused, c.queue, c.failed), tab: "docs" },
-      { title: "Отправка", count: c.done, unit: "отправлено", lines: [c.failed ? `Ошибок: ${c.failed}` : "Ошибок нет", f.local_videos ? `Видео на диске: ${f.local_videos}` : "Диск чист"], led: led(c.enabled, c.paused, c.queue, c.failed), toggle: "docs", on: c.enabled, tab: "docs" },
-      { title: "Группа", count: f.topics.docs || 0, unit: "тем тайтлов", lines: ["Тема на тайтл"], led: c.enabled ? "idle" : "off", tab: "docs" },
-    ];
-    const lineProd = [
-      { title: "Торренты", count: f.torrents, unit: "качает сервер", lines: [`Лимит: ${fmtLimit(s.torrent)}`], led: f.torrents ? "run" : "idle", tab: "speed" },
-      { title: "Диск", count: f.local_videos, unit: "видео лежит", lines: [`Свободно ${fmtGb(diskUsed)}`], led: diskUsed < 5 * 1024 ** 3 ? "err" : f.local_videos ? "run" : "idle", tab: "logs" },
-      { title: "Сборка", count: f.assembling, unit: "рендерится", lines: ["Очередь по одному"], led: f.assembling ? "run" : "idle" },
-      { title: "Финал", count: "TG", unit: "в отчёт и пост", lines: ["Пост — по кнопке"], led: "idle" },
-    ];
-
-    root.innerHTML = `
-    <div class="fc">
-      <div class="fc-trunk">
-        <div class="fc-trunk-title">
-          <b>Магистраль канала</b>
-          <span class="fc-trunk-r">${backbone ? `лимиты до ${backbone} Мбит/с${s.total ? ` · общий потолок ${s.total}` : ""}` : "лимитов нет"}<button type="button" class="fc-trunk-go" data-fc-go="speed">Настроить →</button></span>
-        </div>
-        ${backbone ? `<div class="fc-gauge" title="Сколько из ~50 Мбит/с канала занимают лимиты"><i style="width:${Math.min(100, backbone / 50 * 100)}%"></i></div>` : ""}
-        <div class="fc-trunk-sub"><span class="fc-trunk-mode">${MODE_SVG(s.night_now)}${s.night_now ? "Ночной режим" : "Обычный режим"}</span> · Свободно на диске: ${fmtGb(d.disk_free)}</div>
-      </div>
-      ${line("Линия 1 · Серии → архив", "Новые серии из канала ложатся в темы архивной группы", lineSeries, [a.enabled && a.queue > 0, a.enabled && !a.paused && a.queue > 0, a.enabled])}
-      ${line("Линия 2 · Отчёты → архив", "Завершённые отчёты уезжают карточкой в тему своего тайтла", lineReports, [r.enabled, r.enabled && r.queue > 0 && !r.paused, r.enabled && r.done > 0])}
-      ${line("Линия 3 · Документы → архив", "Файлы отчётов копируются в группу (с диска — настоящей заливкой)", lineDocs, [c.enabled, c.enabled && c.queue > 0 && !c.paused, c.enabled])}
-      ${line("Линия 4 · Производство финала", "Раздача → сервер → сборка → отчёт и пост", lineProd, [f.torrents > 0, f.assembling > 0 || f.local_videos > 0, f.assembling > 0])}
-      ${d.problems.length ? `<div class="fc-alarm"><b>⚠ Нужно внимание</b>${d.problems.map(p => `<button type="button" data-fc-go="${p.tab}">${esc(p.text)}</button>`).join("")}</div>` : ""}
-    </div>`;
-
-    root.querySelectorAll("[data-fc-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.fcGo)));
-    root.querySelectorAll("[data-fc-toggle]").forEach(b => b.addEventListener("click", async () => {
-      const path = { archive: "/archive", reports: "/reports-archive", docs: "/docs-archive" }[b.dataset.fcToggle];
-      b.disabled = true;
-      try {
-        await apiPost(path, { enabled: b.dataset.on !== "1" });
-        toast(b.dataset.on === "1" ? "Машина остановлена." : "Машина запущена.", "success");
-        await refresh();
-      } catch (e) { toast(`Не получилось: ${e.message}`, "error"); b.disabled = false; }
-    }));
+    const lines = linesOf(d);
+    if (!root.querySelector(".fl")) {
+      root.innerHTML = `<div class="fl-top"><button type="button" class="fl-alarm" data-fl-go="overview" hidden></button><p class="fl-line-info"></p><button type="button" class="btn" data-fl-go="speed">Настроить скорость</button></div>${lines.map(frame).join("")}`;
+      root.querySelectorAll(".fl").forEach((el, i) => { if (!still()) el.animate([{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], { duration: 340, delay: i * 70, easing: "ease-out", fill: "backwards" }); });
+    }
+    lines.forEach((l, i) => paintLine(root.querySelector(`[data-line="${l.key}"]`), l, last?.[i]));
+    last = lines;
+    const s = d.speed;
+    const lim = v => (v ? `${v} Мбит/с` : "без лимита");
+    put(root.querySelector(".fl-line-info"), `${s.night_now ? "Ночной режим" : "Обычный режим"}: архив ${lim(s.archive)}, торренты ${lim(s.torrent)}${s.total ? `, общий потолок ${s.total} Мбит/с` : ""}`);
+    const alarm = root.querySelector(".fl-alarm");
+    alarm.hidden = !d.problems.length;
+    put(alarm, `${num(d.problems.length)} ${plural(d.problems.length, "вопрос ждёт", "вопроса ждут", "вопросов ждут")} вас`);
   };
 
   const refresh = async () => {
-    if (busy || !root.isConnected) { if (!root.isConnected) clearInterval(timer); return; }
-    if (root.offsetParent === null) return;
+    if (!root.isConnected) { clearInterval(timer); return; }
+    if (busy || root.offsetParent === null || document.hidden) return;
     busy = true;
     try { draw(await apiGet("/automation/overview")); }
-    catch (e) { if (!root.querySelector(".fc")) root.innerHTML = `<div class="bc-warn">Не удалось загрузить: ${esc(e.message)}</div>`; }
+    catch (e) { if (!last) root.innerHTML = `<div class="bc-warn">Не удалось загрузить: ${esc(e.message)}</div>`; }
     finally { busy = false; }
   };
+
+  root.addEventListener("click", async e => {
+    const to = e.target.closest("[data-fl-go]");
+    if (to) { go(to.dataset.flGo); return; }
+    const btn = e.target.closest("[data-fl-toggle]");
+    if (!btn) return;
+    const on = btn.dataset.on !== "1";
+    btn.disabled = true;
+    try {
+      await apiPost(ENDPOINT[btn.dataset.flToggle], { enabled: on });
+      await pressDone(btn, on ? "Запущена" : "Остановлена", 900);
+      btn.disabled = false;
+      await refresh();
+    } catch (err) {
+      toast(`Не получилось: ${err.message}`, "error");
+      btn.disabled = false;
+    }
+  });
   root.innerHTML = `<div class="no-assignee">Запускаю линии…</div>`;
   refresh();
-  const visObs = window.IntersectionObserver ? new window.IntersectionObserver(entries => {
-    if (!root.isConnected) { visObs.disconnect(); return; }
-    if (entries.some(e => e.isIntersecting) && !root.querySelector(".fc")) refresh();
-  }) : null;
-  if (visObs) visObs.observe(root);
-  timer = setInterval(refresh, 6000);
+  if (window.IntersectionObserver) {
+    const seen = new window.IntersectionObserver(list => {
+      if (!root.isConnected) { seen.disconnect(); return; }
+      if (list.some(x => x.isIntersecting)) refresh();
+    });
+    seen.observe(root);
+  }
+  timer = setInterval(refresh, POLL_MS);
 }
