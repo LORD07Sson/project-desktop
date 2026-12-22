@@ -8,10 +8,10 @@ import { enhanceSelects } from "./fancy-select.js";
 import { loadWatermark, watermarkSectionHtml, wireWatermarkSection } from "./watermark-editor.js";
 import { invoke, pickOutputFile } from "./tauri.js";
 import { decodeSubs } from "./subs-core.js";
-import { assActors, planImport, applyDubbers, countDubberLines, assSkippedLines, assTimedLines, compareTally } from "./subs-actors-core.js";
-import { artSlidesHtml } from "./art-slides.js";
+import { assActors, planImport, applyDubbers, countDubberLines, assSkippedLines, assTimedLines, compareTally, rollIssues } from "./subs-actors-core.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
 import { hdPosterAttrs } from "./title-page.js";
+import { pressDone, still } from "./motion.js";
 
 const TA_IC = {
   close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
@@ -601,7 +601,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
               <span class="ta-stat-pill${chars.length && voicedCount === chars.length ? " is-ok" : ""}" id="ta-hero-voiced">Озвучено <b>${voicedCount}/${chars.length}</b></span>
               <span class="ta-stat-pill">Серии <b>${episodes.length}</b></span>
               <span class="ta-stat-pill${intro.has ? " is-ok" : ""}">Интро <b>${intro.has ? "есть" : "нет"}</b></span>
-              <span class="ta-stat-pill${wm.has ? " is-ok" : ""}">Знак <b>${wm.has ? "свой" : "студии"}</b></span>
+              <span class="ta-stat-pill${wm.has ? " is-ok" : ""}">Логотип <b>${wm.has ? "свой" : "студии"}</b></span>
             </div>
             <div class="ta-meta-bar">
               <span class="ta-meta-ic">${TA_IC.search}</span>
@@ -621,7 +621,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
           ${TA_IC.film}<span>Серии</span><em class="ta-tab-n">${episodes.length}</em>
         </button>
         <button type="button" class="ta-tab${activeTab === "media" ? " on" : ""}" data-ta-tab="media" role="tab">
-          <span>Интро и водяной знак</span>${intro.has || wm.has ? `<i class="ta-tab-dot"></i>` : ""}
+          <span>Интро и логотип</span>${intro.has || wm.has ? `<i class="ta-tab-dot"></i>` : ""}
         </button>
       </nav>
 
@@ -1088,41 +1088,71 @@ function fmtSpeechDur(sec) {
   return rem >= 15 ? `~${m}м ${rem}с` : `~${m} мин`;
 }
 
+function dlIssuesHtml(issues, r) {
+  const n = secs => secs.toFixed(1).replace(".", ",");
+  const role = (l, p) => (p.characters.find(c => (c.actors || []).includes(l.actor)) || {}).name || l.actor;
+  const jump = (l, p) => `data-dl-jump="${l.lineNo}" data-dl-who="${esc(p.telegram_id)}"`;
+  const clash = issues.overlaps.filter(x => !x.same), timing = issues.overlaps.filter(x => x.same);
+  const rows = [
+    ...r.typos.map(t => `<div class="dl-iss-row"><b>Опечатка в нике</b><span>«${esc(t.nick)}» похоже на «${esc(t.right)}», ${t.lines} ${plural(t.lines, "реплика засчитана", "реплики засчитаны", "реплик засчитано")}: ${esc(t.person)}</span></div>`),
+    ...issues.split.map(v => `<div class="dl-iss-row"><b>${esc(v.name)}: ${v.by.length} ${plural(v.by.length, "голос", "голоса", "голосов")}</b><span>${v.by.map(x => `${esc(x.person.name)} ${x.lines}`).join(", ")}</span></div>`),
+    ...clash.map(x => `<button type="button" class="dl-iss-row" ${jump(x.a, x.person)}><b>${esc(x.a.start)} · ${esc(x.person.name)}</b><span>${esc(role(x.a, x.person))} и ${esc(role(x.b, x.person))} говорят одновременно ${n(x.secs)} с, нужны два дубля</span></button>`),
+  ];
+  const soft = [
+    ...timing.map(x => `<button type="button" class="dl-iss-row" ${jump(x.a, x.person)}><b>${esc(x.a.start)} · ${esc(role(x.a, x.person))}</b><span>две реплики одной роли накладываются на ${n(x.secs)} с</span></button>`),
+    ...issues.fast.slice(0, 12).map(x => `<button type="button" class="dl-iss-row" ${jump(x.line, x.person)}><b>${esc(x.line.start)} · ${esc(x.person.name)}</b><span>быстрый текст, ${Math.round(x.cps)} ${plural(Math.round(x.cps), "буква", "буквы", "букв")} в секунду: «${esc(x.line.text)}»</span></button>`),
+  ];
+  if (!rows.length && !soft.length) return "";
+  return `${rows.length ? `<section class="dl-sec dl-iss"><div class="ar-label">Проверьте в росписи <span class="dl-sec-n">${rows.length}</span></div>${rows.join("")}</section>` : ""}
+    ${soft.length ? `<details class="dl-sec dl-skip dl-iss"${rows.length || soft.length > 6 ? "" : " open"}><summary class="ar-label">Тайминг <span class="dl-sec-n">${soft.length}</span></summary>${soft.join("")}</details>` : ""}`;
+}
+
 export function showDubberLines(characters, users, file, post = null, aliases = {}, tally = null) {
   const r = countDubberLines(file.text, characters, users, aliases);
+  const timed = assTimedLines(file.text);
+  const issues = rollIssues(r, timed, characters);
+  const clash = new Map(issues.overlaps.flatMap(x => [[x.a.lineNo, x], [x.b.lineNo, x]]));
+  const quick = new Set(issues.fast.map(x => x.line.lineNo));
+  const castFor = new Map(issues.recast.map(x => [x.id, x.cast]));
   const counted = r.total - r.signs - r.empty;
   const voiced = r.total - r.signs;
-  const max = Math.max(1, ...r.people.map(p => p.lines), ...r.groups.map(g => g.lines));
+  const max = Math.max(1, ...r.people.map(p => p.lines));
   const share = n => { const v = counted ? n / counted * 100 : 0; return v > 0 && v < 1 ? "<1%" : `${Math.round(v)}%`; };
-  const bar = n => `<span class="nt-bar"><i style="width:${(n / max * 100).toFixed(1)}%"></i></span>`;
   const team = new Set((users || []).map(u => String(u.telegram_id)));
   const totalDur = r.people.reduce((a, p) => a + (p.dur || 0), 0) + r.groups.reduce((a, g) => a + (g.dur || 0), 0);
-  const tile = (p, idx) => {
-    const arts = p.characters.filter(c => c.image_url && !c.image_url.includes("/missing")).map(c => imgProxy(c.image_url));
-    const castTip = p.characters.map(c => `${c.name} · ${c.lines}`).join("\n");
-    const durTxt = fmtSpeechDur(p.dur);
-    return `<button type="button" class="dl-tile${arts.length ? " art" : ""}" data-dl-pick="p:${idx}" title="${esc(castTip || p.name || "")}${durTxt ? `\nВремя речи: ${durTxt}` : ""}">${artSlidesHtml(arts)}
-      ${dlAvatar(p.telegram_id, p.name)}
-      <span class="dl-name">${esc(p.name || "без имени")}</span>
-      ${p.characters.length ? `<span class="dl-cast">${esc(p.characters.slice(0, 2).map(c => c.name).join(", "))}${p.characters.length > 2 ? ` +${p.characters.length - 2}` : ""}</span>` : `<span class="dl-cast dim">без роли</span>`}
-      <b>${p.lines}</b>
-      <span class="dl-meta"><small>${share(p.lines)}${durTxt ? ` · ${durTxt}` : ""}</small>${team.has(p.telegram_id) ? "" : `<span class="dl-chip dim" title="В Actor указан человек, которого нет в команде">не в команде</span>`}${p.joint ? `<span class="dl-chip" title="Ещё ${p.joint} ${plural(p.joint, "реплика", "реплики", "реплик")} вместе с другими (в плитке «вместе»)">+${p.joint} вместе</span>` : ""}</span>
-      ${bar(p.lines)}
-    </button>`;
+  const roleArt = c => (c && c.image_url && !c.image_url.includes("/missing") ? imgProxy(c.image_url) : "");
+  const face = (c, k) => `<i class="dl-face" style="--k:${k};background-image:url('${esc(roleArt(c))}')" title="${esc(c.name)}"></i>`;
+  const rowHtml = (key, e, { who, title, sub, faces = "", chips = "" }) => {
+    const durTxt = fmtSpeechDur(e.dur);
+    return `<article class="dl-row" data-dl-row="${key}" style="--f:${(e.lines / max).toFixed(3)}">
+      <button type="button" class="dl-row-h" data-dl-pick="${key}" aria-expanded="false">
+        ${who}
+        <span class="dl-row-t"><b>${esc(title)}</b><small>${sub}</small></span>
+        <span class="dl-row-chips">${chips}</span>
+        <span class="dl-faces">${faces}</span>
+        <span class="dl-row-n"><b>${e.lines}</b><small>${share(e.lines)}${durTxt ? ` · ${durTxt}` : ""}</small></span>
+        <svg class="dl-row-c" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>
+      </button>
+      <div class="dl-row-b" hidden></div>
+    </article>`;
   };
-  const groupTile = (g, idx) => {
-    const shown = g.members.length > 3 ? g.members.slice(0, 2) : g.members;
-    const names = g.members.map(m => m.name || "?").join(", ");
-    const durTxt = fmtSpeechDur(g.dur);
-    return `<button type="button" class="dl-tile dl-group" data-dl-pick="g:${idx}" title="${esc(names)}">
-      <span class="nt-avs">${shown.map(m => dlAvatar(m.telegram_id, m.name)).join("")}${g.members.length > 3 ? `<span class="avatar-bubble nt-more">+${g.members.length - 2}</span>` : ""}</span>
-      <span class="dl-name">${esc(names)}</span>
-      <span class="dl-cast">вместе</span>
-      <b>${g.lines}</b>
-      <span class="dl-meta"><small>${share(g.lines)}${durTxt ? ` · ${durTxt}` : ""}</small></span>
-      ${bar(g.lines)}
-    </button>`;
+  const personRow = (p, idx) => {
+    const arts = p.characters.filter(roleArt);
+    const named = p.characters.slice(0, 3).map(c => esc(c.name)).join(", ");
+    return rowHtml(`p:${idx}`, p, {
+      who: dlAvatar(p.telegram_id, p.name),
+      title: p.name || "без имени",
+      sub: p.characters.length ? `${named}${p.characters.length > 3 ? ` и ещё ${p.characters.length - 3}` : ""}` : "без роли",
+      faces: arts.slice(0, 4).map(face).join("") + (arts.length > 4 ? `<i class="dl-face more" style="--k:4">+${arts.length - 4}</i>` : ""),
+      chips: (team.has(p.telegram_id) ? "" : `<span class="dl-chip dim" title="В Actor указан человек, которого нет в команде">не в команде</span>`)
+        + (p.joint ? `<span class="dl-chip" title="Ещё ${p.joint} ${plural(p.joint, "реплика", "реплики", "реплик")} вместе с другими">+${p.joint} вместе</span>` : ""),
+    });
   };
+  const groupRow = (g, idx) => rowHtml(`g:${idx}`, g, {
+    who: `<span class="dl-pair">${g.members.slice(0, 2).map(m => dlAvatar(m.telegram_id, m.name)).join("")}</span>`,
+    title: g.members.map(m => m.name || "?").join(", "),
+    sub: "говорят вместе",
+  });
   const unknownLines = r.unknown.reduce((a, u) => a + u.lines, 0);
   const noteName = n => String(n || "").replace(/[,;/&+\-–—]/g, " ").replace(/\s+/g, " ").trim();
   const note = [
@@ -1149,7 +1179,6 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
       ${r.empty ? `<span class="dl-stat warn"><b>${r.empty}</b> без Actor</span>` : ""}
       ${unknownLines ? `<span class="dl-stat bad"><b>${unknownLines}</b> не узнали</span>` : ""}
     </div>` : "";
-  const timed = assTimedLines(file.text);
   const check = compareTally(r, tally, timed);
   const okHtml = check && check.same ? `<div class="dl-ok">${DL_OK_ICON}<span>Совпадает с заметкой${tally.author ? ` ${esc(tally.author)}` : ""}${tally.when ? ` · ${esc(tally.when)}` : ""}</span></div>` : "";
   const lostText = check && check.lost ? `первую строку файла (${esc(check.lost.name)}, ${esc(check.lost.line.start)}: «${esc(check.lost.line.text)}»)` : "";
@@ -1158,26 +1187,26 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   const unknownHtml = r.unknown.length || r.partial.length ? `<section class="dl-sec">
       <div class="ar-label">Не узнали <span class="dl-sec-n">${unknownLines}</span></div>
       <div class="dl-unk">${r.unknown.slice(0, 60).map(u => `<div class="dl-unk-row"><span class="dl-unk-a">${esc(u.actor)}</span><span class="dl-unk-n">${u.lines}</span>
-        <small>${u.reason === "unvoiced" ? `персонажу «${esc(u.character)}» не назначен даббер` : "нет такого даббера или персонажа"}</small></div>`).join("")}
+        <small>${u.reason === "unvoiced" ? `персонажу «${esc(u.character)}» не назначен даббер` : u.reason === "nodub" ? "указана только роль, без даббера" : "нет такого даббера или персонажа"}</small></div>`).join("")}
         ${r.partial.map(u => `<div class="dl-unk-row part"><span class="dl-unk-a">${esc(u.actor)}</span><span class="dl-unk-n">${u.lines}</span><small>из «${esc(u.of)}» (сама реплика засчитана)</small></div>`).join("")}
       </div>
       <div class="dl-sec-hint">Ники, которых нет в команде, привязываются к людям в заметке с подсчётом.</div>
     </section>` : "";
   const skipped = assSkippedLines(file.text, r.unknown);
-  const WHY = { empty: "без Actor", sign: "надпись", unknown: "не узнали", unvoiced: "нет даббера" };
+  const WHY = { empty: "без Actor", sign: "надпись", unknown: "не узнали", unvoiced: "нет даббера", nodub: "нет даббера" };
   const skippedHtml = skipped.length ? `<details class="dl-sec dl-skip"${skipped.length <= 8 ? " open" : ""}>
       <summary class="ar-label">Не в счёте <span class="dl-sec-n">${skipped.length}</span></summary>
       <div class="dl-skip-list">${skipped.slice(0, 200).map(x => `<div class="dl-skip-row ${x.reason}">
         <button type="button" class="dl-tc" data-tc="${esc(x.start)}">${esc(x.start)}</button><span class="dl-skip-why">${WHY[x.reason]}${x.actor && x.reason !== "empty" ? ` · ${esc(x.actor)}` : ""}</span>
         <span class="dl-skip-txt">${esc(x.text) || "—"}</span></div>`).join("")}${skipped.length > 200 ? `<div class="no-assignee">и ещё ${skipped.length - 200}</div>` : ""}</div>
     </details>` : "";
-  const defaultSide = checkHtml + unknownHtml + skippedHtml;
+  const defaultSide = checkHtml + dlIssuesHtml(issues, r) + unknownHtml + skippedHtml;
   const overlay = openSheet(`<div class="dl-head"><h2>Реплики <small class="ad-h-sub">${esc(file.name)}</small></h2><button type="button" class="icon-btn" data-close aria-label="Закрыть">✕</button></div>
     <div class="dl-grid${defaultSide ? "" : " solo"}" id="dl-grid">
       <div class="dl-main">
         ${stats}
-        ${any ? `<div class="dl-tiles">${r.people.map(tile).join("")}${r.groups.map(groupTile).join("")}</div><div class="dl-click-hint">Нажмите на карточку, чтобы открыть список реплик и разбивку по ролям</div>` : `<div class="no-assignee">${emptyText}</div>`}
         ${okHtml}${firstOnlyHtml}
+        ${any ? `<div class="dl-rows">${r.people.map(personRow).join("")}${r.groups.map(groupRow).join("")}</div>` : `<div class="no-assignee">${emptyText}</div>`}
       </div>
       <aside class="dl-side" id="dl-side"${defaultSide ? "" : " hidden"}>${defaultSide}</aside>
     </div>
@@ -1190,97 +1219,95 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   const sheet = overlay.querySelector(".sheet");
   sheet.classList.add("dl-sheet");
   if (defaultSide) sheet.classList.add("dl-wide");
-  const gridEl = sheet.querySelector("#dl-grid");
+  const mainEl = sheet.querySelector(".dl-main");
   const sideEl = sheet.querySelector("#dl-side");
-  let activePick = null;
+  let opened = "";
 
-  const wireSideSearch = () => {
-    sideEl.querySelectorAll("[data-dl-search]").forEach(inp => {
-      inp.addEventListener("input", () => {
-        const q = inp.value.trim().toLowerCase();
-        const list = inp.closest(".dl-dp-all, .dl-insp")?.querySelector(".dl-skip-list");
-        if (!list) return;
-        list.querySelectorAll(".dl-skip-row").forEach(row => {
-          const roleOk = !list.dataset.roleFilter || row.dataset.actor === list.dataset.roleFilter;
-          row.hidden = !roleOk || (!!q && !row.textContent.toLowerCase().includes(q));
-        });
-      });
-    });
+  const sift = box => {
+    const list = box.querySelector(".dl-skip-list");
+    if (!list) return;
+    const q = (box.querySelector("[data-dl-search]")?.value || "").trim().toLowerCase(), role = list.dataset.roleFilter || "";
+    list.querySelectorAll(".dl-skip-row").forEach(x => { x.hidden = (!!role && x.dataset.role !== role) || (!!q && !x.textContent.toLowerCase().includes(q)); });
   };
-  wireSideSearch();
+  sheet.addEventListener("input", e => {
+    const box = e.target.matches("[data-dl-search]") && e.target.closest(".dl-dp-all, .dl-row-b");
+    if (box) sift(box);
+  });
 
-  const renderInspector = pickKey => {
-    activePick = pickKey;
-    sheet.querySelectorAll("[data-dl-pick]").forEach(b => b.classList.toggle("on", b.dataset.dlPick === pickKey));
-    if (!pickKey) {
-      sideEl.innerHTML = defaultSide;
-      sideEl.hidden = !defaultSide;
-      gridEl.classList.toggle("solo", !defaultSide);
-      sheet.classList.toggle("dl-wide", !!defaultSide);
-      loadAvatars(sideEl);
-      wireSideSearch();
-      return;
+  const fill = (key, body) => {
+    const [kind, i] = key.split(":"), entry = kind === "p" ? r.people[Number(i)] : r.groups[Number(i)];
+    const roleOf = new Map((entry.characters || []).flatMap((c, k) => (c.actors || []).map(a => [a, k])));
+    const own = new Set(entry.actors || []), lines = timed.filter(l => own.has(l.actor)), roles = entry.characters || [];
+    const mark = l => (clash.has(l.lineNo) ? `<i class="dl-tag">${clash.get(l.lineNo).same ? "накладка" : "два дубля"}</i>` : "") + (quick.has(l.lineNo) ? `<i class="dl-tag soft">быстро</i>` : "");
+    const pill = (c, k) => {
+      const art = roleArt(c), cast = castFor.get(c.id);
+      return `<button type="button" class="dl-role${art ? "" : " bare"}" data-dl-role="${k}"${cast ? ` title="По составу тайтла роль за ${esc(cast)}"` : ""}>${art ? `<i style="background-image:url('${esc(art)}')"></i>` : ""}<span>${esc(c.name)}${cast ? `<small>вместо ${esc(cast)}</small>` : ""}</span><b>${c.lines}</b></button>`;
+    };
+    body.innerHTML = `<div class="dl-row-in">
+        ${roles.length > 1 || roles.some(c => castFor.has(c.id)) ? `<div class="dl-roles">${roles.map(pill).join("")}</div>` : ""}
+        ${lines.length > 10 ? `<input type="search" class="field-input dl-search" data-dl-search placeholder="Поиск по репликам…" aria-label="Поиск по репликам">` : ""}
+        <div class="dl-skip-list">${lines.map((l, n) => `<div class="dl-skip-row dl-say" data-role="${roleOf.has(l.actor) ? roleOf.get(l.actor) : ""}" data-line="${l.lineNo}"><span class="dl-skip-n">${n + 1}</span><button type="button" class="dl-tc" data-tc="${esc(l.start)}" title="Скопировать таймкод">${esc(l.start)}</button><span class="dl-skip-txt">${esc(l.text) || "—"}${mark(l)}</span>${roles.length > 1 && roleOf.has(l.actor) ? `<small>${esc(roles[roleOf.get(l.actor)].name)}</small>` : ""}</div>`).join("")}</div>
+      </div>`;
+  };
+  const slide = (body, show) => {
+    body.getAnimations().forEach(a => a.cancel());
+    body.hidden = false;
+    if (still()) { body.hidden = !show; return; }
+    const h = body.offsetHeight, from = { height: "0px", opacity: 0 }, to = { height: `${h}px`, opacity: 1 };
+    const a = body.animate(show ? [from, to] : [to, from], { duration: show ? 300 : 200, easing: "cubic-bezier(.25,.9,.3,1)" });
+    a.finished.then(() => { if (!show) body.hidden = true; }, () => {});
+  };
+  const openRow = (key, focus = 0) => {
+    const at = k => sheet.querySelector(`[data-dl-row="${k}"]`);
+    const set = (k, on) => {
+      const el = at(k), body = el.querySelector(".dl-row-b");
+      el.classList.toggle("on", on);
+      el.querySelector(".dl-row-h").setAttribute("aria-expanded", String(on));
+      if (on && !body.firstChild) fill(k, body);
+      slide(body, on);
+    };
+    const same = opened === key;
+    if (opened && !(same && focus)) set(opened, false);
+    if (same && !focus) { opened = ""; return; }
+    if (!same) set(key, true);
+    opened = key;
+    const el = at(key), list = el.querySelector(".dl-skip-list"), spot = focus && el.querySelector(`[data-line="${focus}"]`);
+    el.querySelectorAll(".spot").forEach(x => x.classList.remove("spot"));
+    if (spot) {
+      if (list.dataset.roleFilter) { delete list.dataset.roleFilter; el.querySelectorAll(".dl-role.on").forEach(x => x.classList.remove("on")); }
+      const find = el.querySelector("[data-dl-search]");
+      if (find) find.value = "";
+      sift(el.querySelector(".dl-row-b"));
+      spot.classList.add("spot");
+      list.scrollTop = spot.offsetTop - list.clientHeight / 2;
     }
-    const [kind, rawIdx] = pickKey.split(":");
-    const idx = Number(rawIdx);
-    const entry = kind === "p" ? r.people[idx] : r.groups[idx];
-    if (!entry) return;
-    const actorsSet = new Set(entry.actors || []);
-    const lines = timed.filter(l => actorsSet.has(l.actor));
-    const roleCounts = new Map();
-    for (const l of lines) roleCounts.set(l.actor, (roleCounts.get(l.actor) || 0) + 1);
-    const roleBtns = roleCounts.size > 1
-      ? `<div class="dl-insp-roles"><button type="button" class="dl-role-pill on" data-dl-role="">Все <b>${lines.length}</b></button>${[...roleCounts].sort((a, b) => b[1] - a[1]).map(([act, n]) => {
-          const short = act.includes(" - ") ? act.split(" - ").slice(1).join(" - ").trim() : act;
-          return `<button type="button" class="dl-role-pill" data-dl-role="${esc(act)}" title="${esc(act)}">${esc(short || act)} <b>${n}</b></button>`;
-        }).join("")}</div>`
-      : "";
-    const title = kind === "p" ? (entry.name || "без имени") : entry.members.map(m => m.name || "?").join(", ");
-    const durTxt = fmtSpeechDur(entry.dur);
-    const metaBits = [
-      `${lines.length} ${plural(lines.length, "реплика", "реплики", "реплик")}`,
-      durTxt,
-      kind === "p" && entry.words ? `${entry.words} ${plural(entry.words, "слово", "слова", "слов")}` : "",
-    ].filter(Boolean).join(" · ");
-    sideEl.innerHTML = `
-      <section class="dl-sec dl-insp">
-        <div class="dl-insp-head">
-          ${kind === "p" ? dlAvatar(entry.telegram_id, entry.name) : ""}
-          <div class="dl-insp-t"><b>${esc(title)}</b><small>${esc(metaBits)}</small></div>
-          <button type="button" class="dl-insp-back" data-dl-back>${defaultSide ? "← Сверка" : "✕"}</button>
-        </div>
-        ${roleBtns}
-        <input type="search" class="field-input dl-search" data-dl-search placeholder="Поиск по репликам…" aria-label="Поиск по репликам">
-        <div class="dl-skip-list">${lines.map((l, i) => `<div class="dl-skip-row dl-insp-row" data-actor="${esc(l.actor)}"><span class="dl-skip-n">${i + 1}</span><button type="button" class="dl-tc" data-tc="${esc(l.start)}" title="Скопировать таймкод">${esc(l.start)}</button><span class="dl-skip-txt" title="${esc(l.text)}">${esc(l.text) || "—"}</span></div>`).join("")}</div>
-      </section>`;
-    sideEl.hidden = false;
-    gridEl.classList.remove("solo");
-    sheet.classList.add("dl-wide");
-    loadAvatars(sideEl);
-    wireSideSearch();
-    sideEl.querySelector("[data-dl-back]")?.addEventListener("click", () => renderInspector(null));
-    sideEl.querySelectorAll("[data-dl-role]").forEach(btn => btn.addEventListener("click", () => {
-      const val = btn.dataset.dlRole;
-      const list = sideEl.querySelector(".dl-insp .dl-skip-list");
-      const q = (sideEl.querySelector("[data-dl-search]")?.value || "").trim().toLowerCase();
-      sideEl.querySelectorAll("[data-dl-role]").forEach(x => x.classList.toggle("on", x === btn));
-      if (!list) return;
-      list.dataset.roleFilter = val;
-      list.querySelectorAll(".dl-skip-row").forEach(row => {
-        const roleOk = !val || row.dataset.actor === val;
-        row.hidden = !roleOk || (!!q && !row.textContent.toLowerCase().includes(q));
-      });
-    }));
+    setTimeout(() => { if (el.isConnected) el.scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" }); }, still() ? 0 : 310);
   };
 
-  sheet.querySelectorAll("[data-dl-pick]").forEach(b => b.addEventListener("click", () => {
-    const k = b.dataset.dlPick;
-    renderInspector(activePick === k ? null : k);
-  }));
+  mainEl.addEventListener("click", e => {
+    const head = e.target.closest("[data-dl-pick]");
+    if (head) { openRow(head.dataset.dlPick); return; }
+    const role = e.target.closest("[data-dl-role]");
+    if (!role) return;
+    const box = role.closest(".dl-row-b"), on = !role.classList.contains("on");
+    box.querySelectorAll(".dl-role").forEach(x => x.classList.toggle("on", x === role && on));
+    box.querySelector(".dl-skip-list").dataset.roleFilter = on ? role.dataset.dlRole : "";
+    sift(box);
+  });
+  sideEl.addEventListener("click", e => {
+    const go = e.target.closest("[data-dl-jump]");
+    if (go) openRow(`p:${r.people.findIndex(p => p.telegram_id === go.dataset.dlWho)}`, Number(go.dataset.dlJump));
+  });
   sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
-  sheet.querySelector("#dl-copy")?.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(note); toast("Роспись скопирована.", "success"); }
-    catch (_) { toast("Не удалось скопировать.", "error"); }
+  sheet.querySelector("#dl-copy")?.addEventListener("click", async e => {
+    const btn = e.currentTarget;
+    if (btn.classList.contains("pd-ok")) return;
+    try { await navigator.clipboard.writeText(note); }
+    catch (_) { toast("Не удалось скопировать.", "error"); return; }
+    await pressDone(btn, "Скопировано", 1300);
+    btn.classList.remove("pd-ok");
+    btn.style.minWidth = "";
+    btn.textContent = "Скопировать роспись";
   });
   sheet.addEventListener("click", async e => {
     const tc = e.target.closest("[data-tc]");
