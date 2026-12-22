@@ -11,10 +11,13 @@ const STATIONS = [
   { id: "ilovechill", art: ["#c2456f", "#3a2f7a", "#f2b7a0"], name: "I Love Chillhop", note: "ilovemusic.de", url: "https://streams.ilovemusic.de/iloveradio17.mp3" },
   { id: "lofimusic", art: ["#3f7f9c", "#1f3b4f", "#d8c08a"], name: "Lofi Music", note: "zeno.fm", url: "https://stream.zeno.fm/f3wvbbqmdg8uv" },
   { id: "neverland", art: ["#5b4aa0", "#c65a86", "#8fd0d8"], name: "Radio Neverland", note: "аниме-лоуфай и джаз", url: "https://stream.zeno.fm/oaqigxpfjzqvv", jp: true },
-  { id: "jpcitypop", art: ["#e2527f", "#2c6fb3", "#f7c66a"], name: "Japan City Pop", note: "シティポップ · BOX", url: "https://play.streamafrica.net/japancitypop", jp: true, relay: true },
+  { id: "jpcitypop", art: ["#e2527f", "#2c6fb3", "#f7c66a"], name: "Japan City Pop", note: "シティポップ · BOX", url: "https://play.streamafrica.net/japancitypop", jp: true },
   { id: "nightwave", art: ["#8a4fd0", "#2bb3b8", "#f06fb0"], name: "Nightwave Plaza", note: "вейпорвейв, фьюча-фанк", url: "https://radio.plaza.one/mp3", jp: true },
 ];
 const STORE = "lofi-radio";
+const RETRIES = 3;
+const RETRY_MS = 1500;
+const STEADY_MS = 60000;
 
 function load() {
   try { return JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (_) { return {}; }
@@ -66,6 +69,9 @@ let source = "plain";
 let relay = null;
 let run = 0;
 let heard = false;
+let heardAt = 0;
+let retries = 0;
+let retryTimer = null;
 function player() {
   if (audio) return audio;
   audio = new Audio();
@@ -75,6 +81,7 @@ function player() {
     setStatus("playing");
     if (heard) return;
     heard = true;
+    heardAt = Date.now();
     const c = source === "plain" ? null : audioCtx();
     if (c) attachPulse(c, audio);
   });
@@ -84,6 +91,7 @@ function player() {
 }
 function release() {
   run++;
+  clearTimeout(retryTimer);
   heard = false;
   detachPulse();
   relay?.close();
@@ -106,7 +114,16 @@ function start(kind) {
 }
 function fail(id) {
   if (id !== run) return;
-  if (source !== "plain" && !heard) return start("plain");
+  if (source !== "plain" && !heard && !retries) return start("plain");
+  const kind = source;
+  if (heard && Date.now() - heardAt > STEADY_MS) retries = 0;
+  if ((heard || retries) && retries < RETRIES) {
+    release();
+    retries++;
+    setStatus("loading");
+    retryTimer = setTimeout(() => start(kind), RETRY_MS * retries);
+    return;
+  }
   release();
   audio.pause();
   setStatus("error");
@@ -190,7 +207,8 @@ function setStatus(s) {
 function play() {
   if (rain || crackle) ensureAmbience();
   audioCtx();
-  start(!cur.relay ? "cors" : relaySupported() ? "relay" : "plain");
+  retries = 0;
+  start(relaySupported() ? "relay" : "cors");
 }
 function stop() {
   if (!audio) return setStatus("idle");
