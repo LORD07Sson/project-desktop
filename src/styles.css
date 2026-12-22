@@ -1160,23 +1160,6 @@ kbd {
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .toast.toast-out { animation: toast-out .18s ease forwards; }
 @keyframes toast-out { to { opacity: 0; transform: translateY(-4px) scale(.98); } }
-.toast[data-kind="error"] { border-left-color: var(--s-stop); }
-.toast[data-kind="success"] { border-left-color: var(--s-done); }
-.toast-progress {
-  position: absolute;
-  left: 0; bottom: 0;
-  height: 2px;
-  width: 100%;
-  background: var(--fire);
-  transform-origin: left;
-  animation-name: toast-progress;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
-}
-.toast[data-kind="error"] .toast-progress { background: var(--s-stop); }
-.toast[data-kind="success"] .toast-progress { background: var(--s-done); }
-@keyframes toast-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-
 .spinner {
   width: 16px; height: 16px;
   border-radius: 50%;

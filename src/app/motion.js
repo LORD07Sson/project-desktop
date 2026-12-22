@@ -176,6 +176,7 @@ document.addEventListener("focusin", e => { const b = railBtn(e.target); if (b?.
 document.addEventListener("focusout", e => { railBtn(e.target)?.classList.remove("rl-open"); });
 
 const GOO = '<svg class="lq-def" width="0" height="0" aria-hidden="true"><filter id="lq-goo" x="-10%" y="-60%" width="120%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/><feColorMatrix in="b" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"/></filter></svg>';
+export const gooReady = () => { if (!document.getElementById("lq-goo")) document.body.insertAdjacentHTML("beforeend", GOO); };
 const liquids = new WeakMap();
 
 function liquidStop(bar) {
@@ -192,7 +193,7 @@ function liquidRun(bar, out, done) {
   liquidStop(bar);
   const kids = [...bar.children].filter(k => k.offsetWidth > 0);
   if (still() || !kids.length) { done?.(); return; }
-  if (!document.getElementById("lq-goo")) document.body.insertAdjacentHTML("beforeend", GOO);
+  gooReady();
   const boxes = kids.map(k => ({ x: k.offsetLeft, y: k.offsetTop, w: k.offsetWidth, h: k.offsetHeight }));
   const cx = bar.clientWidth / 2;
   const h = boxes[0].h;

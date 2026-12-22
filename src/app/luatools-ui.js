@@ -1,3 +1,4 @@
+import { askConfirm } from "./api.js";
 export const errMsg = e => (e && typeof e === "object" && e.message) ? e.message : String(e ?? "Ошибка");
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export function md(src) {
@@ -32,36 +33,7 @@ export function shortHash(text) {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
-export async function confirmAction(msg) {
-  return new Promise(resolve => {
-    const overlay = document.createElement("div");
-    overlay.className = "lt-confirm-overlay";
-    overlay.innerHTML = `<div class="lt-confirm-box"><p>${esc(msg)}</p><div class="lt-confirm-actions"><button class="lt-btn lt-btn-primary lt-confirm-yes">Да</button><button class="lt-btn lt-confirm-no">Отмена</button></div></div>`;
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    document.body.appendChild(overlay);
-    const prevFocus = document.activeElement;
-    const done = v => {
-      document.removeEventListener("keydown", onKey, true);
-      overlay.remove();
-      try { prevFocus?.focus?.(); } catch { }
-      resolve(v);
-    };
-    const onKey = e => {
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
-      else if (e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation();
-        done(!document.activeElement?.classList.contains("lt-confirm-no"));
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    overlay.addEventListener("click", e => { if (e.target === overlay) done(false); });
-    overlay.querySelector(".lt-confirm-yes").addEventListener("click", () => done(true));
-    overlay.querySelector(".lt-confirm-no").addEventListener("click", () => done(false));
-    overlay.querySelector(".lt-confirm-no").focus();
-  });
-}
+export const confirmAction = (msg, yes, no) => askConfirm(msg, { yes, no });
 
 export function promptName(title, value = "") {
   return new Promise(resolve => {

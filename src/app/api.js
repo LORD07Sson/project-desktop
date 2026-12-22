@@ -5,6 +5,8 @@ import { addPreviewHeader } from "./role-preview.js";
 import { $ } from "./utils.js";
 import { tagLogger } from "./applog.js";
 import { getVersion } from "./tauri.js";
+import { still } from "./motion.js";
+import { askDrop, verbOf } from "./droplet.js";
 
 const toastLog = tagLogger("toast");
 
@@ -512,6 +514,9 @@ export function dismissSheet(overlay) {
 }
 
 export function askConfirm(text, { yes = "Да", no = "Отмена", danger = /удал|отозв|снять|сотр|навсегда|карантин|заверш/i.test(String(text)) } = {}) {
+  if (yes === "Да") yes = verbOf(text, yes);
+  const quick = askDrop(String(text), { yes, no, danger });
+  if (quick) return quick;
   return new Promise(resolve => {
     const overlay = openSheet(`
       <div class="ask-text">${String(text).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])}</div>
@@ -566,11 +571,14 @@ document.addEventListener("keydown", e => {
 });
 
 const TOAST_ICON = {
-  info: "",
+  info: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 9.4v5M10 6v.1"/></svg>',
+  warn: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.4v5.4M10 14.2v.1"/></svg>',
   error: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.4v5.4M10 14.2v.1"/></svg>',
   success: '<svg viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m5.8 10.4 2.9 2.9 5.6-6"/></svg>',
 };
 
+const TOAST_KIND = { ok: "success", err: "error", warning: "warn" };
+const TOAST_SHOWN = 6;
 const toastLeft = new Map();
 let toastClock = 0;
 let toastAt = 0;
@@ -585,7 +593,10 @@ function stackToasts() {
     el.style.setProperty("--i", Math.min(i, 3));
     el.style.zIndex = 50 - i;
   });
-  if (live[0]) root.style.setProperty("--front-h", `${live[0].offsetHeight}px`);
+  if (live[0]) {
+    root.style.setProperty("--front-h", `${live[0].offsetHeight}px`);
+    root.style.setProperty("--front-w", `${live[0].offsetWidth}px`);
+  }
   live.forEach(el => {
     el.style.setProperty("--y", y);
     y += el.scrollHeight + 10;
@@ -609,23 +620,62 @@ function tickToasts() {
   }
 }
 
-$("#toast-root")?.addEventListener("pointerenter", e => e.currentTarget.classList.add("open"));
+$("#toast-root")?.addEventListener("pointerenter", e => { e.currentTarget.classList.add("open"); stackToasts(); });
 $("#toast-root")?.addEventListener("pointerleave", e => e.currentTarget.classList.remove("open"));
 
+function swipeToast(el, remove) {
+  let x0 = null;
+  let dx = 0;
+  el.addEventListener("pointerdown", e => { if (e.button === 0 && !e.target.closest("button")) { x0 = e.clientX; dx = 0; } });
+  el.addEventListener("pointermove", e => {
+    if (x0 === null) return;
+    dx = Math.max(0, e.clientX - x0);
+    if (dx < 5) return;
+    if (!el.hasPointerCapture(e.pointerId)) el.setPointerCapture(e.pointerId);
+    el.classList.add("held");
+    el.style.setProperty("--dx", `${dx}px`);
+  });
+  const drop = () => {
+    if (x0 === null) return;
+    x0 = null;
+    el.classList.remove("held");
+    if (dx > 90) { el.classList.add("flung"); remove(); } else el.style.setProperty("--dx", "0px");
+  };
+  el.addEventListener("pointerup", drop);
+  el.addEventListener("pointercancel", drop);
+  return () => dx >= 5;
+}
+
 export function toast(text, kind = "info", action = null) {
+  kind = TOAST_KIND[kind] || kind;
   if (kind === "error") {
     toastLog.error(text);
     document.dispatchEvent(new CustomEvent("project:error-shown", { detail: { text: String(text) } }));
   }
   const root = $("#toast-root");
   if (!root) return;
+  const duration = action ? 7000 : 4200;
+  const same = action ? null : [...toastLeft].find(([el]) => el.isConnected && el.dataset.kind === kind && !el.querySelector(".toast-action") && el.querySelector(".toast-text").textContent === String(text));
+  if (same) {
+    const [el, t] = same;
+    t.left = duration;
+    t.times = (t.times || 1) + 1;
+    const n = el.querySelector(".toast-n");
+    n.hidden = false;
+    n.textContent = `×${t.times}`;
+    const ring = el.querySelector(".toast-ring");
+    ring.replaceWith(ring.cloneNode(true));
+    toastLeft.delete(el);
+    toastLeft.set(el, t);
+    stackToasts();
+    if (!still()) n.animate([{ transform: "scale(1.5)" }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.3,1.5,.5,1)" });
+    return;
+  }
   const el = document.createElement("div");
   el.className = "toast";
-  if (kind === "ok") kind = "success";
   el.dataset.kind = kind;
-  const duration = action ? 7000 : 4200;
-  const icon = TOAST_ICON[kind] || "";
-  el.innerHTML = `${icon ? `<span class="toast-icon">${icon}</span>` : ""}<span class="toast-text"></span>${action ? `<button type="button" class="toast-action"></button>` : ""}<span class="toast-progress" style="animation-duration:${duration}ms;"></span>`;
+  el.setAttribute("role", kind === "error" ? "alert" : "status");
+  el.innerHTML = `<span class="toast-icon"><svg class="toast-ring" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13.4"/><circle class="fg" cx="15" cy="15" r="13.4" pathLength="100" style="animation-duration:${duration}ms"/></svg>${TOAST_ICON[kind] || TOAST_ICON.info}</span><span class="toast-text"></span><span class="toast-n" hidden></span>${action ? `<button type="button" class="toast-action"></button>` : ""}`;
   el.querySelector(".toast-text").textContent = text;
   root.appendChild(el);
   let gone = false;
@@ -634,10 +684,11 @@ export function toast(text, kind = "info", action = null) {
     gone = true;
     toastLeft.delete(el);
     el.classList.add("toast-out");
-    setTimeout(() => el.remove(), 200);
+    setTimeout(() => el.remove(), 240);
     stackToasts();
   };
   toastLeft.set(el, { left: duration, remove });
+  if (toastLeft.size > TOAST_SHOWN) [...toastLeft.values()][0].remove();
   stackToasts();
   if (action) {
     const actionBtn = el.querySelector(".toast-action");
@@ -648,7 +699,8 @@ export function toast(text, kind = "info", action = null) {
       remove();
     });
   }
-  el.addEventListener("click", remove);
+  const dragged = swipeToast(el, remove);
+  el.addEventListener("click", () => { if (!dragged()) remove(); });
 }
 
 export function keepOnReload(root) {

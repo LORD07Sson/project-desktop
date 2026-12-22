@@ -996,7 +996,7 @@ async function buildSettings() {
     if (!btn) return;
     const id = Number(btn.dataset.sessId);
     if (!id) return;
-    const ok = await askConfirm("Завершить сессию?", "Это устройство сразу потеряет доступ и должно будет войти заново через /desktop.", { okText: "Завершить", danger: true });
+    const ok = await askConfirm("Завершить сессию? Это устройство сразу потеряет доступ и должно будет войти заново через /desktop.", { okText: "Завершить", danger: true });
     if (!ok) return;
     btn.disabled = true;
     try {
@@ -1009,7 +1009,7 @@ async function buildSettings() {
     }
   });
   sessKillAll.addEventListener("click", async () => {
-    const ok = await askConfirm("Завершить все остальные сессии?", "Все другие компьютеры потеряют доступ. Текущее устройство останется в сети.", { okText: "Завершить все", danger: true });
+    const ok = await askConfirm("Завершить все остальные сессии? Все другие компьютеры потеряют доступ. Текущее устройство останется в сети.", { okText: "Завершить все", danger: true });
     if (!ok) return;
     sessKillAll.disabled = true;
     try {

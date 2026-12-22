@@ -144,38 +144,76 @@ button .gl { color: inherit; }
 .pl-run { position: relative; isolation: isolate; background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
 .pl-g { position: absolute !important; inset: 0; z-index: -1; min-width: 0 !important; padding: 0 !important; pointer-events: none; }
 
-#toast-root { display: grid; justify-items: end; align-items: end; gap: 0; }
+#toast-root { display: grid; justify-items: end; align-items: end; gap: 0; perspective: 900px; }
 #toast-root:empty { display: none; }
 #toast-root > .toast {
+  --tc: var(--fire);
   grid-area: 1 / 1;
-  background: color-mix(in srgb, var(--surface-2) 94%, transparent);
-  transform: translateY(calc(var(--i, 0) * -9px)) scale(calc(1 - var(--i, 0) * .05));
+  display: flex; align-items: center; gap: 11px;
+  max-width: 380px; padding: 9px 15px 9px 9px;
+  border: 1px solid var(--glass-border); border-radius: 22px;
+  background: color-mix(in srgb, var(--surface-2) 95%, transparent);
+  line-height: 1.35; user-select: none; touch-action: pan-y;
+  transform: translate(var(--dx, 0), calc(var(--i, 0) * -10px)) translateZ(calc(var(--i, 0) * -46px)) rotateX(calc(var(--i, 0) * -4deg));
   transform-origin: 50% 0;
   opacity: calc(1 - var(--i, 0) * .22);
-  transition: transform .36s cubic-bezier(.22, .9, .3, 1), opacity .24s, filter .24s;
-  animation: tst-in .34s cubic-bezier(.22, 1.1, .36, 1);
+  transition: transform .42s cubic-bezier(.22, 1.1, .36, 1), opacity .24s, filter .24s;
+  animation: tst-in .52s cubic-bezier(.2, 1.15, .36, 1);
 }
 #toast-root > .toast[data-deep] { opacity: 0; pointer-events: none; }
-#toast-root > .toast:not([data-front]) { max-height: var(--front-h, none); }
+#toast-root:not(.open) > .toast:not([data-front]) { width: var(--front-w); max-width: var(--front-w); max-height: var(--front-h, none); }
+#toast-root > .toast > * { transition: opacity .2s; }
+#toast-root:not(.open) > .toast:not([data-front]) > * { opacity: 0; }
 #toast-root.open { padding-top: var(--fan, 0); }
-#toast-root.open > .toast { max-height: none; opacity: 1; pointer-events: auto; transform: translateY(calc(var(--y, 0) * -1px)); }
-#toast-root > .toast.toast-out { animation: tst-out .2s ease forwards; }
-#toast-root.open .toast-progress, .toast[data-kind="error"]:not([data-front]) .toast-progress { animation-play-state: paused; }
-@keyframes tst-in { from { opacity: 0; transform: translateY(26px) scale(.98); filter: blur(5px); } }
-@keyframes tst-out { to { opacity: 0; transform: translateY(8px) scale(.97); filter: blur(4px); } }
+#toast-root.open > .toast { max-height: none; opacity: 1; pointer-events: auto; transform: translate(var(--dx, 0), calc(var(--y, 0) * -1px)); }
+#toast-root > .toast.held { transition: opacity .2s; cursor: grabbing; }
+#toast-root > .toast.toast-out { animation: tst-out .24s ease forwards; pointer-events: none; }
+#toast-root > .toast.toast-out.flung { animation-name: tst-fling; }
+@keyframes tst-in {
+  from { opacity: 0; transform: translateY(74px) rotateX(-52deg) scale(.9); filter: blur(9px); }
+  55% { opacity: 1; filter: blur(0); }
+}
+@keyframes tst-out { to { opacity: 0; transform: translateY(26px) rotateX(-34deg) scale(.94); filter: blur(5px); } }
+@keyframes tst-fling { to { opacity: 0; transform: translateX(460px) rotate(6deg); } }
 
-#toast-root > .toast { display: flex; align-items: center; gap: 10px; max-width: 360px; padding: 11px 14px 12px 12px; border: 1px solid var(--glass-border); border-radius: 18px; line-height: 1.35; }
-#toast-root > .toast[data-kind="error"] { border-color: color-mix(in srgb, var(--s-stop) 38%, transparent); }
-#toast-root .toast-icon { display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin: 0; border-radius: 50%; background: color-mix(in srgb, var(--tc) 20%, transparent); color: var(--tc); }
-#toast-root .toast[data-kind="success"] { --tc: var(--s-done); }
-#toast-root .toast[data-kind="error"] { --tc: var(--s-stop); }
+#toast-root > .toast[data-kind="error"] { --tc: var(--s-stop); border-color: color-mix(in srgb, var(--s-stop) 38%, transparent); }
+#toast-root > .toast[data-kind="success"] { --tc: var(--s-done); }
+#toast-root > .toast[data-kind="warn"] { --tc: var(--amber); }
+#toast-root .toast-icon { position: relative; display: grid; place-items: center; flex: none; align-self: flex-start; width: 30px; height: 30px; margin: 0; color: var(--tc); }
 #toast-root .toast-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-#toast-root .toast[data-kind="success"] .toast-icon path { stroke-dasharray: 1; animation: rl-tick .3s .16s ease-out both; }
-#toast-root .toast-text { min-width: 0; overflow-wrap: anywhere; }
-#toast-root .toast:not(:has(.toast-icon)) { padding-left: 16px; }
-#toast-root .toast-action { flex: none; margin: 0 0 0 6px; padding: 6px 13px; border-radius: 999px; }
+#toast-root .toast-icon .toast-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); stroke-width: 2; }
+.toast-ring circle { stroke: color-mix(in srgb, var(--tc) 22%, transparent); }
+.toast-ring .fg { stroke: var(--tc); stroke-dasharray: 100; animation: tst-ring linear forwards; }
+@keyframes tst-ring { to { stroke-dashoffset: 100; } }
+#toast-root.open .toast-ring .fg, .toast[data-kind="error"]:not([data-front]) .toast-ring .fg { animation-play-state: paused; }
+#toast-root .toast[data-kind="success"] .toast-icon path { stroke-dasharray: 1; animation: rl-tick .3s .22s ease-out both; }
+#toast-root .toast-text { min-width: 0; padding: 5px 0; overflow-wrap: anywhere; }
+#toast-root .toast-n { flex: none; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--tc) 18%, transparent); color: var(--tc); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#toast-root .toast-n[hidden] { display: none; }
+#toast-root .toast-action { flex: none; margin: 0 0 0 4px; padding: 7px 13px; border-radius: 999px; }
 
-:root[data-motion="off"] :is(.gl *, .rl, .rl-tick path, #toast-root > .toast, .toast-icon path) { animation: none !important; transition: none !important; }
+.dp { position: fixed; inset: 0; z-index: calc(var(--z-toast) + 1); font: 500 13px/1.4 var(--font); -webkit-app-region: no-drag; }
+.dp.out { pointer-events: none; }
+.dp-src { opacity: 0 !important; }
+.dp-box { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 9px; width: max-content; max-width: min(330px, calc(100vw - 24px)); }
+.dp-box.down { flex-direction: column-reverse; }
+.dp-ask { display: grid; gap: 3px; padding: 11px 15px; border: 1px solid rgba(255, 255, 255, .13); border-radius: 18px; background: rgba(12, 13, 20, .97); box-shadow: 0 22px 50px -18px rgba(0, 0, 0, .85); color: var(--ink); text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.dp-ask b { font-weight: 650; }
+.dp-ask span { color: var(--ink-soft); font-size: 12.5px; }
+.dp-row { position: relative; display: flex; gap: 14px; }
+.dp-goo { position: absolute; inset: 0; pointer-events: none; }
+.dp-goo.wet { filter: url(#lq-goo); }
+.dp-goo i { position: absolute; border-radius: 999px; background: #2b2d3a; }
+.dp-goo i.go { background: var(--fire); }
+.dp-goo i.bad { background: var(--s-stop); }
+.dp-row button { position: relative; min-width: 92px; height: 38px; padding: 0 18px; border: 0; border-radius: 999px; background: transparent; color: #f4f5fb; font: 650 13px/1 var(--font); white-space: nowrap; cursor: pointer; }
+.dp-row .dp-yes { color: var(--on-accent); }
+.dp-row .dp-yes.bad { color: #1c0506; }
+.dp-row button:hover { background: rgba(255, 255, 255, .14); }
+.dp-row button:active { background: rgba(0, 0, 0, .14); }
+.dp-row button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+:root[data-motion="off"] :is(.gl *, .rl, .rl-tick path, #toast-root > .toast, .toast-icon *) { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.gl *, .rl, .rl-tick path, #toast-root > .toast, .toast-icon path) { animation: none !important; transition: none !important; }
+  :is(.gl *, .rl, .rl-tick path, #toast-root > .toast, .toast-icon *) { animation: none !important; transition: none !important; }
 }
