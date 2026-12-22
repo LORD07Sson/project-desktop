@@ -34,7 +34,7 @@ init -1999 python:
         re_ident = re.compile(r"^[a-z0-9_]+(?:_[a-z0-9_]+)+$")
         re_camel = re.compile(r"^[a-z]+[A-Z][A-Za-z0-9]*$")
         re_py_str = re.compile(
-            r'(?:renpy\.notify|renpy\.input|renpy\.confirm|Character|DynamicCharacter|Notify|Confirm)\s*\(\s*(?:_\(\s*)?(["\'])((?:\\.|(?!\1).){2,400})\1'
+            r'(?:renpy\.notify|renpy\.input|renpy\.confirm|Character|DynamicCharacter|Notify|Confirm)\s*\(\s*(?:(?:prompt|message|name)\s*=\s*)?(?:_\(\s*)?(["\'])((?:\\.|(?!\1).){2,400})\1'
         )
         re_py_input_def = re.compile(
             r'renpy\.input\s*\([^)]*\bdefault\s*=\s*(?:_\(\s*)?(["\'])([A-Za-z][A-Za-z \'-]{1,30})\1'
@@ -637,8 +637,15 @@ init -1999 python:
 
         def code_literals(src):
             try:
+                before = key_open = u""
                 for tok in tokenize.generate_tokens(io.StringIO(to_text(src)).readline):
                     if tok[0] != tokenize.STRING:
+                        if tok[0] == tokenize.NAME:
+                            key_open, before = to_text(tok[1]), u""
+                        elif tok[1] in (u":", u"="):
+                            key_open, before = u"", key_open.lower()
+                        elif tok[0] == tokenize.OP:
+                            key_open = before = u""
                         continue
                     quoted = tok[1]
                     body = quoted.lstrip("rRuUfFbB")
@@ -655,7 +662,9 @@ init -1999 python:
                         continue
                     val = to_text(val)
                     plain = re_interp.sub(u"", re_tag.sub(u" ", val)).strip()
-                    if u" " in plain and re_two_latin.search(plain) and not plain.startswith(u"<") and not re_not_text.search(plain):
+                    keyed = before in (u"text", u"title", u"label", u"message", u"prompt", u"description", u"desc", u"caption", u"tooltip", u"hint", u"question", u"answer", u"reply")
+                    before, key_open = u"", val
+                    if (u" " in plain or keyed and not re.match(r"^[a-z0-9]+$", plain)) and re_two_latin.search(plain) and not plain.startswith(u"<") and not re_not_text.search(plain):
                         add(val, u"", u"ui")
             except Exception:
                 pass
@@ -663,8 +672,10 @@ init -1999 python:
         def node_values(node):
             for cls in type(node).__mro__:
                 slots = cls.__dict__.get("__slots__", ())
-                for name in (slots,) if isinstance(slots, str) else slots:
-                    if name not in ("__dict__", "__weakref__"):
+                names = [slots] if isinstance(slots, str) else list(slots)
+                names.extend(getattr(cls, "__annotations__", None) or ())
+                for name in names:
+                    if name not in ("__dict__", "__weakref__", "next", "parent"):
                         yield getattr(node, name, None)
             for val in list(getattr(node, "__dict__", {}).values()):
                 yield val
@@ -707,7 +718,7 @@ init -1999 python:
         try:
             tmp_path = strings_path + ".tmp"
             with io.open(tmp_path, "w", encoding="utf-8") as f:
-                f.write(to_text(json.dumps({"version": 7, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
+                f.write(to_text(json.dumps({"version": 8, "total": len(result), "strings": result, "items": items, "script": script}, ensure_ascii=False)))
             if os.path.exists(strings_path):
                 try:
                     os.remove(strings_path)
@@ -1459,7 +1470,7 @@ init 998 python hide:
         want_bold = weight >= 600 or any(w in low for w in ("bold", "heavy", "black", "extra", "thick", "display", "title"))
         if is_fixed or any(w in low for w in ("mono", "code", "console", "courier", "pixel", "8bit", "retro", "term")):
             kind = "mono"
-        elif any(w in low for w in ("comic", "hand", "script", "brush", "cursive", "marker", "crayon", "bubble", "cartoon", "anime")):
+        elif any(w in low for w in ("comic", "hand", "script", "brush", "cursive", "marker", "crayon", "bubble", "cartoon", "anime", "summer", "doodle", "pencil", "chalk", "crafty", "sketch", "school", "kid", "child", "patrick", "gochi", "scrawl", "notebook")):
             kind = "comic"
         elif fam_cls in (1, 2, 3, 4, 5, 7) or any(w in low for w in ("serif", "times", "garamond", "georgia", "playfair", "merriweather", "lora", "crimson", "cinzel", "baskerville", "palatino", "roman")) or re.search(r"(^|[^a-z])book", low):
             kind = "serif"
@@ -2114,7 +2125,7 @@ init 998 python hide:
         b = _to_text(out).strip()
         if not a or a == b or len(a) > 28 or u"\n" in a or RE_CYRILLIC.search(a) or not RE_CYRILLIC.search(b):
             return None
-        scale = len(a) * 1.1 / len(b)
+        scale = max(len(a) * 1.1, 13.0) / len(b)
         return max(0.6, scale) if scale < 0.95 else None
 
     def _pd_apply_tags(tokens):
