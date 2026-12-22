@@ -68,8 +68,8 @@ function renderGate(box, st) {
   box.innerHTML = `
     <h3 class="vault-title">${vsvg(LOCK_SVG)}Хранилище разработчика</h3>
     <p class="pf-quiet">${setup
-      ? "Задай личную кодовую фразу, минимум 12 символов. Её не хранит ни приложение, ни сервер: только хэш. Если забудешь, сменить получится только по старой фразе."
-      : "Введи кодовую фразу. После 5 ошибок вход закроется на 15 минут, а тебе в Telegram придёт предупреждение."}</p>
+      ? "Задайте личную кодовую фразу, минимум 12 символов. Её не хранит ни приложение, ни сервер: только хэш. Если забудете, сменить получится только по старой фразе."
+      : "Введите кодовую фразу. После 5 ошибок вход закроется на 15 минут, а вам в Telegram придёт предупреждение."}</p>
     <form class="vault-gate">
       <input type="password" class="field-input" name="phrase" autocomplete="off" placeholder="Кодовая фраза" required minlength="${setup ? 12 : 1}">
       ${setup ? `<input type="password" class="field-input" name="again" autocomplete="off" placeholder="Ещё раз" required>` : ""}

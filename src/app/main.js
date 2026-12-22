@@ -91,3 +91,10 @@ setTimeout(maybeAutoCheckUpdates, 3000); // DevSkim: ignore DS172411
 setTimeout(() => {
   import("./local-render.js").then(m => m.prepareLocalRender()).catch(() => { });
 }, 8000);
+
+for (const type of ["pointerdown", "focusin"]) {
+  document.addEventListener(type, e => {
+    const el = e.target.closest?.("input, textarea");
+    if (el && !el.hasAttribute("autocomplete")) el.setAttribute("autocomplete", "off");
+  }, true);
+}

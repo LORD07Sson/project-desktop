@@ -963,15 +963,27 @@ async function openMyActivitySheet() {
     sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
     return;
   }
-  const rows = (d.events || []).map(ev => `
-    <div class="note-item" data-open-report="${esc(ev.public_id || "")}" style="${ev.public_id ? "cursor:pointer;" : ""}">
-      <div class="meta">${esc(ev.public_id || "")} ${esc(ev.title || "")} · ${esc(ev.created_at || "")}</div>
-      <div>${esc(actionLabel(ev.action))}${ev.detail ? ` — ${esc(cleanDetail(ev.detail))}` : ""}</div>
-    </div>
-  `).join("");
+  const days = [];
+  for (const ev of d.events || []) {
+    const at = new Date(`${String(ev.created_at || "").replace(" ", "T")}Z`);
+    const day = isNaN(at) ? "" : at.toLocaleDateString("ru", { day: "numeric", month: "long", weekday: "long" });
+    const time = isNaN(at) ? "" : at.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+    const row = { ...ev, report: ev.title, ...formatProfileAct(ev), time, times: 1 };
+    if (days.at(-1)?.day !== day) days.push({ day, rows: [] });
+    const rows = days.at(-1).rows, prev = rows.at(-1);
+    if (prev && ["public_id", "title", "src", "det"].every(k => prev[k] === row[k]) && prev.action === row.action) prev.times++;
+    else rows.push(row);
+  }
+  const rowHtml = r => `
+    <button type="button" class="mya-row"${r.public_id ? ` data-open-report="${esc(r.public_id)}"` : " disabled"}>
+      <time>${esc(r.time)}</time>
+      <span><b>${esc(r.title)}${r.times > 1 ? ` <em>×${r.times}</em>` : ""}</b>${r.det ? `<i>${esc(r.det)}</i>` : ""}</span>
+      <small>${esc(r.report || r.public_id || "")}</small>
+    </button>`;
+  sheet.classList.add("mya-sheet");
   sheet.innerHTML = `
     <h2>Моя активность</h2>
-    <div>${rows || `<div class="bento-empty">Пока пусто</div>`}</div>
+    <div class="mya-list">${days.map(g => `<h3>${esc(g.day)}</h3>${g.rows.map(rowHtml).join("")}`).join("") || `<div class="bento-empty">Пока пусто</div>`}</div>
     <div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>
   `;
   sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());

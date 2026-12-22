@@ -1115,16 +1115,15 @@ $all("thead th[data-sort]").forEach(th => {
 });
 
 
-function statusOptionsHtml(selected) {
-  const placeholder = selected === undefined ? `<option value="" selected>— выберите статус —</option>` : "";
-  return placeholder + state.statusOptions.map(([v, label]) =>
-    `<option value="${v}" ${v === selected ? "selected" : ""}>${esc(label)}</option>`).join("");
+function pickListHtml(name, options, selected, color) {
+  return `<div class="pick-list" role="radiogroup">${options.map(([v, label]) => `
+    <label><input type="radio" name="${name}" value="${esc(v)}"${v === selected ? " checked" : ""}><i style="--c:var(${color(v)})"></i><span>${esc(label)}</span>${v === selected ? "<small>сейчас</small>" : ""}</label>`).join("")}</div>`;
 }
 
 export function changeStatusDialog(publicIds, onDone, currentStatus) {
   const overlay = openSheet(`
-    <h2>Сменить статус — ${publicIds.length > 1 ? publicIds.length + " отчётов" : esc(publicIds[0])}</h2>
-    <div class="row"><select id="dlg-status">${statusOptionsHtml(publicIds.length === 1 ? currentStatus : undefined)}</select></div>
+    <h2>Статус <span class="as-id">${publicIds.length > 1 ? `${publicIds.length} ${plural(publicIds.length, "отчёт", "отчёта", "отчётов")}` : esc(publicIds[0])}</span></h2>
+    ${pickListHtml("dlg-status", state.statusOptions, publicIds.length === 1 ? currentStatus : undefined, v => STATUS_COLOR_VAR[v] || "--s-draft")}
     <div class="sheet-actions">
       <button class="btn ghost" data-close>Отмена</button>
       <button class="btn primary" id="dlg-apply">Применить</button>
@@ -1132,7 +1131,7 @@ export function changeStatusDialog(publicIds, onDone, currentStatus) {
   `);
   overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
   overlay.querySelector("#dlg-apply").addEventListener("click", async () => {
-    const status = overlay.querySelector("#dlg-status").value;
+    const status = overlay.querySelector("[name=dlg-status]:checked")?.value;
     if (!status) { toast("Выберите статус.", "error"); return; }
     try {
       if (publicIds.length === 1) {
@@ -1153,8 +1152,8 @@ export function changeStatusDialog(publicIds, onDone, currentStatus) {
 
 export function priorityDialog(publicId, onDone, current) {
   const overlay = openSheet(`
-    <h2>Приоритет — ${esc(publicId)}</h2>
-    <div class="row"><select id="dlg-priority">${Object.entries(PRIORITY_LABELS).map(([v, l]) => `<option value="${v}" ${v === current ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+    <h2>Приоритет <span class="as-id">${esc(publicId)}</span></h2>
+    ${pickListHtml("dlg-priority", Object.entries(PRIORITY_LABELS), current, v => ({ urgent: "--s-stop", high: "--amber", normal: "--s-review" })[v] || "--s-draft")}
     <div class="sheet-actions">
       <button class="btn ghost" data-close>Отмена</button>
       <button class="btn primary" id="dlg-apply">Применить</button>
@@ -1163,7 +1162,7 @@ export function priorityDialog(publicId, onDone, current) {
   overlay.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
   overlay.querySelector("#dlg-apply").addEventListener("click", async () => {
     try {
-      await apiPost(`/report/${publicId}/details`, { priority: overlay.querySelector("#dlg-priority").value });
+      await apiPost(`/report/${publicId}/details`, { priority: overlay.querySelector("[name=dlg-priority]:checked")?.value || current });
       toast("Приоритет обновлён.", "success");
       overlay.remove();
       await loadReports();
@@ -1177,7 +1176,7 @@ export function deadlineDialog(publicId, current, onDone) {
   const currentDate = match?.[1] || "";
   const currentTime = match?.[2] || "";
   const overlay = openSheet(`
-    <h2>Срок — ${esc(publicId)}</h2>
+    <h2>Срок <span class="as-id">${esc(publicId)}</span></h2>
     <div class="row deadline-fields">
       <label class="deadline-field">Дата
         <input type="date" id="dlg-deadline-date" value="${esc(currentDate)}">
