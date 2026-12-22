@@ -801,7 +801,9 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0, no
   const nyaa = can("reports.files") && !detail.dub_only && !hasVideo ? `<button class="rd-add rd-nyaa" id="report-nyaa" title="Сервер скачивает видео целиком, это долго и нагружает канал">${iconHtml("download")}<span>Скачать с Nyaa<small>качает сервер</small></span></button>` : "";
   const missing = [pipeLeft ? "озвучку" : "", !hasVideo ? "видео" : ""].filter(Boolean);
   const ready = hasVideo && !hasFinal && !pipeLeft && (detail.pipeline_roles || []).length;
-  const assemble = can("reports.assemble") ? `<button class="rd-add${ready ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Ждёт: ${esc(missing.join(" и "))}"` : ""}>${iconHtml("film")}${hasFinal ? "Собрать заново" : "Собрать финал"}</button>` : "";
+  const voiced = !pipeLeft && (hasAudio || pipe.length > 0);
+  const layers = `<span class="rd-iso${hasFinal ? " done" : ""}" title="${esc([hasVideo ? "видео есть" : "нет видео", hasSubs ? "субтитры есть" : "нет субтитров", voiced ? "озвучка сдана" : "озвучка не сдана"].join(", "))}"><i class="${hasVideo ? "on" : ""}"></i><i class="${hasSubs ? "on" : ""}"></i><i class="${voiced ? "on" : ""}"></i></span>`;
+  const assemble = can("reports.assemble") ? `${layers}<button class="rd-add${ready ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Ждёт: ${esc(missing.join(" и "))}"` : ""}>${iconHtml("film")}${hasFinal ? "Собрать заново" : "Собрать финал"}</button>` : "";
   const post = can("posts.manage") && hasFinal ? `<button class="rd-add" id="report-post">${iconHtml("megaphone")}Пост в канал</button>` : "";
   const dots = pipe.length ? `<span class="rd-fs-dots">${pipe.map(s => `<i class="${s.done || s.submitted_at ? "on" : ""}" title="${esc((s.user_name || "") + " · " + (s.role || ""))}"></i>`).join("")}</span>` : "";
   const voiceBody = `<div class="rd-fs-lines">

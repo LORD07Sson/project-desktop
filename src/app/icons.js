@@ -5,6 +5,23 @@ const r = (x, y, w, h, rx) => `<rect x="${x}" y="${y}" width="${w}" height="${h}
 const p = d => `<path d="${d}"/>`;
 
 export const ICONS = {
+  moon: p("M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"),
+  sun: c(12, 12, 4) + p("M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"),
+  cloud: p("M7 18.5a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.5 1.5 3.8 3.8 0 0 1-.8 7.5H7Z"),
+  laptop: r(4, 5, 16, 11, 2) + p("M2.5 19.5h19"),
+  cross: c(12, 12, 9) + p("m8.5 8.5 7 7M15.5 8.5l-7 7"),
+  stop: c(12, 12, 9) + r(9, 9, 6, 6, 1),
+  phone: r(7, 3, 10, 18, 2.5) + p("M11 18h2"),
+  tv: r(3, 6, 18, 13, 2.5) + p("m8 2.5 4 3.5 4-3.5"),
+  box: p("m12 3 8 4.2v9.6L12 21l-8-4.2V7.2L12 3ZM4 7.2l8 4.3 8-4.3M12 11.5V21"),
+  key: c(8, 15, 4) + p("m11 12 8-8M16 7l3 3"),
+  globe: c(12, 12, 9) + p("M3 12h18M12 3c5 5.5 5 12.5 0 18M12 3c-5 5.5-5 12.5 0 18"),
+  puzzle: p("M9 5a2 2 0 0 1 4 0h5v5a2 2 0 0 0 0 4v5h-5a2 2 0 0 0-4 0H4v-5a2 2 0 0 0 0-4V5h5Z"),
+  belloff: p("M6 16V11a6 6 0 0 1 9-5.2M18 10.5V16l2 2H8M10 21h4M4 4l16 16"),
+  eye: p("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z") + c(12, 12, 3),
+  skip: p("M6 6l9 6-9 6V6ZM18 6v12"),
+  radio: r(3, 9, 18, 11, 2) + p("m6 9 11-5M13 13h5M13 16h5") + c(8, 14.5, 2.5),
+  magnet: p("M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0V4ZM5 8h4M15 8h4"),
   image: r(3, 4, 18, 16, 2.5) + c(9, 10, 1.6) + p("m3 17 5-4 4 3 3-2 6 4"),
   film: r(3, 4, 18, 16, 2.5) + p("M8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5"),
   music: p("M9 18V5l11-2v13") + c(6, 18, 3) + c(17, 16, 3),
@@ -100,6 +117,9 @@ export const EMOJI_ICON = {
   "👑": "crown", "♻": "refresh", "❔": "help", "✨": "sparkle", "🎉": "sparkle", "👋": "sparkle", "👍": "thumbup", "👎": "thumbdown",
   "🎲": "dice", "🎮": "gamepad", "🌱": "sprout", "⚑": "flag", "✂": "scissors", "☕": "coffee", "💗": "heart", "👻": "ghost",
   "🎓": "cap", "⛶": "expand", "🥇": "medal", "🥈": "medal", "🥉": "medal", "🏅": "medal",
+  "☁": "cloud", "💻": "laptop", "❌": "cross", "🛑": "stop", "⏹": "stop", "📲": "phone", "📺": "tv", "📦": "box", "🔑": "key", "🌐": "globe",
+  "🧩": "puzzle", "🔒": "lock", "📚": "titles", "🔕": "belloff", "👁": "eye", "🔄": "refresh", "⏭": "skip", "📻": "radio", "🧲": "magnet",
+  "🛰": "server", "🔧": "wrench", "☀": "sun", "☾": "moon", "🔍": "search",
 };
 
 const DOT_COLOR = { "🟢": "#4fbf8b", "🟡": "#e3b23c", "🔴": "#e5534b", "⚪": "#807169" };

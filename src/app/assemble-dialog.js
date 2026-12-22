@@ -1,11 +1,13 @@
 
-import { apiGet, apiPost, apiUpload, openSheet, dismissSheet, toast } from "./api.js";
+import { apiGet, apiPost, apiUpload, openSheet, dismissSheet, toast, mediaUrl } from "./api.js";
 import { esc, plural } from "./utils.js";
 import { can } from "./state.js";
 import { getLocalVideo } from "./local-video.js";
 import { localRenderSupport, prepareLocalRender, describeTools } from "./local-render.js";
 import { isFinalFile } from "./report-overview-core.js";
 import { enhanceSelects } from "./fancy-select.js";
+import { loadWatermark } from "./watermark-editor.js";
+import { still } from "./motion.js";
 
 const LAST_PROFILE_KEY = "project-assemble-profile";
 const LAST_WHERE_KEY = "project-assemble-where";
@@ -21,6 +23,9 @@ const AD_IC = {
   sliders: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>`,
   send: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l18-8-8 18-2-8-8-2Z"/></svg>`,
   play: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5.5 11 6.5-11 6.5z"/></svg>`,
+  drop: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5s6 6.4 6 10.8a6 6 0 0 1-12 0C6 9.9 12 3.5 12 3.5Z"/><path d="M9.2 15a3 3 0 0 0 2.5 2.6"/></svg>`,
+  clip: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11.5-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.800 17a1.6 1.6 0 0 1-2.3-2.3l7.5-7.5"/></svg>`,
+  load: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M8 11l4 4 4-4M4 19h16"/></svg>`,
   spark: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>`,
 };
 const fmtSize = n => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} ГБ` : n >= 1048576 ? `${Math.round(n / 1048576)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
@@ -50,6 +55,53 @@ function defaultProfile(profiles) {
 }
 function rememberProfile(p) {
   try { if (p) localStorage.setItem(LAST_PROFILE_KEY, JSON.stringify({ name: p.name })); } catch (_) { }
+}
+
+const SOUND_ROLE_RE = /звук|тайм|свед/i;
+const SIGNS_RE = /надпис|sign/i;
+const LAYERS = [["logo", "Логотип"], ["intro", "Интро"], ["audio", "Звук"], ["sub", "Субтитры"], ["video", "Видео"]];
+function stackHtml(art) {
+  const face = {
+    video: art ? `<span style="background-image:url('${esc(art)}')"></span>` : "",
+    sub: "<u></u><u></u>",
+    audio: [40, 75, 55, 95, 60, 85, 45, 70, 35].map(h => `<u style="height:${h}%"></u>`).join(""),
+    intro: AD_IC.film,
+    logo: AD_IC.drop,
+  };
+  return `<section class="ad-card ad-side-card ad-stack">
+      <div class="ad-iso" aria-hidden="true">${LAYERS.map(([k], i) => `<i class="ad-lay ${k}" data-lay="${k}" style="--z:${LAYERS.length - 1 - i}">${face[k]}</i>`).join("")}</div>
+      <div class="ad-layers">${LAYERS.map(([k, t]) => `<button type="button" data-lay="${k}"><small>${t}</small><b></b></button>`).join("")}</div>
+    </section>`;
+}
+function paintStack(box, layers) {
+  for (const [k] of LAYERS) {
+    const { text, state } = layers[k];
+    const row = box.querySelector(`button[data-lay="${k}"]`);
+    row.querySelector("b").textContent = text;
+    row.title = text;
+    for (const el of box.querySelectorAll(`[data-lay="${k}"]`)) for (const c of ["on", "bad"]) el.classList.toggle(c, state === c);
+  }
+}
+function wireStack(box, titleId, hasLogo) {
+  const hot = e => {
+    const k = e.type === "pointerover" ? e.target.closest("[data-lay]")?.dataset.lay : "";
+    box.querySelectorAll("[data-lay]").forEach(x => x.classList.toggle("hot", !!k && x.dataset.lay === k));
+  };
+  box.addEventListener("pointerover", hot);
+  box.addEventListener("pointerleave", hot);
+  if (!hasLogo) return;
+  loadWatermark(titleId || 0).then(async wm => (wm.has || !titleId ? { wm, id: titleId || 0 } : { wm: await loadWatermark(0), id: 0 })).then(({ wm, id }) => {
+    const lay = box.querySelector(".ad-lay.logo");
+    if (!wm.has || !lay) return;
+    const img = new Image();
+    img.alt = "";
+    img.onload = () => {
+      const right = wm.x == null ? /r$/.test(wm.corner) : wm.x > .5, low = wm.y == null ? /^b/.test(wm.corner) : wm.y > .5;
+      img.style.cssText = `${right ? "right" : "left"}:6%;${low ? "bottom" : "top"}:8%`;
+      lay.replaceChildren(img);
+    };
+    img.src = mediaUrl(`/titles/${id}/watermark/image`, { v: Date.now() });
+  }).catch(() => {});
 }
 
 export async function openAssembleDialog(publicId, ctx = {}) {
@@ -106,8 +158,12 @@ export async function openAssembleDialog(publicId, ctx = {}) {
     const roles = by ? rolesByTg.get(String(by.telegram_id)) || [] : [];
     return [...lead, f.version > 1 ? `v${f.version}` : "", by && by.name, roles.join(", "), f.file_size ? fmtSize(f.file_size) : ""].filter(Boolean).join(" · ");
   };
+  const sizeOf = id => (fileById.get(id) || {}).file_size || 0;
   const videos = opts.videos.map(v => ({ ...v, final: isFinalFile(fileById.get(v.id) || { file_name: v.name }) }));
-  const videoList = [...videos.filter(v => !v.final), ...videos.filter(v => v.final)];
+  const longest = Math.max(0, ...videos.filter(v => !v.final).map(v => sizeOf(v.id)));
+  videos.forEach(v => { v.clip = !v.final && (/(^|[^a-zа-яё])(intro|интро|trailer|трейлер)([^a-zа-яё]|$)/i.test(v.name) || (sizeOf(v.id) > 0 && sizeOf(v.id) < longest * .15)); });
+  const rank = v => (v.final ? 2 : v.clip ? 1 : 0);
+  const videoList = [...videos].sort((a, b) => rank(a) - rank(b));
   const videoPick = hasLocalVideo ? "local" : String((videoList[0] || {}).id || "");
 
   const episode = Number(ctx.episode) || null;
@@ -125,6 +181,15 @@ export async function openAssembleDialog(publicId, ctx = {}) {
     hits.forEach(a => audioPick.add(a.id));
   }
   if (audioPick.size) restored.push("дорожки");
+  const personOf = id => String((byOf(id) || {}).telegram_id || "");
+  const isSound = id => (rolesByTg.get(personOf(id)) || []).some(r => SOUND_ROLE_RE.test(r));
+  const rawBy = videoList.length && !videoList[0].final ? personOf(videoList[0].id) : "";
+  const tracks = opts.audios.filter(a => !a.archive);
+  const mix = tracks.filter(a => isSound(a.id) && /\.wav$/i.test(a.name)).at(-1) || tracks.filter(a => rawBy && personOf(a.id) === rawBy && /\.wav$/i.test(a.name)).at(-1) || tracks.filter(a => isSound(a.id)).at(-1) || null;
+  const afterMix = mix ? tracks.filter(a => a.id > mix.id && personOf(a.id) !== personOf(mix.id)) : [];
+  if (mix && !audioPick.size) audioPick.add(mix.id);
+  const signs = opts.subs.find(f => SIGNS_RE.test(f.name));
+  if (mix && !restored.includes("субтитры")) subPick = signs ? String(signs.id) : "0";
   const lastFinal = reportFiles.filter(isFinalFile).sort((a, b) => b.id - a.id)[0];
   let stemPick = "";
   if (lastFinal) stemPick = String(lastFinal.file_name || "").replace(/\.[^.]+$/, "");
@@ -144,18 +209,33 @@ export async function openAssembleDialog(publicId, ctx = {}) {
     overlay.addEventListener("sheet-dismissed", () => resolve(false));
 
     if (opts.missing && opts.missing.length) {
-      sheet.classList.add("adm-sub-sheet");
+      const nameList = (list, none) => (list.length ? `${shortName(list[0].name, 30)}${list.length > 1 ? ` и ещё ${list.length - 1}` : ""}` : none);
+      sheet.classList.add("adm-sub-sheet", "ad-wait");
       sheet.innerHTML = `
         <div class="ta-head">
           <div class="ta-head-main"><span class="ta-head-ic">${AD_IC.film}</span><div class="ta-head-txt"><h2>Собрать финал</h2><p>${esc(ctx.label || publicId)}</p></div></div>
           <button type="button" class="ta-close" data-close aria-label="Закрыть">${AD_IC.close}</button>
         </div>
         <div class="ta-body">
-          <div class="bc-warn">Нельзя собрать: ${esc(opts.missing.join("; "))}.</div>
-          <p class="ar-hint">Прикрепите к отчёту видео и файл субтитров (.ass, .ssa или .srt).</p>
+          ${stackHtml(ctx.art)}
+          <p class="ad-wait-t">Осталось добавить видео серии, остальные слои возьму из отчёта.</p>
         </div>
-        <div class="ta-foot"><span></span><button type="button" class="btn" data-close>Закрыть</button></div>`;
+        <div class="ta-foot ad-foot"><button type="button" class="btn ghost" data-close>Закрыть</button><div class="ad-foot-acts">
+          ${ctx.nyaa ? `<button type="button" class="btn ad-btn-ic" id="ad-get-nyaa">${AD_IC.load}<span>Скачать с Nyaa</span></button>` : ""}
+          ${ctx.attach ? `<button type="button" class="btn primary ad-btn-ic" id="ad-get-file">${AD_IC.clip}<span>Прикрепить видео</span></button>` : ""}
+        </div></div>`;
+      const box = sheet.querySelector(".ad-stack");
+      paintStack(box, {
+        video: { text: "не прикреплено", state: "bad" },
+        sub: { text: nameList(opts.subs, "без субтитров"), state: opts.subs.length ? "on" : "" },
+        audio: { text: mix ? shortName(mix.name, 30) : nameList(opts.audios, "из видео"), state: opts.audios.length ? "on" : "" },
+        intro: { text: opts.intro ? shortName(opts.intro, 30) : "нет", state: opts.intro ? "on" : "" },
+        logo: { text: opts.watermark ? shortName(opts.watermark, 30) : "нет", state: opts.watermark ? "on" : "" },
+      });
+      wireStack(box, ctx.titleId, !!opts.watermark);
       sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => finish(false)));
+      sheet.querySelector("#ad-get-nyaa")?.addEventListener("click", () => { finish(false); ctx.nyaa(); });
+      sheet.querySelector("#ad-get-file")?.addEventListener("click", () => { finish(false); ctx.attach(); });
       return;
     }
 
@@ -179,16 +259,11 @@ export async function openAssembleDialog(publicId, ctx = {}) {
         <div class="ad-list">${localRow()}${videoList.map(f => `
           <label class="ad-item ad-pick"><input type="radio" name="ad-video" value="${f.id}"${String(f.id) === videoPick ? " checked" : ""}>
             <span class="ad-item-body">
-              <span class="ad-item-top"><b>${esc(f.name)}</b>${f.final ? pillTag("готовый финал", "is-warn") : ""}</span>
+              <span class="ad-item-top"><b>${esc(f.name)}</b>${f.final ? pillTag("готовый финал", "is-warn") : f.clip ? pillTag("похоже на интро") : ""}</span>
               ${metaSpan(fileMeta(f.id))}
             </span></label>`).join("")}</div>
         <div class="bc-warn ad-warn" id="ad-final-warn" hidden>Это готовый финал прошлой сборки: всё, что в него уже вшито (субтитры, интро, логотип), ляжет второй раз. Для пересборки выберите исходное видео${videoList.some(f => !f.final) ? " выше" : " (прикрепите его к отчёту)"}.</div>
       </section>`;
-
-    const headFacts = [
-      opts.intro ? `<span class="ad-head-pill is-on">Интро: ${esc(shortName(opts.intro, 22))}</span>` : `<span class="ad-head-pill">Без интро</span>`,
-      opts.watermark ? `<span class="ad-head-pill is-on">Логотип: ${esc(shortName(opts.watermark, 20))}</span>` : `<span class="ad-head-pill">Без логотипа</span>`,
-    ].join("");
 
     sheet.innerHTML = `
       <div class="ta-head">
@@ -199,7 +274,6 @@ export async function openAssembleDialog(publicId, ctx = {}) {
             <p>${esc(ctx.label || publicId)}</p>
           </div>
         </div>
-        <div class="ad-head-facts">${headFacts}</div>
         <button type="button" class="ta-close" data-close aria-label="Закрыть">${AD_IC.close}</button>
       </div>
       <div class="ad-grid">
@@ -216,35 +290,37 @@ export async function openAssembleDialog(publicId, ctx = {}) {
               ${opts.subs.map(f => `
               <label class="ad-item ad-pick"><input type="radio" name="ad-sub" value="${f.id}"${String(f.id) === subPick ? " checked" : ""}>
                 <span class="ad-item-body">
-                  <span class="ad-item-top"><b>${esc(f.name)}</b>${f.id < 0 ? pillTag("из равок") : ""}</span>
+                  <span class="ad-item-top"><b>${esc(f.name)}</b>${SIGNS_RE.test(f.name) ? pillTag("только надписи", "is-acc") : ""}${f.id < 0 ? pillTag("из равок") : ""}</span>
                   ${f.id < 0 ? "" : metaSpan(fileMeta(f.id))}
                 </span></label>`).join("")}
               <label class="ad-item ad-pick"><input type="radio" name="ad-sub" value="0"${subPick === "0" ? " checked" : ""}>
                 <span class="ad-item-body"><span class="ad-item-top"><b>Без субтитров</b></span><span class="ad-meta">${opts.subs.length ? "собрать видео без субтитров" : "файла субтитров в отчёте нет, видео будет без них"}</span></span></label>
             </div>
+            <div class="bc-warn ad-warn" id="ad-sub-warn" hidden>${`Выбрана полная роспись: весь текст серии ляжет поверх картинки. Для озвучки обычно берут ${signs ? `«${esc(signs.name)}»` : "«Без субтитров»"}.`}</div>
             <details class="ad-to ad-note">
               <summary><span class="ad-to-sum">Что будет с оригиналом</span></summary>
               <p class="ar-hint">Из mkv всегда убираются его встроенные субтитры, шрифты, главы и названия дорожек, остаётся одна видеодорожка и одна звуковая. Потом в картинку вшиваются выбранные вами субтитры (или ничего, если не выбрали). Субтитры и надписи, которые уже «выжжены» в само изображение оригинала, убрать нельзя.</p>
             </details>
           </section>
           <section class="ad-card">
-            <div class="ad-card-head">
+            <div class="ad-card-head" id="ad-audio-sec">
               <span class="ad-sec-ic">${AD_IC.audio}</span>
               <div class="ad-sec-txt"><b>Дорожки</b><small>${opts.audios.length ? "Отметьте нужные, все отмеченные звучат вместе" : "Своей озвучки в отчёте пока нет"}</small></div>
               ${opts.audios.length > 1 ? `<button type="button" class="btn ghost sm ad-all-btn" id="ad-audio-all">Отметить все</button>` : ""}
               <span class="ad-cnt">${opts.audios.length}</span>
             </div>
             ${opts.audios.length ? `
-            <div class="ad-list">${opts.audios.map(a => `
+            <div class="ad-list">${(mix ? [mix, ...opts.audios.filter(a => a !== mix)] : opts.audios).map(a => `
               <label class="ad-item ad-pick"><input type="checkbox" data-ad-audio="${a.id}"${audioPick.has(a.id) ? " checked" : ""}>
                 <span class="ad-item-body">
-                  <span class="ad-item-top"><b>${esc(a.name)}</b>${a.archive ? pillTag("архив", "is-acc") : ""}</span>
+                  <span class="ad-item-top"><b>${esc(a.name)}</b>${a.archive ? pillTag("архив", "is-acc") : mix && a.id === mix.id ? pillTag("готовый микс", "is-acc") : ""}</span>
                   ${metaSpan(fileMeta(a.id, [a.archive ? "возьму все звуковые файлы внутри" : ""]))}
                 </span></label>`).join("")}</div>
             <div class="ar-seg ad-mode-seg" id="ad-mode"${audioPick.size ? "" : " hidden"}>
               <button type="button" data-v="replace"${mode === "replace" ? ' class="on"' : ""}>Заменить оригинал<small>слышна только озвучка</small></button>
               <button type="button" data-v="mix"${mode === "mix" ? ' class="on"' : ""}>Смешать с оригиналом<small>оба звука вместе</small></button>
-            </div>` : `<p class="ar-hint ad-empty-hint">Звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками в разделе «Файлы».</p>`}
+            </div>
+            <div class="bc-warn ad-warn" id="ad-audio-warn" hidden></div>` : `<p class="ar-hint ad-empty-hint">Звук останется из видео. Чтобы заменить его, прикрепите к отчёту WAV, MP3 или архив с дорожками в разделе «Файлы».</p>`}
           </section>
           <section class="ad-card">
             <div class="ad-card-head">
@@ -258,13 +334,14 @@ export async function openAssembleDialog(publicId, ctx = {}) {
               <img id="ad-cover-thumb" alt="" hidden class="ad-cover-thumb">
             </div>
             <div class="ar-fields ad-splice-row" id="ad-splice-opts" hidden>
-              <label class="ar-hint" style="margin:0; display:flex; gap:8px; align-items:center;">Показывать
+              <label class="ar-hint ad-splice-sec">Показывать
                 <input class="field-input u-mw80" id="ad-splice-sec" type="number" min="1" max="30" step="1" value="4"> сек.</label>
               ${opts.intro ? `<select class="field-input u-mw260" id="ad-splice-pos"><option value="start">В самом начале, до интро</option><option value="after_intro">После интро</option></select>` : ""}
             </div>
           </section>
         </div>
         <aside class="ad-side">
+          ${stackHtml(ctx.art)}
           <section class="ad-card ad-side-card">
             <div class="ad-card-head">
               <span class="ad-sec-ic">${AD_IC.cpu}</span>
@@ -336,22 +413,50 @@ export async function openAssembleDialog(publicId, ctx = {}) {
       return `${cleanStem(nameInput.value) || publicId}.${/mkv/i.test(p && p.desc || "") ? "mkv" : "mp4"}`;
     };
     const sumEl = sheet.querySelector("#ad-sum");
+    const stackBox = sheet.querySelector(".ad-stack");
+    wireStack(stackBox, ctx.titleId, !!opts.watermark);
+    const SPOT = { video: "ad-video", sub: "ad-sub", audio: "ad-audio-sec", intro: "ad-cover-img", logo: "" };
+    stackBox.addEventListener("click", e => {
+      const k = e.target.closest("button[data-lay]")?.dataset.lay;
+      const card = k && (sheet.querySelector(`input[name="${SPOT[k]}"]`) || sheet.querySelector(`#${SPOT[k] || "none"}`))?.closest(".ad-card");
+      if (!card) return;
+      card.scrollIntoView({ block: "start", behavior: still() ? "auto" : "smooth" });
+      if (!still()) card.animate([{ borderColor: "rgb(var(--fire-rgb))" }, { borderColor: "transparent" }], { duration: 1200, easing: "ease-out" });
+    });
+    const pressStack = async () => {
+      if (still() || !stackBox.isConnected) return;
+      stackBox.classList.add("press");
+      await new Promise(r => setTimeout(r, 460));
+    };
     const paintSum = () => {
       const v = selVideo();
       const video = v === "local" ? localVideo && localVideo.name : (videoList.find(f => String(f.id) === v) || {}).name;
       const sub = (opts.subs.find(f => String(f.id) === selSub()) || {}).name;
-      const n = audioBoxes.filter(c => c.checked).length;
-      const parts = [esc(shortName(video || "видео")), sub ? esc(shortName(sub)) : "без субтитров",
-        n ? `${n} ${plural(n, "дорожка", "дорожки", "дорожек")} ${mode === "mix" ? "вместе с оригиналом" : "вместо оригинала"}` : "звук из видео"];
-      if (opts.intro) parts.push("интро");
-      if (coverImage) parts.push("склейка");
-      if (opts.watermark) parts.push("логотип");
+      const picked = audioBoxes.filter(c => c.checked).map(c => opts.audios.find(a => a.id === Number(c.dataset.adAudio)));
+      const n = picked.length;
+      paintStack(stackBox, {
+        video: { text: video || "видео", state: "on" },
+        sub: { text: sub || "без субтитров", state: sub ? "on" : "" },
+        audio: { text: n ? `${n === 1 ? picked[0].name : `${n} ${plural(n, "дорожка", "дорожки", "дорожек")}`}${mode === "mix" ? " + оригинал" : ""}` : "из видео", state: n ? "on" : "" },
+        intro: { text: [opts.intro, coverImage ? "склейка" : ""].filter(Boolean).join(" + ") || "нет", state: opts.intro || coverImage ? "on" : "" },
+        logo: { text: opts.watermark || "нет", state: opts.watermark ? "on" : "" },
+      });
+      const subWarn = sheet.querySelector("#ad-sub-warn");
+      subWarn.hidden = !(sub && n && mode === "replace" && !SIGNS_RE.test(sub) && /рол|роспис/i.test(sub));
+      const audioWarn = sheet.querySelector("#ad-audio-warn");
+      if (audioWarn) {
+        const own = mix && picked.includes(mix);
+        const late = own ? [...new Set(afterMix.filter(a => !picked.includes(a)).map(a => (byOf(a.id) || {}).name).filter(Boolean))] : [];
+        audioWarn.textContent = own && n > 1 ? `В «${mix.name}» уже сведены все голоса. С отдельными дорожками они прозвучат дважды.`
+          : late.length ? `После микса дорожку прислали: ${late.join(", ")}. Проверьте, что звукарь её учёл.` : "";
+        audioWarn.hidden = !audioWarn.textContent;
+      }
       const pubPlats = [];
       if ((can("publish.request") || can("publish.review")) && where === "local") {
         if (sheet.querySelector("#ad-pub-kodik")?.checked) pubPlats.push("Kodik");
         if (sheet.querySelector("#ad-pub-a365")?.checked) pubPlats.push("Anime 365");
       }
-      sumEl.innerHTML = `<span class="ad-sum-src">${parts.join(" + ")}</span><span class="ad-sum-out">→ <b>${esc(outName())}</b></span><span class="ad-sum-tag">${where === "local" ? "у себя" : "на сервере"}</span>${pubPlats.length ? `<span class="ad-sum-tag is-warn">заявка: ${esc(pubPlats.join(" + "))}</span>` : ""}`;
+      sumEl.innerHTML = `<span class="ad-sum-out">Получится <b>${esc(outName())}</b></span><span class="ad-sum-tag">${where === "local" ? "у себя" : "на сервере"}</span>${pubPlats.length ? `<span class="ad-sum-tag is-warn">заявка: ${esc(pubPlats.join(" + "))}</span>` : ""}`;
     };
     const paintName = () => {
       const name = outName();
@@ -653,10 +758,12 @@ export async function openAssembleDialog(publicId, ctx = {}) {
               note: (pubNote?.value || "").trim(),
             };
           }
+          await pressStack();
           finish({ local: true, selection: body, post: withPost });
           return;
         }
         await apiPost(`/report/${publicId}/assemble/start`, body);
+        await pressStack();
         finish(withPost ? "post" : "final");
       } catch (err) {
         toast(`Не удалось запустить: ${err.message}`, "error");

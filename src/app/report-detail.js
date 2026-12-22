@@ -132,9 +132,9 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
       ${lines.map(l => `<span class="rd-asm-meta">${esc(l)}</span>`).join("")}
       ${audioCheckHtml(st.audio_check)}
       ${Array.isArray(st.audio_log) && st.audio_log.length ? `<details class="rd-asm-audio"${audioOpen ? " open" : ""}>
-        <summary class="rd-asm-meta" style="cursor:pointer;">Подробный журнал</summary>
-        <pre style="margin:6px 0 0; max-height:260px; overflow:auto; font-size:12px; line-height:1.45; white-space:pre-wrap; user-select:text;">${esc(st.audio_log.join("\n"))}</pre>
-        <button type="button" class="btn" data-asm-audio-copy style="margin-top:6px;">Скопировать журнал</button>
+        <summary class="rd-asm-meta">Подробный журнал</summary>
+        <pre>${esc(st.audio_log.join("\n"))}</pre>
+        <button type="button" class="btn" data-asm-audio-copy>Скопировать журнал</button>
       </details>` : ""}
       ${failed || st.stage === "done" || st.stage === "cancelled" || st.local ? "" : `<button type="button" class="btn rd-asm-cancel" data-asm-cancel>⏹ Отменить сборку</button>`}`;
     card.querySelector("[data-asm-audio-copy]")?.addEventListener("click", () => {
@@ -205,7 +205,6 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
 // Столбик — средний битрейт минуты; красный — просадка, серый — тишина; пунктир — порог просадки.
 function audioCheckHtml(check) {
   if (!check || !check.verdict) return "";
-  const color = check.ok ? "#3fb27f" : "#e5484d";
   const points = Array.isArray(check.points) ? check.points : [];
   const mmss = m => `${m}:00`;
   let chart = "";
@@ -213,19 +212,10 @@ function audioCheckHtml(check) {
     const top = Math.max(check.norm || 0, ...points.map(p => p[2])) * 1.1 || 1;
     const floorPct = Math.min(100, ((check.floor || 0) / top) * 100);
     chart = `
-      <div style="position:relative; display:flex; align-items:flex-end; gap:2px; height:64px; margin-top:8px; padding-top:4px;">
-        ${points.map(([m, lo, avg, mark]) => `<i title="${mmss(m)} — в среднем ${avg} кбит/с, минимум ${lo}${mark === "bad" ? " · просадка" : mark === "silent" ? " · тишина" : ""}"
-          style="flex:1; min-width:2px; height:${Math.max(3, (avg / top) * 100)}%; border-radius:2px 2px 0 0;
-          background:${mark === "bad" ? "#e5484d" : mark === "silent" ? "rgba(150,150,160,.45)" : "#3fb27f"};"></i>`).join("")}
-        <span style="position:absolute; left:0; right:0; bottom:${floorPct}%; border-top:1px dashed rgba(229,72,77,.7);" title="порог просадки ${check.floor} кбит/с"></span>
-      </div>
-      <div class="rd-asm-meta" style="display:flex; justify-content:space-between; font-size:11px; opacity:.7;">
-        <span>0:00</span><span>норма ~${check.norm} кбит/с · порог ${check.floor}</span><span>${mmss(points[points.length - 1][0] + 1)}</span>
-      </div>`;
+      <div class="rd-ac-bars" style="--floor:${floorPct}%">${points.map(([m, lo, avg, mark], i) => `<i class="${mark === "bad" || mark === "silent" ? mark : ""}" style="--h:${Math.max(3, (avg / top) * 100)}%;--i:${i}" title="${mmss(m)}, в среднем ${avg} кбит/с, минимум ${lo}${mark === "bad" ? ", просадка" : mark === "silent" ? ", тишина" : ""}"></i>`).join("")}</div>
+      <div class="rd-ac-axis"><span>0:00</span><span>норма ~${check.norm} кбит/с, порог ${check.floor}</span><span>${mmss(points[points.length - 1][0] + 1)}</span></div>`;
   }
-  return `<div class="rd-asm-audio-check" style="margin-top:8px;">
-    <span class="rd-asm-meta" style="color:${color}; font-weight:600;">🔊 ${esc(check.verdict)}</span>${chart}
-  </div>`;
+  return `<div class="rd-ac ${check.ok ? "ok" : "bad"}"><b>🔊 ${esc(check.verdict)}</b>${chart}</div>`;
 }
 
 async function openSendFileSheet(publicId, fileId, fileName, ref = "", button = null) {
@@ -991,6 +981,9 @@ export async function openReportDetail(publicId) {
           titleId: detail.title_id,
           episode: Number(detail.episode) || Number((seriesParts(detail).ep.match(/\d+/) || [])[0]) || null,
           pipeline: detail.pipeline || [],
+          art: posterSrc(detail.poster_url),
+          attach: sheet.querySelector("#report-file-add") ? () => sheet.querySelector("#report-file-add")?.click() : null,
+          nyaa: sheet.querySelector("#report-nyaa") ? () => sheet.querySelector("#report-nyaa")?.click() : null,
         });
         if (!started) return;
         track("action", started.local ? "assemble.start_local" : "assemble.start_server", publicId);
