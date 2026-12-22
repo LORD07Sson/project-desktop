@@ -1,5 +1,6 @@
 
 import { toast } from "./api.js";
+import { railDone } from "./motion.js";
 import { openReportDetail } from "./report-detail.js";
 import { parseProjectLink, parseLuaToolsLink, reportLink } from "./deeplink-core.js";
 import { switchTab, tabAllowed } from "./tabs.js";
@@ -28,7 +29,7 @@ document.addEventListener("click", async e => {
   const copy = e.target.closest("[data-copy-plink]");
   if (copy) {
     e.preventDefault();
-    try { await navigator.clipboard.writeText(reportLink(copy.dataset.copyPlink)); toast("Ссылка скопирована.", "success"); }
+    try { await navigator.clipboard.writeText(reportLink(copy.dataset.copyPlink)); railDone(copy, "Готово"); toast("Ссылка скопирована.", "success"); }
     catch (_) { toast("Не удалось скопировать.", "error"); }
   }
 });

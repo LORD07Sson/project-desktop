@@ -35,7 +35,8 @@ import "./title-hover.js";
 import "./clip-title.js";
 import "./watch.js";
 import { installLiquidNav } from "./nyaa-fx.js";
-import { startEmojiIcons } from "./icons.js";
+import { startEmojiIcons, watchText } from "./icons.js";
+import { markBusyText } from "./motion.js";
 import { startGlobalTactileIcons } from "./ui-sfx.js";
 import { startPasswordReveal } from "./password-reveal.js";
 import { initLiveIsland } from "./live-island.js";
@@ -49,6 +50,7 @@ document.addEventListener("contextmenu", e => {
   if (String(window.getSelection?.() || "").trim()) return;
   e.preventDefault();
 });
+watchText(markBusyText);
 startEmojiIcons();
 startGlobalTactileIcons();
 startPasswordReveal();

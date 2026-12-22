@@ -13,6 +13,7 @@ import {
 } from "./mirror-health.js";
 import { $, esc } from "./utils.js";
 import { applyBanner, cascadeRows, countUp } from "./nyaa-atmos.js";
+import { glyph, liquidShow } from "./motion.js";
 import { CATEGORIES, FILTERS, parseNyaaRss, magnetLink, sortItems, fmtDate, categoryKind, summarize, fmtBytes, torrentFileName, parseView, classifyCheck, normalizeMirror, hostOf, NYAA_MIRRORS, applyFilters, activeFilterCount, normalizeFilters, DEFAULT_FILTERS, splitWords, mergePages, rangeIds, CLIENT_NAMES, isHash40, sourceUrls, parseSeadex, parseAnimetosho, parseNekoSearch, parseNekoTorrent, parseTsukihime, cleanTitleForSearch, parseSimilar, SIMILAR_QUERY, groupReleases, episodeKey, makeRule, coverKey, seadexListUrl, parseSeadexList, titleLinks, DETAIL_TABS, normalizeTabs, libraryKeys } from "./nyaa-core.js";
 import { barHtml, coverData, coverUrls, descHtml, headCover, listHtml, loadListCovers, seg, shellHtml, thumbData, thumbUrls } from "./nyaa-covers.js";
 import { openInSystemClient, openPanel, paintClient, paintClientLabel, readClientForm, sendToClient } from "./nyaa-torrent.js";
@@ -386,7 +387,7 @@ function statusHtml() {
   if (loadNow) {
     const sec = Math.max(0, Math.round((now - loadNow.since) / 1000));
     const fail = loadNow.tried.length ? `${loadNow.tried.includes("pc") ? "Напрямую не получилось, " : "Через сервер не получилось, "}` : "";
-    return `<span class="ny-spin"></span><span>${esc(fail)}Загружаю ${esc(loadNow.what)} · ${esc(pathLabel(loadNow.path, loadNow.via))} · ${sec} с</span>`;
+    return `${glyph("search")}<span>${esc(fail)}Загружаю ${esc(loadNow.what)} · ${esc(pathLabel(loadNow.path, loadNow.via))} · ${sec} с</span>`;
   }
   if (lastLoad) {
     return lastLoad.ok
@@ -433,8 +434,8 @@ export function paintList() {
   $("#ny-stats").innerHTML = statsHtml(list);
   countUp($("#ny-stats"));
   const bar = $("#ny-bar");
-  bar.innerHTML = barHtml();
-  bar.hidden = !selected.size;
+  if (selected.size) bar.innerHTML = barHtml();
+  liquidShow(bar, !!selected.size);
   const all = $("#ny-all");
   if (all) all.checked = !!list.length && list.every(i => selected.has(i.id));
   loadListCovers();
@@ -1580,8 +1581,8 @@ function wire(root) {
       anchorId = it.id;
       if (selected.has(it.id)) selected.delete(it.id); else selected.add(it.id);
       row.classList.toggle("sel", selected.has(it.id));
-      const cb = row.querySelector("input[type=checkbox]"); if (cb) cb.checked = selected.has(it.id);
-      const bar = $("#ny-bar"); bar.innerHTML = barHtml(); bar.hidden = !selected.size;
+      const cb = row.querySelector("input[type=checkbox]"); if (cb) setTimeout(() => { cb.checked = selected.has(it.id); });
+      const bar = $("#ny-bar"); if (selected.size) bar.innerHTML = barHtml(); liquidShow(bar, !!selected.size);
       const all = $("#ny-all"); if (all) all.checked = view().every(i => selected.has(i.id));
     }
   };

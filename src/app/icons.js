@@ -136,14 +136,17 @@ function replaceText(node) {
 }
 
 function iconize(root) {
-  if (root.nodeType === 3) return replaceText(root);
+  if (root.nodeType === 3) { onText?.(root); return replaceText(root); }
   if (root.nodeType !== 1) return;
   if (root.closest && root.closest(EXCLUDE)) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const texts = [];
   for (let t = walker.nextNode(); t; t = walker.nextNode()) texts.push(t);
-  texts.forEach(replaceText);
+  texts.forEach(t => { onText?.(t); replaceText(t); });
 }
+
+let onText = null;
+export function watchText(fn) { onText = fn; }
 
 export function startEmojiIcons(root = document.body) {
   if (!root || typeof NodeFilter === "undefined" || typeof MutationObserver === "undefined" || typeof requestAnimationFrame === "undefined") return;

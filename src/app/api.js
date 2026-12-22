@@ -565,7 +565,52 @@ document.addEventListener("keydown", e => {
   if (overlays.length) dismissSheet(overlays[overlays.length - 1]);
 });
 
-const TOAST_ICON = { info: "", error: "⚠️", success: "✓" };
+const TOAST_ICON = {
+  info: "",
+  error: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.4v5.4M10 14.2v.1"/></svg>',
+  success: '<svg viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m5.8 10.4 2.9 2.9 5.6-6"/></svg>',
+};
+
+const toastLeft = new Map();
+let toastClock = 0;
+let toastAt = 0;
+
+function stackToasts() {
+  const root = $("#toast-root");
+  const live = [...toastLeft.keys()].filter(el => el.isConnected).reverse();
+  let y = 0;
+  live.forEach((el, i) => {
+    el.toggleAttribute("data-front", i === 0);
+    el.toggleAttribute("data-deep", i > 2);
+    el.style.setProperty("--i", Math.min(i, 3));
+    el.style.zIndex = 50 - i;
+  });
+  if (live[0]) root.style.setProperty("--front-h", `${live[0].offsetHeight}px`);
+  live.forEach(el => {
+    el.style.setProperty("--y", y);
+    y += el.scrollHeight + 10;
+  });
+  root.style.setProperty("--fan", `${Math.max(0, y - 10 - (live[0]?.offsetHeight || 0))}px`);
+  if (!live.length) root.classList.remove("open");
+  if (live.length && !toastClock) { toastAt = Date.now(); toastClock = setInterval(tickToasts, 100); }
+}
+
+function tickToasts() {
+  const step = Date.now() - toastAt;
+  toastAt = Date.now();
+  if (!toastLeft.size) { clearInterval(toastClock); toastClock = 0; return; }
+  if ($("#toast-root").classList.contains("open")) return;
+  const front = [...toastLeft.entries()].at(-1);
+  for (const [el, t] of [...toastLeft]) {
+    if (!el.isConnected) { toastLeft.delete(el); continue; }
+    if (el !== front[0] && el.dataset.kind === "error") continue;
+    t.left -= step;
+    if (t.left <= 0) t.remove();
+  }
+}
+
+$("#toast-root")?.addEventListener("pointerenter", e => e.currentTarget.classList.add("open"));
+$("#toast-root")?.addEventListener("pointerleave", e => e.currentTarget.classList.remove("open"));
 
 export function toast(text, kind = "info", action = null) {
   if (kind === "error") {
@@ -576,28 +621,34 @@ export function toast(text, kind = "info", action = null) {
   if (!root) return;
   const el = document.createElement("div");
   el.className = "toast";
+  if (kind === "ok") kind = "success";
   el.dataset.kind = kind;
   const duration = action ? 7000 : 4200;
   const icon = TOAST_ICON[kind] || "";
   el.innerHTML = `${icon ? `<span class="toast-icon">${icon}</span>` : ""}<span class="toast-text"></span>${action ? `<button type="button" class="toast-action"></button>` : ""}<span class="toast-progress" style="animation-duration:${duration}ms;"></span>`;
   el.querySelector(".toast-text").textContent = text;
   root.appendChild(el);
+  let gone = false;
   const remove = () => {
+    if (gone) return;
+    gone = true;
+    toastLeft.delete(el);
     el.classList.add("toast-out");
-    el.addEventListener("animationend", () => el.remove(), { once: true });
+    setTimeout(() => el.remove(), 200);
+    stackToasts();
   };
-  const timer = setTimeout(remove, duration); // DevSkim: ignore DS172411
+  toastLeft.set(el, { left: duration, remove });
+  stackToasts();
   if (action) {
     const actionBtn = el.querySelector(".toast-action");
     actionBtn.textContent = action.label;
     actionBtn.addEventListener("click", e => {
       e.stopPropagation();
-      clearTimeout(timer);
       action.onClick();
       remove();
     });
   }
-  el.addEventListener("click", () => { clearTimeout(timer); remove(); });
+  el.addEventListener("click", remove);
 }
 
 export function keepOnReload(root) {

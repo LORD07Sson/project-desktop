@@ -10,6 +10,8 @@ import { isFavorite, toggleFavorite, favoriteIds } from "./favorites.js";
 import { loadAvatars } from "./profile.js";
 import { applyDensity } from "./density.js";
 import { enhanceSelects } from "./fancy-select.js";
+import { liquidShow } from "./motion.js";
+import { rollText } from "./roll-digits.js";
 
 export const PAGE_SIZE = 100;
 const AUTO_PAGES = 10;
@@ -993,8 +995,8 @@ $("#select-all").addEventListener("change", e => {
 function updateBulkBar() {
   const bar = $("#bulk-bar");
   const n = state.selected.size;
-  bar.hidden = n === 0;
-  $("#bulk-count").textContent = n;
+  if (n) rollText($("#bulk-count"), n);
+  liquidShow(bar, n > 0);
 }
 
 $("#bulk-clear").addEventListener("click", () => {
