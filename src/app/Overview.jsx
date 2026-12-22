@@ -85,7 +85,7 @@ function Sparkline(props) {
   const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * 100},${26 - (v / max) * 22}`).join(" ");
   return (
     <svg class="ov2-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
-      <polyline points={pts} fill="none" stroke={`var(${props.color})`} stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+      <polyline points={pts} fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
     </svg>
   );
 }
@@ -132,6 +132,13 @@ const stageOf = r => (r.pipeline_roles && r.pipeline_roles.length && r.pipeline_
 const STATUS_PCT = { draft: 6, working: 45, revision: 60, review: 75, completed: 100 };
 const progressOf = r => pipelinePct(r) ?? STATUS_PCT[r.status] ?? 0;
 const statusColor = st => `var(${STATUS_COLOR_VAR[st] || "--s-draft"})`;
+const lateText = left => (left === null ? "" : left < 0 ? `−${-left} дн.` : left === 0 ? "сегодня" : left === 1 ? "завтра" : "");
+const waitText = r => {
+  const names = [...new Map((r.waiting_for || []).map(p => [String(p.telegram_id || p.name), personName(p.telegram_id, p.name)])).values()];
+  if (names.length === 1) return `Ждём: ${names[0]}`;
+  if (names.length) return `Ждём ${names.length} ${plural(names.length, "человека", "человек", "человек")}`;
+  return (r.pipeline_roles || []).length && (r.pipeline_done || 0) >= r.pipeline_roles.length ? "Можно собирать" : stageOf(r);
+};
 const pad2 = n => String(n).padStart(2, "0");
 
 function countdown(now) {
@@ -329,6 +336,7 @@ function Overview(props) {
     switchTab("list");
   };
   const maxAssigned = Math.max(1, ...d.performers.map(x => x.assigned));
+  const [hoverStatus, setHoverStatus] = createSignal("");
   const summary = [
     `${activeTotal} ${plural(activeTotal, "серия", "серии", "серий")} в работе`,
     (n => (n ? `${n} ${plural(n, "требует", "требуют", "требуют")} внимания` : "срочного нет"))(attention.filter(a => a.tone !== "blue").length),
@@ -352,19 +360,19 @@ function Overview(props) {
 
       <div class="kd-gl kd-pipe">
         <div class="kd-pipe-lbl"><b>Конвейер</b><span>{activeTotal} в работе · {count("completed")} готово</span></div>
-        <div class="kd-pipe-bar">
+        <div class={`kd-pipe-bar${hoverStatus() ? " pick" : ""}`} onPointerLeave={() => setHoverStatus("")}>
           <div class="kd-pipe-tk">
-            <For each={FLOW}>{st => <Show when={count(st)}><i title={`${label(st)}: ${count(st)}`} style={{ background: statusColor(st), flex: count(st) / flowTotal }} /></Show>}</For>
+            <For each={FLOW}>{st => <Show when={count(st)}><i class={hoverStatus() === st ? "on" : ""} title={`${label(st)}: ${count(st)}`} style={{ background: statusColor(st), flex: count(st) / flowTotal }} onPointerEnter={() => setHoverStatus(st)} /></Show>}</For>
           </div>
           <div class="kd-pipe-lg">
-            <For each={FLOW}>{st => <button type="button" title={`Открыть список: ${label(st)}`} onClick={() => openListWithStatus(st)}><i class="kd-dot" style={{ background: statusColor(st) }} />{label(st)} <b>{count(st)}</b></button>}</For>
+            <For each={FLOW}>{st => <button type="button" class={`${hoverStatus() === st ? "on" : ""}${count(st) ? "" : " nil"}`} title={`Открыть список: ${label(st)}`} onPointerEnter={() => setHoverStatus(st)} onClick={() => openListWithStatus(st)}><i class="kd-dot" style={{ background: statusColor(st) }} />{label(st)} <b>{count(st)}</b></button>}</For>
           </div>
         </div>
         <button class="btn" onClick={() => switchTab("board")}>Открыть доску</button>
       </div>
 
       <Show when={reel.length}>
-        <div class="kd-sh"><h2>На плёнке</h2><span class="kd-label">в работе · {activeTotal}</span>
+        <div class="kd-sh"><h2>На плёнке</h2><span class="kd-label">{activeTotal} в работе</span>
           <div class="kd-reel-modes" role="group" aria-label="Что показать на плёнке">
             <For each={REEL_MODES}>{([key, name, test]) => <button type="button" class={reelMode() === key ? "on" : ""} aria-pressed={reelMode() === key} onClick={() => pickReelMode(key)}>{name}<b>{reelCount(test)}</b></button>}</For>
           </div>
@@ -380,15 +388,18 @@ function Overview(props) {
             {(r, i) => {
               const left = daysLeft(r.deadline);
               const ep = epNum(r);
+              const roles = r.pipeline_roles || [];
               return (
                 <button type="button" class="kd-fr" onClick={() => openReportDetail(r.public_id)} title={r.title}>
                   <span class="kd-fr-pc">
                     <Show when={r.poster_url} fallback={<span class="kd-fr-ph">{initials(showName(r))}</span>}><img src={imgProxy(r.poster_url)} alt="" loading={i() < 10 ? "eager" : "lazy"} /></Show>
-                    <span class={`kd-fr-ep${left !== null && left <= 0 ? " hot" : ""}`}>{ep != null ? `EP ${pad2(ep)}` : r.public_id}</span>
-                    <span class="kd-track"><i style={{ width: `${progressOf(r)}%`, background: statusColor(r.status) }} /></span>
+                    <span class="kd-fr-ep">{ep != null ? `${ep} серия` : r.public_id}</span>
+                    <Show when={roles.length} fallback={<span class="kd-track"><i style={{ width: `${progressOf(r)}%`, background: statusColor(r.status) }} /></span>}>
+                      <span class="kd-seg-tk"><For each={roles}>{(_, n) => <i class={n() < (r.pipeline_done || 0) ? "on" : ""} />}</For></span>
+                    </Show>
                   </span>
                   <b>{showName(r)}</b>
-                  <span class="kd-fr-sub"><i class="kd-dot" style={{ background: statusColor(r.status) }} /><span class="kd-fr-st">{stageOf(r)}{r.deadline ? ` · ${left === 0 ? "сегодня" : left === 1 ? "завтра" : left < 0 ? "просрочено" : ddmm(r.deadline)}` : ""}</span></span>
+                  <span class="kd-fr-sub"><span class="kd-fr-st">{waitText(r)}</span><Show when={lateText(left)}><em class={left < 0 ? "late" : "now"}>{lateText(left)}</em></Show></span>
                 </button>
               );
             }}
@@ -401,7 +412,7 @@ function Overview(props) {
         <section class="kd-gl">
           <div class="kd-ch"><h3>Ближайшие сроки</h3><button type="button" class="kd-link" onClick={() => switchTab("calendar")}>Календарь</button></div>
           <Show when={upcoming.length} fallback={<div class="kd-quiet">Сроков впереди нет.</div>}>
-            <For each={upcoming.slice(0, 4)}>
+            <For each={upcoming}>
               {r => {
                 const left = daysLeft(r.deadline);
                 const dt = new Date(r.deadline.slice(0, 10) + "T00:00:00");
@@ -417,14 +428,14 @@ function Overview(props) {
         </section>
 
         <section class="kd-gl">
-          <div class="kd-ch"><h3>Команда</h3><span class="kd-label">назначено за всё время</span><button type="button" class="kd-link" onClick={openMonthlyTopSheet}>Рейтинг месяца</button></div>
+          <div class="kd-ch"><h3>Команда</h3><span class="kd-label">серий за всё время</span><button type="button" class="kd-link" onClick={openMonthlyTopSheet}>Рейтинг месяца</button></div>
           <Show when={d.performers.length} fallback={<div class="kd-quiet">Пока никому ничего не назначено.</div>}>
             <For each={d.performers.slice(0, 5)}>
               {p => (
                 <div class="kd-mb">
                   <span class="avatar sm" data-avatar-for={p.telegram_id || ""}>{initials(p.name || "?")}</span>
                   <span class="kd-mb-n"><b>{p.name}</b><span class={p.overdue ? "bad" : ""}>{p.overdue ? `${p.overdue} просрочено` : "без просрочек"}</span></span>
-                  <span class="kd-mb-ld"><span class="kd-track"><i class={p.overdue ? "hot" : ""} style={{ width: `${Math.round((p.assigned / maxAssigned) * 100)}%` }} /></span><small>{p.assigned} {plural(p.assigned, "серия", "серии", "серий")}</small></span>
+                  <span class="kd-mb-ld"><span class="kd-track"><i style={{ width: `${Math.round((p.assigned / maxAssigned) * 100)}%` }} /></span><b>{p.assigned}</b></span>
                 </div>
               )}
             </For>
@@ -432,10 +443,10 @@ function Overview(props) {
         </section>
 
         <section class="kd-gl">
-          <div class="kd-ch"><h3>Сводка</h3><span class="kd-label">14 дней</span><button type="button" class="kd-link" onClick={() => switchTab("analytics")}>Аналитика</button></div>
+          <div class="kd-ch"><h3>Сводка</h3><span class="kd-label">за 14 дней</span><button type="button" class="kd-link" onClick={() => switchTab("analytics")}>Аналитика</button></div>
           <div class="kd-st4">
-            <div class="kd-sb"><small>Завершено</small><b>{sum("completed")}<em>{sum("completed", 7)} за неделю</em></b><Sparkline values={days.map(x => x.completed)} color="--gold" /></div>
-            <div class="kd-sb"><small>Создано</small><b>{sum("created")}<em>{sum("created", 7)} за неделю</em></b><Sparkline values={days.map(x => x.created)} color="--gold" /></div>
+            <div class="kd-sb"><small>Завершено</small><b>{sum("completed")}<em>{sum("completed", 7)} за неделю</em></b><Sparkline values={days.map(x => x.completed)} /></div>
+            <div class="kd-sb"><small>Создано</small><b>{sum("created")}<em>{sum("created", 7)} за неделю</em></b><Sparkline values={days.map(x => x.created)} /></div>
             <div class="kd-sb"><small>Просрочено</small><b class={d.reports.overdue ? "hot" : ""}>{d.reports.overdue}<em class="w">{d.reports.important} {plural(d.reports.important, "важная", "важные", "важных")}</em></b></div>
             <div class="kd-sb"><small>Всего серий</small><b>{d.reports.total}<em>{count("completed")} готово</em></b></div>
             <div class="kd-sb kd-sb-sm">
