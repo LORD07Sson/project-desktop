@@ -285,7 +285,7 @@ export function buildServices(nyaaCustom = [], serverOrigin = "", extra = {}) {
     { id: "shikimori", name: "Shikimori", note: "каталог и постеры в режиме «Смотреть» идут через сервер студии", apply: false, mirrors: ["https://shikimori.io"] },
     { id: "anilist", name: "AniList", note: "описания, баннеры, расписание эфира", apply: false, mirrors: ["https://graphql.anilist.co", "https://anilist.co"] },
     { id: "jikan", name: "MyAnimeList (Jikan)", note: "оценки и опенинги", apply: false, mirrors: ["https://api.jikan.moe"] },
-    { id: "sources", name: "Источники раздачи", note: "SeaDex, AnimeTosho, nekoBT, Tsukihime на вкладке «Источники»", apply: false, mirrors: ["https://releases.moe", "https://feed.animetosho.org", "https://nekobt.to", "https://api.tsukihime.org"] },
+    { id: "sources", name: "Источники раздачи", note: "SeaDex, AnimeTosho, nekoBT, Tsukihime на вкладке «Источники»", apply: false, mirrors: ["https://seadex.moe", "https://feed.animetosho.net", "https://nekobt.to", "https://api.tsukihime.org"] },
   ];
   for (const sv of services) {
     const more = Array.isArray(extra && extra[sv.id]) ? extra[sv.id].filter(u => typeof u === "string" && /^https:\/\/[a-z0-9.-]+$/i.test(u)).slice(0, 12) : [];
@@ -337,9 +337,9 @@ const q = encodeURIComponent;
 export const sourceUrls = hash => {
   const h = String(hash).toLowerCase();
   return {
-    seadexTorrent: `https://releases.moe/api/collections/torrents/records?filter=${q(`infoHash="${h}"`)}&perPage=1&skipTotal=true`,
-    seadexEntry: `https://releases.moe/api/collections/entries/records?filter=${q(`trs.infoHash?="${h}"`)}&expand=trs&skipTotal=true`,
-    animetosho: `https://feed.animetosho.org/json?show=torrent&btih=${q(h)}`,
+    seadexTorrent: `https://seadex.moe/api/collections/torrents/records?filter=${q(`infoHash="${h}"`)}&perPage=1&skipTotal=true`,
+    seadexEntry: `https://seadex.moe/api/collections/entries/records?filter=${q(`trs.infoHash?="${h}"`)}&expand=trs&skipTotal=true`,
+    animetosho: `https://feed.animetosho.net/json?show=torrent&btih=${q(h)}`,
     nekobtSearch: `https://nekobt.to/api/v1/torrents/search?query=${q(h)}`,
     tsukihime: `https://api.tsukihime.org/v1/torrents/btih/${q(h)}`,
   };
@@ -357,7 +357,7 @@ export function parseSeadex(torrentText, entryText) {
     const hit = entry.expand.trs[0];
     best = hit ? !!hit.isBest : null;
   }
-  return { found, best, link: entry && entry.alID ? `https://releases.moe/${entry.alID}` : "" };
+  return { found, best, link: entry && entry.alID ? `https://seadex.moe/${entry.alID}` : "" };
 }
 
 export function parseAnimetosho(text) {
@@ -369,7 +369,7 @@ export function parseAnimetosho(text) {
   else if (j.tosho_id) suffix = `${j.tosho_id}`;
   else if (j.nekobt_id) suffix = `k${j.nekobt_id}`;
   if (!suffix) return { found: false };
-  return { found: true, link: `https://animetosho.org/view/${suffix}`, title: j.title || "", files: Array.isArray(j.files) ? j.files.length : 0 };
+  return { found: true, link: `https://animetosho.net/view/${suffix}`, title: j.title || "", files: Array.isArray(j.files) ? j.files.length : 0 };
 }
 
 const LANG = /^[A-Za-z-]{2,8}$/;
@@ -676,11 +676,15 @@ export function freshForRule(fresh, m) {
 }
 
 
-export function seadexListUrl(hashes) {
-  const hs = [...new Set(hashes.map(h => String(h || "").toLowerCase()).filter(isHash40))].slice(0, 75);
-  if (!hs.length) return "";
-  const filter = hs.map(h => `infoHash="${h}"`).join("||");
-  return `https://releases.moe/api/collections/torrents/records?filter=${encodeURIComponent(filter)}&perPage=75&skipTotal=true`;
+export function seadexListUrls(hashes) {
+  const hs = [...new Set(hashes.map(h => String(h || "").toLowerCase()).filter(isHash40))].slice(0, 200);
+  const out = [];
+  for (let i = 0; i < hs.length; i += 25) {
+    const part = hs.slice(i, i + 25);
+    const filter = part.map(h => `infoHash="${h}"`).join("||");
+    out.push({ part, url: `https://seadex.moe/api/collections/torrents/records?filter=${encodeURIComponent(filter)}&perPage=75&skipTotal=true` });
+  }
+  return out;
 }
 
 export function parseSeadexList(text) {
@@ -704,11 +708,12 @@ export function parseToshoTorrent(text) {
       name: String(f.filename || ""),
       size: Number(f.size) || 0,
       subs: att.filter(a => a.type === "subtitle" && a.id).map(a => ({
-        id: Number(a.id), num: Number(a.info && a.info.tracknum) || 0, codec: String((a.info && a.info.codec) || "").toUpperCase(), lang: String((a.info && a.info.lang) || "und"),
+        id: Number(a.id), num: Number(a.info && a.info.tracknum) || 0, codec: String((a.info && (a.info.codec || a.info.format)) || "").toUpperCase(), lang: String((a.info && (a.info.lang || a.info.language_code)) || "und"),
+        name: String((a.info && a.info.name) || ""), file: (/\/attachments\/([0-9a-f]+\/[0-9a-f]+)\.xz/i.exec(a.url || "") || [])[1] || "",
         def: !!(a.info && a.info.default), forced: !!(a.info && a.info.forced), size: Number(a.size) || 0,
       })),
       fonts: att.filter(a => a.type === "other" && a.info && /font/i.test(String(a.info.mime || ""))).length,
-      shots: Array.isArray(f.vidframe_timestamps) ? f.vidframe_timestamps.map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 12) : [],
+      shots: (Array.isArray(f.screenshots) ? f.screenshots : []).map(x => ({ url: String(x.url || ""), at: String(x.title || "").replace(/^Screenshot at /, "") })).filter(x => /^https:\/\//.test(x.url)).slice(0, 12),
     };
   });
   return { found: true, files, anidb: Number(j.anidb_aid) || 0 };
@@ -821,11 +826,6 @@ export function highlightSubtitle(raw) {
     if (l.includes("-->")) return `<span class="hl-time">${escH(l)}</span>`;
     return escH(l).replace(/&lt;[^&]*?&gt;/g, t => `<span class="hl-tag">${t}</span>`);
   }).join("\n");
-}
-
-export function defaultShotTrack(subs) {
-  const s = (subs || []).find(x => x.num && !x.forced && /ASS|SSA/i.test(x.codec));
-  return s ? s.num : 0;
 }
 
 export function libraryKeys(files) {

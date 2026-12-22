@@ -171,7 +171,7 @@ pub async fn fetch_image(url: String) -> Result<String, String> {
     Ok(format!("data:{mime};base64,{}", base64(&b)))
 }
 
-const META_HOSTS: [&str; 5] = ["feed.animetosho.org", "feed.animetosho.xyz", "releases.moe", "nekobt.to", "api.tsukihime.org"];
+const META_HOSTS: [&str; 4] = ["feed.animetosho.net", "seadex.moe", "nekobt.to", "api.tsukihime.org"];
 
 pub fn meta_url_allowed(url: &str) -> Result<Url, String> {
     let u = check_public_https(url)?;

@@ -1,8 +1,8 @@
 import { invoke, pickOutputFile } from "./tauri.js";
 import { toast, apiBlob } from "./api.js";
 import { $, esc } from "./utils.js";
-import { fmtBytes, isHash40, sourceUrls, parseToshoTorrent, parseSubtitle, parseTsukiFull, exactLinks, parseMediainfo, highlightSubtitle, defaultShotTrack } from "./nyaa-core.js";
-import { ICONS, SRC_NAMES, detail, drawerBodyHtml, hashOf, loadSources, paintDrawer, prefs, shortErr } from "./nyaa.js";
+import { fmtBytes, isHash40, sourceUrls, parseToshoTorrent, parseSubtitle, parseTsukiFull, exactLinks, parseMediainfo, highlightSubtitle } from "./nyaa-core.js";
+import { ICONS, SRC_NAMES, detail, drawerBodyHtml, fetchPic, hashOf, loadSources, paintDrawer, prefs, shortErr } from "./nyaa.js";
 import { exitOf, routeOf, viaQuery } from "./nyaa-routes.js";
 
 export const isNotFound = e => /ответил 404/.test(String(e && e.message ? e.message : e));
@@ -29,7 +29,6 @@ export async function metaGet(url) {
   }
 }
 
-const DATA_SHOT = b64 => `data:image/jpeg;base64,${b64}`;
 async function toshoRelay(params) {
   const q = new URLSearchParams({ ...params, ...(exitOf("sources") ? { via: exitOf("sources") } : {}) });
   try { return JSON.parse(await (await apiBlob(`/tosho/relay?${q}`)).text()); }
@@ -51,7 +50,6 @@ async function loadTosho(d) {
   try {
     const r = parseToshoTorrent(await metaGet(sourceUrls(hash).animetosho));
     d.tosho.files = r.files; d.tosho.state = r.found ? "ok" : "none";
-    if (r.found) d.tosho.track = defaultShotTrack(r.files[0].subs);
   } catch (e) { d.tosho.state = isNotFound(e) ? "none" : "err"; d.tosho.err = shortErr(e); }
   paint();
   if (d.tosho.state === "ok") loadShots(d, paint);
@@ -71,20 +69,14 @@ export async function loadMediainfo(d) {
 }
 
 export async function loadShots(d, paint) {
-  const f = d.tosho.files[0];
-  if (!f || !f.id) return;
-  const stamps = f.shots.slice(0, 6);
-  const track = d.tosho.track || 0;
+  const shots = d.tosho.files[0]?.shots.slice(0, 6) || [];
   d.tosho.shots = {}; d.tosho.shotErr = "";
   let next = 0;
   const worker = async () => {
-    while (next < stamps.length) {
-      const ts = stamps[next++];
-      try {
-        const w = await toshoRelay({ kind: "shot", fid: f.id, ts, s: track });
-        if (d.tosho.track !== track) return;
-        if (w.status === 200 && w.b64) d.tosho.shots[ts] = DATA_SHOT(w.b64);
-      } catch (e) { d.tosho.shotErr = String(e.message || e); }
+    while (next < shots.length) {
+      const i = next++;
+      try { d.tosho.shots[i] = await fetchPic(shots[i].url); }
+      catch (e) { d.tosho.shotErr = shortErr(e); }
       paint();
     }
   };
@@ -99,7 +91,7 @@ export async function openSubtitle(d, subId) {
   d.tosho.sub = cur;
   $("#ny-d-body").innerHTML = drawerBodyHtml(d);
   try {
-    const w = await toshoRelay({ kind: "sub", aid: subId });
+    const w = await toshoRelay({ kind: "sub", f: sub.file });
     if (w.status !== 200) throw new Error(`Сайт ответил ${w.status}`);
     cur.raw = String(w.body || "");
     cur.lines = parseSubtitle(cur.raw, sub.codec);
@@ -126,15 +118,13 @@ export function toshoTabHtml(d) {
   if (t.state === "err") return `<div class="ny-empty"><b>AnimeTosho не отвечает</b><p>${esc(t.err || "")}</p></div>`;
   if (t.state === "none") return `<div class="ny-empty"><b>Этой раздачи нет на AnimeTosho</b><p>Субтитры и кадры берутся оттуда, если сайт успел разобрать файл.</p></div>`;
   const f0 = t.files[0];
-  const burn = f0.subs.filter(s => s.num);
-  const trackSel = burn.length ? `<div class="ny-shot-track"><span>Субтитры на кадрах:</span><select id="ny-shot-track"><option value="0">без субтитров</option>${burn.map(s => `<option value="${s.num}"${t.track === s.num ? " selected" : ""}>Дорожка ${s.num} · ${esc(s.lang)} · ${esc(s.codec || "—")}${s.forced ? " · форсированные" : ""}</option>`).join("")}</select></div>` : "";
-  const shots = trackSel + (Object.keys(t.shots).length || f0.shots.length
-    ? `<div class="ny-shots">${f0.shots.slice(0, 6).map(ts => t.shots[ts] ? `<button type="button" class="ny-shot" data-shot="${ts}"><img src="${esc(t.shots[ts])}" alt="Кадр"></button>` : `<div class="ny-shot sk"></div>`).join("")}</div>${t.shotErr ? `<p class="ny-hint">${esc(t.shotErr)}</p>` : ""}`
-    : `<p class="ny-hint">Кадров у файла нет.</p>`);
+  const shots = f0.shots.length
+    ? `<div class="ny-shots">${f0.shots.slice(0, 6).map((x, i) => t.shots[i] ? `<button type="button" class="ny-shot" data-shot="${i}" title="${esc(x.at)}"><img src="${esc(t.shots[i])}" alt="Кадр ${esc(x.at)}"></button>` : `<div class="ny-shot sk"></div>`).join("")}</div>${t.shotErr ? `<p class="ny-hint">${esc(t.shotErr)}</p>` : ""}`
+    : `<p class="ny-hint">Кадров у файла нет.</p>`;
   const LANG_OK = ["en", "eng", "enm", "und"];
   const only = prefs.subLangs !== false;
   const subs = `<label class="ny-sub-filter"><input type="checkbox" data-sub-langs ${only ? "checked" : ""}> только английские и без языка</label>` + t.files.slice(0, 6).map(f => `<div class="ny-tosho-file"><b>${esc(f.name)}</b><span>${esc(fmtBytes(f.size))}${f.fonts ? ` · шрифтов: ${f.fonts}` : ""}</span>
-    ${f.subs.length ? f.subs.filter(s => !only || LANG_OK.includes(s.lang.toLowerCase())).map(s => `<div class="ny-sub-row"><span class="ny-sub-lang">${esc(s.lang)}</span><span>${esc(s.codec || "—")}${s.def ? " · по умолчанию" : ""}${s.forced ? " · форсированные" : ""} · ${esc(fmtBytes(s.size))}</span><button type="button" class="btn ghost" data-sub-open="${s.id}">Смотреть</button></div>`).join("") || `<span class="ny-hint">Нет дорожек под фильтр языка.</span>` : `<span class="ny-hint">Дорожек субтитров нет.</span>`}</div>`).join("");
+    ${f.subs.length ? f.subs.filter(s => !only || LANG_OK.includes(s.lang.toLowerCase())).map(s => `<div class="ny-sub-row"><span class="ny-sub-lang">${esc(s.lang)}</span><span>${esc([s.name, s.codec].filter(Boolean).join(" · ") || "—")}${s.def ? " · по умолчанию" : ""}${s.forced ? " · форсированные" : ""}${s.size ? ` · ${esc(fmtBytes(s.size))}` : ""}</span><button type="button" class="btn ghost" data-sub-open="${s.id}">Смотреть</button></div>`).join("") || `<span class="ny-hint">Нет дорожек под фильтр языка.</span>` : `<span class="ny-hint">Дорожек субтитров нет.</span>`}</div>`).join("");
   const sv = t.sub;
   const viewer = !sv ? "" : sv.state === "loading" ? `<div class="ny-d-load"><div class="ny-sk w80"></div></div>`
     : sv.state === "err" ? `<p class="ny-hint">${esc(sv.err)}</p>`

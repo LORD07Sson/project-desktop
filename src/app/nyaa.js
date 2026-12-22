@@ -11,15 +11,16 @@ import {
   newHealth, record as hRecord, statsOf, cooling as hCooling, bestPath, pickMirror, shouldSwitch,
   levelOf, serialize, deserialize, SLOW_MS, ageText, durText, pushActivity, filterActivity, nextCheckIn,
 } from "./mirror-health.js";
-import { $, esc } from "./utils.js";
+import { $, esc, plural } from "./utils.js";
 import { applyBanner, cascadeRows, countUp } from "./nyaa-atmos.js";
 import { glyph, liquidShow } from "./motion.js";
-import { CATEGORIES, FILTERS, parseNyaaRss, magnetLink, sortItems, fmtDate, categoryKind, summarize, fmtBytes, torrentFileName, parseView, classifyCheck, normalizeMirror, hostOf, NYAA_MIRRORS, applyFilters, activeFilterCount, normalizeFilters, DEFAULT_FILTERS, splitWords, mergePages, rangeIds, CLIENT_NAMES, isHash40, sourceUrls, parseSeadex, parseAnimetosho, parseNekoSearch, parseNekoTorrent, parseTsukihime, cleanTitleForSearch, parseSimilar, SIMILAR_QUERY, groupReleases, episodeKey, makeRule, coverKey, seadexListUrl, parseSeadexList, titleLinks, DETAIL_TABS, normalizeTabs, libraryKeys } from "./nyaa-core.js";
+import { CATEGORIES, FILTERS, parseNyaaRss, magnetLink, sortItems, fmtDate, categoryKind, summarize, fmtBytes, torrentFileName, parseView, classifyCheck, normalizeMirror, hostOf, NYAA_MIRRORS, applyFilters, activeFilterCount, normalizeFilters, DEFAULT_FILTERS, splitWords, mergePages, rangeIds, CLIENT_NAMES, isHash40, sourceUrls, parseSeadex, parseAnimetosho, parseNekoSearch, parseNekoTorrent, parseTsukihime, cleanTitleForSearch, parseSimilar, SIMILAR_QUERY, groupReleases, episodeKey, makeRule, coverKey, seadexListUrls, parseSeadexList, titleLinks, DETAIL_TABS, normalizeTabs, libraryKeys } from "./nyaa-core.js";
 import { barHtml, coverData, coverUrls, descHtml, headCover, listHtml, loadListCovers, seg, shellHtml, thumbData, thumbUrls } from "./nyaa-covers.js";
 import { openInSystemClient, openPanel, paintClient, paintClientLabel, readClientForm, sendToClient } from "./nyaa-torrent.js";
 import { MON_CHOICES, addMonitor, checkMonitors, paintMonitorBadge, paintMonitors } from "./nyaa-monitors.js";
 import { ROUTES, allServices, applyChecks, exitList, exitName, exitOf, loadExits, loadRemoteMirrors, remoteMirrors, routeOf, serviceOfUrl, viaQuery } from "./nyaa-routes.js";
-import { isNoConnection, isNotFound, loadMediainfo, loadShots, metaGet, openSubtitle, saveSubtitle, sourcesTabHtml, toshoTabHtml } from "./nyaa-external.js";
+import { SITE_NAMES, decode, huntClick, huntItems, huntNyaa, pageOf, startHunt, stopHunt, toRomaji, wireSuggest } from "./nyaa-hunt.js";
+import { isNoConnection, isNotFound, loadMediainfo, metaGet, openSubtitle, saveSubtitle, sourcesTabHtml, toshoTabHtml } from "./nyaa-external.js";
 
 
 const KEY = "project-nyaa";
@@ -135,25 +136,31 @@ export const ICONS = {
 
 const sdMap = new Map();
 export const sdOf = it => sdMap.get(String(it.hash || "").toLowerCase()) || "";
+export const pool = () => huntItems() || items;
 export const view = () => {
-  items.forEach(i => { i._sd = sdOf(i); });
-  let l = sortItems(applyFilters(items, prefs.filters, { seen }), prefs.sort, "desc");
+  const all = pool();
+  all.forEach(i => { i._sd = sdOf(i); });
+  let l = sortItems(applyFilters(all, prefs.filters, { seen }), prefs.sort, "desc");
   if (prefs.hideDone) l = l.filter(i => { const k = episodeKey(i); return !k || !sentEps.has(k); });
-  if (prefs.onlySeadex && items.some(i => i._sd)) l = l.filter(i => i._sd);
+  if (prefs.onlySeadex && all.some(i => i._sd)) l = l.filter(i => i._sd);
   if (prefs.hideHave && lib) l = l.filter(i => !haveIt(i));
   return l;
 };
-const sdCount = () => items.filter(i => i._sd).length;
+const sdCount = () => pool().filter(i => i._sd).length;
 const sdLabel = () => { const n = sdCount(); return n ? `SeaDex ${n}` : "SeaDex"; };
 
+const sdAsked = new Set();
 async function loadSeadexList() {
-  const url = seadexListUrl(items.filter(i => !sdMap.has(String(i.hash || "").toLowerCase())).map(i => i.hash));
-  if (!url) return;
-  try {
-    const found = parseSeadexList(await metaGet(url));
-    items.forEach(i => { const h = String(i.hash || "").toLowerCase(); if (h && !sdMap.has(h)) sdMap.set(h, found.get(h) || ""); });
-    paintList();
-  } catch (_) { }
+  const parts = seadexListUrls(pool().map(i => i.hash).filter(h => { const k = String(h || "").toLowerCase(); return !sdMap.has(k) && !sdAsked.has(k); }));
+  if (!parts.length) return;
+  await Promise.all(parts.map(async ({ part, url }) => {
+    part.forEach(h => sdAsked.add(h));
+    try {
+      const found = parseSeadexList(await metaGet(url));
+      part.forEach(h => sdMap.set(h, found.get(h) || ""));
+    } catch (_) { part.forEach(h => sdAsked.delete(h)); }
+  }));
+  paintList();
 }
 export const serverOrigin = () => { try { return new URL(API_BASE).origin; } catch (_) { return ""; } };
 
@@ -161,7 +168,7 @@ function statsHtml(list) {
   if (!list.length) return "";
   const s = summarize(list);
   return `
-    <div class="ny-stat"><b>${s.count}</b><span>раздач</span></div>
+    <div class="ny-stat"><b>${s.count}</b><span>${plural(s.count, "раздача", "раздачи", "раздач")}</span></div>
     <div class="ny-stat"><b>${esc(fmtBytes(s.bytes))}</b><span>всего</span></div>
     <div class="ny-stat"><b>${s.topSeeders}</b><span>макс. раздающих</span></div>
     <div class="ny-stat"><b>${s.trusted}</b><span>доверенных</span></div>`;
@@ -273,6 +280,7 @@ function pickTorrentFile(videos, limit) {
 
 async function serverDownload(it) {
   if (!reportTarget) return;
+  if (it.id < 0) { toast("Сервер качает только раздачи с nyaa. Эту можно взять на компьютер.", "error"); return; }
   track("action", "nyaa.download_server", reportTarget.publicId);
   if (serverJob) { toast("Одно скачивание на сервере уже идёт. Дождитесь или отмените его.", "error"); return; }
   const { publicId } = reportTarget;
@@ -444,13 +452,32 @@ export function paintList() {
   if (sb) { sb.textContent = sdLabel(); sb.classList.toggle("dim", !sdCount()); }
 }
 
+let loadSeq = 0;
 export async function load() {
+  const my = ++loadSeq;
   loading = true; error = "";
   $("#ny-refresh")?.classList.add("spin");
+  let from = "";
+  if (/[а-яё]/i.test(prefs.q)) {
+    stopHunt();
+    paintList();
+    const asked = prefs.q;
+    const name = await toRomaji(asked);
+    if (my !== loadSeq) return;
+    if (name) {
+      from = asked;
+      prefs.q = name;
+      savePrefs();
+      decode($("#ny-q"), name);
+    } else toast(`Не нашёл, как «${asked}» пишется латиницей. Ищу как есть.`);
+  }
+  startHunt(prefs.q, prefs.cat, () => { paintList(); loadSeadexList(); }, from);
   paintList();
   try {
     const xml = await nyaaRss({ base: prefs.base, query: prefs.q, category: prefs.cat, filter: prefs.filter, page: 1 });
+    if (my !== loadSeq) return;
     items = parseNyaaRss(xml);
+    huntNyaa(items);
     page = 1;
     hasMore = items.length >= 50;
     fetchedAt = Date.now();
@@ -458,6 +485,8 @@ export async function load() {
     cacheSave(xml);
     selected.clear();
   } catch (e) {
+    if (my !== loadSeq) return;
+    huntNyaa([], shortErr(e));
     const c = cacheLoad();
     if (c) {
       items = parseNyaaRss(c.xml); page = 1; hasMore = false; fetchedAt = c.at; stale = c.at; selected.clear();
@@ -478,6 +507,8 @@ function paintClientMsg(text) {
 }
 
 async function loadUser(name) {
+  loadSeq++;
+  stopHunt();
   loading = true; error = ""; paintList();
   try {
     items = parseNyaaRss(await nyaaRss({ base: prefs.base, query: "", category: "0_0", filter: "0", page: 1, user: name }));
@@ -494,6 +525,7 @@ async function loadMore() {
     const next = parseNyaaRss(xml);
     const before = items.length;
     items = mergePages(items, next);
+    huntNyaa(items);
     page += 1;
     hasMore = next.length >= 50 && items.length > before;
   } catch (e) { toast(`Не удалось загрузить дальше: ${e}`, "error"); }
@@ -512,8 +544,8 @@ async function copy(text, okMsg) {
   catch (_) { toast("Не удалось копировать.", "error"); }
 }
 
-const byId = id => items.find(i => i.id === id);
-const pageUrl = it => `${prefs.base}/view/${it.id}`;
+const byId = id => pool().find(i => i.id === id) || items.find(i => i.id === id);
+const pageUrl = it => (it.id < 0 ? it.pageUrl : `${prefs.base}/view/${it.id}`);
 
 async function saveTorrent(it) {
   const out = await pickOutputFile(torrentFileName(it), [{ name: "Torrent", extensions: ["torrent"] }]);
@@ -537,7 +569,7 @@ function openRowMenu(btn, it) {
   closeRowMenu();
   const m = document.createElement("div");
   m.className = "ny-menu"; m.setAttribute("role", "menu");
-  m.innerHTML = MENU_ITEMS.map(([k, l]) => `<button type="button" role="menuitem" data-m="${k}">${esc(l)}</button>`).join("");
+  m.innerHTML = MENU_ITEMS.filter(([k]) => it.id > 0 || !["tor", "share"].includes(k)).map(([k, l]) => `<button type="button" role="menuitem" data-m="${k}">${esc(l)}</button>`).join("");
   m.dataset.id = it.id;
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
@@ -960,6 +992,14 @@ async function openDetail(it) {
   touch(it.id);
   const d = { item: it, state: "loading", view: null, err: "", tab: "desc", imgs: {}, lightbox: null };
   detail = d;
+  if (it.id < 0) {
+    d.view = pageOf(it);
+    d.state = "ok";
+    if (!d.view.description && !d.view.images.length) d.tab = it.site === "at" ? "tosho" : "src";
+    paintDrawer();
+    loadImages(d);
+    return;
+  }
   paintDrawer();
   try {
     d.view = parseView(await nyaaView({ base: prefs.base, id: it.id }));
@@ -1283,24 +1323,24 @@ function drawerHtml() {
     <div class="ny-scrim" data-d-close></div>
     <aside class="ny-drawer" role="dialog" aria-label="Страница раздачи">
       <header class="ny-d-head"${headCover(it) ? ` style="--d-cover:url(&quot;${esc(headCover(it))}&quot;)"` : ""}>
-        <div><span class="kd-label">Раздача №${it.id}</span><h3>${esc((v && v.title) || it.title)}</h3></div>
+        <div><span class="kd-label">${it.id < 0 ? `Раздача с ${SITE_NAMES[it.site]}` : `Раздача №${it.id}`}</span><h3>${esc((v && v.title) || it.title)}</h3></div>
         <button type="button" class="ny-ib wide" data-d-close title="Закрыть (Esc)" aria-label="Закрыть">${ICONS.close}</button>
       </header>
       <div class="ny-d-acts">
         <button type="button" class="btn primary" data-d-a="mag" title="Копировать magnet-ссылку">${ICONS.magnet} Magnet</button>
         <button type="button" class="btn" data-d-a="send">${ICONS.send} В клиент</button>
         <button type="button" class="btn" data-d-a="sys" title="Открыть magnet в торрент-клиенте, назначенном в системе">${ICONS.magnet} Системный</button>
-        <button type="button" class="btn" data-d-a="tor">${ICONS.torrent} .torrent</button>
-        <button type="button" class="btn" data-d-a="share" data-share-open title="Бот напишет участнику команды в личные сообщения">${ICONS.send} Участнику</button>
+        ${it.id < 0 ? "" : `<button type="button" class="btn" data-d-a="tor">${ICONS.torrent} .torrent</button>
+        <button type="button" class="btn" data-d-a="share" data-share-open title="Бот напишет участнику команды в личные сообщения">${ICONS.send} Участнику</button>`}
       </div>
       <div class="ny-d-sub">
         <span>Копировать:</span>
         <button type="button" class="ny-link" data-d-a="cp">название</button>
         <button type="button" class="ny-link" data-d-a="link" title="Ссылка на страницу раздачи">ссылку</button>
-        <button type="button" class="ny-link" data-d-a="tlink" title="Прямая ссылка на .torrent-файл">ссылку на .torrent</button>
+        ${it.id < 0 ? "" : `<button type="button" class="ny-link" data-d-a="tlink" title="Прямая ссылка на .torrent-файл">ссылку на .torrent</button>`}
         <i></i>
         <button type="button" class="ny-link" data-d-a="open">Открыть в браузере</button>
-        ${uploaderOf(d) ? `<button type="button" class="ny-link" data-d-a="watch">Следить за ${esc(uploaderOf(d))}</button>` : ""}
+        ${it.id > 0 && uploaderOf(d) ? `<button type="button" class="ny-link" data-d-a="watch">Следить за ${esc(uploaderOf(d))}</button>` : ""}
       </div>
       <div class="ny-d-links">${((d.exact && d.exact.length ? d.exact : titleLinks((v && v.title) || it.title))).concat([{ label: "NekoBT", url: titleLinks(it.title).find(x => x.label === "NekoBT")?.url || "" }].filter(x => x.url && d.exact && d.exact.length)).map(l => `<button type="button" class="ny-link" data-ext="${esc(l.url)}">${esc(l.label)} ↗</button>`).join("")}</div>
       <div class="ny-d-grid">${grid.map(([k, val]) => `<div><span>${esc(k)}</span>${formatDrawerField(k, val)}</div>`).join("")}
@@ -1322,13 +1362,6 @@ function drawerEl() {
     host = document.createElement("div");
     host.id = "ny-drawer"; host.className = "ny-drawer-host"; host.hidden = true;
     document.body.appendChild(host);
-    host.addEventListener("change", e => {
-      if (e.target.id !== "ny-shot-track" || !detail || !detail.tosho) return;
-      detail.tosho.track = Number(e.target.value) || 0;
-      detail.tosho.shots = {};
-      $("#ny-d-body").innerHTML = drawerBodyHtml(detail);
-      loadShots(detail, () => { if (detail && detail.tab === "tosho") $("#ny-d-body").innerHTML = drawerBodyHtml(detail); });
-    });
   }
   return host;
 }
@@ -1355,7 +1388,15 @@ document.addEventListener("keydown", e => {
 
 function wire(root) {
   const q = root.querySelector("#ny-q");
-  const go = () => { prefs.q = q.value.trim(); savePrefs(); load(); };
+  let hideHints = () => {};
+  const go = () => {
+    hideHints();
+    prefs.q = q.value.trim();
+    if (prefs.q) prefs.recent = [prefs.q, ...(prefs.recent || []).filter(x => x.toLowerCase() !== prefs.q.toLowerCase())].slice(0, 6);
+    savePrefs();
+    load();
+  };
+  hideHints = wireSuggest(q, { recent: () => prefs.recent || [], forget: () => { prefs.recent = []; savePrefs(); }, go });
   root.querySelector("#ny-go").addEventListener("click", go);
   q.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
   root.querySelector("#ny-refresh").addEventListener("click", load);
@@ -1367,6 +1408,11 @@ function wire(root) {
   });
   const onClick = e => {
     const t = e.target;
+    if (huntClick(t)) return;
+    const hq = t.closest("[data-hunt-q]");
+    if (hq) { q.value = `${hq.dataset.huntQ} ${prefs.q}`.trim(); go(); return; }
+    const hx = t.closest("[data-ext-open]");
+    if (hx) { openExternal(hx.dataset.extOpen).catch(() => toast("Не удалось открыть ссылку.", "error")); return; }
     if (t.closest("[data-more]")) { loadMore(); return; }
     if (t.closest("[data-close-panel]")) { ["ny-client", "ny-monitors", "ny-library"].forEach(x => { const el = $(`#${x}`); if (el) el.hidden = true; }); return; }
     if (t.closest("[data-open-client]")) { clientDraft = null; openPanel("ny-client"); paintClient(); return; }

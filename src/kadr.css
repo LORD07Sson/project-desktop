@@ -1486,8 +1486,6 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .ny-sub-lang { font-weight: 800; text-transform: uppercase; min-width: 34px; }
 .ny-sub-bar { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
 .ny-sub-bar input { flex: 1; }
-.ny-shot-track { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: var(--fs-sm); color: var(--ink-soft); }
-.ny-shot-track select { flex: 1; min-width: 0; background: var(--glass-hi); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px 8px; font: inherit; }
 .ny-sub-filter { display: flex; gap: 8px; align-items: center; font-size: var(--fs-sm); color: var(--ink-soft); margin-bottom: 6px; }
 .ny-sub-raw, .ny-fileinfo { margin: 0; max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; font: 11.5px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .hl-sec { color: #ffc065; font-weight: 700; }
@@ -1817,10 +1815,6 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .ny-info { margin-left: 6px; text-decoration: underline dotted; text-underline-offset: 3px; color: var(--n-t2); cursor: help; white-space: nowrap; }
 @media (max-width: 760px) { .ny-mir2, .ny-cols, .ny-svc.wide-act .ny-mir2, .ny-svc.wide-act .ny-cols { grid-template-columns: 10px minmax(0, 1fr) 56px 56px auto; } }
 
-@media (max-width: 900px) {
-  .ny-head, .ny-row { grid-template-columns: 24px 40px minmax(0, 1fr) 56px; }
-  .ny-head > :nth-child(n+4):not(:last-child), .ny-meta, .ny-health { display: none; }
-}
 .ny-hero { margin-bottom: 16px; }
 @media (max-width: 900px) {
   .ny-layout { grid-template-columns: 1fr; }

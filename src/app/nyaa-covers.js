@@ -1,8 +1,9 @@
+import { SITE_NAMES, huntBusy, huntPick, seadexHtml } from "./nyaa-hunt.js";
 import { invoke } from "./tauri.js";
 import { apiGet } from "./api.js";
 import { esc } from "./utils.js";
 import { relTime, fmtDate, splitTitle, categoryKind, parseView, hostOf, dayLabel, groupReleases, episodeKey, COVER_QUERY, parseCover, coverKey, coverAltKeys, coverSearchTerms, pickCoverCandidate, COVER_BATCH, coverBatchRequest, parseCoverBatch } from "./nyaa-core.js";
-import { ICONS, KIND_ICON, error, fetchPic, hasMore, haveIt, items, loading, moreBusy, nyaaView, openGroups, prefs, reportTarget, sdOf, seen, selected, sentEps, stale, view } from "./nyaa.js";
+import { ICONS, KIND_ICON, error, fetchPic, hasMore, haveIt, items, pool, loading, moreBusy, nyaaView, openGroups, prefs, reportTarget, sdOf, seen, selected, sentEps, stale, view } from "./nyaa.js";
 
 const COVERS_KEY = "project-nyaa-covers-hd";
 try { localStorage.removeItem("project-nyaa-covers"); } catch (_) { }
@@ -252,12 +253,12 @@ function rowHtml(it, maxSeed, now) {
       ${kindHtml(it, kind)}
       <div class="ny-main">
         <div class="ny-title">${group ? `<em>${esc(group)}</em>` : ""}${esc(group ? it.title.replace(/^\s*\[[^\]]*\]\s*/, "") : it.title)}</div>
-        <div class="ny-tags">${tags.map(t => `<i>${esc(t)}</i>`).join("")}${it.remake ? `<i class="warn">ремейк</i>` : ""}${haveIt(it) ? `<i class="have-i" title="Эта серия уже есть в вашей медиатеке">уже есть</i>` : ""}${sdOf(it) === "best" ? `<i class="sd-b" title="Лучший релиз по SeaDex">SeaDex ★</i>` : sdOf(it) === "alt" ? `<i class="sd-a" title="Хорошая альтернатива по SeaDex">SeaDex</i>` : ""}${it.trusted ? `<i class="ok" title="Доверенный загрузчик">${ICONS.check}</i>` : ""}${it.comments ? `<span class="ny-cm">${ICONS.comment}${it.comments}</span>` : ""}</div>
+        <div class="ny-tags"><i class="ny-f f1">${esc(it.size)}</i><i class="ny-f f2">${esc(relTime(it.date, now))}</i>${it.quiet ? "" : `<i class="ny-f f3">↑ ${it.seeders}</i>`}${it.id < 0 ? `<i class="nh-tag">${SITE_NAMES[it.site]}</i>` : ""}${tags.map(t => `<i>${esc(t)}</i>`).join("")}${it.remake ? `<i class="warn">ремейк</i>` : ""}${haveIt(it) ? `<i class="have-i" title="Эта серия уже есть в вашей медиатеке">уже есть</i>` : ""}${sdOf(it) === "best" ? `<i class="sd-b" title="Лучший релиз по SeaDex">SeaDex ★</i>` : sdOf(it) === "alt" ? `<i class="sd-a" title="Хорошая альтернатива по SeaDex">SeaDex</i>` : ""}${it.trusted ? `<i class="ok" title="Доверенный загрузчик">${ICONS.check}</i>` : ""}${it.comments ? `<span class="ny-cm">${ICONS.comment}${it.comments}</span>` : ""}</div>
       </div>
       <div class="ny-meta"><b>${esc(it.size)}</b><span title="${esc(fmtDate(it.date))}">${esc(relTime(it.date, now))}</span></div>
       <div class="ny-health" title="раздают · качают · скачали">
         <div class="ny-bar-bg"><u style="width:${health}%"></u></div>
-        <div class="ny-nums"><span class="se">↑ ${it.seeders}</span><span class="le">↓ ${it.leechers}</span><span class="dl">✓ ${it.downloads}</span></div>
+        <div class="ny-nums"><span class="se">${it.quiet ? "—" : `↑ ${it.seeders}`}</span><span class="le">${it.quiet ? "—" : `↓ ${it.leechers}`}</span><span class="dl">${it.quiet ? "—" : `✓ ${it.downloads}`}</span></div>
       </div>
       <div class="ny-act">
         <button type="button" class="ny-ib" data-a="send" title="Отправить в торрент-клиент" aria-label="Отправить в торрент-клиент">${ICONS.send}</button>
@@ -295,16 +296,19 @@ function skeleton() {
 }
 
 export function listHtml() {
-  if (loading && !items.length) return skeleton();
-  if (error && !items.length) {
+  const pick = huntPick();
+  const all = pool();
+  if (pick === "seadex" && !huntBusy()) return seadexHtml();
+  if (pick === "nyaa" ? loading && !items.length : huntBusy()) return skeleton();
+  if (pick === "nyaa" && error && !items.length) {
     return `<div class="ny-empty"><b>Не получилось загрузить с ${esc(hostOf(prefs.base))}</b><p>${esc(error)}</p>
       <div class="ny-empty-act"><button type="button" class="btn primary" id="ny-retry">Повторить</button><button type="button" class="btn" data-open-sources>Проверить зеркала</button></div>
       <p class="ny-hint">Если сайт переехал или заблокирован, выберите другое зеркало в «Источниках». Если открывается только через VPN, включите его.</p></div>`;
   }
   const list = view();
-  const hidden = items.length - list.length;
+  const hidden = all.length - list.length;
   if (!list.length) {
-    return `<div class="ny-empty"><b>${items.length ? "Всё скрыто фильтрами" : "Ничего не найдено"}</b><p>${items.length ? `Фильтры прячут ${hidden} из ${items.length}.${prefs.onlySeadex ? " Включён «SeaDex»: в этом списке нет раздач из базы SeaDex." : ""}${prefs.hideDone ? " Включено «Скрыть отправленное»." : ""}` : "Попробуйте другое слово или категорию."}</p>${prefs.onlySeadex ? `<button type="button" class="btn" data-toggle="onlySeadex">Выключить «SeaDex»</button>` : ""}${items.length ? `<button type="button" class="btn" data-flt-reset>Сбросить фильтры</button>` : ""}${hasMore ? `<div class="ny-more-wrap"><button type="button" class="btn primary" data-more>Показать ещё</button></div>` : ""}</div>`;
+    return `<div class="ny-empty"><b>${all.length ? "Всё скрыто фильтрами" : "Ничего не найдено"}</b><p>${all.length ? `Фильтры прячут ${hidden} из ${all.length}.${prefs.onlySeadex ? " Включён «SeaDex»: в этом списке нет раздач из базы SeaDex." : ""}${prefs.hideDone ? " Включено «Скрыть отправленное»." : ""}` : "Попробуйте другое слово или категорию."}</p>${prefs.onlySeadex ? `<button type="button" class="btn" data-toggle="onlySeadex">Выключить «SeaDex»</button>` : ""}${all.length ? `<button type="button" class="btn" data-flt-reset>Сбросить фильтры</button>` : ""}${hasMore ? `<div class="ny-more-wrap"><button type="button" class="btn primary" data-more>Показать ещё</button></div>` : ""}</div>`;
   }
   const maxSeed = Math.max(...list.map(i => i.seeders), 1);
   const now = Date.now();
@@ -313,7 +317,7 @@ export function listHtml() {
   return `<div class="ny-head"><span></span><span></span><span>Название</span>${sortBtn("size", "Размер", "r")}${sortBtn("date", "Дата", "r")}${sortBtn("seeders", "Раздают", "r")}<span class="ny-h2 r">Качают</span>${sortBtn("downloads", "Скачали", "r")}<span></span></div>`
     + (stale ? `<div class="ny-stale">Сайт не отвечает, показаны сохранённые данные (${esc(relTime(stale))}). <button type="button" class="ny-link" id="ny-retry">Обновить</button></div>` : "")
     + body
-    + `<div class="ny-more-wrap">${hidden ? `<span class="ny-hint">фильтры скрывают ${hidden}</span>` : ""}${hasMore ? `<button type="button" class="btn" data-more>${moreBusy ? "Загружаю…" : "Показать ещё"}</button>` : `<span class="ny-hint">это всё, что отдал сайт</span>`}</div>`;
+    + `<div class="ny-more-wrap">${hidden ? `<span class="ny-hint">фильтры скрывают ${hidden}</span>` : ""}${hasMore && pick === "nyaa" ? `<button type="button" class="btn" data-more>${moreBusy ? "Загружаю…" : "Показать ещё"}</button>` : `<span class="ny-hint">это всё, что отдал сайт</span>`}</div>`;
 }
 
 export function barHtml() {
@@ -366,6 +370,7 @@ export function shellHtml() {
           <button type="button" class="ny-flt-btn" id="ny-flt-btn" aria-expanded="false">${ICONS.filter}<span>Фильтры</span><b id="ny-flt-n"></b></button>
           <button type="button" class="ny-ib wide" id="ny-refresh" title="Обновить список" aria-label="Обновить список">${ICONS.refresh}</button>
         </div>
+        <section class="nh" id="ny-hunt" hidden></section>
         <section class="ny-filters" id="ny-filters" hidden></section>
         <div class="ny-subbar">
           <div class="ny-sel-all"><label><input type="checkbox" id="ny-all"> выбрать всё</label><button type="button" class="ny-link" id="ny-invert">инвертировать</button></div>
