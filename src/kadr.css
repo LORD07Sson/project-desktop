@@ -3325,15 +3325,6 @@ td.row-actions { white-space: nowrap; opacity: 1; transition: none; }
   radial-gradient(60% 45% at 80% 110%, rgba(200, 80, 20, .09), transparent 70%); }
 :root[data-season="halloween"] .season-fx::before { background: radial-gradient(110% 55% at 80% -10%, rgba(150, 70, 255, .13), transparent 60%),
   radial-gradient(60% 45% at 20% 110%, rgba(255, 110, 20, .12), transparent 70%); }
-#tabstrip:has(> .sg-in), #open-cmdk:has(> .sg-in), #open-watch:has(> .sg-in) { position: relative; }
-.sg-in { position: absolute; left: 0; top: 0; height: 18px; overflow: visible; pointer-events: none; z-index: 2; }
-.btn svg.sg-in, .tb-search svg.sg-in { height: 18px; stroke: none; fill: none; flex: none; }
-.sg-wire { fill: none; stroke: rgba(20, 30, 40, .9); stroke-width: .8; }
-.sg-led { animation: sg-twinkle 4s steps(3) infinite; }
-@keyframes sg-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .75; } }
-:root[data-motion="off"] .sg-led, :root[data-motion="off"] .sg-pumpkin { animation: none; }
-:root[data-paused="1"] .sg-led,
-:root[data-paused="1"] .sg-pumpkin,
 :root[data-paused="1"] .kc-chip,
 :root[data-paused="1"] .kc-eyes i,
 :root[data-paused="1"] .board-card.dread::after,
@@ -3351,75 +3342,9 @@ td.row-actions { white-space: nowrap; opacity: 1; transition: none; }
 :root[data-paused="1"] .lr-eq i,
 :root[data-paused="1"] .lofi-eq i,
 :root[data-paused="1"] .aw-col { animation-play-state: paused !important; }
-.sg-pumpkin { animation: sg-glow 4s ease-in-out infinite; }
-@keyframes sg-glow { 0%, 100% { opacity: 1; } 50% { opacity: .8; } }
-.sg-face { fill: #fff1a8; filter: drop-shadow(0 0 1.2px #ffd04d) drop-shadow(0 0 3px #ff9a1f); }
-:root[data-season="halloween"] .sg-wire { stroke: #0d0d0d; stroke-width: 1.1; }
-.season-hat { display: none; position: absolute; left: -10px; top: -9px; width: 48px; height: 40px; pointer-events: none; z-index: 2;
-  background: image-set(url("./assets/season-hats.webp") 1x, url("./assets/season-hats@2x.webp") 2x) 0 0 / 240px 40px no-repeat; }
+.season-bar { position: absolute; left: 0; top: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
+.season-globe { position: absolute; left: -4px; top: 50%; z-index: 1; width: 36px; height: 36px; margin-top: -18px; pointer-events: none; }
 :root[data-season] .titlebar-left { position: relative; }
-:root[data-season] .season-hat { display: block; }
-:root[data-season="spring"] .season-hat { background-position-x: -48px; }
-:root[data-season="summer"] .season-hat { background-position-x: -96px; }
-:root[data-season="autumn"] .season-hat { background-position-x: -144px; }
-:root[data-season="halloween"] .season-hat { background-position-x: -192px; }
-.sf-frosted { position: relative; overflow: visible !important; }
-.sf-frosted::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 1;
-  border: 1px solid rgba(205, 232, 255, calc(.18 * var(--sf-lv, 1)));
-  transition: border-color .35s var(--kadr-ease);
-}
-.sf-cap {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -12px;
-  height: 14px;
-  z-index: 4;
-  cursor: pointer;
-  transform-origin: center 13px;
-  transform: scaleY(calc(.12 + .88 * var(--sf-lv, 1)));
-  opacity: var(--sf-lv, 1);
-  filter: drop-shadow(0 1px 2px rgba(0, 10, 26, .45));
-  transition: transform .35s var(--kadr-ease), opacity .35s var(--kadr-ease);
-}
-.sf-cap:hover { filter: drop-shadow(0 1px 4px rgba(190, 228, 255, .55)) brightness(1.05); }
-.sf-cap-cv { display: block; width: 100%; height: 100%; }
-.sf-ice {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 1;
-  opacity: var(--sf-lv, 1);
-  transition: opacity .35s var(--kadr-ease);
-}
-.sf-melted > .sf-cap { pointer-events: none; opacity: 0; }
-.sf-crumb {
-  position: fixed;
-  z-index: var(--z-toast);
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(circle, #fff 20%, #bfe4ff 85%);
-  box-shadow: 0 0 6px rgba(190, 232, 255, .85);
-  animation: sf-fall .5s cubic-bezier(.2, .6, .4, 1) forwards;
-}
-@keyframes sf-fall {
-  0% { transform: translate(0, 0) scale(1); opacity: 1; }
-  100% { transform: translate(var(--dx, 0), var(--dy, 24px)) scale(.2); opacity: 0; }
-}
-:root[data-motion="off"] .sf-cap, :root[data-motion="off"] .sf-ice, :root[data-motion="off"] .sf-frosted::after { transition: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .sf-cap, .sf-ice, .sf-frosted::after { transition: none !important; }
-  .sf-crumb { display: none; }
-}
 .up-overlay .sheet { width: min(820px, 94vw); }
 .up { display: flex; flex-direction: column; gap: 14px; }
 .up-head h3 { white-space: nowrap; }

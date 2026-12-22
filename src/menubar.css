@@ -8,7 +8,6 @@
   transition: --fan-c .175s ease-in-out;
 }
 :root[data-apps-off]:not(#_) #tabstrip.fan { display: none; }
-#tabstrip.fan > .sg-in { display: none; }
 #tabstrip.fan::before {
   content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
   background: radial-gradient(120% 90% at 100% 100%, color-mix(in srgb, var(--fan-c) 22%, transparent), transparent 55%);
