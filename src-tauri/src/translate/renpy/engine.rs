@@ -12850,7 +12850,7 @@ fn polish_sounds(orig: &str, text: &str, kind: &str, game_genders: &HashMap<Stri
     }
     let out = fix_muffled_latin(orig, &out, game_genders);
     let out = restore_stutters(orig, &out, game_genders);
-    stretch_vowel(orig, &out)
+    crate::translate::renpy::people::fix_animal_sounds(orig, &stretch_vowel(orig, &out), game_genders)
 }
 
 fn muffled_latin(word: &str, game_genders: &HashMap<String, char>) -> bool {

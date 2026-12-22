@@ -870,6 +870,9 @@ pub(crate) fn builtin_ui_lookup(s: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn base_dict_lookup(s: &str) -> Option<String> {
+    if let Some(line) = crate::translate::renpy::people::animal_line(s) {
+        return Some(line);
+    }
     let trimmed = s.trim();
     if trimmed.is_empty() || trimmed.len() > 28 || trimmed.contains(' ') {
         return None;

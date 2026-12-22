@@ -235,6 +235,102 @@ const ROLES: &[Role] = &[
     },
 ];
 
+fn runs(word: &str) -> Vec<(char, usize)> {
+    let mut out: Vec<(char, usize)> = Vec::new();
+    for c in word.chars() {
+        match out.last_mut() {
+            Some(last) if last.0 == c => last.1 += 1,
+            _ => out.push((c, 1)),
+        }
+    }
+    out
+}
+
+fn animal_sound(word: &str, alone: bool) -> Option<(String, &'static [&'static str])> {
+    let runs = runs(&word.to_ascii_lowercase());
+    let base: String = runs.iter().map(|r| r.0).collect();
+    let n = |i: usize| runs[i].1.min(8);
+    let long = |c: &str, times: usize| c.repeat(times.clamp(1, 8));
+    let most = |list: &[usize]| list.iter().map(|&i| n(i)).max().unwrap_or(1);
+    Some(match base.as_str() {
+        "nya" | "nyah" => (format!("н{}", long("я", n(2))), &["ня", "няа", "нях", "няах", "нья"]),
+        "nyan" => (format!("н{}н", long("я", n(2))), &["нян", "ньян"]),
+        "pur" if n(2) >= 2 => (format!("м{}{}", long("у", n(1)), long("р", n(2))), &["мур", "пур"]),
+        "purfect" if alone && n(2) >= 2 => (format!("му{}чательно", long("р", n(2))), &[]),
+        "mr" if n(1) >= 2 => (format!("{}{}", long("м", n(0)), long("р", n(1))), &["мр"]),
+        "mrp" | "brp" if n(1) >= 2 => (format!("м{}п", long("р", n(1))), &["мрп", "брп"]),
+        "meow" | "miaow" | "meaow" => (format!("м{}{}", long("я", most(&(1..runs.len() - 1).collect::<Vec<_>>())), long("у", n(runs.len() - 1))), &["мяу", "меу", "мет", "меоу", "миау"]),
+        "mew" if alone || n(1) + n(2) > 2 => (format!("м{}{}", long("я", n(1)), long("у", n(2))), &["мяу", "мяуканье"]),
+        "mrow" | "mraow" | "mreow" => (format!("м{}{}{}", long("р", n(1)), long("я", most(&(2..runs.len() - 1).collect::<Vec<_>>())), long("у", n(runs.len() - 1))), &["мроу", "мрау", "мряу", "мреу"]),
+        "his" if n(2) >= 3 || alone && n(2) == 2 => (long("ш", n(2).max(3)), &["шипение", "хис"]),
+        "hs" if n(1) >= 3 => (long("ш", n(1)), &["хс"]),
+        "rawr" => (format!("{}{}{}", long("р", n(0).max(2)), long("а", n(1)), long("р", n(3))), &["рор", "рар", "равр"]),
+        "gr" if n(1) >= 2 => (format!("г{}", long("р", n(1))), &["гр"]),
+        "awo" if n(2) >= 2 => (format!("а{}", long("у", n(2).max(3))), &["ура", "аву", "о", "оу", "ау"]),
+        "wof" if n(1) >= 2 => (format!("г{}в", long("а", n(1) - 1)), &["гав"]),
+        "arf" | "ruf" if alone => (format!("г{}в", long("а", n(if base == "arf" { 0 } else { 1 }))), &["гав"]),
+        "yip" if alone => (format!("т{}в", long("я", n(1))), &["тяв"]),
+        _ if base.len() >= 4 && base.len() % 2 == 0 && base.as_bytes().chunks(2).all(|c| c == b"mr") => (runs.iter().map(|&(c, k)| long(if c == 'm' { "м" } else { "р" }, k)).collect(), &["мрмр", "мрмрмр", "мрмрмрмр"]),
+        _ => return None,
+    })
+}
+
+fn cased_sound(was: &str, sound: &str) -> String {
+    if was.len() > 1 && was.chars().all(|c| c.is_uppercase()) {
+        sound.to_uppercase()
+    } else {
+        keep_case(was, sound)
+    }
+}
+
+pub(crate) fn animal_line(orig: &str) -> Option<String> {
+    let mut toks = split(orig);
+    let words: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].1 == Kind::Word).collect();
+    if words.is_empty() || !orig.contains(|c: char| c.is_ascii_punctuation()) && words.len() == 1 && orig.trim().len() <= 4 {
+        return None;
+    }
+    for &at in &words {
+        let parts: Option<Vec<String>> = toks[at].0.split('-').map(|w| animal_sound(w, true).map(|(ru, _)| cased_sound(w, &ru))).collect();
+        toks[at].0 = parts?.join("-");
+    }
+    for pair in words.windows(2) {
+        if pair[1] == pair[0] + 2 && toks[pair[0] + 1].0 == " " {
+            toks[pair[0] + 1].0 = "-".to_string();
+            if !toks[pair[1]].0.chars().all(char::is_uppercase) {
+                toks[pair[1]].0 = toks[pair[1]].0.to_lowercase();
+            }
+        }
+    }
+    Some(toks.into_iter().map(|t| t.0).collect())
+}
+
+pub(crate) fn fix_animal_sounds(orig: &str, text: &str, game_genders: &HashMap<String, char>) -> String {
+    let words: Vec<(String, Kind)> = split(orig).into_iter().filter(|t| t.1 == Kind::Word).collect();
+    if words.iter().any(|w| game_genders.contains_key(&w.0.to_lowercase())) {
+        return text.to_string();
+    }
+    if let Some(line) = animal_line(orig) {
+        return line;
+    }
+    let sounds: Vec<(String, &[&str])> = words.iter().filter_map(|w| animal_sound(&w.0, false)).collect();
+    if sounds.is_empty() {
+        return text.to_string();
+    }
+    let mut toks = split(text);
+    let mut from = 0;
+    for (sound, known) in &sounds {
+        let found = (from..toks.len()).find(|&i| {
+            let low: String = runs(&toks[i].0.to_lowercase()).iter().map(|r| r.0).collect();
+            toks[i].1 == Kind::Word && toks[i].0.chars().count() >= 2 && known.contains(&low.as_str())
+        });
+        if let Some(i) = found {
+            toks[i].0 = cased_sound(&toks[i].0, sound);
+            from = i + 1;
+        }
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
 pub(crate) fn fix_race_words(orig: &str, text: &str) -> String {
     const CREATURES: &[&str] = &["кош", "кот", "лис", "волк", "волч", "крол", "зай", "собак", "пёс", "дракон", "монстр", "слиз", "эльф", "гоблин", "демон", "вампир", "паук", "коров", "птиц", "зме", "русал", "робот", "призрак", "мыш", "панд", "тигр", "орк"];
     let low = orig.to_lowercase();
@@ -260,9 +356,6 @@ pub(crate) fn fix_race_words(orig: &str, text: &str) -> String {
             t.0 = keep_case(&t.0, &new);
         }
         out = toks.into_iter().map(|t| t.0).collect();
-    }
-    if words.iter().any(|w| w.starts_with("awoo") && w[3..].chars().all(|c| c == 'o')) {
-        out = out.replace("Ура", "Аууу").replace("ура", "аууу");
     }
     if words.contains(&"affirmative") {
         out = out.replace("Утвердительный", "Подтверждаю").replace("Утвердительно", "Подтверждаю");
