@@ -1219,7 +1219,7 @@ pub(crate) fn adjust_past_verb_gender_ru(word: &str, female: bool) -> Option<Str
             return Some(match_case(word, &format!("{low}а")));
         }
     } else {
-        if NOUN_STOP_F.contains(&low.as_str()) {
+        if NOUN_STOP_F.contains(&low.as_str()) || low.strip_suffix('а').is_some_and(|s| s.ends_with("зал") && s != "сказал" && !s.ends_with("казал") && !s.ends_with("вязал") && !s.ends_with("резал") && !s.ends_with("лизал") && !s.ends_with("мазал") || NOUN_STOP_M.contains(&s)) {
             return None;
         }
         if char_len >= 6 && low.ends_with("лась") {
@@ -1402,6 +1402,8 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                 let is_full_adj = lw.ends_with("ый")
                     || lw.ends_with("ий")
                     || lw.ends_with("ой")
+                    || lw.ends_with("ая")
+                    || lw.ends_with("яя")
                     || lw == "один";
                 let adj_modifies_noun = is_full_adj && {
                     let mut p = j + 1;
@@ -1442,7 +1444,7 @@ fn adjust_pronoun_clauses(text: &str, pronouns: &[&str], female: bool) -> String
                             if female && plw == "такой" && tokens.get(k + 2).is_some_and(|t| t.1 && t.0.to_lowercase().ends_with("ой")) {
                                 break;
                             }
-                            if let Some(padj) = adjust_short_pred_gender_ru(&tokens[k].0, female) {
+                            if let Some(padj) = adjust_short_pred_gender_ru(&tokens[k].0, female).filter(|_| !adj_then_noun(&tokens, k) && !(plw.ends_with("ой") && tokens.get(k + 2).is_some_and(|t| tokens[k + 1].0.trim().is_empty() && t.1 && t.0.to_lowercase().ends_with("ой")))) {
                                 tokens[k].0 = padj;
                             }
                             break;
@@ -1637,7 +1639,7 @@ fn apply_second_person_gender(text: &str, female: bool) -> String {
 fn adj_then_noun(tokens: &[(String, bool)], at: usize) -> bool {
     let (Some(adj), Some(gap), Some(noun)) = (tokens.get(at), tokens.get(at + 1), tokens.get(at + 2)) else { return false };
     adj.1
-        && ["ый", "ий", "ой"].iter().any(|e| adj.0.to_lowercase().ends_with(e))
+        && ["ый", "ий", "ой", "ая", "яя"].iter().any(|e| adj.0.to_lowercase().ends_with(e))
         && gap.0.chars().all(|c| c == ' ')
         && noun.1
         && next_cyr_word_is_noun(&noun.0)
@@ -5159,7 +5161,15 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
         ("звезды", "звёзды"),
         ("слезы", "слёзы"),
     ];
+    const ONE_OF: &[&str] = &["для", "без", "от", "из", "у", "до", "с", "со", "после", "возле", "вокруг", "ни", "нет", "две", "три", "четыре", "обе", "этой", "той", "моей", "твоей", "одной"];
+    let genitive = |s: &str, from: &str| {
+        let low = s.to_lowercase();
+        low.match_indices(from).any(|(at, _)| low[..at].split_whitespace().last().is_some_and(|w| ONE_OF.contains(&w)))
+    };
     for &(from, to) in YO_RULES {
+        if matches!(from, "звезды" | "слезы") && genitive(&s, from) {
+            continue;
+        }
         if s.to_lowercase().contains(from) {
             s = replace_ru_word(&s, from, to);
         }
@@ -5345,8 +5355,10 @@ fn postprocess_ru(orig: &str, tr: &str, colloquial: bool) -> String {
             ] {
                 if from.contains(' ') {
                     s = s.replace(from, to);
+                } else if from == "бред" && crate::translate::renpy::gender::after_masculine(&s, from) {
+                    continue;
                 } else {
-                    s = replace_ru_word(&s, from, to);
+                    s = crate::translate::renpy::gender::accusative_after(&replace_ru_word(&s, from, to), "хуйня", "хуйню");
                 }
             }
         }
@@ -8673,6 +8685,25 @@ fn trailing_vocative_gender(words: &[&str], me: &str, game_genders: &HashMap<Str
         .filter(|g| matches!(g, 'M' | 'F'))
 }
 
+fn replace_called_word(text: &str, from: &str, to: &str) -> String {
+    let swapped = replace_ru_word(text, from, to);
+    if swapped == text {
+        return swapped;
+    }
+    let mut toks = crate::translate::renpy::gender::split(text);
+    for i in 0..toks.len() {
+        if toks[i].0.to_lowercase() != from {
+            continue;
+        }
+        let after = toks[i + 1..].iter().find(|t| !t.0.trim().is_empty());
+        let modifies = after.is_some_and(|t| t.0.starts_with(is_cyrillic_char) && t.0.to_lowercase() == t.0 && next_cyr_word_is_noun(&t.0));
+        if !modifies {
+            toks[i].0 = match_case(&toks[i].0, to);
+        }
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
 fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
     if has_plural_or_formal_en(orig) {
         return text.to_string();
@@ -8683,10 +8714,10 @@ fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
     if listener == 'F' {
         let mut out = text.to_string();
         if sweet {
-            out = replace_ru_word(&out, "дорогой", "дорогая");
-            out = replace_ru_word(&out, "милый", "милая");
-            out = replace_ru_word(&out, "любимый", "любимая");
-            out = replace_ru_word(&out, "родной", "родная");
+            out = replace_called_word(&out, "дорогой", "дорогая");
+            out = replace_called_word(&out, "милый", "милая");
+            out = replace_called_word(&out, "любимый", "любимая");
+            out = replace_called_word(&out, "родной", "родная");
         }
         if silly {
             out = replace_ru_word(&out, "глупенький", "глупенькая");
@@ -8697,10 +8728,10 @@ fn fix_listener_gender(orig: &str, text: &str, listener: char) -> String {
     if listener == 'M' {
         let mut out = text.to_string();
         if sweet {
-            out = replace_ru_word(&out, "дорогая", "дорогой");
-            out = replace_ru_word(&out, "милая", "милый");
-            out = replace_ru_word(&out, "любимая", "любимый");
-            out = replace_ru_word(&out, "родная", "родной");
+            out = replace_called_word(&out, "дорогая", "дорогой");
+            out = replace_called_word(&out, "милая", "милый");
+            out = replace_called_word(&out, "любимая", "любимый");
+            out = replace_called_word(&out, "родная", "родной");
         }
         if silly {
             out = replace_ru_word(&out, "глупенькая", "глупенький");
@@ -12936,9 +12967,7 @@ pub(crate) fn polish_line_full(
         fixed = crate::translate::renpy::gender::fix_far_first_person(orig, &fixed, false);
     }
     fixed = crate::translate::renpy::gender::singular_after_ty(&fixed, listener);
-    if !has_plural_or_formal_en(orig) {
-        fixed = crate::translate::renpy::gender::agree_ty_by_forms(&fixed, listener);
-    }
+    fixed = crate::translate::renpy::gender::agree_by_forms(orig, &fixed, gender, listener, !has_plural_or_formal_en(orig));
     fixed = fix_listener_gender(orig, &fixed, listener);
     fixed = crate::translate::renpy::gender::fix_female_words(orig, &fixed, gender, listener);
     fixed = crate::translate::renpy::gender::fix_partner_ru(orig, &fixed, gender, listener);

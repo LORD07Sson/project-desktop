@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use crate::translate::renpy::engine::match_case;
@@ -28,9 +28,31 @@ pub(crate) fn base_dict() -> &'static HashMap<&'static str, &'static str> {
 #[derive(Default)]
 pub(crate) struct Forms {
     pub(crate) short: HashMap<String, (&'static str, &'static str)>,
-    pub(crate) verb: HashMap<String, &'static str>,
+    pub(crate) short_one: HashMap<String, String>,
+    pub(crate) verb: HashMap<String, (usize, usize)>,
+    pub(crate) verbs: Vec<Vec<String>>,
+    pub(crate) verb_unsure: HashSet<String>,
+    pub(crate) adj: HashMap<String, (usize, usize)>,
+    pub(crate) adjs: Vec<Vec<String>>,
     pub(crate) order: HashMap<String, &'static str>,
     pub(crate) order_pl: HashMap<String, &'static str>,
+}
+
+fn paradigm(stem: &str, ends: &[&str], at: usize, index: &mut HashMap<String, (usize, usize)>) -> Vec<String> {
+    let mut out = Vec::with_capacity(ends.len());
+    for (slot, end) in ends.iter().enumerate() {
+        if *end == "-" {
+            out.push(String::new());
+            continue;
+        }
+        let unsure = end.starts_with('~');
+        let word = format!("{stem}{}", end.trim_start_matches('~'));
+        if !unsure {
+            index.entry(word.replace('ё', "е")).or_insert((at, slot));
+        }
+        out.push(word);
+    }
+    out
 }
 
 pub(crate) fn forms() -> &'static Forms {
@@ -42,9 +64,18 @@ pub(crate) fn forms() -> &'static Forms {
             match cols.as_slice() {
                 ["s", pl, m, w] => {
                     f.short.entry(pl.replace('ё', "е")).or_insert((*m, *w));
+                    for one in [m, w] {
+                        f.short_one.entry(one.replace('ё', "е")).or_insert_with(|| pl.to_string());
+                    }
                 }
-                ["v", from, to] => {
-                    f.verb.entry(from.replace('ё', "е")).or_insert(*to);
+                ["c", stem, ends @ ..] if ends.len() == 9 => {
+                    let at = f.verbs.len();
+                    f.verbs.push(paradigm(stem, ends, at, &mut f.verb));
+                    f.verb_unsure.extend(ends.iter().filter_map(|e| e.strip_prefix('~')).map(|e| format!("{stem}{e}").replace('ё', "е")));
+                }
+                ["a", stem, ends @ ..] if ends.len() == 3 => {
+                    let at = f.adjs.len();
+                    f.adjs.push(paradigm(stem, ends, at, &mut f.adj));
                 }
                 ["i", from, to] => {
                     f.order.entry(from.replace('ё', "е")).or_insert(*to);

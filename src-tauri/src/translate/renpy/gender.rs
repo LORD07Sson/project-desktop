@@ -1702,29 +1702,73 @@ pub(crate) fn singular_after_ty(text: &str, listener: char) -> String {
     toks.into_iter().map(|t| t.0).collect()
 }
 
-pub(crate) fn agree_ty_by_forms(text: &str, listener: char) -> String {
-    const BETWEEN: &[&str] = &[
-        "не", "ни", "очень", "слишком", "так", "такой", "такая", "уже", "ещё", "еще", "всё", "все", "всегда", "никогда", "даже", "просто", "совсем", "вообще", "сегодня", "сейчас", "теперь", "тоже", "бы", "же", "ли", "правда",
-        "тут", "там", "здесь", "почти", "больше", "меня", "мне", "мной", "его", "ему", "её", "ей", "их", "им", "нас", "нам", "вас", "вам", "себя", "себе", "это", "опять", "снова", "вечно", "явно", "реально", "чертовски", "действительно",
-    ];
-    const NOT_ADVERB: &[&str] = &["кто", "что", "чего", "кого", "никто", "ничего", "ничто", "него", "этого", "того", "всего", "одного", "моего", "твоего", "место", "дело", "тело", "лицо", "слово"];
-    if !text.to_lowercase().contains("ты") {
+pub(crate) fn after_masculine(text: &str, noun: &str) -> bool {
+    let low = text.to_lowercase();
+    let words: Vec<&str> = low.split_whitespace().collect();
+    words.windows(2).any(|p| p[1].trim_matches(|c: char| !c.is_alphabetic()) == noun && (masculine_adj(p[0]) || matches!(p[0], "этот" | "весь" | "твой" | "мой" | "такой" | "свой")))
+}
+
+pub(crate) fn accusative_after(text: &str, noun: &str, accusative: &str) -> String {
+    let mut toks = split(text);
+    let words: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].1 == Kind::Word).collect();
+    let mut changed = false;
+    for p in words.windows(2) {
+        let before = toks[p[0]].0.to_lowercase();
+        let near = toks[p[0] + 1..p[1]].iter().all(|t| t.0.trim().is_empty());
+        if near && toks[p[1]].0.to_lowercase() == noun && (before.ends_with("ую") || matches!(before.as_str(), "эту" | "всю" | "мою" | "твою" | "свою")) {
+            toks[p[1]].0 = match_case(&toks[p[1]].0, accusative);
+            changed = true;
+        }
+    }
+    if !changed {
         return text.to_string();
     }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
+pub(crate) fn agree_by_forms(orig: &str, text: &str, speaker: char, listener: char, one_listener: bool) -> String {
+    const BETWEEN: &[&str] = &[
+        "не", "ни", "очень", "слишком", "так", "уже", "ещё", "еще", "всё", "все", "всегда", "никогда", "даже", "просто", "совсем", "вообще", "сегодня", "сейчас", "теперь", "тоже", "бы", "же", "ли", "правда",
+        "тут", "там", "здесь", "почти", "больше", "меня", "мне", "мной", "тебя", "тебе", "тобой", "его", "ему", "её", "ей", "их", "им", "нас", "нам", "вас", "вам", "себя", "себе", "это", "опять", "снова", "вечно", "явно",
+        "реально", "чертовски", "действительно", "сам", "сама", "сами", "оба", "обе", "часто", "тогда", "потом", "сразу", "скоро", "завтра", "вчера", "наконец", "только", "лишь", "вместе", "полностью", "вполне", "весьма", "практически", "крайне", "безумно",
+    ];
+    const NOT_ADVERB: &[&str] = &["кто", "что", "чего", "кого", "никто", "ничего", "ничто", "него", "этого", "того", "всего", "одного", "моего", "твоего", "место", "дело", "тело", "лицо", "слово"];
+    const ASIDE: &[&str] = &[
+        "знаешь", "знаете", "видишь", "видите", "понимаешь", "понимаете", "думаешь", "думаете", "представляешь", "представляете", "веришь", "поверишь", "скажешь", "думаю", "надеюсь", "знаю", "помню", "полагаю",
+        "боюсь", "говорят", "может", "значит", "кажется", "считаю", "бывает", "получается", "выходит", "говорю", "клянусь", "признаю", "признаюсь", "уверяю", "обещаю", "прошу",
+    ];
+    const AFTER_TRAIT: &[&str] = &["и", "а", "но", "что", "как", "когда", "если", "для", "в", "во", "с", "со", "на", "сегодня", "сейчас", "чтобы", "потому", "из", "от", "после", "без", "по"];
+    const SUCH: &[(&str, &str, &str)] = &[("такой", "такая", "такие"), ("самый", "самая", "самые")];
     let forms = crate::translate::renpy::dict::forms();
-    let compared = text.to_lowercase().split(|c: char| !c.is_alphabetic()).any(|w| matches!(w, "такой" | "такая" | "такое" | "такие" | "таких" | "вроде" | "кто-то" | "никто"));
+    let low_text = text.to_lowercase();
+    let compared = low_text.split(|c: char| !c.is_alphabetic()).any(|w| matches!(w, "такой" | "такая" | "такое" | "такие" | "таких" | "вроде" | "кто-то" | "никто"));
+    let low_en = orig.to_ascii_lowercase();
+    let en: Vec<&str> = low_en.split(|c: char| !c.is_ascii_alphabetic()).collect();
+    let many_en = en.iter().any(|w| matches!(*w, "they" | "we")) && !en.iter().any(|w| matches!(*w, "he" | "she" | "it"));
     let mut toks = split(text);
     let mut changed = false;
     for i in 0..toks.len() {
-        if toks[i].1 != Kind::Word || toks[i].0.to_lowercase() != "ты" {
+        if toks[i].1 != Kind::Word {
             continue;
         }
+        let who = toks[i].0.to_lowercase();
+        let (person, past) = match who.as_str() {
+            "я" => (0, usize::MAX),
+            "ты" if one_listener => (1, if listener == 'F' { 7 } else { 6 }),
+            "он" if !many_en => (2, 6),
+            "она" if !many_en => (2, 7),
+            "мы" => (3, 8),
+            "вы" => (4, 8),
+            "они" => (5, 8),
+            _ => continue,
+        };
         let before = (0..i).rev().find(|&j| !toks[j].0.trim().is_empty()).filter(|&j| toks[j].1 == Kind::Word).map(|j| toks[j].0.to_lowercase());
         match before.as_deref() {
             Some("и" | "или" | "ни" | "не" | "чем") => continue,
             Some("как") if compared => continue,
             _ => {}
         }
+        let mut such: Option<usize> = None;
         for j in i + 1..toks.len() {
             if toks[j].0.trim().is_empty() {
                 continue;
@@ -1733,16 +1777,77 @@ pub(crate) fn agree_ty_by_forms(text: &str, listener: char) -> String {
                 break;
             }
             let low = toks[j].0.to_lowercase();
+            if SUCH.iter().any(|s| low == s.0 || low == s.1 || low == s.2) {
+                such = Some(j);
+                continue;
+            }
+            let next = (j + 1..toks.len()).find(|&n| !toks[n].0.trim().is_empty()).filter(|&n| toks[n].1 == Kind::Word).map(|n| toks[n].0.to_lowercase());
             let key = low.replace('ё', "е");
-            let one = match (forms.short.get(&key), forms.verb.get(&key)) {
-                (Some(_), _) if key == "беременны" => Some("беременна"),
-                (Some((m, f)), _) => Some(if listener == 'F' { *f } else { *m }),
-                (None, Some(v)) => Some(*v),
-                _ => None,
-            };
-            if let Some(one) = one {
-                toks[j].0 = match_case(&toks[j].0, one);
+            if forms.verb_unsure.contains(&key) {
+                break;
+            }
+            if let Some(&(row, slot)) = forms.verb.get(&key) {
+                let want = if slot < 6 { person } else { past };
+                let other_subject = next.as_deref().is_some_and(|n| matches!(n, "я" | "ты" | "он" | "она" | "мы" | "вы" | "они"));
+                let keeps = person == 1 && slot == 7 || person == 1 && slot == 6;
+                if want < 9 && want != slot && !keeps && !other_subject && !ASIDE.contains(&low.as_str()) && such.is_none() {
+                    let to = &forms.verbs[row][want];
+                    if !to.is_empty() {
+                        toks[j].0 = match_case(&toks[j].0, to);
+                        changed = true;
+                    }
+                }
+                break;
+            }
+            if let Some(&(m, f)) = forms.short.get(&key) {
+                let to = match person {
+                    1 if key == "беременны" => "беременна",
+                    1 => if listener == 'F' { f } else { m },
+                    2 => if past == 7 { f } else { m },
+                    0 if speaker == 'F' => f,
+                    0 if speaker == 'M' => m,
+                    _ => break,
+                };
+                toks[j].0 = match_case(&toks[j].0, to);
                 changed = true;
+                break;
+            }
+            if let Some(pl) = forms.short_one.get(&key) {
+                let to = match person {
+                    2 => forms.short.get(&pl.replace('ё', "е")).map(|&(m, f)| if past == 7 { f } else { m }),
+                    3..=5 => Some(pl.as_str()),
+                    _ => None,
+                };
+                if let Some(to) = to.filter(|t| t.replace('ё', "е") != key) {
+                    toks[j].0 = match_case(&toks[j].0, to);
+                    changed = true;
+                }
+                break;
+            }
+            if let Some(&(row, slot)) = forms.adj.get(&key) {
+                if next.as_deref().is_some_and(|n| !AFTER_TRAIT.contains(&n)) {
+                    break;
+                }
+                let want = match person {
+                    0 if slot == 2 && speaker == 'F' => 1,
+                    0 if slot == 2 && speaker == 'M' => 0,
+                    1 if slot == 2 => usize::from(listener == 'F'),
+                    2 => usize::from(past == 7),
+                    3 | 5 => 2,
+                    _ => slot,
+                };
+                if want != slot {
+                    toks[j].0 = match_case(&toks[j].0, &forms.adjs[row][want]);
+                    changed = true;
+                }
+                if let Some(s) = such {
+                    let now = toks[s].0.to_lowercase();
+                    let set = SUCH.iter().find(|x| now == x.0 || now == x.1 || now == x.2).map(|x| [x.0, x.1, x.2][want]);
+                    if let Some(to) = set.filter(|t| *t != now) {
+                        toks[s].0 = match_case(&toks[s].0, to);
+                        changed = true;
+                    }
+                }
                 break;
             }
             let adverb = low.chars().count() > 3 && low.ends_with('о') && !NOT_ADVERB.contains(&low.as_str());
