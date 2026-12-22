@@ -4846,6 +4846,143 @@ pub async fn lt_cf_solve_url(app: tauri::AppHandle, url: String) -> Result<CfSol
     Ok(CfSolveResult { host, cookies: header, cf_clearance, ua: OF_UA.to_string() })
 }
 
+const PAGE_WATCH_JS: &str = r##"(() => {
+  if (window.__pdSeen) return;
+  const setup = window.__pdSetup || {};
+  const seen = window.__pdSeen = new Set();
+  const top = window.top === window;
+  const hit = /\.(m3u8|mpd|mp4|webm)(\?|:|$)/i;
+  const tell = u => {
+    if (typeof u !== "string" || !/^https?:/.test(u) || seen.has(u) || !hit.test(u.split("#")[0])) return;
+    seen.add(u);
+    window.top.postMessage({ __pdStream: u, from: location.href }, "*");
+  };
+  try { new PerformanceObserver(l => l.getEntries().forEach(e => tell(e.name))).observe({ type: "resource", buffered: true }); } catch {}
+  if (setup.quiet) {
+    window.open = () => null;
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { this.muted = true; return play.apply(this, arguments); };
+  }
+  let tries = 0;
+  setInterval(() => {
+    document.querySelectorAll("video, source").forEach(v => tell(v.currentSrc || v.src));
+    if (!setup.quiet || seen.size || ++tries > 12) return;
+    document.querySelectorAll('.play_button, .vjs-big-play-button, .plyr__control--overlaid, .jw-icon-display, [class*="play-button" i], [class*="play_button" i], [class*="playbutton" i], [class*="play-btn" i], [class*="btn-play" i]').forEach(b => { if (!b.closest("a[href]")) b.click(); });
+    document.querySelectorAll("video").forEach(v => { if (v.paused) { v.click(); v.play().catch(() => {}); } });
+  }, 900);
+  if (!top) return;
+  const found = [];
+  let done = false;
+  let mark = () => {};
+  addEventListener("message", e => {
+    const d = e.data;
+    if (!d || typeof d.__pdStream !== "string" || found.length >= 200) return;
+    found.push([d.__pdStream, String(d.from || "")]);
+    mark();
+  });
+  window.__pdRead = full => ({
+    url: setup.embed || location.href,
+    title: setup.embed ? "" : document.title,
+    challenge: /just a moment|один момент|attention required|checking your browser|ddos-guard/i.test(document.title),
+    frames: [...document.querySelectorAll("iframe")].map(f => f.src).filter(s => /^https?:/.test(s)).slice(0, 40),
+    found, done,
+    ...(full ? { html: document.documentElement.outerHTML.slice(0, 2500000) } : {}),
+  });
+  if (setup.embed) {
+    const plant = () => {
+      if (!document.documentElement) { setTimeout(plant, 5); return; }
+      window.stop();
+      const f = document.createElement("iframe");
+      f.allow = "autoplay; fullscreen; encrypted-media";
+      f.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;background:#000";
+      f.src = setup.embed;
+      document.documentElement.replaceChildren(document.createElement("head"), document.createElement("body"));
+      document.body.append(f);
+    };
+    plant();
+  }
+  if (setup.quiet) return;
+  const bar = () => {
+    if (!document.body) { setTimeout(bar, 100); return; }
+    const box = document.createElement("div");
+    const root = box.attachShadow({ mode: "closed" });
+    const note = document.createElement("span");
+    const ok = document.createElement("button");
+    const panel = document.createElement("div");
+    box.style.cssText = "all:initial;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483647";
+    panel.style.cssText = "display:flex;align-items:center;gap:14px;padding:10px 10px 10px 18px;border-radius:16px;background:rgba(18,14,28,.92);color:#fff;font:500 14px/1.3 system-ui,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.14)";
+    ok.style.cssText = "border:0;border-radius:10px;padding:9px 16px;font:600 14px system-ui,sans-serif;background:#8b5cf6;color:#fff;cursor:pointer";
+    ok.textContent = "Готово";
+    note.textContent = "Войдите, если сайт просит, и включите видео";
+    ok.onclick = () => { done = true; note.textContent = "Читаю страницу…"; };
+    mark = () => { note.textContent = "Поймал видео, можно нажать «Готово»"; ok.style.background = "#22c55e"; };
+    panel.append(note, ok);
+    root.append(panel);
+    document.documentElement.append(box);
+    if (found.length) mark();
+  };
+  bar();
+})();"##;
+
+#[tauri::command]
+pub async fn lt_page_read(app: tauri::AppHandle, url: String, referer: Option<String>, visible: bool) -> Result<serde_json::Value, String> {
+    use tauri::{Manager, WebviewWindowBuilder, WebviewUrl};
+    let target: tauri::Url = url.parse().map_err(|_| "Неверная ссылка".to_string())?;
+    if !matches!(target.scheme(), "http" | "https") { return Err("Нужна http(s)-ссылка".into()); }
+    let host = target.host_str().unwrap_or_default().to_string();
+    let parent = referer.as_deref()
+        .and_then(|r| r.parse::<tauri::Url>().ok())
+        .filter(|r| matches!(r.scheme(), "http" | "https") && r.host_str() != target.host_str())
+        .and_then(|r| r.join("/").ok());
+    let embed = if parent.is_some() { serde_json::json!(target.as_str()) } else { serde_json::Value::Null };
+    let setup = format!("window.__pdSetup = {{ embed: {embed}, quiet: {} }};\n{PAGE_WATCH_JS}", !visible);
+    let label = "lt-page-reader";
+    close_and_wait(&app, label).await;
+    let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parent.unwrap_or(target)))
+        .title(format!("Включите видео и нажмите «Готово» · {host}"))
+        .inner_size(1100.0, 760.0)
+        .data_directory(cf_solver_data_dir(&app))
+        .initialization_script_for_all_frames(setup)
+        .on_new_window(move |_, _| if visible { tauri::webview::NewWindowResponse::Allow } else { tauri::webview::NewWindowResponse::Deny })
+        .focused(visible);
+    if !visible {
+        builder = builder.position(-12000.0, -12000.0).skip_taskbar(true).decorations(false);
+    }
+    let win = builder.build().map_err(|e| e.to_string())?;
+
+    let slot: std::sync::Arc<std::sync::Mutex<serde_json::Map<String, serde_json::Value>>> = Default::default();
+    let started = std::time::Instant::now();
+    let limit = std::time::Duration::from_secs(if visible { 600 } else { 22 });
+    let mut caught: Option<std::time::Instant> = None;
+    let mut tick = 0u32;
+    while app.get_webview_window(label).is_some() && started.elapsed() < limit {
+        tick += 1;
+        let keep = slot.clone();
+        let _ = win.eval_with_callback(format!("window.__pdRead ? window.__pdRead({}) : null", tick % 3 == 0), move |raw| {
+            if let (Ok(serde_json::Value::Object(fresh)), Ok(mut all)) = (serde_json::from_str::<serde_json::Value>(&raw), keep.lock()) {
+                all.extend(fresh);
+            }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let (done, challenge, found, whole) = match slot.lock() {
+            Ok(all) => (
+                all.get("done").and_then(|v| v.as_bool()).unwrap_or(false),
+                all.get("challenge").and_then(|v| v.as_bool()).unwrap_or(false),
+                all.get("found").and_then(|v| v.as_array()).is_some_and(|v| !v.is_empty()),
+                all.contains_key("html"),
+            ),
+            Err(_) => break,
+        };
+        if !whole { continue; }
+        if done || (!visible && challenge && started.elapsed().as_secs() > 6) { break; }
+        if !visible && found && caught.get_or_insert_with(std::time::Instant::now).elapsed().as_millis() > 1500 { break; }
+    }
+    let _ = win.close();
+    let page = slot.lock().map(|all| all.clone()).unwrap_or_default();
+    if !page.contains_key("html") { return Err("Страница не успела загрузиться".into()); }
+    Ok(serde_json::Value::Object(page))
+}
+
 fn cf_store_cookies_inner(host: &str, cookies: &str, ua: &str) {
     of_store_secret(&cf_cookies_key(host), &format!("cf_cookies.{host}"), cookies);
     if !ua.is_empty() { let _ = lt_config_set(cf_ua_key(host), serde_json::json!(ua)); }

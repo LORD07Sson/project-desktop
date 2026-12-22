@@ -2203,6 +2203,7 @@ fn main() {
             luatools::lt_onlinefix_cf_clear,
             luatools::lt_onlinefix_cf_status,
             luatools::lt_cf_solve_url,
+            luatools::lt_page_read,
             luatools::lt_cf_store_cookies,
             luatools::lt_cf_get_cookies,
             luatools::lt_cf_list,

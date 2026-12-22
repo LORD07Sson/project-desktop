@@ -51,7 +51,7 @@ function heightOf(c) {
 }
 
 function streamScore(c) {
-  return (c.alive === false ? -100 : 0) - (SIDE_VIDEO.test(c.url || "") ? 20 : 0)
+  return (c.alive === false ? -100 : 0) - (c.teaser ? 30 : 0) - (SIDE_VIDEO.test(c.url || "") ? 20 : 0)
     + (c.protocol === "https" ? 4 : 0) + (c.ext === "mp4" ? 2 : 0)
     + Math.min(1.5, (c.bitrate || 0) / 1e7) + (c.filesize && !c.filesize_estimated ? .4 : 0) + Math.min(.6, (c.mirrors?.length || 0) * .2);
 }
@@ -207,6 +207,32 @@ function isHttpUrl(v) {
   try { const u = new URL(v); return u.protocol === "https:" || u.protocol === "http:"; } catch { return false; }
 }
 
+const POWER_MAX = 5;
+const WINDOW_HINTS = {
+  geo: "Если у вас сайт открывается, включите видео в окне, и я возьму поток оттуда. С VPN может не открыться, попробуйте без него.",
+  blocked: "Если у вас сайт открывается, включите видео в окне, и я возьму поток оттуда.",
+  challenge: "Откройте страницу в окне, пройдите проверку сами и включите видео.",
+  login: "Откройте страницу в окне, войдите в свой аккаунт и включите видео.",
+  no_video: "Проверьте, что ссылка ведёт на страницу с плеером, или откройте её в окне и включите видео сами.",
+};
+
+const powerHtml = (level, busy = false) => `<span class="pr-power${busy ? " busy" : ""}" aria-hidden="true">${Array.from({ length: POWER_MAX }, (_, i) => `<i class="${i < level ? "on" : ""}${busy && i === level - 1 ? " cur" : ""}"></i>`).join("")}</span>`;
+
+const sourceName = (s = "") => s === "window" ? "ваш компьютер"
+  : s.startsWith("yt-dlp") ? "yt-dlp"
+  : s.startsWith("playwright") ? (s.includes("iframe") ? "плеер" : "браузер")
+  : s.startsWith("html") ? (s.includes("iframe") ? "плеер" : "страница") : s;
+
+const isLive = r => (r?.candidates || []).some(c => c.alive !== false && !c.audio_only);
+
+let pageQueue = Promise.resolve();
+function readPage({ url, referer }, visible = false) {
+  const run = () => invoke("lt_page_read", { url, referer: referer || null, visible });
+  const next = pageQueue.then(run, run);
+  pageQueue = next.catch(() => {});
+  return next;
+}
+
 function skeletonHtml() {
   return `<div class="pr-meta pr-skel" aria-hidden="true"><div class="pr-poster"></div><div class="pr-meta-body"><i style="width:30%"></i><i style="width:70%;height:18px"></i><i style="width:45%"></i></div></div>
     <div class="pr-list pr-skel" aria-hidden="true">${"<div class=\"pr-row\"><i style=\"width:48px;height:22px\"></i><i style=\"flex:1\"></i><i style=\"width:150px;height:30px\"></i></div>".repeat(3)}</div>`;
@@ -267,10 +293,10 @@ function layout() {
             </section>
             <section class="pr-set pr-set-wide">
               <span class="pr-set-ic">${iconHtml("key")}</span>
-              <div class="pr-set-main"><b>Вход на сайт <span class="pr-cookie-st" id="pr-cookie-st" hidden></span></b><small>Если видео видно только после входа или проверки: cookies уходят сайту при глубоком анализе, загрузчику их не передаю.</small>
+              <div class="pr-set-main"><b>Вход на сайт <span class="pr-cookie-st" id="pr-cookie-st" hidden></span></b><small>Видео видно только после входа или проверки? Откройте страницу в окне и включите его там. Cookies можно и вставить руками.</small>
                 <div class="pr-cookies-row">
                   <input id="pr-cookies" type="password" class="pr-cookies-input" placeholder="name=value; name2=value2" aria-label="Cookies для глубокого анализа" autocomplete="off" spellcheck="false">
-                  <button type="button" class="btn sm" id="pr-cf-solve" title="Открыть страницу из поля ссылки в окне приложения и забрать cookies">Войти в окне</button>
+                  <button type="button" class="btn sm" id="pr-cf-solve" title="Открыть страницу из поля ссылки в отдельном окне">Открыть в окне</button>
                   <button type="button" class="btn sm" id="pr-cookies-clear" hidden>Очистить</button>
                 </div>
               </div>
@@ -284,7 +310,7 @@ function layout() {
           </div>
         </div>
       </section>
-      <div class="pr-status" id="pr-status" hidden><span id="pr-status-text"></span><button type="button" class="btn sm" id="pr-analyze-cancel" hidden>Отмена</button></div>
+      <div class="pr-status" id="pr-status" hidden><span id="pr-status-power" hidden></span><span class="pr-st-main"><span id="pr-status-text"></span><small id="pr-status-sub" hidden></small></span><button type="button" class="btn sm" id="pr-analyze-cancel" hidden>Отмена</button></div>
       <div class="pr-results" id="pr-results"></div>
       <div class="pr-history" id="pr-history"></div>
       <div class="pr-empty" id="pr-empty">
@@ -334,8 +360,10 @@ export async function loadParser() {
   }
   mountedTeardown?.();
   body.innerHTML = layout();
-  const JOB_STATUS = { queued: "в очереди", analyzing: "ищу поток", running: "загружается", done: "готово", error: "ошибка", cancelled: "отменено" };
-  const JOB_OPEN = new Set(["queued", "analyzing", "running"]);
+  const JOB_STATUS = { queued: "в очереди", analyzing: "ищу поток", running: "загружается", done: "готово", error: "ошибка", cancelled: "отменено", local: "Открываю плеер у вас на компьютере…" };
+  const JOB_OPEN = new Set(["queued", "analyzing", "running", "local"]);
+  const localTried = new Set();
+  let localBusy = false;
   const form = $("#pr-form");
   const input = $("#pr-url");
   const cookieInput = $("#pr-cookies");
@@ -344,6 +372,8 @@ export async function loadParser() {
   const deepBtn = $("#pr-deep");
   const status = $("#pr-status");
   const statusText = $("#pr-status-text");
+  const statusSub = $("#pr-status-sub");
+  const statusPower = $("#pr-status-power");
   const cancelAnalyzeBtn = $("#pr-analyze-cancel");
   const results = $("#pr-results");
   const setPill = $("#pr-set-pill");
@@ -355,10 +385,17 @@ export async function loadParser() {
   let savingAll = null;
   let lastHadActive = false;
 
-  function setStatus(text, { err = false, cancellable = false } = {}) {
+  function setStatus(text, { err = false, cancellable = false, power = 0, sub = "" } = {}) {
     status.hidden = false;
     status.classList.toggle("is-err", err);
-    statusText.textContent = text;
+    if (statusText.textContent !== text) statusText.textContent = text;
+    statusSub.hidden = !sub;
+    statusSub.textContent = sub;
+    statusPower.hidden = !power;
+    if (power && statusPower.dataset.level !== String(power)) {
+      statusPower.dataset.level = power;
+      statusPower.innerHTML = powerHtml(power, true);
+    }
     cancelAnalyzeBtn.hidden = !cancellable;
     cancelAnalyzeBtn.disabled = false;
   }
@@ -367,6 +404,7 @@ export async function loadParser() {
     status.hidden = true;
     status.classList.remove("is-err");
     statusText.textContent = "";
+    delete statusPower.dataset.level;
     cancelAnalyzeBtn.hidden = true;
   }
 
@@ -712,32 +750,10 @@ export async function loadParser() {
     }
   });
 
-  const cfBtn = $("#pr-cf-solve");
-  cfBtn?.addEventListener("click", async () => {
+  $("#pr-cf-solve")?.addEventListener("click", () => {
     const raw = normalizeInputUrl(input.value);
-    if (!raw || !/^https?:\/\//i.test(raw)) { toast("Сначала вставьте ссылку на страницу", "warn"); return; }
-    cfBtn.disabled = true;
-    const idle = cfBtn.textContent;
-    cfBtn.textContent = "Закройте окно после проверки…";
-    try {
-      const r = await invoke("lt_cf_solve_url", { url: raw });
-      if (r?.cookies) {
-        cookieInput.value = r.cookies;
-        cookieOrigin = pageOrigin(raw);
-        cookieHost = r.host || "";
-        lastCookieOrigin = cookieOrigin;
-        syncSettingsMeta();
-        invalidateCfHeader();
-        toast(`Готово, запомнил вход на ${cookieHost || hostOf(raw)}`, "ok");
-      } else {
-        toast("Проверка не пройдена, попробуйте снова", "warn");
-      }
-    } catch (e) {
-      toast(String(e?.message || e), "error");
-    } finally {
-      cfBtn.disabled = false;
-      cfBtn.textContent = idle;
-    }
+    if (!raw || !/^https?:\/\//i.test(raw)) { toast("Сначала вставьте ссылку на страницу", "warn"); input.focus(); return; }
+    openInWindow({ url: raw }, raw);
   });
 
   function syncEngine() {
@@ -773,7 +789,7 @@ export async function loadParser() {
   });
   syncEngine();
 
-  async function analyze(deep, fromFallback = false) {
+  async function analyze(deep) {
     const raw = input.value.trim();
     const url = normalizeInputUrl(raw);
     if (!raw) {
@@ -790,7 +806,6 @@ export async function loadParser() {
       input.value = url;
       syncUrl();
     }
-    let fellBack = false;
     const targetOrigin = pageOrigin(url);
     if (cookieOrigin && cookieOrigin !== targetOrigin) {
       cookieInput.value = "";
@@ -816,74 +831,114 @@ export async function loadParser() {
     const cookies = cookieInput.value.trim();
     if (!deep && cookies) deep = true;
     if (cookies) cookieOrigin = targetOrigin;
+    await search({ url, deep, referer, ...(deep && cookies ? { cookies } : {}) }, my);
+  }
+
+  async function openInWindow(target, url) {
+    cancelAnalyze(true);
+    const my = ++analyzeSeq;
+    results.innerHTML = "";
+    setBackdrop(null);
+    setStatus("Включите видео в открывшемся окне и нажмите «Готово»", { power: POWER_MAX, sub: "Если сайт просит войти или пройти проверку, сделайте это там же" });
+    let page;
+    try {
+      page = await readPage(target, true);
+    } catch (e) {
+      if (my !== analyzeSeq) return;
+      setStatus(String(e?.message || e), { err: true });
+      return;
+    }
+    if (my !== analyzeSeq || !results.isConnected) return;
+    await search({ url, deep: false, page }, my);
+  }
+
+  async function search(payload, my) {
+    const { url, page } = payload;
     const ctl = new AbortController();
+    const began = Date.now();
+    const gone = () => my !== analyzeSeq || !results.isConnected || hero.hidden;
+    const spent = () => Math.round((Date.now() - began) / 1000);
     analyzeAbort = ctl;
     activeAnalysisId = null;
     submit.disabled = deepBtn.disabled = true;
-    submit.textContent = deep ? "Браузер…" : "Ищу…";
-    setStatus(deep
-      ? "Глубокий анализ: запускаю headless-Chromium, 10–15 секунд…"
-      : "Ищу видео на странице…", { cancellable: true });
+    submit.textContent = "Ищу…";
     results.onclick = null;
     results.onpointerover = null;
     results.innerHTML = skeletonHtml();
     setBackdrop(null);
-    try {
+    let level = page ? POWER_MAX : 1;
+    const show = (text, found = 0) => setStatus(text, {
+      cancellable: true, power: level,
+      sub: [`Мощность ${level} из ${POWER_MAX}`, found ? `потоков: ${found}` : "", `${spent()} с`].filter(Boolean).join(" · "),
+    });
+    const ask = async data => {
       const start = () => fetch(`${API_BASE}/parser/analyze/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...clientHeaders() },
-        body: JSON.stringify({ url, deep, referer, ...(deep && cookies ? { cookies } : {}) }),
+        body: JSON.stringify(data),
         signal: ctl.signal,
       });
       let res = await start();
-      if (my !== analyzeSeq || !results.isConnected || hero.hidden) return;
+      if (gone()) return null;
       if (res.status === 403) {
         const detail = await errorText(res);
         if (detail !== "source_locked") throw new Error(detail);
         if (!await askCatalogLogin()) {
-          if (my === analyzeSeq && !hero.hidden) {
+          if (!gone()) {
             results.innerHTML = "";
             setStatus("Доступ закрыт: нужен вход в каталог.", { err: true });
           }
-          return;
+          return null;
         }
-        if (my !== analyzeSeq || !results.isConnected || hero.hidden) return;
+        if (gone()) return null;
         res = await start();
       }
       if (!res.ok) throw new Error(await errorText(res));
       const { analysis_id } = await res.json();
-      if (my !== analyzeSeq || !results.isConnected || hero.hidden) {
+      if (gone()) {
         fetch(`${API_BASE}/parser/analyze/${analysis_id}/cancel`, { method: "POST", headers: clientHeaders() }).catch(() => {});
-        return;
+        return null;
       }
       activeAnalysisId = analysis_id;
       let st;
       do {
-        await abortableSleep(600, ctl.signal);
+        await abortableSleep(500, ctl.signal);
         const r = await fetch(`${API_BASE}/parser/analyze/${analysis_id}/status`, { headers: clientHeaders(), signal: ctl.signal });
         if (!r.ok) throw new Error(await errorText(r));
         st = await r.json();
-        if (my !== analyzeSeq || !results.isConnected || hero.hidden) return;
-        statusText.textContent = `${st.stage || "Анализ"}…`;
+        if (gone()) return null;
+        level = data.page ? POWER_MAX : Math.max(level, Math.min(POWER_MAX - 1, +st.power || 1));
+        show(st.stage || "Ищу видео", st.found);
       } while (st.status === "running");
       activeAnalysisId = null;
       if (st.status === "cancelled") {
         results.innerHTML = "";
         hideStatus();
-        return;
+        return null;
       }
-      if (st.status === "error") throw new Error(st.error || "Анализ не удался");
-      const found = (st.result?.candidates || []).length;
-      if (!deep && !fromFallback && !found && !referer) {
-        fellBack = true;
-        analyzeAbort = null;
-        setStatus("Обычный поиск ничего не нашёл, пробую глубокий анализ…", { cancellable: true });
-        submit.disabled = deepBtn.disabled = false;
-        submit.textContent = "Найти";
-        return analyze(true, true);
+      if (st.status === "error") throw new Error(st.error || "Поиск не удался");
+      return st.result;
+    };
+    show(page ? "Читаю страницу из окна" : "Читаю страницу");
+    try {
+      let result = await ask(payload);
+      if (!result) return;
+      const local = result.reason?.local;
+      if (!page && local && !isLive(result) && ["geo", "blocked"].includes(result.reason.code)) {
+        level = POWER_MAX;
+        const timer = setInterval(() => { if (gone()) clearInterval(timer); else show("Серверу сайт не открылся, пробую через ваш компьютер"); }, 1000);
+        show("Серверу сайт не открылся, пробую через ваш компьютер");
+        const seen = await readPage(local).catch(() => null);
+        clearInterval(timer);
+        if (gone()) return;
+        if (seen?.found?.length) {
+          const again = await ask({ url, deep: false, referer: payload.referer, page: seen });
+          if (!again) return;
+          if (isLive(again)) result = again;
+        }
       }
-      renderResults(st.result, url);
-      if (found) rememberRecent(url, st.result?.title);
+      renderResults(result, url, { level, spent: spent() });
+      if (isLive(result)) rememberRecent(url, result.title);
     } catch (err) {
       if (err?.name === "AbortError" || my !== analyzeSeq) return;
       results.innerHTML = "";
@@ -893,10 +948,9 @@ export async function loadParser() {
       if (my === analyzeSeq) {
         activeAnalysisId = null;
         analyzeAbort = null;
+        submit.disabled = deepBtn.disabled = false;
+        submit.textContent = "Найти";
       }
-      if (fellBack || my !== analyzeSeq) return;
-      submit.disabled = deepBtn.disabled = false;
-      submit.textContent = "Найти";
     }
   }
 
@@ -908,9 +962,8 @@ export async function loadParser() {
     h.classList.toggle("has-poster", !!url);
   }
 
-  function renderResults(r, analyzedUrl) {
-    const diag = (r.diagnostics || []).map(d =>
-      `<span class="pr-chip ${d.ok ? "ok" : "no"}" title="Уровень ${d.level}">${esc(d.name)}${d.ok ? ` <b>${d.count ?? 0}</b>` : ""}</span>`).join("");
+  function renderResults(r, analyzedUrl, { level = 0, spent = 0 } = {}) {
+    const diag = level ? `<span class="pr-spent" title="${esc((r.diagnostics || []).map(d => `${d.name}: ${d.ok === false ? d.error || "нет" : d.count ?? d.reason ?? "да"}`).join("\n"))}">${powerHtml(level)}${isLive(r) ? "Хватило мощности" : "Искал на мощности"} ${level} из ${POWER_MAX}${spent ? ` · ${spent} с` : ""}</span>` : "";
     const poster = /^https:\/\//i.test(r.poster || "") ? r.poster : "";
     const host = hostOf(analyzedUrl);
     const count = (r.candidates || []).length;
@@ -949,6 +1002,7 @@ export async function loadParser() {
         c.codecs ? c.codecs.split(",")[0].split(".")[0] : "",
         c.mirrors?.length ? `+${c.mirrors.length} зеркал${c.mirrors.length === 1 ? "о" : "а"}` : "",
         c.audio_only ? "только звук" : "",
+        c.teaser ? "похоже на трейлер" : "",
         c.alive === false ? "не отвечает" : "",
         c.drm ? "DRM" : "",
       ].filter(Boolean).map(x => ` · ${esc(x)}`).join("");
@@ -957,7 +1011,7 @@ export async function loadParser() {
           <div class="pr-col pr-q">${q}</div>
           <div class="pr-col pr-info">
             ${c.name ? `<div class="pr-name" title="${esc(c.name)}">${esc(c.name)}</div>` : ""}
-            <div class="pr-src"><span class="pr-engine sm" data-auto-engine="${engineOf(c)}">${engineOf(c)}</span> ${esc(c.source || "")} ${protoExt ? `· ${esc(protoExt)}` : ""} ${size ? `· ${size}` : ""}${extras}</div>
+            <div class="pr-src"><span class="pr-engine sm" data-auto-engine="${engineOf(c)}">${engineOf(c)}</span> ${esc(sourceName(c.source))} ${protoExt ? `· ${esc(protoExt)}` : ""} ${size ? `· ${size}` : ""}${extras}</div>
             <div class="pr-url" title="${esc(c.url)}">${esc(c.url)}</div>
             ${c.drm ? `<div class="pr-key-row"><input type="text" class="pr-key-input" data-key="${i}" placeholder="KID:KEY (hex32:hex32)" spellcheck="false" autocomplete="off"><button type="button" class="btn sm" data-auto-key="${i}" title="Получить ключ автоматически через Widevine CDM">Авто</button></div>` : ""}
           </div>
@@ -970,7 +1024,12 @@ export async function loadParser() {
 
     const candidatesBlock = (r.candidates && r.candidates.length)
       ? (pickHtml ? `<details class="pr-reqs pr-all"><summary>Все потоки <span class="pr-cnt">${count}</span></summary><div class="pr-list">${rowsHtml}</div></details>` : `<div class="pr-list">${rowsHtml}</div>`)
-      : `<div class="empty">${esc(r.reason?.message || "Видео не нашлось даже глубоким анализом.")} Проверьте, что ссылка открывает страницу с плеером, или выберите поток вручную из сетевых запросов ниже.${!r.deep ? `<div class="pr-empty-act"><button type="button" class="btn sm primary" data-retry-deep>Запустить глубокий анализ</button></div>` : ""}</div>`;
+      : `<div class="pr-none">
+          <span class="pr-none-ic">${iconHtml(r.reason?.code === "geo" ? "globe" : ["challenge", "login", "paid"].includes(r.reason?.code) ? "lock" : "eye")}</span>
+          <b>${esc(r.reason?.message || "На странице не найдено видео.")}</b>
+          ${WINDOW_HINTS[r.reason?.code || "no_video"] ? `<small>${WINDOW_HINTS[r.reason?.code || "no_video"]}</small>
+          <div class="pr-empty-act"><button type="button" class="btn sm primary" data-open-window>Открыть в окне</button></div>` : ""}
+        </div>`;
 
     const allReqs = (r.requests || []).filter(x => x.status && x.status < 400);
     const reqs = [
@@ -1017,10 +1076,10 @@ export async function loadParser() {
 
     const origin = pageOrigin(analyzedUrl);
     results.onclick = async ev => {
-      if (ev.target.closest("[data-retry-deep]")) {
+      if (ev.target.closest("[data-open-window]")) {
         input.value = analyzedUrl;
         syncUrl();
-        analyze(true, true);
+        openInWindow(r.reason?.local || { url: analyzedUrl }, analyzedUrl);
         return;
       }
       const cp = ev.target.closest("[data-copy]");
@@ -1290,6 +1349,27 @@ export async function loadParser() {
   }
 
 
+  async function helpJobs(jobs) {
+    const job = localBusy ? null : jobs.find(j => j.status === "local");
+    if (!job) return;
+    localBusy = true;
+    try {
+      const page = await readPage(job.local);
+      if (page.found?.length && !localTried.has(job.id)) {
+        await fetch(`${API_BASE}/parser/download/${job.id}/page`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...clientHeaders() },
+          body: JSON.stringify({ page }),
+        });
+      }
+    } catch {
+    } finally {
+      localTried.add(job.id);
+      localBusy = false;
+      loadHistory();
+    }
+  }
+
   async function loadHistory(open = false) {
     const box = $("#pr-history");
     if (!box) return;
@@ -1307,6 +1387,8 @@ export async function loadParser() {
       return;
     }
     if (!box.isConnected) return;
+    jobs.forEach(j => { if (j.status === "error" && j.local && !localTried.has(j.id)) j.status = "local"; });
+    helpJobs(jobs);
     const finished = jobs.filter(j => JOB_OPEN.has(jobSeen.get(j.id)) && !JOB_OPEN.has(j.status) && !selfSaving.has(j.id));
     jobSeen = new Map(jobs.map(j => [j.id, j.status]));
     finished.forEach(announceJob);
@@ -1409,6 +1491,7 @@ export async function loadParser() {
         const jid = cancel.dataset.jobCancel;
         cancel.disabled = true;
         cancel.textContent = "Отменяю…";
+        localTried.add(jid);
         await fetch(`${API_BASE}/parser/download/${jid}/cancel`, { method: "POST", headers: clientHeaders() }).catch(() => {});
         await loadHistory();
         if (box.isConnected && box.querySelector(`.pr-act[data-job-id="${jid}"]`)) {
