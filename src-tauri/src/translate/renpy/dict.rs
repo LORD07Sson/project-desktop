@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 use crate::translate::renpy::engine::match_case;
 
 const RENPY_BASE_DICT: &str = include_str!("data/base_dict.tsv");
+const RENPY_FORMS: &str = include_str!("data/forms_ru.tsv");
 const RENPY_NAMES_DICT: &str = include_str!("data/names_dict.tsv");
 /// Пол ещё ~80 тысяч имён без русского написания: имена США и Британии (статистика рождений),
 /// имена разных стран из Wikidata и герои наших игр. `U` — имя бывает и мужским, и женским.
@@ -21,6 +22,40 @@ pub(crate) fn base_dict() -> &'static HashMap<&'static str, &'static str> {
             }
         }
         m
+    })
+}
+
+#[derive(Default)]
+pub(crate) struct Forms {
+    pub(crate) short: HashMap<String, (&'static str, &'static str)>,
+    pub(crate) verb: HashMap<String, &'static str>,
+    pub(crate) order: HashMap<String, &'static str>,
+    pub(crate) order_pl: HashMap<String, &'static str>,
+}
+
+pub(crate) fn forms() -> &'static Forms {
+    static FORMS: OnceLock<Forms> = OnceLock::new();
+    FORMS.get_or_init(|| {
+        let mut f = Forms::default();
+        for line in RENPY_FORMS.lines() {
+            let cols: Vec<&'static str> = line.split('\t').collect();
+            match cols.as_slice() {
+                ["s", pl, m, w] => {
+                    f.short.entry(pl.replace('ё', "е")).or_insert((*m, *w));
+                }
+                ["v", from, to] => {
+                    f.verb.entry(from.replace('ё', "е")).or_insert(*to);
+                }
+                ["i", from, to] => {
+                    f.order.entry(from.replace('ё', "е")).or_insert(*to);
+                }
+                ["j", from, to] => {
+                    f.order_pl.entry(from.replace('ё', "е")).or_insert(*to);
+                }
+                _ => {}
+            }
+        }
+        f
     })
 }
 

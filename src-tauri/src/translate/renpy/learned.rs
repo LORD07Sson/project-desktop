@@ -758,6 +758,83 @@ pub(crate) fn order_to_action(text: &str) -> Option<String> {
     Some(format!("{}{}", with_first(word, &act), &text[end..]))
 }
 
+fn single_order(low: &str) -> String {
+    let low = low.replace('ё', "е");
+    low.strip_suffix("тесь")
+        .map(|s| if s.ends_with('и') || s.ends_with('ь') { format!("{s}сь") } else { format!("{s}ся") })
+        .or_else(|| low.strip_suffix("те").map(str::to_string))
+        .unwrap_or_else(|| low.clone())
+}
+
+fn order_form(low: &str) -> Option<&'static str> {
+    let forms = crate::translate::renpy::dict::forms();
+    let one = single_order(low);
+    let many = low.ends_with("те") || low.ends_with("тесь");
+    forms.order.get(&one).or_else(|| forms.order_pl.get(&one).filter(|_| many)).copied()
+}
+
+pub(crate) fn second_order(text: &str) -> String {
+    const OWN: &[(&str, &str)] = &[("иди", "пойти"), ("смотри", "смотреть"), ("помоги", "помочь"), ("дай", "дать")];
+    let Some(at) = text.find(" и ").map(|p| p + " и ".len()) else {
+        return text.to_string();
+    };
+    if text[..at].contains(['.', '!', '?', '"', '«', '[']) {
+        return text.to_string();
+    }
+    let end = text[at..].find(|c: char| !c.is_alphabetic()).map_or(text.len(), |p| at + p);
+    let one = single_order(&text[at..end]);
+    let act = OWN.iter().find(|(from, _)| *from == one).map(|(_, to)| *to).or_else(|| order_form(&text[at..end]));
+    act.map_or_else(|| text.to_string(), |act| format!("{}{act}{}", &text[..at], &text[end..]))
+}
+
+pub(crate) fn order_by_forms(orig: &str, text: &str) -> Option<String> {
+    const SPEECH_RU: &[&str] = &["давай", "прости", "прощай", "извини", "забей", "отстань", "отвали", "веди", "здравствуй", "постой", "погоди", "смотри", "пошли", "знай", "пускай", "нажми", "хоти"];
+    const SPEECH_EN: &[&str] = &["i", "i'm", "i'll", "me", "my", "mine", "us", "we", "we'll", "let's", "please", "sorry", "a", "an", "the", "bye", "goodbye", "see", "nevermind", "thanks", "damn", "fuck", "almost"];
+    const DONE: &[(&str, &str)] = &[
+        ("присоединяться", "присоединиться"), ("наслаждаться", "насладиться"), ("передавать", "передать"), ("вступать", "вступить"), ("отправляться", "отправиться"), ("утешать", "утешить"),
+        ("спускаться", "спуститься"), ("вторгаться", "вторгнуться"), ("завершать", "завершить"), ("хватать", "схватить"), ("признаваться", "признаться"), ("соглашаться", "согласиться"),
+        ("отказываться", "отказаться"), ("возвращаться", "вернуться"), ("извиняться", "извиниться"), ("раздеваться", "раздеться"), ("подниматься", "подняться"), ("прощаться", "попрощаться"),
+    ];
+    let low_en = orig.to_ascii_lowercase().replace('’', "'");
+    let en: Vec<&str> = low_en.split(|c: char| !(c.is_ascii_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()).collect();
+    let sorry = en.first() == Some(&"apologize") || low_en.contains("excuse yourself");
+    if orig.trim_end().ends_with('!') || en.first().is_none_or(|w| SPEECH_EN.contains(w)) || en.iter().any(|w| matches!(*w, "i" | "i'm" | "i'll" | "me" | "my" | "us" | "let's")) {
+        return None;
+    }
+    let forms = crate::translate::renpy::dict::forms();
+    let (no, rest) = match text.strip_prefix("Не ") {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let end = rest.find(|c: char| !c.is_alphabetic()).unwrap_or(rest.len());
+    let word = &rest[..end];
+    if !no && (!word.starts_with(char::is_uppercase) || word.chars().nth(1).is_some_and(char::is_uppercase)) {
+        return None;
+    }
+    let one = single_order(&word.to_lowercase());
+    if SPEECH_RU.contains(&one.as_str()) && !(sorry && one == "извини") {
+        return None;
+    }
+    if one == "будь" {
+        let tail = rest[end..].trim_start();
+        let stop = tail.find(|c: char| !c.is_alphabetic()).unwrap_or(tail.len());
+        let trait_ru = tail[..stop].to_lowercase();
+        let made = if let Some(base) = trait_ru.strip_suffix("ыми").or_else(|| trait_ru.strip_suffix("ими")) {
+            format!("{base}{}", if trait_ru.ends_with("ыми") { "ым" } else { "им" })
+        } else if forms.short.contains_key(&trait_ru.replace('ё', "е")) {
+            format!("{trait_ru}м")
+        } else if let Some(pl) = forms.short.iter().find(|(_, (m, _))| m.replace('ё', "е") == trait_ru.replace('ё', "е")).map(|(pl, _)| pl) {
+            format!("{pl}м")
+        } else {
+            return None;
+        };
+        return Some(format!("{}{made}{}", if no { "Не быть " } else { "Быть " }, &tail[stop..]));
+    }
+    let act = if sorry && one == "извини" { "извиниться" } else { order_form(&word.to_lowercase())? };
+    let act = if no { act.to_string() } else { with_first(word, DONE.iter().find(|(from, _)| *from == act).map_or(act, |(_, to)| *to)) };
+    Some(format!("{}{act}{}", if no { "Не " } else { "" }, &rest[end..]))
+}
+
 /// Как `match_seq`, но между словами допускается запятая: «Вперёд, продолжать».
 fn match_loose(toks: &[Tok], i: usize, seq: &[&str]) -> Option<usize> {
     let mut at = i;
@@ -911,6 +988,16 @@ fn fix_small_talk(en: &[String], en_toks: &[Tok], toks: &mut Vec<Tok>) {
                 toks.drain(i + 1..=i + 3 + usize::from(comma));
             }
             i += 1;
+        }
+    }
+    if en.len() > 3 && en[0] == "i" && en[1] == "mean" && !matches!(en[2].as_str(), "it" | "that" | "this" | "a" | "an" | "the" | "no" | "every" | "what" | "to" | "nothing") && !phrase_closed(&en_toks[..en_toks.len().min(8)], &["i", "mean"]) {
+        if let Some((i, _)) = first_word_with_next(toks) {
+            if let Some(end) = match_seq(toks, i, &["я", "имею", "в", "виду"]).filter(|&e| next_char(toks, e) == Some(',')) {
+                let src = toks[i].as_str().to_string();
+                let end = if word_low(toks, end + 3) == "что" { end + 3 } else { end };
+                let comma = if word_low(toks, end) == "что" { ",".to_string() } else { String::new() };
+                toks.splice(i..=end, [Tok::Word(with_first(&src, &format!("ну{comma}")))]);
+            }
         }
     }
     // «I mean, ...» в начале реплики: «Я имею в виду, ...» → «Ну, ...».

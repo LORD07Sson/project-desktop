@@ -3326,10 +3326,14 @@ fn split_lead_renpy_tags(s: &str) -> (&str, &str) {
 fn fix_menu_choice(orig: &str, text: &str) -> String {
     let (_, orig_body) = split_lead_renpy_tags(orig.trim());
     let ot = orig_body.trim();
-    if ot.starts_with('"') || ot.starts_with('\'') {
+    if ot.starts_with('"') || ot.starts_with('\'') || ot.to_ascii_lowercase().starts_with("bless you") {
         return text.to_string();
     }
     let (lead_tags, body) = split_lead_renpy_tags(text);
+    let (lead_tags, body) = match body.strip_prefix('(') {
+        Some(rest) if ot.starts_with('(') => (&text[..lead_tags.len() + 1], rest),
+        _ => (lead_tags, body),
+    };
     const LEADS: &[(&str, &str)] = &[
         ("Поговорите ", "Поговорить "),
         ("Поговори ", "Поговорить "),
@@ -3405,7 +3409,6 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
         ("Будь скромен", "Быть скромным"),
         ("Будь груб", "Быть грубым"),
         ("Будь мил", "Быть милым"),
-        ("Будь ", "Быть "),
         ("Заплатите ", "Заплатить "),
         ("Заплати ", "Заплатить "),
         ("Прикоснитесь ", "Прикоснуться "),
@@ -3439,11 +3442,14 @@ fn fix_menu_choice(orig: &str, text: &str) -> String {
     ];
     for &(from, to) in LEADS {
         if let Some(rest) = body.strip_prefix(from) {
-            return format!("{lead_tags}{to}{rest}");
+            return format!("{lead_tags}{}", crate::translate::renpy::learned::second_order(&format!("{to}{rest}")));
         }
     }
-    if let Some(act) = crate::translate::renpy::learned::order_to_action(body) {
-        return format!("{lead_tags}{act}");
+    let act = crate::translate::renpy::learned::order_to_action(body)
+        .or_else(|| crate::translate::renpy::learned::order_by_forms(ot, body))
+        .or_else(|| body.strip_prefix("Будь ").map(|rest| format!("Быть {rest}")));
+    if let Some(act) = act {
+        return format!("{lead_tags}{}", crate::translate::renpy::learned::second_order(&act));
     }
     text.to_string()
 }
@@ -12930,6 +12936,9 @@ pub(crate) fn polish_line_full(
         fixed = crate::translate::renpy::gender::fix_far_first_person(orig, &fixed, false);
     }
     fixed = crate::translate::renpy::gender::singular_after_ty(&fixed, listener);
+    if !has_plural_or_formal_en(orig) {
+        fixed = crate::translate::renpy::gender::agree_ty_by_forms(&fixed, listener);
+    }
     fixed = fix_listener_gender(orig, &fixed, listener);
     fixed = crate::translate::renpy::gender::fix_female_words(orig, &fixed, gender, listener);
     fixed = crate::translate::renpy::gender::fix_partner_ru(orig, &fixed, gender, listener);

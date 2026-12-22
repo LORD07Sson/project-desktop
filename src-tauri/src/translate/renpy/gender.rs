@@ -1702,6 +1702,61 @@ pub(crate) fn singular_after_ty(text: &str, listener: char) -> String {
     toks.into_iter().map(|t| t.0).collect()
 }
 
+pub(crate) fn agree_ty_by_forms(text: &str, listener: char) -> String {
+    const BETWEEN: &[&str] = &[
+        "не", "ни", "очень", "слишком", "так", "такой", "такая", "уже", "ещё", "еще", "всё", "все", "всегда", "никогда", "даже", "просто", "совсем", "вообще", "сегодня", "сейчас", "теперь", "тоже", "бы", "же", "ли", "правда",
+        "тут", "там", "здесь", "почти", "больше", "меня", "мне", "мной", "его", "ему", "её", "ей", "их", "им", "нас", "нам", "вас", "вам", "себя", "себе", "это", "опять", "снова", "вечно", "явно", "реально", "чертовски", "действительно",
+    ];
+    const NOT_ADVERB: &[&str] = &["кто", "что", "чего", "кого", "никто", "ничего", "ничто", "него", "этого", "того", "всего", "одного", "моего", "твоего", "место", "дело", "тело", "лицо", "слово"];
+    if !text.to_lowercase().contains("ты") {
+        return text.to_string();
+    }
+    let forms = crate::translate::renpy::dict::forms();
+    let compared = text.to_lowercase().split(|c: char| !c.is_alphabetic()).any(|w| matches!(w, "такой" | "такая" | "такое" | "такие" | "таких" | "вроде" | "кто-то" | "никто"));
+    let mut toks = split(text);
+    let mut changed = false;
+    for i in 0..toks.len() {
+        if toks[i].1 != Kind::Word || toks[i].0.to_lowercase() != "ты" {
+            continue;
+        }
+        let before = (0..i).rev().find(|&j| !toks[j].0.trim().is_empty()).filter(|&j| toks[j].1 == Kind::Word).map(|j| toks[j].0.to_lowercase());
+        match before.as_deref() {
+            Some("и" | "или" | "ни" | "не" | "чем") => continue,
+            Some("как") if compared => continue,
+            _ => {}
+        }
+        for j in i + 1..toks.len() {
+            if toks[j].0.trim().is_empty() {
+                continue;
+            }
+            if toks[j].1 != Kind::Word {
+                break;
+            }
+            let low = toks[j].0.to_lowercase();
+            let key = low.replace('ё', "е");
+            let one = match (forms.short.get(&key), forms.verb.get(&key)) {
+                (Some(_), _) if key == "беременны" => Some("беременна"),
+                (Some((m, f)), _) => Some(if listener == 'F' { *f } else { *m }),
+                (None, Some(v)) => Some(*v),
+                _ => None,
+            };
+            if let Some(one) = one {
+                toks[j].0 = match_case(&toks[j].0, one);
+                changed = true;
+                break;
+            }
+            let adverb = low.chars().count() > 3 && low.ends_with('о') && !NOT_ADVERB.contains(&low.as_str());
+            if !adverb && !BETWEEN.contains(&low.as_str()) {
+                break;
+            }
+        }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
 /// «с Коко произошёл случай», «Пейдж нужен кофеин»: имя есть, но действует не героиня.
 pub(crate) fn name_is_not_subject(text: &str, name: &str) -> bool {
     let toks = split(text);
