@@ -1829,89 +1829,90 @@ function modeUpdate() {
   return { mode: m, latest };
 }
 const BADGE = {
-  active: `<span class="lt-badge2 is-ok">${UI_ICONS.check} АКТИВЕН</span>`,
-  rec: `<span class="lt-badge2 is-blue">${UI_ICONS.star} РЕКОМЕНДУЕТСЯ</span>`,
-  cloud: `<span class="lt-badge2 is-violet">${UI_ICONS.cloud} ПОДДЕРЖКА CLOUDREDIRECT</span>`,
-  exp: '<span class="lt-badge2 is-warn">ЭКСПЕРИМЕНТАЛЬНЫЙ</span>',
+  rec: `<span class="lt-badge2 is-blue">${UI_ICONS.star} Рекомендуется</span>`,
+  cloud: `<span class="lt-badge2 is-violet">${UI_ICONS.cloud} CloudRedirect</span>`,
+  exp: '<span class="lt-badge2 is-warn">Экспериментальный</span>',
 };
+const modeRelBtn = m => `<button class="lt-btn lt-btn-ghost" data-mode-rel="${esc(m.repo)}" title="Список версий и изменений на GitHub">Релизы ↗</button>`;
+const modeInstallBtn = (key, label, cls = "") => `<button class="lt-btn ${cls}" data-install-mode="${key}"${modeInstalling ? " disabled" : ""}>${modeInstalling === key ? "Устанавливаю…" : label}</button>`;
+const brokenMode = () => !pluginStatus?.installed && pluginStatus?.mode ? MODES.find(m => pluginStatus.mode.startsWith(m.mode)) : null;
 function modeHeroHtml() {
   const ps = pluginStatus;
-  const known = MODES.find(m => m.mode === ps?.mode);
+  const known = ps?.installed && MODES.find(m => m.mode === ps.mode);
+  const broken = brokenMode();
   const upd = modeUpdate();
   const ver = ps?.version ? `v${esc(bareVer(ps.version))}` : "";
-  const checked = modeCheckedAt ? `проверено ${agoText(modeCheckedAt)}` : "обновления ещё не проверялись";
-  const steamNote = steamInfo?.running ? `<span class="lt-warn">Steam запущен, установка его перезапустит</span>` : "";
-  let title, line, action = "";
-  if (!ps?.installed) {
+  const meta = [modeCheckedAt ? `Обновления проверены ${agoText(modeCheckedAt)}` : "Обновления ещё не проверялись"];
+  if (steamInfo?.running) meta.push("Steam запущен, установка его перезапустит");
+  let label = "Сейчас работает", title, line, state = "", badges = "", acts = "", cls = "";
+  if (broken) {
+    cls = " is-missing";
+    label = "Требует внимания";
+    title = `${esc(broken.title)} ${ver}`;
+    line = "Часть файлов плагина пропала, игры из LuaProject могут не открываться.";
+    state = '<span class="lt-badge2 is-bad">Установка неполная</span>';
+    acts = modeInstallBtn(broken.key, "Переустановить", "lt-btn-primary");
+  } else if (!ps?.installed) {
+    cls = " is-missing";
+    label = "Плагина нет";
     title = "Плагин не установлен";
     line = "Без плагина игры из LuaProject не появятся в Steam. Лучше поставить BetterSteamTools.";
-    action = `<button class="lt-btn lt-hs-btn" data-install-mode="bst">Установить BetterSteamTools</button>`;
+    acts = modeInstallBtn("bst", "Установить BetterSteamTools", "lt-btn-primary");
   } else if (!known) {
-    title = `Свой анлокер · ${esc(ps.mode || "")}`;
-    line = "LuaProject не управляет этим анлокером и не проверяет его обновления.";
-  } else if (upd) {
-    title = `${esc(known.title)} ${ver}`;
-    line = `<span class="lt-warn">Доступно обновление ${esc(upd.latest)}</span>`;
-    action = `<button class="lt-btn lt-hs-btn" data-install-mode="${known.key}">Обновить до ${esc(upd.latest)}</button>`;
+    title = "Свой анлокер";
+    line = `LuaProject не управляет им и не проверяет его обновления.${ps.mode ? ` Определён как ${esc(ps.mode)}.` : ""}`;
   } else {
     title = `${esc(known.title)} ${ver}`;
-    line = modeLatest[known.key] && ps.version ? `<span class="lt-ok">Последняя версия</span>` : "Версию сравнить не с чем. Нажмите «Проверить обновления»";
+    line = known.desc;
+    if (known.badges.includes("exp")) badges = BADGE.exp;
+    if (upd) {
+      cls = " is-update";
+      state = `<span class="lt-badge2 is-warn">Доступно ${esc(upd.latest)}</span>`;
+    } else state = modeLatest[known.key] && ps.version
+      ? `<span class="lt-badge2 is-ok">${UI_ICONS.check} Последняя версия</span>`
+      : '<span class="lt-badge2">Версия не проверена</span>';
+    acts = modeRelBtn(known) + (upd ? modeInstallBtn(known.key, `Обновить до ${esc(upd.latest)}`, "lt-btn-primary") : modeInstallBtn(known.key, "Переустановить"));
   }
-  return `<div class="lt-mhero${upd ? " is-update" : !ps?.installed ? " is-missing" : ""}">
+  return `<div class="lt-mhero${cls}">
     <span class="lt-mhero-ic">${UI_ICONS.puzzle}</span>
     <div class="lt-mhero-main">
-      <span class="lt-mhero-k">Сейчас работает</span>
-      <strong>${title}</strong>
+      <span class="lt-mhero-k">${label}</span>
+      <div class="lt-mhero-title"><strong>${title}</strong>${state}${badges}</div>
       <span class="lt-mhero-line">${line}</span>
-      <span class="lt-mhero-meta">${[checked, steamNote].filter(Boolean).join(" · ")}</span>
+      <span class="lt-mhero-meta">${meta.join(" · ")}</span>
     </div>
-    ${action}
+    ${acts ? `<div class="lt-mcard-acts">${acts}</div>` : ""}
   </div>`;
 }
 
 async function renderMode(el) {
   const current = pluginStatus?.installed ? pluginStatus.mode : null;
-  const curVer = bareVer(pluginStatus?.version);
-  const anyKnown = MODES.some(m => m.mode === current);
-  const busy = !!modeInstalling;
-  el.innerHTML = `<div class="lt-narrow lt-narrow-wide">
+  const own = !!current && !MODES.some(m => m.mode === current);
+  const broken = brokenMode();
+  const others = MODES.filter(m => m.mode !== current && m !== broken);
+  const card = (icon, title, badges, desc, status, acts) => `<div class="lt-mode-card">
+      <div class="lt-mode-card-head"><span class="lt-hst-ic">${icon}</span><strong>${title}</strong>${badges}</div>
+      <p>${desc}</p>
+      <div class="lt-mode-card-foot"><span>${status}</span><div class="lt-mcard-acts">${acts}</div></div>
+    </div>`;
+  el.innerHTML = `
     <div class="lt-head">
       <div><h2 class="lt-page-title lt-title-tight">Режим</h2>
-      <p class="lt-page-sub">Выберите плагин, который открывает в Steam игры из LuaProject.</p></div>
+      <p class="lt-page-sub">Плагин, который открывает в Steam игры из LuaProject. Одновременно работает только один.</p></div>
       <button class="lt-btn lt-btn-ghost" id="lt-mode-check">${UI_ICONS.refresh} Проверить обновления</button>
     </div>
     ${modeHeroHtml()}
-    ${MODES.map(m => {
-      const active = current === m.mode;
-      const latest = modeLatest[m.key];
-      const fresh = active && latest && curVer && bareVer(latest) !== curVer;
-      const status = active
-        ? [curVer ? `Установлено v${esc(curVer)}` : "Установлено", fresh ? `<span class="lt-warn">доступно ${esc(latest)}</span>` : latest && curVer ? `<span class="lt-ok">актуально</span>` : ""].filter(Boolean).join(" · ")
-        : (latest ? `Последняя версия: ${esc(latest)}` : "Неактивен");
-      const label = modeInstalling === m.key ? "Устанавливаю…" : fresh ? `Обновить до ${esc(latest)}` : active ? "Переустановить" : "Переключиться на этот";
-      return `<div class="lt-mcard${active ? " is-active" : ""}">
-        <div class="lt-mcard-main">
-          <div class="lt-mcard-title">${UI_ICONS.wrench}<strong>${m.title}</strong>${active ? BADGE.active : ""}${m.badges.map(b => BADGE[b]).join("")}</div>
-          <p class="lt-mcard-desc">${m.desc}</p>
-          <div class="lt-mcard-status">${status}</div>
-        </div>
-        <div class="lt-mcard-acts">
-          <button class="lt-btn lt-btn-ghost lt-btn-sm" data-mode-rel="${esc(m.repo)}" title="Список версий и изменений на GitHub">Релизы ↗</button>
-          <button class="lt-btn ${fresh ? "lt-hs-btn" : "lt-btn-ghost"}" data-install-mode="${m.key}"${busy ? " disabled" : ""}>${label}</button>
-        </div>
-      </div>`;
-    }).join("")}
-    <div class="lt-mcard">
-      <div class="lt-mcard-main">
-        <div class="lt-mcard-title">${UI_ICONS.wrench}<strong>Свой анлокер</strong>${current && !anyKnown ? BADGE.active : ""}</div>
-        <p class="lt-mcard-desc">Если пользуетесь своим анлокером, мы в него не лезем. Плагины, которые ставило это приложение, будут удалены.</p>
-        <div class="lt-mcard-status">${current && !anyKnown ? `Активен · ${esc(current)}` : "Неактивен"}</div>
-      </div>
-      <button class="lt-btn lt-btn-ghost" data-install-mode="custom"${busy ? " disabled" : ""}>${modeInstalling === "custom" ? "Устанавливаю…" : "Переключиться на этот"}</button>
-    </div>
-    <div class="lt-sep"></div>
     <div id="lt-cr-card"></div>
-  </div>`;
+    <section class="lt-section">
+      <h3>${current || broken ? "Переключиться на другой" : "Доступные плагины"}</h3>
+      <div class="lt-mode-grid">
+        ${others.map(m => card(UI_ICONS.puzzle, m.title, m.badges.map(b => BADGE[b]).join(""), m.desc,
+          modeLatest[m.key] ? `Версия ${esc(modeLatest[m.key])}` : "Версия неизвестна",
+          modeRelBtn(m) + modeInstallBtn(m.key, current || broken ? "Переключиться" : "Установить"))).join("")}
+        ${own ? "" : card(UI_ICONS.wrench, "Свой анлокер", "", "Если пользуетесь своим анлокером, мы в него не лезем. Плагины, которые ставило это приложение, будут удалены.",
+          "Без проверки обновлений", modeInstallBtn("custom", "Переключиться"))}
+      </div>
+    </section>`;
 
   el.querySelectorAll("[data-mode-rel]").forEach(btn => btn.addEventListener("click", () => {
     openExternal(`https://github.com/${btn.dataset.modeRel}/releases`).catch(err => toast(errMsg(err), "error"));
@@ -1946,28 +1947,26 @@ async function renderMode(el) {
     if (!box) return;
     let crVer = "";
     try { const info = await invoke("lt_tool_info", { tool: "cloudredirect" }); if (info?.version) crVer = info.version; } catch { /* not installed */ }
-    let crStatus;
-    if (cr.conflict === "lumacore") {
-      crStatus = '<span class="lt-warn">Конфликт: в папке Steam остались файлы LumaCore, CloudRedirect не развернётся, пока они там. Переключитесь на BetterSteamTools выше, он их уберёт.</span>';
-    } else if (cr.conflict === "no_bst" || !cr.supported) {
-      crStatus = '<span class="lt-warn">Нужен BetterSteamTools. Выберите его в списке режимов выше.</span>';
-    } else if (!cr.dll_deployed) {
-      crStatus = 'Готов к установке. Откройте «Управление» и нажмите Deploy DLL.';
-    } else if (cr.enabled) {
-      crStatus = '<span class="lt-ok">Включён.</span> Не забудьте перезапустить Steam после изменений.';
-    } else {
-      crStatus = 'Установлен, но выключен.';
-    }
+    const [crCls, crState, crNote] = cr.conflict === "lumacore"
+      ? ["is-warn", "Конфликт", "В папке Steam остались файлы LumaCore. Переключитесь на BetterSteamTools, он их уберёт."]
+      : cr.conflict === "no_bst" || !cr.supported
+        ? ["", "Недоступен", "Нужен BetterSteamTools, выберите его ниже."]
+        : !cr.dll_deployed
+          ? ["is-warn", "Не установлен", "Откройте «Хранилища» и нажмите Deploy DLL."]
+          : cr.enabled
+            ? ["is-ok", "Включён", "После изменений перезапустите Steam."]
+            : ["", "Выключен", "После включения перезапустите Steam."];
     const crCanToggle = cr.supported && !cr.conflict;
-    box.innerHTML = `<div class="lt-mcard">
-      <div class="lt-mcard-main">
-        <div class="lt-mcard-title lt-cr-title">${UI_ICONS.cloud}<strong>CloudRedirect</strong>${crVer ? `<span class="lt-muted">${esc(crVer)}</span>` : ""}</div>
-        <p class="lt-mcard-desc">Возвращает Steam Cloud для разблокированных игр через сторонние хранилища: Google Drive, OneDrive, Cloudflare R2, S3, WebDAV и локальную папку. Работает только с BetterSteamTools; после включения перезапустите Steam.</p>
-        <div class="lt-mcard-status">${crStatus}</div>
+    box.innerHTML = `<div class="lt-panel lt-cr">
+      <span class="lt-hst-ic">${UI_ICONS.cloud}</span>
+      <div class="lt-blank-text">
+        <div class="lt-mhero-title"><strong>CloudRedirect${crVer ? ` ${esc(crVer)}` : ""}</strong><span class="lt-badge2 ${crCls}">${crState}</span></div>
+        <span>Облачные сохранения для разблокированных игр: Google Drive, OneDrive, Cloudflare R2, S3, WebDAV или локальная папка.</span>
+        <span>${crNote}</span>
       </div>
-      <div class="lt-row-gap">
-        <button class="lt-btn lt-btn-ghost" id="lt-cr-manage" title="Настройка облачных хранилищ (CloudRedirect.exe)">Управление</button>
-        <button class="lt-btn lt-btn-ghost" id="lt-cr-toggle" ${crCanToggle ? "" : "disabled"}>${cr.enabled ? "Выключить" : "Включить"}</button>
+      <div class="lt-mcard-acts">
+        <button class="lt-btn lt-btn-ghost" id="lt-cr-manage" title="Настройка облачных хранилищ (CloudRedirect.exe)">Хранилища</button>
+        <button class="lt-btn" id="lt-cr-toggle" ${crCanToggle ? "" : "disabled"}>${cr.enabled ? "Выключить" : "Включить"}</button>
       </div>
     </div>`;
     box.querySelector("#lt-cr-manage").addEventListener("click", e => withBusy(e.currentTarget, async () => {
