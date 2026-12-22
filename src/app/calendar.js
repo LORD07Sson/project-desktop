@@ -216,7 +216,7 @@ function ganttHtml(data) {
   const load = loadOf([...upcomingRows, ...overdueAll]);
   const clash = d => (f.deadlines ? clashOf(load.get(ymd(d))) : "");
   const head = days.map((d) => {
-    const evs = dayEvents(d, data);
+    const evs = dayEvents(d, data).filter(e => e.kind === "birthday" || e.kind === "reminder");
     return `<button type="button" class="kcal-dc${sameDay(d, today) ? " td" : ""}${sameDay(d, selected) ? " pick" : ""}${d.getDay() % 6 === 0 ? " we" : ""}${clash(d) ? " clash" : ""}" data-day="${ymd(d)}"${clash(d) ? ` title="${esc(`В один день сдают больше одной серии. ${clash(d)}`)}"` : ""}>
       <small>${WD_SHORT[d.getDay()]}</small><b>${d.getDate()}</b><i>${evs.slice(0, 3).map(e => `<span style="background:${e.color}"></span>`).join("")}</i></button>`;
   }).join("");
@@ -236,10 +236,10 @@ function ganttHtml(data) {
     const ep = epOf(r);
     const total = (r.pipeline_roles || []).length;
     const done = live ? Math.min(total, r.pipeline_done || 0) : total;
-    const stage = `${stageOf(r)}${dated ? "" : ", срока нет"}`;
+    const stage = `${stageOf(r)}${dated ? "" : ", без срока"}`;
     const poster = r.poster_url ? mediaUrl("/img_proxy", { url: r.poster_url }) : "";
     return `<div class="kcal-r"${r.title_id ? ` data-tl="${r.title_id}" data-ep="${ep ?? ""}"` : ""}>
-      <div class="kcal-who">${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}<div><b title="${esc(seriesName(r))}">${esc(seriesName(r))}</b><span>${ep != null ? `Серия ${ep}` : ""}<i>${esc(r.public_id)}</i></span></div></div>
+      <div class="kcal-who">${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}<div><b title="${esc(`${seriesName(r)} · ${r.public_id}`)}">${esc(seriesName(r))}</b><span>${ep != null ? `Серия ${ep}` : esc(r.public_id)}</span></div></div>
       <button type="button" class="kcal-bar${dated ? "" : " open"}${(created ?? 0) < 0 ? " cut" : ""}${live && dated && left <= 1 ? " hot" : ""}" data-cal-report="${esc(r.public_id)}" data-from="${st}" data-to="${end}" style="--c:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"}); --p:${total ? (done / total).toFixed(3) : 0}; --n:${total || 1}; grid-column:${st + 2} / ${end + 3}" title="${esc(`${r.title}. ${stage}${total ? `. Готово ролей: ${done} из ${total}` : ""}`)}"><i class="kcal-fill"></i><span>${esc(stage)}${total ? ` <u>${done}/${total}</u>` : ""}</span>${dated ? "<em></em>" : ""}${soon ? `<i class="kcal-late-lbl ${left === 0 ? "today" : "tmrw"}${end >= days.length - 3 ? " in" : ""}">${left === 0 ? "сдать сегодня" : "сдать завтра"}</i>` : ""}${mayMove && live ? `<i class="kcal-grab" title="${dated ? "Потяните, чтобы перенести срок" : "Потяните, чтобы поставить срок"}"></i>` : ""}</button>
     </div>`;
   };
@@ -279,7 +279,7 @@ function ganttHtml(data) {
         ${nowIdx >= 0 && nowIdx < RANGE_DAYS ? `<div class="kcal-now" id="cal-now" style="left:calc(var(--kcal-who) + (100% - var(--kcal-who)) * ${((nowIdx + frac) / RANGE_DAYS).toFixed(4)})"><i>${pad2(now.getHours())}:${pad2(now.getMinutes())}</i></div>` : ""}
       </div>
       ${overdueBlock}
-      <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden}, показать все</button>` : showAllRows && upcomingRows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-clk"></i>у кого-то две сдачи в день</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span>${f.episodes ? `<span><i class="kcal-air-k"></i>выход серии</span>` : ""}<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
+      <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden}, показать все</button>` : showAllRows && upcomingRows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span>${days.some(clash) ? `<span><i class="kcal-clk"></i>у кого-то две сдачи в день</span>` : ""}${f.birthdays ? `<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span>` : ""}${f.reminders ? `<span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span>` : ""}</div>
     </section>`;
 }
 

@@ -22,7 +22,6 @@
 
 .kcal-cols span { position: relative; }
 .kcal-cols span::after { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .2s; background: repeating-linear-gradient(-45deg, var(--hc, var(--amber)) 0 1.5px, transparent 1.5px 9px); }
-.kcal-cols span.clash::after { opacity: .13; }
 .kcal-dc.clash b::after { content: ""; position: absolute; right: -3px; top: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
 .kcal-dc b { position: relative; }
 .moving .kcal-cols span.no { opacity: .3; }
@@ -35,7 +34,6 @@
 .kcal-r.lift .kcal-bar { filter: brightness(1.12); transition: margin .24s cubic-bezier(.3, 1.4, .5, 1), filter .2s; }
 .moving .kcal-r.lift .kcal-bar { transition: none; transform: none; }
 .kcal-r.lift .kcal-late-lbl { opacity: 0; }
-.kcal-clk { width: 14px; height: 10px; border-radius: 3px; background: repeating-linear-gradient(-45deg, var(--amber) 0 1.5px, transparent 1.5px 5px); }
 
 .kcal-tip { position: absolute; left: 0; top: 0; z-index: 8; display: grid; gap: 2px; width: max-content; max-width: 300px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--tc, var(--s-done)) 45%, transparent); border-radius: 14px; background: #14131d; box-shadow: 0 20px 44px -16px #000; font-size: var(--fs-sm); line-height: 1.4; pointer-events: none; }
 .kcal-tip[data-s="busy"] { --tc: var(--amber); }
@@ -54,13 +52,7 @@
 
 .kcal { --cut: 8px; --plate: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%); }
 .kcal .kd-gl { border-radius: 6px; }
-.kcal-gt::after { content: ""; position: absolute; inset: 7px; pointer-events: none; --k: color-mix(in srgb, var(--ink-dim) 60%, transparent);
-  background: linear-gradient(var(--k) 0 0) 0 0 / 10px 1px, linear-gradient(var(--k) 0 0) 0 0 / 1px 10px, linear-gradient(var(--k) 0 0) 100% 0 / 10px 1px, linear-gradient(var(--k) 0 0) 100% 0 / 1px 10px, linear-gradient(var(--k) 0 0) 0 100% / 10px 1px, linear-gradient(var(--k) 0 0) 0 100% / 1px 10px, linear-gradient(var(--k) 0 0) 100% 100% / 10px 1px, linear-gradient(var(--k) 0 0) 100% 100% / 1px 10px; background-repeat: no-repeat; }
 .kcal-h { position: relative; }
-.kcal-h::after { content: ""; position: absolute; left: var(--kcal-who); right: 0; bottom: 0; height: 6px; pointer-events: none; opacity: .5;
-  background: repeating-linear-gradient(90deg, var(--ink-dim) 0 1px, transparent 1px calc(100% / 14)), repeating-linear-gradient(90deg, var(--ink-dim) 0 1px, transparent 1px calc(100% / 56)) 0 100% / 100% 3px no-repeat; }
-.kcal-h > .kd-label { display: flex; align-items: center; gap: 10px; }
-.kcal-h > .kd-label::after { content: ""; width: 26px; height: 7px; background: repeating-linear-gradient(-60deg, currentColor 0 1.5px, transparent 1.5px 4px); opacity: .55; }
 .kcal-dc { border-radius: 0; }
 .kcal-dc.pick { background: linear-gradient(rgba(255, 255, 255, .07), rgba(255, 255, 255, .02)); box-shadow: inset 0 2px 0 var(--gold); }
 .kcal-dc b { border-radius: 0; width: 34px; height: 26px; }
@@ -78,21 +70,18 @@
 .kcal-gt .kcal-who img, .kcal-gt .kcal-ph, .kcal-air-ic { border-radius: 0; box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%); }
 .kcal-air-t { border-radius: 0; }
 .kcal-r:not(.kcal-air) .kcal-who span { display: flex; align-items: center; gap: 8px; letter-spacing: .02em; }
-.kcal-who span i { padding-left: 8px; border-left: 1px solid var(--line); font-style: normal; font-size: var(--fs-2xs); letter-spacing: .08em; opacity: .8; }
 .kcal-bar, .kcal-bar.open { height: 26px; padding-left: 14px; border-radius: 0; background: none; box-shadow: none; }
-.kcal-bar > span { font-size: var(--fs-2xs); font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
-.kcal-bar u { margin-left: 8px; padding-left: 8px; border-left: 1px solid color-mix(in srgb, var(--c) 45%, transparent); color: var(--ink); letter-spacing: .04em; }
+.kcal-bar > span { font-size: var(--fs-xs); font-weight: 600; }
+.kcal-bar.open > span { color: var(--ink-soft); }
+.kcal-bar u { color: var(--ink); }
 .kcal-fill { --edge: color-mix(in srgb, var(--c) 42%, transparent); border-radius: 0; clip-path: var(--plate);
   background: linear-gradient(var(--c) 0 0) 0 0 / 3px 100% no-repeat, linear-gradient(-45deg, transparent calc(var(--cut) * .7071 - .5px), var(--edge) 0 calc(var(--cut) * .7071 + 1px), transparent 0), color-mix(in srgb, var(--c) 13%, var(--bg));
   box-shadow: inset 0 0 0 1px var(--edge); }
 .kcal-fill::before { background: color-mix(in srgb, var(--c) 26%, transparent); }
-.kcal-fill::after { content: ""; position: absolute; left: 3px; right: var(--cut); bottom: 0; height: 3px; background: linear-gradient(90deg, var(--c) calc(var(--p) * 100%), color-mix(in srgb, var(--c) 32%, transparent) 0);
-  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--n) - 2px), transparent 0 calc(100% / var(--n))); mask: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--n) - 2px), transparent 0 calc(100% / var(--n))); }
-.kcal-bar.open .kcal-fill { --edge: color-mix(in srgb, var(--c) 26%, transparent); background: linear-gradient(var(--c) 0 0) 0 0 / 3px 100% no-repeat, linear-gradient(-45deg, transparent calc(var(--cut) * .7071 - .5px), var(--edge) 0 calc(var(--cut) * .7071 + 1px), transparent 0), repeating-linear-gradient(-60deg, color-mix(in srgb, var(--c) 11%, transparent) 0 1.5px, transparent 1.5px 7px), color-mix(in srgb, var(--c) 4%, var(--bg)); }
+.kcal-bar.open .kcal-fill { --edge: color-mix(in srgb, var(--c) 26%, transparent); background: linear-gradient(var(--c) 0 0) 0 0 / 3px 100% no-repeat, linear-gradient(-45deg, transparent calc(var(--cut) * .7071 - .5px), var(--edge) 0 calc(var(--cut) * .7071 + 1px), transparent 0), color-mix(in srgb, var(--c) 4%, var(--bg)); }
 .kcal-bar.open .kcal-fill::before { background: color-mix(in srgb, var(--c) 17%, transparent); }
-.kcal-bar em { right: -5px; width: 10px; height: 10px; margin-top: -5px; border-radius: 0; box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 3.5px color-mix(in srgb, var(--c) 75%, transparent); }
-.kcal-bar.hot em { box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 3.5px var(--amber); }
-.kcal-bar .kcal-late-lbl, .kcal-bar .kcal-late-lbl.today, .kcal-bar .kcal-late-lbl.tmrw { padding: 5px 12px 5px 9px; border: 0; border-radius: 0; box-shadow: none; font-size: var(--fs-2xs); font-weight: 800; letter-spacing: .07em; text-transform: uppercase; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%); }
+.kcal-bar em, .kcal-bar.hot em { right: -5px; width: 10px; height: 10px; margin-top: -5px; border-radius: 0; box-shadow: 0 0 0 2.5px var(--bg); }
+.kcal-bar .kcal-late-lbl, .kcal-bar .kcal-late-lbl.today, .kcal-bar .kcal-late-lbl.tmrw { padding: 5px 12px 5px 9px; border: 0; border-radius: 0; box-shadow: none; font-size: var(--fs-xs); font-weight: 700; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%); }
 .kcal-bar .kcal-late-lbl.today { background: var(--amber); color: #1a1408; }
 .kcal-bar .kcal-late-lbl.tmrw { background: color-mix(in srgb, var(--c) 28%, var(--bg)); color: color-mix(in srgb, var(--c) 35%, #fff); }
 .kcal-grab::before { border-radius: 0; transform: rotate(45deg) scale(.4); }
@@ -102,9 +91,9 @@
 .kcal-od-dot { width: 7px; height: 7px; border-radius: 0; box-shadow: none; transform: rotate(45deg); }
 .kcal-od-cnt, .kcal-od-late, .kcal-od-it, .kcal-od-it img, .kcal-od-it .kcal-ph { border-radius: 0; }
 .kcal-od-bar b { font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; }
-.kcal-lg .kcal-dia, .kcal-lg .kcal-late, .kcal-lg .kcal-clk, .kcal-lg .kcal-air-k { border-radius: 0; }
+.kcal-lg .kcal-dia { border-radius: 0; }
+.kcal-lg .kcal-clk { width: 7px; height: 7px; background: var(--amber); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .kcal-lg .kcal-dot { width: 7px; height: 2px; border-radius: 0; }
-.kcal-lg .kcal-nowk { box-shadow: none; }
 .kcal-ac, .kcal-ac img, .kcal-ic, .kcal-md, .kcal-mmh button { border-radius: 2px; }
 .kcal-ad { width: 8px; height: 8px; border-radius: 0; transform: rotate(45deg); box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 3.5px color-mix(in srgb, var(--c) 55%, transparent); }
 .kcal-md.td::before { border-radius: 0; background: var(--gold); box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%); }

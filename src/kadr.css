@@ -1020,7 +1020,6 @@ tr:hover .row-actions .icon-btn, tr:focus-within .row-actions .icon-btn { opacit
 .kcal-lg { display: flex; gap: 8px 20px; flex-wrap: wrap; margin-top: 12px; padding: 12px 6px 0; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-dim); }
 .kcal-lg span { display: flex; align-items: center; gap: 8px; }
 .kcal-dia { width: 8px; height: 8px; transform: rotate(45deg); border-radius: 1px; background: var(--ink-dim); }
-.kcal-nowk { width: 1px; height: 12px; background: var(--gold); box-shadow: 0 0 6px var(--gold); }
 .kcal-dot { width: 7px; height: 7px; border-radius: 50%; }
 .kcal-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .kcal-ag { padding: 20px 20px 14px; }
@@ -4019,7 +4018,6 @@ button.note-time::before { content: "▶"; font-size: .8em; margin-right: 5px; o
 .pff-pill .pff-days { padding: 0 10px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-dim); white-space: nowrap; }
 .pff-pill .pff-days b { color: var(--ink); }
 .kcal-bar .kcal-late-lbl { position: absolute; left: calc(100% + 14px); top: 50%; transform: translateY(-50%); z-index: 2; white-space: nowrap; font-style: normal; font-size: var(--fs-xs); font-weight: 650; line-height: 1; padding: 5px 9px; border-radius: var(--radius-pill); color: #ffb3ba; background: #2a1520; border: 1px solid rgba(255, 92, 110, .35); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); pointer-events: none; }
-.kcal-late { display: inline-block; width: 14px; height: 8px; border-radius: 3px; background: color-mix(in srgb, var(--s-stop) 55%, transparent); border: 1px solid var(--s-stop); vertical-align: middle; margin-right: 6px; }
 @media (max-width: 1000px) { .kcal-bar .kcal-late-lbl { left: calc(100% + 10px); padding: 4px 7px; font-size: var(--fs-xs); } }
 .kcal-bar .kcal-late-lbl.in { left: auto; right: 16px; }
 .kcal-bar .kcal-late-lbl.today { color: #ffe08a; background: #2a2410; border-color: rgba(255, 200, 60, .45); }
@@ -4707,7 +4705,6 @@ select.fsel-native { display: none !important; }
 .kcal-air-t.late { box-shadow: 0 0 0 1.5px var(--s-stop); }
 .kcal-air-more { flex: none; height: 22px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--line-soft); font: inherit; font-size: var(--fs-2xs); font-weight: 700; color: var(--ink-soft); cursor: pointer; }
 .kcal-air-more:hover { color: var(--ink); background: rgba(255, 255, 255, .09); }
-.kcal-air-k { width: 8px; height: 11px; border-radius: 2px; background: color-mix(in srgb, var(--ink-dim) 45%, transparent); box-shadow: 0 0 0 1px var(--ink-dim); }
 .kcal-more { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-xs); font-weight: 700; color: var(--ink-soft); cursor: pointer; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .25); text-underline-offset: 3px; }
 .kcal-more:hover { color: var(--ink); text-decoration-color: currentColor; }
 :root[data-motion="off"] .kcal-air-t:hover { transform: none; }
