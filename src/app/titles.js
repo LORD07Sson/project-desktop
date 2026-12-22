@@ -67,7 +67,7 @@ function episodesText(det) {
   return "";
 }
 
-const nextText = det => (det?.next_episode_at && new Date(det.next_episode_at) > new Date() ? `${det.next_episode ? `${det.next_episode} серия` : "Новая серия"} ${whenText(det.next_episode_at)}` : "");
+export const nextText = det => (det?.next_episode_at && new Date(det.next_episode_at) > new Date() ? `${det.next_episode ? `${det.next_episode} серия` : "Новая серия"} ${whenText(det.next_episode_at)}` : "");
 
 let lateByTitle = new Map();
 async function loadLate() {

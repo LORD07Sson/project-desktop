@@ -162,9 +162,9 @@ function waitText(r) {
   return r.pipeline_roles?.length && (r.pipeline_done || 0) >= r.pipeline_roles.length ? "все этапы сданы, осталось закрыть" : "";
 }
 
-function progressHtml(d) {
-  const crew = d.crew || [], work = new Map((d.work || []).map(r => [r.episode || epNum(r.title), r]));
-  const eps = (d.episodes || []).map(e => ({ ...e, n: epNum(e.label), r: work.get(epNum(e.label)) }));
+export function episodesHtml(episodes, reports) {
+  const work = new Map((reports || []).map(r => [r.episode || epNum(r.title), r]));
+  const eps = (episodes || []).map(e => ({ ...e, n: epNum(e.label), r: work.get(epNum(e.label)) }));
   const ready = eps.filter(e => e.pct === 100).sort((a, b) => a.n - b.n), open = eps.filter(e => e.pct !== 100).sort((a, b) => a.n - b.n);
   const late = open.filter(e => e.r?.deadline && daysTo(e.r.deadline) < 0).length;
   const name = e => (e.n ? `${e.n} серия` : e.label);
@@ -181,10 +181,17 @@ function progressHtml(d) {
         </${e.r ? "button" : "div"}>`;
   };
   return `
+      <div class="tpg-ep-sum">${ready.length} из ${eps.length} ${plural(eps.length, "серии", "серий", "серий")} готово${late ? `, <em>${late} ${plural(late, "просрочена", "просрочены", "просрочено")}</em>` : ""}</div>
+      ${open.length ? `<div class="tpg-eps">${open.map(cell).join("")}</div>` : ""}
+      ${ready.length ? `<div class="tpg-ready"><span>${open.length ? "Готовы" : "Все серии готовы"}</span>${ready.map(e => (e.r ? `<button type="button" data-tpg-report="${esc(e.r.public_id)}" title="${esc(e.label)}">${e.n || esc(e.label)}</button>` : `<b title="${esc(e.label)}">${e.n || esc(e.label)}</b>`)).join("")}</div>` : ""}`;
+}
+
+function progressHtml(d) {
+  const crew = d.crew || [];
+  return `
     <section class="tpg-section">
-      <div class="tpg-section-head"><h3>Ход озвучки</h3>${eps.length ? `<span>${ready.length} из ${eps.length} ${plural(eps.length, "серии", "серий", "серий")} готово${late ? `, <em>${late} ${plural(late, "просрочена", "просрочены", "просрочено")}</em>` : ""}</span>` : ""}</div>
-      ${eps.length ? `${open.length ? `<div class="tpg-eps">${open.map(cell).join("")}</div>` : ""}
-      ${ready.length ? `<div class="tpg-ready"><span>${open.length ? "Готовы" : "Все серии готовы"}</span>${ready.map(e => (e.r ? `<button type="button" data-tpg-report="${esc(e.r.public_id)}" title="${esc(e.label)}">${e.n || esc(e.label)}</button>` : `<b title="${esc(e.label)}">${e.n || esc(e.label)}</b>`)).join("")}</div>` : ""}` : `<div class="tpg-empty">Серии ещё не заведены.</div>`}
+      <div class="tpg-section-head"><h3>Ход озвучки</h3></div>
+      ${d.episodes?.length ? episodesHtml(d.episodes, d.work) : `<div class="tpg-empty">Серии ещё не заведены.</div>`}
       ${crew.length ? `<div class="tpg-crew">${crew.map(c => `
         <span class="tpg-crew-chip"${c.telegram_id ? ` data-open-profile="${c.telegram_id}"` : ""}>
           ${avatarHtml(c.telegram_id, c.name, "sm")}<span><b>${esc(c.name || "не назначен")}</b><small>${esc(c.role || "")}</small></span>

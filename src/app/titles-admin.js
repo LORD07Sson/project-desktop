@@ -10,7 +10,10 @@ import { invoke, pickOutputFile } from "./tauri.js";
 import { decodeSubs } from "./subs-core.js";
 import { assActors, planImport, applyDubbers, countDubberLines, assSkippedLines, assTimedLines, compareTally, rollIssues } from "./subs-actors-core.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
-import { hdPosterAttrs } from "./title-page.js";
+import { hdPosterAttrs, episodesHtml } from "./title-page.js";
+import { fetchTitleDetails, nextText } from "./titles.js";
+import { nearDeadlines, daysTo } from "./reports.js";
+import { openReportDetail } from "./report-detail.js";
 import { pressDone, still } from "./motion.js";
 
 const TA_IC = {
@@ -33,6 +36,7 @@ const TA_IC = {
   summer: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/></svg>`,
 };
 
+const voicedText = (n, total) => (n === total ? "у всех персонажей есть голос" : `голоса назначены ${n} из ${total} персонажам`);
 const CHAR_ROLE_LABEL = { main: "Главная", supporting: "Второстепенная", background: "Эпизод" };
 
 function seasonBadge(name) {
@@ -260,46 +264,42 @@ async function openSeasonDetailAdmin(seasonId, onChanged) {
     }
     const titles = d.titles || [];
     const badge = seasonBadge(d.name);
-    const totalEps = titles.reduce((a, t) => a + (Number(t.episodes_count) || 0), 0);
-    const withPct = titles.filter(t => t.pct != null);
-    const avgPct = withPct.length ? Math.round(withPct.reduce((a, t) => a + Number(t.pct), 0) / withPct.length) : null;
-    const noCrewCount = titles.filter(t => !t.crew_count).length;
-    const inWorkCount = titles.filter(t => (Number(t.episodes_count) || 0) > 0).length;
-    const doneCount = titles.filter(t => t.pct === 100).length;
+    const work = (await nearDeadlines()).filter(r => r.status !== "completed" && titles.some(t => t.id === r.title_id));
+    const details = await fetchTitleDetails(titles.map(t => t.id)).catch(() => new Map());
+    const lateOf = new Map(), waited = new Set();
+    let lateAll = 0, soonAll = 0;
+    for (const r of work) {
+      const left = r.deadline ? daysTo(r.deadline) : null;
+      if (left != null && left < 0) { lateAll++; lateOf.set(r.title_id, (lateOf.get(r.title_id) || 0) + 1); }
+      if (left != null && left >= 0 && left <= 3) soonAll++;
+      for (const w of r.waiting_for || []) if (w.telegram_id) waited.add(w.telegram_id);
+    }
+    const doneOf = t => Math.round((Number(t.pct) || 0) * (Number(t.episodes_count) || 0) / 100);
+    const totalEps = titles.reduce((a, t) => a + (Number(t.episodes_count) || 0), 0), readyEps = titles.reduce((a, t) => a + doneOf(t), 0);
+    titles.sort((a, b) => (lateOf.get(b.id) || 0) - (lateOf.get(a.id) || 0));
 
     const filterDefs = [
       { key: "all", label: "Все", count: titles.length },
-      { key: "work", label: "С сериями", count: inWorkCount },
-      { key: "nocrew", label: "Без состава", count: noCrewCount },
-      { key: "done", label: "Готово 100%", count: doneCount },
-    ];
+      { key: "late", label: "С просрочкой", count: titles.filter(t => lateOf.has(t.id)).length },
+      { key: "nocrew", label: "Без состава", count: titles.filter(t => !t.crew_count).length },
+      { key: "done", label: "Готовы", count: titles.filter(t => t.pct === 100).length },
+    ].filter(f => f.key === "all" || f.count);
     if (!filterDefs.some(f => f.key === filterMode)) filterMode = "all";
 
     const cardHtml = t => {
-      const pct = t.pct != null ? Number(t.pct) : null;
-      const pctCls = pct === 100 ? " is-done" : !pct ? " is-zero" : "";
-      const hasAired = t.episodes_aired != null || t.episodes_total != null;
-      const epCount = Number(t.episodes_count) || 0;
+      const total = Number(t.episodes_count) || 0, done = doneOf(t), late = Math.min(lateOf.get(t.id) || 0, total - done);
       const crewCount = Number(t.crew_count) || 0;
+      const air = nextText(details.get(t.id)) || (t.episodes_total ? `вышло ${t.episodes_aired ?? 0} из ${t.episodes_total}` : "");
+      const state = !total ? "серий ещё нет" : done === total ? `<b>${done} из ${total}</b> <span class="ok">всё готово</span>` : `<b>${done} из ${total}</b> готово${late ? `, <em>${late} ${plural(late, "просрочена", "просрочены", "просрочено")}</em>` : ""}`;
       const posterAttrs = t.poster_url ? hdPosterAttrs(t.id, t.poster_url, 72) : "";
-      const posterBg = imgProxy(t.poster_url);
       return `
-        <div class="ta-title-card" data-open-title="${t.id}" data-title-name="${esc(String(t.name || "").toLowerCase())}" data-has-work="${epCount > 0 ? "1" : "0"}" data-no-crew="${crewCount ? "0" : "1"}" data-is-done="${pct === 100 ? "1" : "0"}" role="button" tabindex="0">
-          ${posterBg ? `<span class="ta-t-glow" style="background-image:url('${posterBg}')"></span>` : ""}
-          <div class="ta-t-poster-wrap">
-            ${posterAttrs ? `<img class="ta-t-poster" ${posterAttrs} alt="" loading="lazy" decoding="async">` : `<span class="ta-t-poster ta-t-poster-ph">${TA_IC.film}</span>`}
-          </div>
+        <div class="ta-title-card" data-open-title="${t.id}" data-title-name="${esc(String(t.name || "").toLowerCase())}" data-late="${late ? "1" : "0"}" data-no-crew="${crewCount ? "0" : "1"}" data-is-done="${t.pct === 100 ? "1" : "0"}" role="button" tabindex="0">
+          ${posterAttrs ? `<img class="ta-t-poster" ${posterAttrs} alt="" loading="lazy" decoding="async">` : `<span class="ta-t-poster ta-t-poster-ph">${TA_IC.film}</span>`}
           <div class="ta-t-body">
-            <div class="ta-t-top">
-              <div class="ta-t-name" title="${esc(t.name)}">${esc(t.name)}</div>
-              <span class="ta-t-pct${pctCls}">${pct != null ? `${pct}%` : "—"}</span>
-            </div>
-            <div class="ta-prog${pctCls}"><i style="width:${pct ?? 0}%"></i></div>
-            <div class="ta-t-meta">
-              ${hasAired ? `<span class="ta-chip">Эфир <b>${t.episodes_aired ?? 0}/${t.episodes_total ?? "?"}</b></span>` : ""}
-              <span class="ta-chip${epCount ? " is-accent" : ""}">Студия <b>${epCount}</b> ${plural(epCount, "серия", "серии", "серий")}</span>
-              <span class="ta-chip${crewCount ? " is-ok" : " is-warn"}">${crewCount ? `Состав <b>${crewCount}</b>` : "Без состава"}</span>
-            </div>
+            <div class="ta-t-name" title="${esc(t.name)}">${esc(t.name)}</div>
+            <span class="tl-prog-seg">${Array.from({ length: Math.min(total, 26) }, (_, k) => { const n = k * Math.max(1, total / 26); return `<i${n < done ? ` class="on"` : n < done + late ? ` class="late"` : ""}></i>`; }).join("") || "<i></i>"}</span>
+            <div class="ta-t-meta">${state}</div>
+            <div class="ta-t-meta">${esc([air, crewCount ? `в составе ${crewCount} ${plural(crewCount, "человек", "человека", "человек")}` : ""].filter(Boolean).join(" · "))}</div>
           </div>
           <span class="ta-chev" aria-hidden="true">${TA_IC.chev}</span>
         </div>`;
@@ -322,10 +322,10 @@ async function openSeasonDetailAdmin(seasonId, onChanged) {
           </div>
         </div>
         <div class="ta-kpis">
-          <div class="ta-kpi"><span>Тайтлов</span><b>${titles.length}</b></div>
-          <div class="ta-kpi"><span>Серий у студии</span><b>${totalEps}</b></div>
-          <div class="ta-kpi"><span>Средняя готовность</span><b>${avgPct != null ? `${avgPct}%` : "—"}</b></div>
-          <div class="ta-kpi${noCrewCount ? " is-warn" : titles.length ? " is-ok" : ""}"><span>${noCrewCount ? "Без состава" : "Состав"}</span><b>${noCrewCount ? noCrewCount : titles.length ? "Готов" : "—"}</b></div>
+          <div class="ta-kpi"><span>Готово серий</span><b>${readyEps}<small> из ${totalEps}</small></b></div>
+          <div class="ta-kpi${lateAll ? " is-late" : ""}"><span>Просрочено</span><b>${lateAll}</b></div>
+          <div class="ta-kpi${soonAll ? " is-warn" : ""}"><span>Сдать за три дня</span><b>${soonAll}</b></div>
+          <div class="ta-kpi"><span>Ждём людей</span><b>${waited.size}</b></div>
         </div>
       </div>
       <div class="ta-body">
@@ -371,7 +371,7 @@ async function openSeasonDetailAdmin(seasonId, onChanged) {
       sheet.querySelectorAll("[data-open-title]").forEach(card => {
         const matchQ = !needle || (card.dataset.titleName || "").includes(needle);
         const matchF = filterMode === "all"
-          || (filterMode === "work" && card.dataset.hasWork === "1")
+          || (filterMode === "late" && card.dataset.late === "1")
           || (filterMode === "nocrew" && card.dataset.noCrew === "1")
           || (filterMode === "done" && card.dataset.isDone === "1");
         const visible = matchQ && matchF;
@@ -499,9 +499,9 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
 
   async function render() {
     const prevScroll = sheet.querySelector(".ta-detail-scroll")?.scrollTop || 0;
-    let d, roles, assignable, wm, intro;
+    let d, roles, assignable, work, wm, intro;
     try {
-      [d, roles, assignable] = await Promise.all([apiGet(`/titles/${titleId}`), loadRoles(), loadAssignable()]);
+      [d, roles, assignable, work] = await Promise.all([apiGet(`/titles/${titleId}`), loadRoles(), loadAssignable(), nearDeadlines()]);
       wm = await loadWatermark(titleId);
       intro = await apiGet(`/titles/${titleId}/intro`).catch(() => ({ has: false, name: null }));
     } catch (e) {
@@ -566,18 +566,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
         </div>`;
     }).join("");
 
-    const episodeRows = episodes.map(g => {
-      const done = g.pct === 100;
-      return `
-        <div class="ta-ep-card${done ? " is-done" : ""}">
-          <div class="ta-ep-top">
-            <span class="ta-ep-lbl">${esc(g.label)}</span>
-            <span class="ta-ep-stat">${g.completed}/${g.total} готово</span>
-            <span class="ta-t-pct${done ? " is-done" : !g.pct ? " is-zero" : ""}">${g.pct}%</span>
-          </div>
-          <div class="ta-prog${done ? " is-done" : !g.pct ? " is-zero" : ""}"><i style="width:${g.pct}%"></i></div>
-        </div>`;
-    }).join("");
+    const episodeRows = episodes.length ? episodesHtml(episodes, work.filter(r => r.title_id === titleId)) : "";
 
     sheet.innerHTML = `
       <header class="ta-hero">
@@ -597,11 +586,9 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
             </div>
             <h2>${esc(d.name)}</h2>
             <div class="ta-hero-stats">
-              <span class="ta-stat-pill">Состав <b>${crew.length}</b></span>
-              <span class="ta-stat-pill${chars.length && voicedCount === chars.length ? " is-ok" : ""}" id="ta-hero-voiced">Озвучено <b>${voicedCount}/${chars.length}</b></span>
-              <span class="ta-stat-pill">Серии <b>${episodes.length}</b></span>
-              <span class="ta-stat-pill${intro.has ? " is-ok" : ""}">Интро <b>${intro.has ? "есть" : "нет"}</b></span>
-              <span class="ta-stat-pill${wm.has ? " is-ok" : ""}">Логотип <b>${wm.has ? "свой" : "студии"}</b></span>
+              ${chars.length ? `<span id="ta-hero-voiced">${voicedText(voicedCount, chars.length)}</span>` : ""}
+              <span>${intro.has ? "интро загружено" : "интро нет"}</span>
+              <span>${wm.has ? "логотип свой" : "логотип студии"}</span>
             </div>
             <div class="ta-meta-bar">
               <span class="ta-meta-ic">${TA_IC.search}</span>
@@ -676,7 +663,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
               <h3>Серии тайтла</h3>
               ${episodes.length ? `<span class="ta-sec-n">${episodes.length}</span>` : ""}
             </div>
-            <div class="ta-ep-list">${episodeRows || `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.film}</span><b>Серий пока нет</b><p>Создайте первую серию ниже, и отчёты по ролям заведутся автоматически.</p></div>`}</div>
+            ${episodeRows || `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.film}</span><b>Серий пока нет</b><p>Создайте первую серию ниже, и отчёты по ролям заведутся автоматически.</p></div>`}
             <div class="ta-dock">
               <label class="ta-dock-lbl" for="ep-label-new">Новая серия</label>
               <div class="ta-dock-row ta-ep-dock">
@@ -717,6 +704,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
     loadAvatars(sheet);
     sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
 
+    sheet.querySelectorAll("[data-tpg-report]").forEach(b => b.addEventListener("click", () => openReportDetail(b.dataset.tpgReport)));
     const switchTab = tab => {
       activeTab = tab;
       sheet.querySelectorAll("[data-ta-tab]").forEach(b => b.classList.toggle("on", b.dataset.taTab === tab));
@@ -816,8 +804,7 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
       }
       const heroV = sheet.querySelector("#ta-hero-voiced");
       if (heroV) {
-        heroV.innerHTML = `Озвучено <b>${vCount}/${total}</b>`;
-        heroV.classList.toggle("is-ok", total > 0 && vCount === total);
+        heroV.textContent = voicedText(vCount, total);
       }
       const cfAll = sheet.querySelector("#ta-cf-all");
       const cfUnv = sheet.querySelector("#ta-cf-unv");
