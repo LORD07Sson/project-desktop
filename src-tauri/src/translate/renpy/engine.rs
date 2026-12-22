@@ -12991,7 +12991,7 @@ pub(crate) fn polish_line_full(
     if kind == "say" && colloquial {
         if let Some(prof) = profile {
             let is_vy = matches!(address_reg, AddressRegister::Vy | AddressRegister::VyPlural);
-            fixed = apply_voice_profile_ru(orig, &fixed, prof, is_vy);
+            fixed = apply_voice_profile_ru(orig, &fixed, prof, is_vy, prof.swear_level(orig, mood));
         }
     }
     if en_lower(orig).contains("call me [") {
@@ -13028,6 +13028,7 @@ pub(crate) fn polish_line_full(
     let fixed = fix_sense_ru(orig, &fixed);
     let fixed = fix_titled_name_ru(&fixed);
     let fixed = unify_name_spelling_ru(orig, &fixed, game_genders);
+    let fixed = if colloquial { crate::translate::renpy::gender::fit_swear(orig, hit, &fixed, profile.map_or(2, |p| p.swear_level(orig, mood))) } else { fixed };
     let fixed = tidy_ru(orig, &fixed);
     let fixed = copy_question_runs(orig, &shrink_grown_ru(orig, &fixed));
     let fixed = fix_tag_gaps_ru(orig, &fixed);

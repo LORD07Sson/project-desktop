@@ -1702,6 +1702,292 @@ pub(crate) fn singular_after_ty(text: &str, listener: char) -> String {
     toks.into_iter().map(|t| t.0).collect()
 }
 
+fn same_case(src: &str, word: &str) -> String {
+    let letters: Vec<char> = src.chars().filter(|c| c.is_alphabetic()).collect();
+    if letters.len() > 1 && letters.iter().all(|c| c.is_uppercase()) {
+        return word.to_uppercase();
+    }
+    match_case(src, word)
+}
+
+fn swear_ranks(orig: &str) -> Vec<bool> {
+    orig.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter_map(|w| {
+            if w.starts_with("fuck") || w.starts_with("motherfuck") {
+                Some(true)
+            } else if w.starts_with("damn") || w.starts_with("goddam") || w.starts_with("shit") || w.ends_with("shit") || matches!(w, "dammit" | "hell" | "heck" | "crap" | "hella") {
+                Some(false)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn soften_strong(hit: &str, text: &str, level: u8) -> String {
+    let had = hit.to_lowercase().replace('ё', "е");
+    let mut toks = split(text);
+    let words: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].1 == Kind::Word).collect();
+    for (k, &at) in words.iter().enumerate() {
+        let src = toks[at].0.clone();
+        let low = src.to_lowercase().replace('ё', "е");
+        if level >= 2 && had.contains(&low) {
+            continue;
+        }
+        let prev = if k > 0 { toks[words[k - 1]].0.to_lowercase() } else { String::new() };
+        let new = if let Some(end) = low.strip_prefix("ебан").filter(|e| matches!(*e, "ый" | "ая" | "ое" | "ые" | "ую" | "ой" | "ого" | "ому" | "ым" | "ом" | "ых" | "ыми")) {
+            if level >= 2 {
+                format!("грёбан{end}")
+            } else {
+                let end = match end {
+                    "ый" => "",
+                    "ая" => "а",
+                    "ое" => "о",
+                    "ые" => "ы",
+                    "ую" => "у",
+                    e => e,
+                };
+                format!("чёртов{end}")
+            }
+        } else if let Some(end) = low.strip_prefix("хуйн").filter(|e| matches!(*e, "я" | "ю" | "и" | "е" | "ей")) {
+            if level >= 2 {
+                format!("херн{}", if end == "ей" { "ёй" } else { end })
+            } else {
+                let end = match end {
+                    "я" => "а",
+                    "ю" => "у",
+                    "и" => "ы",
+                    "ей" => "ой",
+                    e => e,
+                };
+                format!("ерунд{end}")
+            }
+        } else if level >= 2 {
+            continue;
+        } else {
+            match low.as_str() {
+                "блядь" | "бля" => {
+                    let aside = k > 0 && toks[words[k - 1] + 1..at].iter().any(|t| t.0.contains(',')) && prev.chars().count() > 2 && !matches!(prev.as_str(), "блядь" | "чёрт" | "нет" | "вот");
+                    if aside { "чёрт возьми" } else { "чёрт" }.to_string()
+                }
+                "нахуй" => "к чёрту".to_string(),
+                "хуя" if prev == "какого" => "чёрта".to_string(),
+                "охуеть" => "ого".to_string(),
+                _ => continue,
+            }
+        };
+        toks[at].0 = same_case(&src, &new);
+    }
+    toks.into_iter().map(|t| t.0).collect()
+}
+
+pub(crate) fn fit_swear(orig: &str, hit: &str, text: &str, level: u8) -> String {
+    let low = orig.to_lowercase();
+    if !low.contains("fuck") && !low.contains("bullshit") {
+        return text.to_string();
+    }
+    let text = if level >= 3 { text.to_string() } else { soften_strong(hit, text, level) };
+    if level >= 2 && !low.contains("fuck budd") {
+        strong_swear(orig, &text, level)
+    } else {
+        text
+    }
+}
+
+fn strong_swear(orig: &str, text: &str, level: u8) -> String {
+    const DEGREE: &[&str] = &["нрав", "понрав", "любл", "люби", "хоч", "хоте", "раздраж", "бес", "скуча", "ненави", "бою", "боиш", "боит", "бол", "горж", "горд", "уста", "пуга", "завид"];
+    const GOOD: &[&str] = &["хорош", "крут", "мил", "идеальн", "красив", "приятн", "классн", "вкусн", "горяч", "сексуальн", "потряс", "смешн", "умн", "весел"];
+    const FLAT: &[&str] = &["лучш", "мертв", "правд", "прав", "серьезн", "перв", "последн"];
+    const ADJ_ENDS: &[&str] = &["ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие", "ого", "его", "ому", "ему", "ым", "им", "ом", "ем", "ую", "юю", "ых", "их", "ыми", "ими"];
+    let full = level >= 3;
+    let cry = if full { "блядь" } else { "бля" };
+    let away = if full { "нахуй" } else { "на хрен" };
+    let ranks = swear_ranks(orig);
+    if !ranks.contains(&true) {
+        return text.to_string();
+    }
+    let low_en = orig.to_lowercase();
+    let has = |list: &[&str]| low_en.split(|c: char| !c.is_ascii_alphabetic()).any(|w| list.contains(&w));
+    let mut toks = split(text);
+    let words: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].1 == Kind::Word).collect();
+    let low: Vec<String> = words.iter().map(|&i| toks[i].0.to_lowercase().replace('ё', "е")).collect();
+    let near = |toks: &[(String, Kind)], a: usize, b: usize| toks[words[a] + 1..words[b]].iter().all(|t| t.0.trim().is_empty());
+    let strong_word = |w: &str| {
+        ["бляд", "хуй", "хуе", "хуя", "хую", "хуи", "пизд", "ебан", "ебат", "ебну", "ебл", "ебок", "ебис", "еба", "бля", "хрен", "трах", "дерьм", "херн", "охрен", "сран", "говн"].iter().any(|p| w.contains(p))
+    };
+    let mut found: Vec<(usize, bool)> = Vec::new();
+    for k in 0..low.len() {
+        let w = low[k].rsplit('-').next().unwrap_or("");
+        let prev = (k > 0 && near(&toks, k - 1, k)).then(|| low[k - 1].as_str());
+        let next = (k + 1 < low.len() && near(&toks, k, k + 1)).then(|| low[k + 1].as_str());
+        let soft = match w {
+            "черт" | "чертовски" => true,
+            "черту" => prev == Some("к") && has(&["fuck"]),
+            "черта" => prev == Some("какого"),
+            "хрена" => full && matches!(prev, Some("какого" | "ни")),
+            "отвали" | "отвалите" => full && low_en.contains("fuck off"),
+            "иди" => next == Some("ты") && low_en.contains("fuck you"),
+            _ => w.strip_prefix("чертов").is_some_and(|e| matches!(e, "" | "а" | "о" | "ы" | "у" | "ой" | "ого" | "ому" | "ым" | "ом" | "ых" | "ыми")),
+        };
+        if soft || strong_word(w) {
+            found.push((k, soft));
+        }
+    }
+    let only_fuck = !ranks.contains(&false);
+    let paired = ranks.len() == found.len();
+    let mut changed = false;
+    for (n, &(k, soft)) in found.iter().enumerate() {
+        if !soft {
+            continue;
+        }
+        let w = low[k].rsplit('-').next().unwrap_or("").to_string();
+        let sure = if only_fuck {
+            true
+        } else if paired {
+            ranks[n]
+        } else if w.starts_with("чертов") {
+            has(&["fucking", "fuckin"]) && !has(&["damn", "damned", "goddamn", "goddam", "hell", "hella"])
+        } else if matches!(w.as_str(), "черта" | "хрена") {
+            low_en.contains("the fuck") && !low_en.contains("the hell") && !low_en.contains("the heck")
+        } else {
+            false
+        };
+        if !sure {
+            continue;
+        }
+        let at = words[k];
+        let src = toks[at].0.clone();
+        let prev = (k > 0 && near(&toks, k - 1, k)).then_some(k.wrapping_sub(1));
+        let next = (k + 1 < low.len() && near(&toks, k, k + 1)).then_some(k + 1);
+        let next_low = next.map(|n| low[n].clone()).unwrap_or_default();
+        let clear = |toks: &mut Vec<(String, Kind)>, from: usize, to: usize| {
+            for t in &mut toks[from..to] {
+                t.0.clear();
+            }
+        };
+        match w.as_str() {
+            "черт" => {
+                if next_low == "бы" || next_low == "его" || next_low == "знает" {
+                    continue;
+                }
+                if next_low == "с" {
+                    toks[at].0 = same_case(&src, if full { "хуй" } else { "хрен" });
+                } else if matches!(next_low.as_str(), "возьми" | "побери") {
+                    let end = words[next.unwrap_or(k)];
+                    let object = (k + 2 < low.len() && near(&toks, k + 1, k + 2)).then(|| low[k + 2].clone());
+                    let thrown = object.is_some_and(|o| matches!(o.as_str(), "это" | "эту" | "этот" | "их" | "его" | "ее" | "тебя" | "все"));
+                    toks[at].0 = same_case(&src, if thrown { away } else { cry });
+                    clear(&mut toks, at + 1, end + 1);
+                } else if let Some((head, _)) = src.rsplit_once('-') {
+                    let letter = if head.starts_with(char::is_uppercase) { "Б" } else { "б" };
+                    let head: Vec<&str> = head.split('-').map(|_| letter).collect();
+                    toks[at].0 = format!("{}-{cry}", head.join("-"));
+                } else {
+                    toks[at].0 = same_case(&src, cry);
+                }
+                changed = true;
+            }
+            "черту" => {
+                let Some(p) = prev else { continue };
+                let lead = toks[words[p]].0.clone();
+                toks[words[p]].0 = if src.chars().all(char::is_uppercase) { away.to_uppercase() } else { match_case(&lead, away) };
+                clear(&mut toks, words[p] + 1, at + 1);
+                changed = true;
+            }
+            "черта" | "хрена" => {
+                let Some(p) = prev else { continue };
+                if low[p] == "ни" {
+                    let lead = toks[words[p]].0.clone();
+                    toks[words[p]].0 = if src.chars().all(char::is_uppercase) { "НИХУЯ".to_string() } else { match_case(&lead, "нихуя") };
+                    clear(&mut toks, words[p] + 1, at + 1);
+                } else {
+                    toks[at].0 = same_case(&src, if full { "хуя" } else { "хрена" });
+                }
+                changed = true;
+            }
+            "отвали" => {
+                toks[at].0 = same_case(&src, "отъебись");
+                changed = true;
+            }
+            "отвалите" => {
+                toks[at].0 = same_case(&src, "отъебитесь");
+                changed = true;
+            }
+            "иди" => {
+                let after = (k + 2 < low.len() && near(&toks, k + 1, k + 2)).then(|| low[k + 2].clone()).unwrap_or_default();
+                if matches!(after.as_str(), "к" | "в" | "на" | "нахуй" | "отсюда") {
+                    continue;
+                }
+                let you = words[k + 1];
+                toks[you].0 = same_case(&toks[you].0.clone(), away);
+                changed = true;
+            }
+            "чертовски" => {
+                let forms = crate::translate::renpy::dict::forms();
+                let after_so = prev.is_some_and(|p| ["так", "таки", "настолько", "слишком"].contains(&low[p].as_str()) || (low[p].starts_with("так") || low[p].starts_with("как")) && low[p].chars().count() <= 6 && low[p] != "также");
+                let verb = !after_so && (forms.verb.contains_key(&next_low) || forms.verb_unsure.contains(&next_low));
+                let whole = next_low.chars().count() > 3 && ADJ_ENDS.iter().any(|e| next_low.ends_with(e));
+                let short = forms.short.contains_key(&next_low) || forms.short_one.contains_key(&next_low) || matches!(next_low.as_str(), "рад" | "рада" | "рады");
+                let good = GOOD.iter().any(|g| next_low.starts_with(g));
+                let how = if full { "пиздец как" } else { "охренеть как" };
+                let very = if full { "охуенно" } else { "охренительно" };
+                let glued = prev.is_some_and(|p| matches!(low[p].as_str(), "в" | "на" | "с" | "к" | "за" | "по" | "от"));
+                let act = verb && !short && !DEGREE.iter().any(|d| next_low.starts_with(d));
+                if next.is_none() {
+                    toks[at].0 = same_case(&src, cry);
+                } else if (act || FLAT.iter().any(|f| next_low.starts_with(f))) && !glued {
+                    toks[at].0 = format!("{},", same_case(&src, cry));
+                    if let Some(p) = prev {
+                        toks[words[p]].0.push(',');
+                    }
+                } else if after_so || good || glued {
+                    toks[at].0 = same_case(&src, very);
+                } else if whole && !verb {
+                    let agreed = if next_low.ends_with("ый") || next_low.ends_with("ий") || next_low.ends_with("ой") {
+                        "ой"
+                    } else if next_low.ends_with("ая") || next_low.ends_with("яя") {
+                        "ая"
+                    } else if next_low.ends_with("ые") || next_low.ends_with("ие") {
+                        "ие"
+                    } else if next_low.ends_with("ое") || next_low.ends_with("ее") {
+                        "ое"
+                    } else {
+                        ""
+                    };
+                    toks[at].0 = same_case(&src, &if agreed.is_empty() { very.to_string() } else { format!("{how}{agreed}") });
+                } else {
+                    toks[at].0 = same_case(&src, if verb || short || next_low.ends_with('о') || next_low.ends_with("ски") { how } else { very });
+                }
+                changed = true;
+            }
+            _ => {
+                let end = match &w["чертов".len()..] {
+                    "" => "ый",
+                    "а" => "ая",
+                    "о" => "ое",
+                    "ы" => "ые",
+                    "у" => "ую",
+                    e => e,
+                };
+                if next_low.starts_with("бог") && prev.is_some_and(|p| low[p] == "клянусь") {
+                    toks[at].0 = format!("{cry},");
+                    if let Some(p) = prev {
+                        toks[words[p]].0.push(',');
+                    }
+                } else {
+                    toks[at].0 = same_case(&src, &format!("{}{end}", if full { "ёбан" } else { "грёбан" }));
+                }
+                changed = true;
+            }
+        }
+    }
+    if !changed {
+        return text.to_string();
+    }
+    toks.into_iter().map(|t| t.0).collect::<String>().replace("Блядь, да!", "Да, блядь!").replace("Блядь, да.", "Да, блядь.").replace("Бля, да!", "Да, бля!").replace("Бля, да.", "Да, бля.")
+}
+
 pub(crate) fn after_masculine(text: &str, noun: &str) -> bool {
     let low = text.to_lowercase();
     let words: Vec<&str> = low.split_whitespace().collect();

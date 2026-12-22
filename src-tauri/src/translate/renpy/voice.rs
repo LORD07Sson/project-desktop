@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::translate::renpy::engine::{
     contains_en_word, en_lower, is_cyrillic_char, is_stop_word,
-    prev_is_letter, replace_ru_word, ExtractedItem, RENPY_TL_VOICES,
+    prev_is_letter, replace_ru_word, ExtractedItem, LineMood, RENPY_TL_VOICES,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +44,8 @@ pub(crate) struct SpeakerProfile {
     avg_len: f32,
     tsundere: bool,
     warm: bool,
+    shy: bool,
+    lewd: bool,
     tics: Vec<String>,
 }
 
@@ -61,7 +63,35 @@ impl Default for SpeakerProfile {
             avg_len: 40.0,
             tsundere: false,
             warm: false,
+            shy: false,
+            lewd: false,
             tics: Vec::new(),
+        }
+    }
+}
+
+impl SpeakerProfile {
+    pub(crate) fn swear_level(&self, orig: &str, mood: LineMood) -> u8 {
+        let base: u8 = if self.register == VoiceRegister::Rude || self.profanity >= 2 {
+            3
+        } else if self.shy {
+            1
+        } else {
+            2
+        };
+        let letters = orig.chars().filter(|c| c.is_ascii_alphabetic()).count();
+        let caps = orig.chars().filter(|c| c.is_ascii_uppercase()).count();
+        let shout = orig.contains("!!") || orig.contains("?!") || orig.contains("!?") || letters >= 6 && caps * 10 >= letters * 8;
+        let heated = match mood {
+            LineMood::Angry | LineMood::Unhinged | LineMood::Yandere | LineMood::Scared => orig.contains('!'),
+            LineMood::Aroused | LineMood::Nympho | LineMood::Masochist | LineMood::Dominant => true,
+            LineMood::Flirty | LineMood::Playful => self.lewd,
+            _ => false,
+        };
+        if heated || shout {
+            (base + 1).min(3)
+        } else {
+            base
         }
     }
 }
@@ -116,6 +146,10 @@ pub(crate) fn stable_line_hash(s: &str) -> u64 {
     h
 }
 
+fn hesitates(line: &str, low: &str) -> bool {
+    line.contains("...") || contains_en_word(low, "um") || contains_en_word(low, "uh") || low.contains("i mean")
+}
+
 pub(crate) fn infer_speaker_profiles(
     items: &[ExtractedItem],
     scene_nsfw: &[bool],
@@ -124,6 +158,7 @@ pub(crate) fn infer_speaker_profiles(
     const PROFANE: &[&str] = &["fuck", "fucking", "fucked", "shit", "damn", "bitch", "hell", "bastard", "ass", "asshole", "dumbass"];
     const SLANG: &[&str] = &["gonna", "wanna", "gotta", "ain't", "ya", "y'all", "kinda", "sorta", "dude", "bro", "lol", "whatcha"];
     const POLITE: &[&str] = &["please", "thank you", "sorry", "sir", "ma'am", "would you", "could you", "excuse me", "pardon"];
+    const LEWD: &[&str] = &["cock", "cocks", "dick", "pussy", "horny", "boobs", "tits", "slut", "cum", "cumming", "blowjob", "naughty", "kinky", "pervert", "perverted", "orgasm"];
 
     let mut per_spk: HashMap<String, Vec<(usize, &str)>> = HashMap::new();
     let mut global_words: HashMap<String, usize> = HashMap::new();
@@ -131,6 +166,8 @@ pub(crate) fn infer_speaker_profiles(
     let mut global_sfw_lines = 0usize;
     let mut global_sfw_prof = 0usize;
     let mut global_warm_hits = 0usize;
+    let mut global_hes = 0usize;
+    let mut global_lewd = 0usize;
     for (idx, it) in items.iter().enumerate() {
         if it.k != "say" && !it.k.is_empty() {
             continue;
@@ -146,6 +183,12 @@ pub(crate) fn infer_speaker_profiles(
             .any(|p| low_all.contains(p))
         {
             global_warm_hits += 1;
+        }
+        if LEWD.iter().any(|w| contains_en_word(&low_all, w)) {
+            global_lewd += 1;
+        }
+        if hesitates(&it.t, &low_all) {
+            global_hes += 1;
         }
         let is_nsfw = scene_nsfw.get(idx).copied().unwrap_or(false);
         if !is_nsfw {
@@ -165,6 +208,8 @@ pub(crate) fn infer_speaker_profiles(
         }
     }
     let game_avg_prof = global_sfw_prof as f32 / global_sfw_lines.max(1) as f32;
+    let game_avg_hes = global_hes as f32 / total_say.max(1) as f32;
+    let game_avg_lewd = global_lewd as f32 / total_say.max(1) as f32;
     let game_avg_warm = global_warm_hits as f32 / total_say.max(1) as f32;
     let mut out = HashMap::new();
     for (spk, lines) in per_spk {
@@ -179,6 +224,7 @@ pub(crate) fn infer_speaker_profiles(
         let mut loud_c = 0usize;
         let mut tsun_c = 0usize;
         let mut warm_c = 0usize;
+        let mut lewd_c = 0usize;
         let mut len_sum = 0usize;
         let mut spk_words: HashMap<String, usize> = HashMap::new();
         for &(idx, line) in &lines {
@@ -214,7 +260,10 @@ pub(crate) fn infer_speaker_profiles(
             if line.contains('~') || low.contains("hehe") || low.contains("teehee") || line.contains(":)") || line.contains("<3") {
                 play_c += 1;
             }
-            if line.contains("...") || contains_en_word(&low, "um") || contains_en_word(&low, "uh") || low.contains("i mean") {
+            if LEWD.iter().any(|w| contains_en_word(&low, w)) {
+                lewd_c += 1;
+            }
+            if hesitates(line, &low) {
                 hes_c += 1;
             }
             if line.contains("!!") || line.contains("?!") {
@@ -269,18 +318,29 @@ pub(crate) fn infer_speaker_profiles(
         let warm_r = warm_c as f32 / n;
         let tsundere = tsun_c >= 3;
         let warm = !tsundere && profanity <= 1 && warm_r >= (game_avg_warm * 1.4).max(0.12);
+        let stut_r = stut_c as f32 / n;
+        let hes_r = hes_c as f32 / n;
+        let lewd = lewd_c >= 3 && lewd_c as f32 / n >= (game_avg_lewd * 2.0).max(0.05);
+        let shy = profanity == 0
+            && !lewd
+            && n >= 8.0
+            && (stut_r >= 0.04
+                || hes_r >= (game_avg_hes * 1.3).max(0.20)
+                || matches!(register, VoiceRegister::Polite | VoiceRegister::Formal));
         let mut prof = SpeakerProfile {
             register,
             profanity,
             slang,
             politeness: pol_r,
-            stutter: stut_c as f32 / n,
+            stutter: stut_r,
             playful: play_c as f32 / n,
-            hesitant: hes_c as f32 / n,
+            hesitant: hes_r,
             loud: loud_c as f32 / n,
             avg_len,
             tsundere,
             warm,
+            shy,
+            lewd,
             tics: tics.into_iter().take(5).map(|(w, _)| w).collect(),
         };
         if let Some(ov) = overrides.get(&spk) {
@@ -289,6 +349,7 @@ pub(crate) fn infer_speaker_profiles(
             }
             if let Some(p) = ov.profanity {
                 prof.profanity = p.min(3);
+                prof.shy = p == 0;
             }
             if let Some(sl) = ov.slang {
                 prof.slang = sl.min(3);
@@ -337,7 +398,7 @@ pub(crate) fn replace_leading_ru_word(text: &str, candidates: &[&str], replaceme
     text.to_string()
 }
 
-pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile, is_vy: bool) -> String {
+pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerProfile, is_vy: bool, swear: u8) -> String {
     let mut s = text.to_string();
     let en_low = en_lower(orig);
     let hash = stable_line_hash(orig);
@@ -362,8 +423,16 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
         None
     } else {
         match core_en.as_str() {
-        "fuck you" => Some(["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]),
-        "fuck off" => Some(["Отъебись", "Вали нахуй", "Отвали нахуй"][h3]),
+        "fuck you" => Some(match swear {
+            3 => ["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3],
+            2 => ["Иди на хрен", "Да иди ты на хрен", "Да иди ты в жопу"][h3],
+            _ => ["Да иди ты", "Иди к чёрту", "Да ну тебя"][h3],
+        }),
+        "fuck off" => Some(match swear {
+            3 => ["Отъебись", "Вали нахуй", "Отвали нахуй"][h3],
+            2 => ["Отвали", "Вали на хрен", "Да отвали ты"][h3],
+            _ => ["Отстань", "Оставь меня в покое", "Да отстань ты"][h3],
+        }),
         "piss off" => Some(if profile.register == VoiceRegister::Rude || profile.profanity >= 2 {
             ["Отъебись", "Вали нахуй", "Отвали нахуй"][h3]
         } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
@@ -371,8 +440,16 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
         } else {
             ["Отвали", "Отстань", "Вали отсюда"][h3]
         }),
-        "go fuck yourself" => Some(["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3]),
-        "shut the fuck up" | "stfu" => Some(["Заткнись нахуй", "Ебало закрой", "Завали хлебало"][h3]),
+        "go fuck yourself" => Some(match swear {
+            3 => ["Иди нахуй", "Нахуй иди", "Да иди ты нахуй"][h3],
+            2 => ["Иди на хрен", "Да иди ты на хрен", "Да иди ты в жопу"][h3],
+            _ => ["Иди к чёрту", "Да иди ты", "К чёрту тебя"][h3],
+        }),
+        "shut the fuck up" | "stfu" => Some(match swear {
+            3 => ["Заткнись нахуй", "Ебало закрой", "Завали хлебало"][h3],
+            2 => ["Заткнись на хрен", "Да заткнись ты уже", "Захлопнись"][h3],
+            _ => ["Замолчи", "Да замолчи ты", "Помолчи уже"][h3],
+        }),
         "shut up" => Some(if profile.tsundere {
             ["Заткнись уже", "Да замолчи ты", "Молчи"][h3]
         } else if profile.register == VoiceRegister::Rude {
@@ -382,7 +459,11 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
         } else {
             ["Заткнись", "Да заткнись ты", "Замолчи"][h3]
         }),
-        "what the fuck" | "wtf" => Some(["Какого хуя", "Чё за херня", "Что за пиздец"][h3]),
+        "what the fuck" | "wtf" => Some(match swear {
+            3 => ["Какого хуя", "Чё за херня", "Что за пиздец"][h3],
+            2 => ["Какого хрена", "Что за херня", "Чё за хрень"][h3],
+            _ => ["Какого чёрта", "Что происходит", "Что за чёрт"][h3],
+        }),
         "what the hell" => Some(if profile.register == VoiceRegister::Rude {
             ["Какого чёрта", "Чё за хрень", "Чё за фигня"][h3]
         } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
@@ -419,7 +500,11 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
         } else {
             ["Да ладно", "Не может быть", "Да ну"][h3]
         }),
-        "bullshit" => Some(["Пиздёж", "Хуйня какая-то", "Полный пиздёж"][h3]),
+        "bullshit" => Some(match swear {
+            3 => ["Пиздёж", "Хуйня какая-то", "Полный пиздёж"][h3],
+            2 => ["Херня", "Херня какая-то", "Полная херня"][h3],
+            _ => ["Чушь", "Бред какой-то", "Ерунда"][h3],
+        }),
         "damn it" | "dammit" | "goddammit" => Some(if profile.register == VoiceRegister::Rude && profile.profanity >= 2 {
             ["Блядь", "Твою ж мать", "Пиздец"][h3]
         } else if matches!(profile.register, VoiceRegister::Polite | VoiceRegister::Formal) {
