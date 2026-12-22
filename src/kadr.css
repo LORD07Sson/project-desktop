@@ -10399,3 +10399,27 @@ label.tm-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0
   .q-near-card, .ms-send, :where(input[type="checkbox"]) { transition: none; }
   .q-near-card:hover { transform: none; }
 }
+
+:root[data-glass], .glass-demo {
+  --g-rim: inset 0 0 0 .5px rgba(255, 255, 255, .2), inset 1px 1.5px 1px -1px rgba(255, 255, 255, .72), inset -1px -1.5px 1px -1px rgba(255, 255, 255, .42), inset 0 0 10px rgba(255, 255, 255, .05);
+  --g-drop: 0 6px 18px -8px rgba(0, 0, 0, .6);
+}
+:root[data-glass="clear"], .glass-demo[data-kind="clear"] { --g-art: rgba(14, 12, 18, .4); --g-ctl: rgba(18, 18, 28, .16); --g-ctl-hot: rgba(255, 255, 255, .14); --g-ctl-fx: blur(calc(.6px + var(--glass-blur, 26px) * .05)) saturate(1.35) brightness(.92); --g-pop: rgba(15, 15, 23, .5); --g-pop-fx: blur(calc(7px + var(--glass-blur, 26px) * .25)) saturate(1.7) brightness(.66); }
+:root[data-glass="tint"], .glass-demo[data-kind="tint"] { --g-art: rgba(14, 12, 18, .6); --g-ctl: rgba(13, 13, 21, .5); --g-ctl-hot: rgba(34, 35, 50, .56); --g-ctl-fx: blur(calc(3px + var(--glass-blur, 26px) * .15)) saturate(1.5) brightness(.9); --g-pop: rgba(14, 14, 21, .72); --g-pop-fx: blur(calc(11px + var(--glass-blur, 26px) * .4)) saturate(1.6) brightness(.66); }
+:root[data-glass]:not(#_):not(#_) :is(.titlebar-team, #open-cmdk, .tb-actions .icon-btn, #tools-btn, .window-controls, .li-pill, .li-sat, .btn.watch-cta) {
+  border-color: transparent; background: var(--g-ctl); backdrop-filter: var(--g-ctl-fx) var(--lens, brightness(1)); box-shadow: var(--g-rim), var(--g-drop);
+}
+:root[data-glass]:not(#_):not(#_) :is(.titlebar-team, #open-cmdk, .tb-actions .icon-btn, #tools-btn, .li-pill, .li-sat, .btn.watch-cta):is(:hover, [aria-expanded="true"]) { background: var(--g-ctl-hot); }
+:root[data-glass]:not(#_):not(#_) .btn.watch-cta { background: linear-gradient(180deg, rgba(var(--gold-rgb), .26), rgba(var(--gold-rgb), .12)), var(--g-ctl); }
+:root[data-glass]:not(#_):not(#_) .titlebar { backdrop-filter: none; background: rgba(9, 10, 17, .5); }
+:root[data-glass]:not(#_):not(#_) :is(.kd-strip, .kd-pg, .kd-acts .btn:not(.primary)) { border-color: transparent; background: var(--g-art); backdrop-filter: var(--g-ctl-fx) brightness(.76) var(--lens, brightness(1)); box-shadow: var(--g-rim), var(--g-drop); }
+:root[data-glass]:not(#_):not(#_) .kd-slide.dead .kd-strip { background: linear-gradient(180deg, rgba(120, 8, 6, .3), rgba(50, 0, 0, .42)); }
+:root[data-glass]:not(#_):not(#_) :is(.kd-pg:is(.on, :hover), .kd-acts .btn:not(.primary):hover) { background: color-mix(in srgb, #fff 9%, var(--g-art)); }
+:root[data-glass]:not(#_):not(#_) #tabstrip .fan-btn { border-color: transparent; background: color-mix(in srgb, var(--fan-c) 14%, var(--g-ctl)); backdrop-filter: var(--g-ctl-fx) var(--lens, brightness(1)); box-shadow: var(--g-rim), 0 10px 26px -10px rgba(0, 0, 0, .8); }
+:root[data-glass]:not(#_):not(#_) :is(.tb-menu, .context-menu, .fsel-pop, .li-panel, .ib-panel, .lr-panel, .ny-menu, .nt-fan, .lt-manual-menu, .avatar-popover, .ref-peek, .ms-react-pop, .ms-find, .sb-box, #toast-root > .toast) {
+  --ink-dim: color-mix(in srgb, var(--ink) 78%, transparent); --line: rgba(255, 255, 255, .12);
+  border-color: transparent; background: var(--g-pop); backdrop-filter: var(--g-pop-fx) var(--lens, brightness(1)); box-shadow: var(--g-rim), 0 26px 60px -22px rgba(0, 0, 0, .8);
+}
+.st-glass-prev { display: grid; place-items: center; height: 92px; background: linear-gradient(120deg, #3b2a63, #7b3b5e 55%, #2b5a6b) 50% 30% / auto 250%; }
+.glass-demo { display: grid; place-items: center; width: 62%; height: 42px; border-radius: 999px; background: var(--g-ctl); backdrop-filter: var(--g-ctl-fx) var(--lens, brightness(1)); box-shadow: var(--g-rim), var(--g-drop); color: #fff; font-size: var(--fs-sm); font-weight: 650; text-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+.glass-demo[data-kind="matte"] { background: rgba(13, 14, 22, .6); backdrop-filter: blur(16px) saturate(1.5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }

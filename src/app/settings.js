@@ -4,7 +4,7 @@ import { invoke, listen, sendNotification } from "./tauri.js";
 import { state, can } from "./state.js";
 import { apiGet, apiPost, askConfirm, openSheet, toast, dismissSheet, API_BASE, mediaUrl } from "./api.js";
 import { $, esc, plural } from "./utils.js";
-import { applyTheme, applyLook } from "./theme.js";
+import { applyTheme, applyLook, applyGlass, currentGlass, glassLens, GLASS_KINDS } from "./theme.js";
 import { applyDensity, currentDensity } from "./density.js";
 import { IDLE_CHOICES, idleSceneMinutes, setIdleSceneMinutes, showIdleScene } from "./idle-scene.js";
 import { isDevModeOn, setDevModeOn } from "./devmode.js";
@@ -37,6 +37,7 @@ import { checkTool, checkEncoder, checkServer, checkStorage, checkNotify, summar
 import { TUNE_DEFAULT, TUNE_LIMITS } from "./tune-core.js";
 import { availableTours, startTour, showWelcome, tourHintsEnabled, setTourHints, resetTourProgress } from "./tour.js";
 
+const GLASS_ABOUT = { matte: "как сейчас, спокойный фон", clear: "фон виден и гнётся по краю", tint: "то же, но темнее, легче читать" };
 const updateLog = tagLogger("updates");
 
 
@@ -249,6 +250,7 @@ async function buildSettings() {
   }[id] ?? true));
   const look = document.documentElement.dataset.look || "glow";
   const themeCard = look;
+  const bannerArt = (document.querySelector(".tb-banner i.on")?.style.backgroundImage || "").replace(/'/g, "%27");
   const density = currentDensity();
   const accent = currentAccent();
   const scale = currentScale();
@@ -324,6 +326,12 @@ async function buildSettings() {
               <button type="button" class="st-card${themeCard === "kadr" ? " on" : ""}" data-st-themecard="kadr"><span class="st-prev st-prev-kadr"><i></i><i></i><i></i></span><b>Матовое стекло</b><em>фон из кадра тайтла</em></button>
               <button type="button" class="st-card${themeCard === "fire" ? " on" : ""}" data-st-themecard="fire"><span class="st-prev st-prev-fire"><i></i><i></i><i></i></span><b>Свечение снизу</b><em>тёмный, тёплое зарево</em></button>
               <button type="button" class="st-card${themeCard === "glow" ? " on" : ""}" data-st-themecard="glow"><span class="st-prev st-prev-glow"><i></i><i></i><i></i></span><b>Свечение сверху</b><em>тёмный, светлые кромки</em></button>
+            </div>
+          </div>
+          <div class="st-group" data-st-find="стекло жидкое прозрачное айфон преломление тонировка кнопки меню">
+            <div class="st-group-h">Стекло кнопок и меню</div>
+            <div class="st-cards st-cards-3">
+              ${Object.entries(GLASS_KINDS).map(([k, name]) => `<button type="button" class="st-card${k === currentGlass() ? " on" : ""}" data-st-glass="${k}"><span class="st-prev st-glass-prev"${bannerArt ? ` style='background-image:${bannerArt}'` : ""}><span class="glass-demo" data-kind="${k}">Смотреть</span></span><b>${name}</b><em>${GLASS_ABOUT[k]}</em></button>`).join("")}
             </div>
           </div>
           <div class="st-group">
@@ -1030,6 +1038,12 @@ async function buildSettings() {
     applyLook(v);
     applyTheme("dark");
   }));
+  overlay.querySelectorAll("[data-st-glass]").forEach(b => b.addEventListener("click", () => {
+    pick("data-st-glass", null, b.dataset.stGlass);
+    applyGlass(b.dataset.stGlass);
+  }));
+  const demos = new window.ResizeObserver(list => { for (const e of list) glassLens(e.target); });
+  overlay.querySelectorAll('.glass-demo:not([data-kind="matte"])').forEach(el => demos.observe(el));
   overlay.querySelectorAll("[data-st-accent]").forEach(b => b.addEventListener("click", () => {
     overlay.querySelectorAll("[data-st-accent]").forEach(x => x.classList.toggle("on", x === b));
     applyAccent(b.dataset.stAccent);
