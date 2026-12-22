@@ -12,7 +12,8 @@ import teleLat from "@fontsource-variable/handjet/files/handjet-latin-wght-norma
 import teleZero from "./zero.woff2?url";
 import { esc } from "../utils.js";
 import { FLAT_VS, SCREEN_FS, HAZE_FS, FINAL_FS } from "./night-glsl.js";
-import { rays, picture, episodesWord, whenText, shortName, DISPLAY, PIXEL } from "./night-kit.js";
+import { rays, picture, episodesWord, shortName, DISPLAY, PIXEL } from "./night-kit.js";
+import { whenText } from "../utils.js";
 import { materials } from "./night-mats.js";
 import { modelKit } from "./night-models.js";
 import { buildTV, SLOTS } from "./night-tv.js";

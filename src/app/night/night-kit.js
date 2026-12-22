@@ -175,11 +175,3 @@ export const episodesWord = n => {
   return a > 1 && a < 5 && (b < 12 || b > 14) ? "серии" : "серий";
 };
 
-const WEEKDAY = ["в воскресенье", "в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу"];
-export function whenText(iso) {
-  const d = new Date(iso), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const n = Math.round((day(d) - day(new Date())) / 864e5);
-  const at = d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
-  const date = n === 0 ? "сегодня" : n === 1 ? "завтра" : n > 1 && n < 7 ? WEEKDAY[d.getDay()] : d.toLocaleDateString("ru", { day: "numeric", month: "long" });
-  return `${date} в ${at}`;
-}

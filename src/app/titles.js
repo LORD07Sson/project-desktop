@@ -1,7 +1,7 @@
 
 import { state, can } from "./state.js";
 import { apiGet, apiPost, openSheet, toast, dialogSkeletonHtml, tabSkeleton } from "./api.js";
-import { $, esc } from "./utils.js";
+import { $, esc, plural, whenText } from "./utils.js";
 import { devModeActive, appendTitleDevPanel } from "./devmode.js";
 import { openSeasonsAdminSheet } from "./titles-admin.js";
 import { clearTitleHoverCache } from "./title-hover.js";
@@ -65,8 +65,20 @@ function episodesText(det) {
   return "";
 }
 
+const nextText = det => (det?.next_episode_at && new Date(det.next_episode_at) > new Date() ? `${det.next_episode ? `${det.next_episode} серия` : "Новая серия"} ${whenText(det.next_episode_at)}` : "");
+
+let lateByTitle = new Map();
+async function loadLate() {
+  lateByTitle = new Map();
+  if (!can("reports.calendar")) return;
+  const ymd = n => new Date(Date.now() - n * 864e5).toLocaleDateString("sv");
+  const d = await apiGet("/calendar/deadlines", { from: ymd(61), to: ymd(1) }).catch(() => null);
+  for (const r of d?.reports || []) if (r.title_id && r.status !== "completed" && r.status !== "cancelled") lateByTitle.set(r.title_id, (lateByTitle.get(r.title_id) || 0) + 1);
+}
+
 function cardMetaText(det) {
   if (!det) return "";
+  if (nextText(det)) return [episodesText(det) && `${episodesText(det)} эп.`, nextText(det)].filter(Boolean).join(" · ");
   return [det.kind_label, episodesText(det) && `${episodesText(det)} эп.`, det.studio].filter(Boolean).join(" · ");
 }
 
@@ -137,7 +149,7 @@ function compareTitles(a, b) {
 function detailCellsHtml(det) {
   const loading = det === undefined;
   const dash = loading ? `<span class="tt-loading"></span>` : `<span class="tt-dim">—</span>`;
-  const kind = det && [det.kind_label, det.status_label].filter(Boolean);
+  const kind = det && [det.kind_label, nextText(det) || det.status_label].filter(Boolean);
   const genres = det && det.genres && det.genres.length ? det.genres : null;
   return `
     <td class="tt-kind">${kind && kind.length ? `${esc(kind[0])}${kind[1] ? `<span class="tt-sub">${esc(kind[1])}</span>` : ""}` : dash}</td>
@@ -157,10 +169,11 @@ function dubProgressHtml(t, cls = "af-prog") {
   const total = Number(t.reports_total) || 0;
   if (!total) return "";
   const done = Math.min(Number(t.reports_done) || 0, total);
+  const late = Math.min(lateByTitle.get(t.id) || 0, total - done);
   const segs = total <= 26
-    ? `<span class="tl-prog-seg">${Array.from({ length: total }, (_, i) => `<i${i < done ? ` class="on"` : ""}></i>`).join("")}</span>`
+    ? `<span class="tl-prog-seg">${Array.from({ length: total }, (_, i) => `<i${i < done ? ` class="on"` : i < done + late ? ` class="late"` : ""}></i>`).join("")}</span>`
     : `<span class="tl-prog-bar"><i style="width:${Math.round(done / total * 100)}%"></i></span>`;
-  return `<div class="${cls}" title="Готово ${done} из ${total} ${seriesWord(total)} в работе у команды">${segs}<small><b>${done}/${total}</b> ${done === total ? "всё готово" : "готово"}</small></div>`;
+  return `<div class="${cls}" title="Готово ${done} из ${total} ${seriesWord(total)} в работе у команды${late ? `, срок прошёл у ${late}` : ""}">${segs}<small><b>${done}/${total}</b> ${late ? `<em>${late} ${plural(late, "просрочена", "просрочены", "просрочено")}</em>` : done === total ? "всё готово" : "готово"}</small></div>`;
 }
 
 function approvalCellHtml(t) {
@@ -277,7 +290,6 @@ function heroBodyHtml(t, seasonName, pool) {
   const meta = [seasonName, det && det.kind_label, det && det.studio, det && det.aired_on && det.aired_on.slice(0, 4)].filter(Boolean);
   const eps = episodesText(det);
   const genres = det && Array.isArray(det.genres) ? det.genres.slice(0, 4) : [];
-  const unvotedCount = currentTitles.filter(x => !x.my_vote).length;
   return `
     <div class="tl-spot-bg"${posterSrc ? ` style="background-image:url('${posterSrc}')"` : ""}></div>
     <img class="tl-spot-ban" src="${titleArt(t.id, "banner", 1280)}" alt="">
@@ -290,7 +302,6 @@ function heroBodyHtml(t, seasonName, pool) {
           <span class="tl-spot-pos">${idx + 1} / ${pool.length}</span>
           <button type="button" class="tl-spot-step" data-hero-step="1" title="Следующий тайтл (→)" aria-label="Следующий тайтл">›</button>
         </div>` : ""}
-        ${unvotedCount > 0 ? `<button type="button" class="tl-spot-qv${quickVoteMode ? " on" : ""}" data-hero-qv title="Листать только тайтлы без вашего голоса">${quickVoteMode ? `✓ Оценка: осталось ${unvotedCount}` : `⚡ Оценить (${unvotedCount})`}</button>` : ""}
       </div>
       <h2 class="tl-spot-name" data-open-title-detail="${t.id}">${esc(t.name)}</h2>
       ${meta.length ? `<div class="tl-spot-meta">${meta.map(esc).join("<i></i>")}</div>` : ""}
@@ -298,7 +309,7 @@ function heroBodyHtml(t, seasonName, pool) {
       ${det && det.description ? `<p class="tl-spot-desc">${esc(det.description)}</p>` : (det === undefined ? `<p class="tl-spot-desc"><span class="tt-loading"></span></p>` : "")}
       <div class="tl-spot-stats">
         ${eps ? `<span>${HERO_ICONS.play}${esc(eps)} эп.</span>` : ""}
-        ${det && det.status_label ? `<span>${HERO_ICONS.flame}${esc(det.status_label)}</span>` : ""}
+        ${nextText(det) || det?.status_label ? `<span>${HERO_ICONS.flame}${esc(nextText(det) || det.status_label)}</span>` : ""}
         ${dubProgressHtml(t, "tl-spot-prog")}
       </div>
       <div class="tl-spot-actions vote-actions">
@@ -309,11 +320,10 @@ function heroBodyHtml(t, seasonName, pool) {
       </div>
     </div>
     <div class="tl-spot-vote">
-      <div class="tl-spot-big">${pct == null ? "—" : `${pct}%`}<small>${pct == null ? "нет голосов" : "одобрения"}</small></div>
+      <div class="tl-spot-big">${pct == null ? "—" : `${pct}%`}<small>${pct == null ? "нет голосов" : `за, ${total} ${votesWord(total)}`}</small></div>
       <div class="tl-spot-bar"><i style="width:${pct ?? 0}%"></i></div>
-      <div class="tl-spot-split"><span class="like">👍 ${t.likes} за</span><span class="dislike">👎 ${t.dislikes} против</span></div>
       ${roleVotesHtml(t.votes_by_role, "hero")}
-      <div class="tl-spot-mine">${myVoteText(t)}${total ? ` · всего ${total}` : ""}</div>
+      <div class="tl-spot-mine">${myVoteText(t)}</div>
     </div>`;
 }
 
@@ -353,13 +363,6 @@ function wireHero(wrap, titles, seasonName) {
       spotlightId = next.id;
       redraw();
     }));
-    hero.querySelector("[data-hero-qv]")?.addEventListener("click", () => {
-      quickVoteMode = !quickVoteMode;
-      const pool = heroList(titles);
-      if (pool.length) spotlightId = pool[0].id;
-      updateSummaryBar(wrap);
-      redraw();
-    });
     hero.querySelectorAll("[data-pick-genre]").forEach(b => b.addEventListener("click", () => {
       const g = b.dataset.pickGenre;
       titlesGenre = titlesGenre === g ? "" : g;
@@ -595,7 +598,7 @@ function seasonSummaryHtml() {
     </span>` : ""}
     <span class="tl-sum-item"><b>${allVotes}</b> ${votesWord(allVotes)} команды</span>
     ${unvoted > 0
-      ? `<button type="button" class="tl-sum-cta${quickVoteMode ? " on" : ""}" data-sum-qv title="Открыть быструю оценку неоценённых тайтлов">⚡ Оценить оставшиеся <b>${unvoted}</b></button>`
+      ? `<button type="button" class="tl-sum-cta${quickVoteMode ? " on" : ""}" data-sum-qv title="Открыть быструю оценку неоценённых тайтлов">${quickVoteMode ? "✓ Оцениваем, осталось" : "⚡ Оценить оставшиеся"} <b>${unvoted}</b></button>`
       : `<span class="tl-sum-item is-done">✓ Вы оценили все ${total}</span>`}
   </div>`;
 }
@@ -1045,7 +1048,7 @@ function renderTitlesForSeason(seasons) {
   currentTitles = [];
   currentSeasonName = "";
   const seasonId = state.titleSeasonId;
-  apiGet(`/public/seasons/${seasonId}/titles`).then(d => {
+  Promise.all([apiGet(`/public/seasons/${seasonId}/titles`), loadLate()]).then(([d]) => {
     const wrap = $("#titles-grid");
     if (!wrap || seq !== titlesRequestSeq) return;
     if (!d.titles.length) {

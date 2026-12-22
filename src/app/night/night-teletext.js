@@ -1,5 +1,6 @@
 import { esc } from "../utils.js";
-import { canvas, episodesWord, whenText } from "./night-kit.js";
+import { canvas, episodesWord } from "./night-kit.js";
+import { whenText } from "../utils.js";
 
 const PAGES = [["О тайтле", "r"], ["Серии", "g"], ["Герои", "y"], ["Команда", "c"]];
 const ROLL_MS = 38;

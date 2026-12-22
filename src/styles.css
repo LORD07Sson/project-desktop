@@ -4227,9 +4227,6 @@ body.watch-open #app-screen { pointer-events: none; }
 .tl-spot-big small { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-dim); }
 
 
-.tl-spot-split { display: flex; justify-content: space-between; font-size: var(--fs-sm); font-weight: 700; }
-.tl-spot-split .like { color: var(--s-done); }
-.tl-spot-split .dislike { color: var(--s-stop); }
 .tl-spot-mine { margin-top: 8px; font-size: var(--fs-xs); color: var(--ink-dim); }
 
 

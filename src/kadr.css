@@ -4682,13 +4682,16 @@ select.fsel-native { display: none !important; }
 .tl-prog-seg { flex: 1; display: flex; gap: 3px; min-width: 40px; }
 .tl-prog-seg i { flex: 1; height: 4px; border-radius: 2px; background: var(--glass-border); }
 .tl-prog-seg i.on { background: var(--s-done); }
+.tl-prog-seg i.late, .af-body .tl-prog-seg i.late { background: color-mix(in srgb, var(--s-stop) 78%, transparent); }
 .tl-prog-bar { flex: 1; min-width: 40px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--glass-border); }
 .tl-prog-bar i { display: block; height: 100%; background: var(--s-done); }
 .af-prog small, .tl-spot-prog small, .tt-prog small { flex: none; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; color: var(--ink-dim); }
 .af-prog small b, .tl-spot-prog small b, .tt-prog small b { color: var(--ink); font-weight: 800; }
-.tl-spot-stats .tl-spot-prog { min-width: 170px; }
+.tl-spot-stats .tl-spot-prog { min-width: 230px; }
+:is(.af-prog, .tl-spot-prog, .tt-prog) em { font-style: normal; color: #ff9a92; }
 .tl-spot-stats .tl-spot-prog small { color: rgba(241, 235, 230, .7); }
-.tt-prog { min-width: 130px; }
+.tt-prog { flex-direction: column; align-items: stretch; gap: 6px; min-width: 124px; }
+.tt-prog .tl-prog-seg, .tt-prog .tl-prog-bar { flex: none; }
 
 /* Loader: recent links, file expiry */
 .pr-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
@@ -8146,28 +8149,6 @@ button.dl-iss-row:hover {
   color: rgba(241, 235, 230, .78);
   font-variant-numeric: tabular-nums;
 }
-.tl-spot-qv {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(var(--fire-rgb), .42);
-  background: rgba(var(--fire-rgb), .16);
-  color: #f5f0ff;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background .16s ease, border-color .16s ease;
-}
-.tl-spot-qv:hover {
-  background: rgba(var(--fire-rgb), .28);
-  border-color: rgba(var(--fire-rgb), .7);
-}
-.tl-spot-qv.on {
-  background: var(--fire);
-  border-color: var(--fire);
-  color: var(--on-accent);
-}
 .tl-spot-genres {
   display: flex;
   align-items: center;
@@ -8465,7 +8446,6 @@ button.tt-genre.on {
 @media (prefers-reduced-motion: reduce) {
   .tl-sum-cta,
   .tl-spot-step,
-  .tl-spot-qv,
   .tl-spot-genre,
   .tl-spot-toggle,
   .tl-sel,
@@ -8483,7 +8463,7 @@ button.tt-genre.on {
   .ta-chev,
   .ta-t-glow { transition: none; }
 }
-:root[data-motion="off"] :is(.tl-sum-cta, .tl-spot-step, .tl-spot-qv, .tl-spot-genre, .tl-spot-toggle, .tl-sel, .tl-dir-btn, .af-pbadge, button.tt-genre, .tt-filter-link, .ta-season-card, .ta-title-card, .ta-char-row, .ta-act-btn, .ta-close, .ta-tab, .ta-filt, .ta-chev, .ta-t-glow) {
+:root[data-motion="off"] :is(.tl-sum-cta, .tl-spot-step, .tl-spot-genre, .tl-spot-toggle, .tl-sel, .tl-dir-btn, .af-pbadge, button.tt-genre, .tt-filter-link, .ta-season-card, .ta-title-card, .ta-char-row, .ta-act-btn, .ta-close, .ta-tab, .ta-filt, .ta-chev, .ta-t-glow) {
   transition: none;
 }
 

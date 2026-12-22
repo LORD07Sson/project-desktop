@@ -1951,7 +1951,7 @@ function dressHero() {
     box.setAttribute("aria-hidden", "true");
     box.append(view, body, say);
     document.body.append(box);
-    hero = { box, body, say, view: view.getContext("2d"), own: pixelBoard(PX_W, PX_H), girl: pixelBoard(GIRL_W, GIRL_H), mini: pixelBoard(MINI_W, MINI_H), bits: [], t: 0, up: 0, glad: 0, wave: 0, hop: 0, blinkAt: 20, greetAt: 60, look: 0, x: 0, movedAt: Date.now(), scaredAt: 0 };
+    hero = { box, body, say, view: view.getContext("2d"), own: pixelBoard(PX_W, PX_H), girl: pixelBoard(GIRL_W, GIRL_H), mini: pixelBoard(MINI_W, MINI_H), bits: [], t: 0, up: 0, glad: 0, wave: 0, hop: 0, blinkAt: 20, greetAt: 60, look: 0, x: 0, movedAt: Date.now(), scaredAt: 0, visit: Date.now() };
     body.addEventListener("pointerenter", () => { hero.box.classList.add("up"); hero.up = 8; hero.wave = 12; heroWake(); });
     body.addEventListener("click", () => { hero.up = 20; hero.glad = 14; hero.hop = 6; heroWake(); openPixelScene(); });
     window.addEventListener("pointermove", e => {
@@ -1982,7 +1982,7 @@ function heroWake() {
   if (!heroTimer && hero && !hero.box.hidden && !document.hidden && document.hasFocus()) heroTimer = setTimeout(heroTick, 100);
 }
 
-const HERO_STRIP = 38;
+const HERO_STRIP = 38, VISIT = 40000, VISIT_REST = 45 * 60000;
 function heroBusy(high) {
   const r = hero.box.getBoundingClientRect(), floor = window.innerHeight - 6, top = floor - high + 8;
   for (const k of [0.3, 0.5, 0.7]) for (const y of [top, (top + floor) / 2, floor]) {
@@ -2010,10 +2010,12 @@ function heroTick() {
   if (!hero || hero.box.hidden || document.hidden || !document.hasFocus()) return;
   const h = hero, app = document.getElementById("app-screen");
   h.t++;
-  if (h.t % 5 === 1) h.box.classList.toggle("duck", !app || app.hidden || !!document.getElementById("app-splash") || !!document.querySelector(".idle-scene, .overlay") || heroBusy(HERO_STRIP));
+  if (h.t % 5 === 1 && Date.now() - h.visit > VISIT_REST) { h.visit = Date.now(); h.greetAt = h.t + 20; }
+  const gone = !!eve?.left && heroPref() !== "always" && Date.now() - h.visit > VISIT && !h.box.classList.contains("say") && !h.body.matches(":hover");
+  if (h.t % 5 === 1) h.box.classList.toggle("duck", gone || !app || app.hidden || !!document.getElementById("app-splash") || !!document.querySelector(".idle-scene, .overlay") || heroBusy(HERO_STRIP));
   const shown = !h.box.classList.contains("duck"), over = h.body.matches(":hover");
   if (shown && h.t % 5 === 1 && !over) h.box.classList.toggle("low", heroBusy(hero.peek * hero.px));
-  if (shown && h.t >= h.greetAt) { h.up = 44; h.wave = 34; h.greetAt = h.t + Math.round(rand(1200, 2600)); }
+  if (shown && h.t >= h.greetAt) { h.up = 44; h.wave = 34; h.greetAt = h.t + Math.round(rand(3600, 6000)); }
   if (h.t >= h.blinkAt + 2) h.blinkAt = h.t + Math.round(rand(22, 55));
   for (const k of ["up", "glad", "wave", "hop"]) if (h[k] > 0) h[k]--;
   if (shown && eve?.left && h.t % 60 === 40 && !h.box.classList.contains("low")) remind();
