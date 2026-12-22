@@ -295,6 +295,8 @@ const NODE_GAP = 12;
 const SNOW_STEP = 3;
 const SNOW_MAX = 5;
 const REACH = 24;
+const DROP = { winter: 14, spring: 12, summer: 13, autumn: 14, halloween: 18, party: 21 };
+const SLACK = 1.16;
 const IDLE_MS = 1000 / 24;
 
 let bar = null, barCtx = null, barRaf = 0, barLast = 0, barHeat = 0, barObs = null, barDirty = 0;
@@ -458,10 +460,11 @@ function hangKind(i) {
   return i % 4 === 1 ? { t: "lantern" } : i % 4 === 3 ? { t: "ghost" } : null;
 }
 
-function makeStrand(key, x0, y0, x1, y1, start) {
+function makeStrand(key, x0, y0, x1, y1, start, h) {
   const span = x1 - x0;
   const n = Math.max(3, Math.round(span / NODE_GAP));
-  const sag = Math.min(16, 5 + span * 0.07);
+  const room = (h - (y0 + y1) / 2 - (party ? DROP.party : DROP[kind])) / SLACK;
+  const sag = Math.max(3, Math.min(16, 5 + span * 0.07, room));
   const nodes = [];
   for (let i = 0; i <= n; i++) {
     const p = i / n;
@@ -505,7 +508,7 @@ function layoutBar() {
     const parts = Math.max(1, Math.round(gap / 200));
     const ya = a.r.top + a.r.height * 0.28, yb = b.r.top + b.r.height * 0.28;
     for (let k = 0; k < parts; k++) {
-      const s = makeStrand(`${a.sel}|${b.sel}|${k}`, x0 + gap * k / parts, k ? 0.5 : ya, x0 + gap * (k + 1) / parts, k === parts - 1 ? yb : 0.5, count);
+      const s = makeStrand(`${a.sel}|${b.sel}|${k}`, x0 + gap * k / parts, k ? 0.5 : ya, x0 + gap * (k + 1) / parts, k === parts - 1 ? yb : 0.5, count, h);
       count += s.nodes.length;
       const old = before.get(s.key);
       if (old && old.nodes.length === s.nodes.length) {
@@ -630,6 +633,14 @@ function moveStrands(dt) {
         const pull = (d - s.len) / d * (a.pin || b.pin ? 1 : 0.5);
         if (!a.pin) { a.x += dx * pull; a.y += dy * pull; }
         if (!b.pin) { b.x -= dx * pull; b.y -= dy * pull; }
+      }
+    }
+    const last = s.nodes.length - 1;
+    for (let i = 1; i < last; i++) {
+      const n = s.nodes[i];
+      for (const [pin, reach] of [[s.nodes[0], i * s.len], [s.nodes[last], (last - i) * s.len]]) {
+        const dx = n.x - pin.x, dy = n.y - pin.y, d = Math.hypot(dx, dy);
+        if (d > reach) { n.x = pin.x + dx * reach / d; n.y = pin.y + dy * reach / d; }
       }
     }
     for (const h of s.hangs) {
