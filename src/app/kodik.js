@@ -2,7 +2,7 @@ import { $, esc } from "./utils.js";
 import { apiGet, apiPost, openSheet, dismissSheet, toast, mediaUrl } from "./api.js";
 import { can } from "./state.js";
 import { openExternal, pickOutputFile } from "./tauri.js";
-import { downloadWithCard } from "./download-card.js";
+import { downloadFile } from "./transfer.js";
 import { loadA365 } from "./a365.js";
 import { mountPublishBanner } from "./publish-requests.js";
 import { playSfx } from "./ui-sfx.js";
@@ -719,7 +719,7 @@ async function renderDumps(box) {
       const b = e.target.closest("[data-kk-dump]");
       if (!b) return;
       const savePath = await pickOutputFile(b.dataset.kkName);
-      if (savePath) await downloadWithCard({ command: "download_api_file", args: { apiPath: `kodik/dump/${b.dataset.kkDump}` }, savePath, name: b.dataset.kkName });
+      if (savePath) await downloadFile({ command: "download_api_file", args: { apiPath: `kodik/dump/${b.dataset.kkDump}` }, savePath, name: b.dataset.kkName });
     });
   } catch (err) { out.textContent = err.message; }
 }

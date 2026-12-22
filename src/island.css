@@ -113,7 +113,7 @@
 .li-row-t span { color: var(--ink-soft); font-size: 12px; overflow-wrap: anywhere; }
 .li-row-t span:empty { display: none; }
 .li-row-v { color: var(--lc); font-weight: 700; font-variant-numeric: tabular-nums; }
-.li-row-ac { grid-column: 2 / -1; display: flex; gap: 6px; }
+.li-row-ac { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .li-row-ac:empty { display: none; }
 .li-panel button { padding: 5px 11px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .08); color: var(--ink); font: 600 12px/1.2 var(--font); cursor: pointer; }
 .li-panel button:hover { background: rgba(255, 255, 255, .15); }

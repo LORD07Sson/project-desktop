@@ -34,7 +34,7 @@ const WORDS = [
 ];
 const PLACES = [
   "button", ".no-assignee", ".a3-note", ".as-empty", ".kk-dim", ".ta-quiet", ".lt-loading", ".lt-warn", ".lt-muted",
-  ".toast-text", ".ad-est", ".dl-sub", ".a3-pill.run",
+  ".toast-text", ".ad-est", ".a3-pill.run",
 ].join(",");
 
 export function markBusyText(node) {
@@ -45,7 +45,7 @@ export function markBusyText(node) {
   const wait = s.startsWith("В очереди");
   if (s.length > 160 || (!wait && !/…|^Перевожу:/.test(s))) return;
   const hit = WORDS.find(([, re]) => re.test(s));
-  if (!hit || (wait && !el.matches(".dl-sub, .a3-pill.run"))) return;
+  if (!hit || (wait && !el.matches(".a3-pill.run"))) return;
   const old = node.previousSibling;
   if (old?.nodeType === 1 && old.matches(".gl")) {
     if (old.classList.contains(`gl-${hit[0]}`)) return;

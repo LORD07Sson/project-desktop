@@ -353,7 +353,7 @@ async function chunkedUpload(file, card, ctrl) {
 }
 
 export async function apiUpload(path, file, fields) {
-  const { createTransferCard } = await import("./download-card.js");
+  const { startTransfer } = await import("./transfer.js");
   const size = file.size || 0;
   const isChunked = size > CHUNKED_FROM;
   const dest = uploadDestLabel(path);
@@ -364,20 +364,19 @@ export async function apiUpload(path, file, fields) {
     signal: ac.signal,
     waitIfPaused: () => (!paused ? Promise.resolve() : new Promise(r => { resumeResolve = r; })),
   };
-  const card = createTransferCard({
+  const card = startTransfer({
     name: file.name || "файл",
     size,
     kind: "upload",
     dest,
-    pausable: isChunked,
-    onPauseToggle: next => {
+    onPauseToggle: isChunked ? next => {
       paused = next;
       if (!paused && resumeResolve) {
         const fn = resumeResolve;
         resumeResolve = null;
         fn();
       }
-    },
+    } : null,
     onCancel: () => {
       paused = false;
       if (resumeResolve) {
@@ -410,7 +409,7 @@ export async function apiUpload(path, file, fields) {
         }),
       });
     }
-    card.setDone({ dest, total: size, autoDismissMs: 1900 });
+    card.setDone({ total: size });
     return res;
   } catch (e) {
     if (e && e.aborted) card.dismiss();

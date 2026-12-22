@@ -6,7 +6,7 @@ import { still } from "./motion.js";
 import { dueAt } from "./queue-plan.js";
 
 const SHOW_DONE_MS = 2800;
-const SHOW_FAIL_MS = 9000;
+const SHOW_DONE_OPEN_MS = 6000;
 const DUE_WINDOW_MS = 3 * 3600_000;
 const DUE_POLL_MS = 5 * 60_000;
 const KEEP_RECENT = 5;
@@ -58,7 +58,7 @@ function valueOf(a) {
 }
 
 function ranked() {
-  const rank = a => (a.state === "error" ? 0 : a.state === "done" ? 1 : a.due ? 5 : a.state === "run" ? 2 : a.state === "wait" ? 4 : 3);
+  const rank = a => (a.state === "error" ? (Date.now() - a.endAt < 10_000 ? 0 : 3.5) : a.state === "done" ? 1 : a.due ? 5 : a.state === "run" ? 2 : a.state === "wait" ? 4 : 3);
   return [...acts.values()].sort((a, b) => rank(a) - rank(b) || a.n - b.n);
 }
 
@@ -75,10 +75,15 @@ export function activity(d) {
   clearTimeout(next.timer);
   if (next.state === "done" || next.state === "error") {
     if (old?.state !== next.state) {
+      next.endAt = Date.now();
       recent.unshift({ id: next.id, kind: next.kind, title: next.title, ok: next.state === "done", text: next.state === "done" ? next.result || "Готово" : next.note, at: Date.now(), open: next.open, openText: next.openText });
       recent.length = Math.min(recent.length, KEEP_RECENT);
     }
-    next.timer = setTimeout(() => { if (acts.get(next.id) === next) { acts.delete(next.id); paint(); } }, next.state === "done" ? SHOW_DONE_MS : SHOW_FAIL_MS);
+    if (next.state === "done") next.timer = setTimeout(() => {
+      if (acts.get(next.id) !== next) return;
+      acts.delete(next.id);
+      paint();
+    }, next.open ? SHOW_DONE_OPEN_MS : SHOW_DONE_MS);
   }
   acts.set(next.id, next);
   paint();
@@ -180,7 +185,7 @@ const rowFace = a => `
   <span class="li-disc">${ringHtml}<span class="li-ic">${iconOf(a)}</span></span>
   <span class="li-row-t"><b>${esc(a.title)}</b><span></span></span>
   <span class="li-row-v"></span>
-  <span class="li-row-ac">${a.open ? `<button type="button" data-li-open>${esc(a.openText || "Открыть")}</button>` : ""}${a.stop && a.state !== "done" && a.state !== "error" ? `<button type="button" data-li-stop>${esc(a.stopText || "Остановить")}</button>` : ""}</span>`;
+  <span class="li-row-ac">${a.open ? `<button type="button" data-li-open>${esc(a.openText || "Открыть")}</button>` : ""}${a.pause && (a.state === "run" || a.state === "pause") ? `<button type="button" data-li-pause>${a.state === "pause" ? "Продолжить" : "Пауза"}</button>` : ""}${a.stop && a.state !== "done" && a.state !== "error" ? `<button type="button" data-li-stop>${esc(a.stopText || "Остановить")}</button>` : ""}${a.state === "error" ? `<button type="button" data-li-hide>Скрыть</button>` : ""}</span>`;
 
 const agoText = at => { const m = Math.round((Date.now() - at) / 60000); return m < 1 ? "только что" : m < 60 ? `${m} мин назад` : `${Math.floor(m / 60)} ч назад`; };
 
@@ -298,6 +303,8 @@ export function initLiveIsland() {
     const act = row && acts.get(row.dataset.id);
     if (e.target.closest("[data-li-open]")) { closePanel(); act?.open?.(); return; }
     if (e.target.closest("[data-li-stop]")) { e.target.closest("button").disabled = true; act?.stop?.(); return; }
+    if (e.target.closest("[data-li-pause]")) { act?.pause?.(); return; }
+    if (e.target.closest("[data-li-hide]")) { activity({ id: row.dataset.id, state: "gone" }); return; }
     const was = e.target.closest("[data-li-was]");
     if (was) { closePanel(); recent.find(r => r.id === was.dataset.liWas)?.open?.(); return; }
     if (e.target.closest(".li-panel")) return;

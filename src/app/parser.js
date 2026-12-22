@@ -2,7 +2,7 @@ import { can, state } from "./state.js";
 import { clientHeaders, API_BASE, toast } from "./api.js";
 import { $ } from "./utils.js";
 import { invoke, pickOutputDir, pickOutputFile } from "./tauri.js";
-import { downloadWithCard } from "./download-card.js";
+import { downloadFile } from "./transfer.js";
 import { notifyDesktop } from "./desktop-notify.js";
 import { openCatalog, invalidateCfHeader } from "./parser-catalog.js";
 import { askCatalogLogin, catalogLogout, mountOwnerAccounts } from "./parser-settings.js";
@@ -1154,12 +1154,11 @@ export async function loadParser() {
     if (savingJobs.has(jobId)) return false;
     savingJobs.add(jobId);
     try {
-      const ok = await downloadWithCard({
+      const ok = await downloadFile({
         command: "download_api_file",
         args: { apiPath: `parser/download/${jobId}/file` },
         savePath,
         name: savePath.split(/[\\/]/).pop(),
-        initialNote: "Скачиваю готовый файл с сервера…",
       });
       if (ok) {
         await fetch(`${API_BASE}/parser/download/${jobId}/delete`, { method: "POST", headers: clientHeaders() }).catch(() => {});

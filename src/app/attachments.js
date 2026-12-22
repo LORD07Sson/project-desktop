@@ -2,7 +2,7 @@
 import { mediaUrl, openSheet, toast } from "./api.js";
 import { esc } from "./utils.js";
 import { pickOutputFile } from "./tauri.js";
-import { downloadWithCard } from "./download-card.js";
+import { downloadFile } from "./transfer.js";
 
 export const ATTACH_MAX_MB = 10;
 export const FILE_MAX_MB = 2000;
@@ -38,7 +38,7 @@ export function attachHtml(a) {
 export async function downloadAttachment(rel, name, button = null) {
   const savePath = await pickOutputFile(name || "file");
   if (!savePath) return;
-  await downloadWithCard({ command: "download_api_file", args: { apiPath: rel }, savePath, name: name || "file", button });
+  await downloadFile({ command: "download_api_file", args: { apiPath: rel }, savePath, name: name || "file", button });
 }
 
 function openImage(rel, name) {

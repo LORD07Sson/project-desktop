@@ -19,7 +19,7 @@ import { loadRoles, loadAssignable, userOptionsHtml, openTitleAdminDetail, markA
 import { decodeSubs } from "./subs-core.js";
 import { enhanceSelects } from "./fancy-select.js";
 import { setDropTarget } from "./file-drop.js";
-import { downloadWithCard } from "./download-card.js";
+import { downloadFile } from "./transfer.js";
 import { recordRecentReport, forgetRecentReport } from "./recent-reports.js";
 import { loadAvatars } from "./profile.js";
 import { createPlayer, isAudioFile } from "./player.js";
@@ -1274,7 +1274,7 @@ export async function openReportDetail(publicId) {
         if (!savePath) return;
         btn.disabled = true;
         try {
-          const ok = await downloadWithCard({ command: "download_report_file", args: { reportId: publicId, fileId }, savePath, name: btn.dataset.fileName || "файл", button: btn });
+          const ok = await downloadFile({ command: "download_report_file", args: { reportId: publicId, fileId }, savePath, name: btn.dataset.fileName || "файл", button: btn });
           if (!ok && await askConfirm(`Не удалось скачать «${btn.dataset.fileName || "файл"}» на компьютер.
 
 Прислать его через бота в Telegram? Бот возьмёт файл из архива.`)) {
