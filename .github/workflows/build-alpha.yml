@@ -124,7 +124,13 @@ jobs:
           cp src-tauri/binaries/ffprobe.exe pack_dir/
           cp src-tauri/binaries/*.dll pack_dir/
           echo "Альфа-сборка из main (commit ${{ github.sha }}) — тестовая, может быть менее стабильной." > release_notes.md
-          { echo; echo "Изменения:"; git log -60 --abbrev=8 --format='- %h %s'; } >> release_notes.md
+          base="$(git log -1 --format=%H -- VERSION)"
+          changes="$(git log -60 --abbrev=8 --format='- %h %s' "$base..HEAD")"
+          if [ -n "$changes" ]; then
+            printf '\nИзменения после %s:\n\n%s\n' "$(cat VERSION)" "$changes" >> release_notes.md
+          else
+            printf '\nСовпадает со стабильной %s.\n' "$(cat VERSION)" >> release_notes.md
+          fi
           vpk pack \
             --packId ProjectDesktop \
             --packVersion "${{ env.PKG_VERSION }}" \
