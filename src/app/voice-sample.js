@@ -5,6 +5,7 @@
 import { apiGet, apiPost, mediaUrl, toast, askConfirm, openSheet, dismissSheet } from "./api.js";
 import { state } from "./state.js";
 import { personName } from "./people-names.js";
+import { loadAvatars } from "./profile.js";
 
 const MAX_BYTES = 50 * 1024 * 1024;
 const LIST_TTL_MS = 60_000;
@@ -290,6 +291,7 @@ export async function openVoicePicker({ users, selectedId = "", title = "Ког�
     <p class="sheet-sub">${withVoice ? `Записи есть у ${withVoice} из ${list.length}. Нажмите ▶, чтобы послушать, и выберите человека.` : "Пока никто не записал голос в профиле, можно только выбрать по имени."}</p>
     <div class="vs-pick">
       ${list.map(u => `<div class="vs-pick-row${String(u.telegram_id) === String(selectedId) ? " on" : ""}" role="button" tabindex="0" data-pick="${u.telegram_id}">
+        <span class="avatar-bubble" data-avatar-for="${u.telegram_id}">${esc(label(u).charAt(0).toUpperCase())}</span>
         <span class="vs-pick-name">${esc(label(u))}${u.username && label(u) !== u.username ? ` <small>@${esc(u.username)}</small>` : ""}</span>
         <span class="vs-pick-samples" data-samples-for="${u.telegram_id}"></span>
       </div>`).join("")}
@@ -298,6 +300,7 @@ export async function openVoicePicker({ users, selectedId = "", title = "Ког�
   overlay.querySelectorAll("[data-samples-for]").forEach(box => {
     samplesOf(c, box.dataset.samplesFor).forEach(s => box.append(playButton(s, { chip: true })));
   });
+  loadAvatars(overlay);
   const close = () => { stopPlayer(); dismissSheet(overlay); };
   overlay.addEventListener("sheet-dismissed", stopPlayer);
   overlay.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", close));

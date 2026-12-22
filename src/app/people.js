@@ -81,14 +81,14 @@ export async function openTransferDialog(p, onChange) {
   const others = users.filter(u => String(u.telegram_id) !== String(p.telegram_id));
   const n = p.load.length;
   const overlay = openSheet(`
-    <h2>Передать дела — ${esc(p.name)}</h2>
-    <p class="tn-hint">Переедут только незакрытые серии (${n} ${plural(n, "шт.", "шт.", "шт.")}). Завершённые остаются за прежним исполнителем: это история. Одним нажатием обратно не вернуть.</p>
+    <h2>Передать дела <span class="as-id">${esc(p.name)}</span></h2>
+    <p class="tn-hint">Переедут только незакрытые серии (${n}). Завершённые остаются за прежним исполнителем: это история. Одним нажатием обратно не вернуть.</p>
     <div class="pp-transfer-list">
       ${p.load.map(r => `<div class="pp-transfer-item"><b>${esc(r.public_id)}</b> ${esc(r.title)}</div>`).join("")}
     </div>
     <label class="pp-to">Кому
       <select id="pp-to">
-        <option value="">— выберите человека —</option>
+        <option value="">Выберите человека</option>
         ${others.map(u => `<option value="${u.telegram_id}">${esc(u.name)}${esc(pauseSuffix(u))}</option>`).join("")}
       </select>
     </label>
@@ -104,7 +104,7 @@ export async function openTransferDialog(p, onChange) {
   sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
   go.addEventListener("click", async () => {
     const to = others.find(u => String(u.telegram_id) === sel.value);
-    if (!await askConfirm(`Передать ${n} незакрытых серий от ${p.name} → ${to ? to.name : ""}?`)) return;
+    if (!await askConfirm(`Передать ${n} ${plural(n, "незакрытую серию", "незакрытые серии", "незакрытых серий")}: ${p.name} → ${to ? to.name : ""}?`)) return;
     go.disabled = true;
     try {
       const r = await apiPost(`/people/${p.telegram_id}/transfer`, { to_telegram_id: Number(sel.value) });

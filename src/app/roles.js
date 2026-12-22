@@ -1,4 +1,5 @@
 
+import { flip } from "./motion.js";
 import { apiGet, apiPost, openSheet, toast, dialogSkeletonHtml } from "./api.js";
 import { esc, plural } from "./utils.js";
 import { loadAvatars } from "./profile.js";
@@ -107,7 +108,7 @@ export async function openRolesSheet(targetTelegramId = null) {
     }));
     sheet.querySelector("#rl-q")?.addEventListener("input", event => {
       query = event.target.value;
-      sheet.querySelector("#rl-people").innerHTML = peopleHtml(data, targetTelegramId);
+      flip(sheet.querySelector("#rl-people"), ".rl-person", el => el.querySelector("[data-rl-person]")?.dataset.rlPerson, () => { sheet.querySelector("#rl-people").innerHTML = peopleHtml(data, targetTelegramId); });
       loadAvatars(sheet);
       wirePeople();
     });

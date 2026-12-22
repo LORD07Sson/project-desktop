@@ -1,4 +1,5 @@
 
+import { flip } from "./motion.js";
 import { apiGet, tabSkeleton, mediaUrl } from "./api.js";
 import { can } from "./state.js";
 import { $, esc, plural, relTime } from "./utils.js";
@@ -127,6 +128,10 @@ function renderPeople(root) {
   host.querySelector("[data-tm-roles]")?.addEventListener("click", openRolesSheet);
 }
 
+function refilter(root) {
+  flip(root.querySelector("#tm-groups"), ".tm-card", el => el.dataset.openUser, () => renderPeople(root));
+}
+
 function teamHtml(d) {
   const users = d.users || [];
   const online = users.filter(u => u.online).length;
@@ -184,15 +189,15 @@ export async function loadTeam() {
   root.querySelectorAll("[data-tm-filter]").forEach(b => b.addEventListener("click", () => {
     filter = b.dataset.tmFilter;
     root.querySelectorAll("[data-tm-filter]").forEach(x => x.classList.toggle("active", x === b));
-    renderPeople(root);
+    refilter(root);
   }));
   root.querySelectorAll("[data-tm-role]").forEach(b => b.addEventListener("click", () => {
     roleFilter = roleFilter === b.dataset.tmRole ? "" : b.dataset.tmRole;
     root.querySelectorAll("[data-tm-role]").forEach(x => x.classList.toggle("active", x.dataset.tmRole === roleFilter));
-    renderPeople(root);
+    refilter(root);
   }));
   root.querySelector("#tm-search").addEventListener("input", e => {
     query = e.target.value.trim().toLowerCase();
-    renderPeople(root);
+    refilter(root);
   });
 }

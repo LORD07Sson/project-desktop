@@ -86,7 +86,7 @@ export function openNoticeEditor() {
       <div class="tn-preview" id="tn-preview">
         <span class="tn-preview-ic">${PIN_ICON}</span>
         <div class="tn-preview-body">
-          <span class="tn-preview-lbl">Предпросмотр плашки</span>
+          <span class="tn-preview-lbl">Так увидит команда</span>
           <span class="tn-preview-txt" id="tn-preview-txt"></span>
         </div>
       </div>

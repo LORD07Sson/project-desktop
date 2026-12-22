@@ -55,8 +55,9 @@ export function markBusyText(node) {
   node.before(document.createRange().createContextualFragment(glyph(hit[0])));
 }
 
-const RAIL = ".ms-acts, .fi-acts, .detail-head-actions";
+const RAIL = ".ms-acts, .fi-acts, .detail-head-actions, .tm-actions";
 const SHORT = [
+  [/^Написать/, "Написать"],
   [/^Удалить/, "Удалить"], [/^Прислать/, "Прислать"], [/^Посчитать/, "Реплики"], [/^Разметить/, "Разметить"], [/^AI/, "Проверить"],
   [/^Копировать ссылку/, "Ссылка"], [/^Предыдущий/, "Назад"], [/^Следующий/, "Вперёд"], [/^Открепить/, "Открепить"], [/^Закреп/, "Закрепить"],
 ];

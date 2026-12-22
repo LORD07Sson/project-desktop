@@ -38,7 +38,7 @@ function userOptions(selected, role) {
   const key = roleKey(role);
   const fit = key ? users.filter(u => (u.roles || []).some(r => roleKey(r) === key)) : [];
   const rest = users.filter(u => !fit.includes(u));
-  const head = `<option value="">— не назначен —</option>`;
+  const head = `<option value="">не назначен</option>`;
   if (!fit.length) return head + rest.map(opt).join("");
   return head + `<optgroup label="С ролью «${esc(role)}»">${fit.map(opt).join("")}</optgroup><optgroup label="Остальные">${rest.map(opt).join("")}</optgroup>`;
 }
@@ -102,19 +102,19 @@ export async function openTakeWork(titleId, onDone) {
     <div class="tw-head">
       ${poster ? `<img class="tw-poster" src="${poster}" alt="">` : `<span class="tw-poster tt-poster-ph"></span>`}
       <div class="tw-head-text">
-        <span class="tw-chip${work ? " on" : ""}">${work ? "● В работе" : `👍 ${plan.likes} · 👎 ${plan.dislikes}${votes ? ` · ${Math.round(plan.likes / votes * 100)}% за` : ""}`}</span>
-        <h2>${work ? "Работа над тайтлом" : "Взять в работу"}: ${esc(plan.name)}</h2>
+        <span class="tw-over${work ? " on" : ""}">${work ? "Уже в работе" : `Взять в работу${votes ? ` · ${plan.likes} за, ${plan.dislikes} против` : ""}`}</span>
+        <h2>${esc(plan.name)}</h2>
         <p>${esc([meta, airLine(plan)].filter(Boolean).join(" · "))}</p>
       </div>
       <button class="icon-btn" data-close title="Закрыть">✕</button>
     </div>
     <div class="tw-body">
       <div class="tw-field tw-full">
-        <label><em class="tw-n">1</em>Серии${plan.episodes_aired ? ` — вышло ${plan.episodes_aired}` : ""}</label>
+        <label>Серии${plan.episodes_aired ? `<small>вышло ${plan.episodes_aired} из ${plan.episodes.length}</small>` : ""}</label>
         ${episodesHtml(plan)}
       </div>
       <div class="tw-field">
-        <label><em class="tw-n">2</em>Срок на серию от её выхода</label>
+        <label>Срок на серию от её выхода</label>
         <div class="tw-seg" data-seg="deadline">${DEADLINES.map(([minutes, label]) => `<button type="button" data-v="${minutes}" class="${minutes === deadlineMinutes ? "on" : ""}">${label}</button>`).join("")}</div>
       </div>
       <div class="tw-field">
@@ -122,14 +122,14 @@ export async function openTakeWork(titleId, onDone) {
         <div class="tw-seg" data-seg="priority">${PRIORITIES.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === priority ? "on" : ""}">${l}</button>`).join("")}</div>
       </div>
       <div class="tw-field tw-full">
-        <label><em class="tw-n">3</em>Состав (каждая роль получит свою задачу в каждой серии)</label>
+        <label>Состав<small>каждая роль получит свою задачу в каждой серии</small></label>
         <div class="tw-crew" data-crew>${crew.map(c => crewRowHtml(c.role, c.telegram_id)).join("")}</div>
         <datalist id="tw-roles">${[...new Set([...(plan.roles_suggest || []), ...DEFAULT_ROLES])].map(r => `<option value="${esc(r)}">`).join("")}</datalist>
         <div class="tw-crew-hint" data-crew-hint></div>
         <button type="button" class="btn ghost tw-add" data-crew-add>+ Роль</button>
       </div>
       <div class="tw-field tw-full">
-        <label><em class="tw-n">4</em>Файлы серий (необязательно)</label>
+        <label>Файлы серий<small>необязательно</small></label>
         <div class="tw-files-ep"><select data-tf-ep aria-label="Серия"></select><small data-tf-total></small></div>
         <div class="tw-kinds" data-tf-kinds></div>
         <small class="tw-files-note">Выберите серию: у каждого вида свои файлы, их можно добавлять сколько угодно. Загрузятся после «Взять в работу». Общие равки ложатся в серию (их увидят все её задачи, можно и для ещё не вышедшей), а остальное в задачи серии: только для заведённых или тех, что заводятся сейчас.</small>
@@ -137,7 +137,7 @@ export async function openTakeWork(titleId, onDone) {
       <div class="tw-field tw-full tw-nyaa">
         <label class="tw-toggle">
           <input type="checkbox" data-nyaa${!work || work.nyaa_enabled ? " checked" : ""}>
-          <span><b><em class="tw-n">5</em>Автоматически отправлять раздачи с Nyaa</b><small>Когда выйдет новая серия, бот пришлёт .torrent назначенным участникам. Ссылку можно выбрать и отправить вручную ниже.</small></span>
+          <span><b>Автоматически отправлять раздачи с Nyaa</b><small>Когда выйдет новая серия, бот пришлёт .torrent назначенным участникам. Ссылку можно выбрать и отправить вручную ниже.</small></span>
         </label>
         <div class="tw-pick">
           <button type="button" class="btn" data-nyaa-browse>📚 Выбрать раздачу в каталоге Nyaa</button>

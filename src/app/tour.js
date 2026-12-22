@@ -246,7 +246,7 @@ const TOURS = [
   },
 
   {
-    id: "watch", name: "Смотреть и плеер", icon: "▶️", about: "Каталог сезона, расписание, плеер с озвучками",
+    id: "watch", name: "Смотреть и плеер", icon: "🎬", about: "Каталог сезона, расписание, плеер с озвучками",
     setup: async () => { openWatchMode(); await waitFor("#wm-hero", 4000); await wait(500); },
     cleanup: () => closeWatchMode(),
     steps: [
