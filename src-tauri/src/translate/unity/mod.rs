@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 mod extract;
-pub use extract::unity_extract_strings;
+pub use extract::{unity_extract_strings, unity_read_story};
 
 const UNITY_MARKER: &str = ".pd_unity_tl";
 const BEP5_VERSION: &str = "5.4.23.6";

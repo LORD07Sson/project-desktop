@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -711,6 +711,224 @@ pub fn unity_extract_strings(root: &Path, work: &Path) -> Vec<String> {
         let body: Vec<String> = out.iter().map(|s| s.replace('\n', "\\n")).collect();
         let _ = fs::write(work.join(CACHE_FILE), body.join("\n"));
         let _ = fs::write(work.join(CACHE_KEY), key);
+    }
+    out
+}
+
+pub struct StoryLine {
+    pub text: String,
+    pub who: String,
+    pub kind: &'static str,
+    pub file: String,
+}
+
+const STORY_DIR: &str = "SCRIPTS~";
+const STORY_COMMANDS: &[&str] = &[
+    "ambient", "auto", "bool", "button", "character", "combat", "else", "elseif", "end", "flag", "float", "gallery", "game", "if", "image", "imagelocked", "index", "int",
+    "items", "jump", "load", "local", "mark", "menu", "music", "name", "namelocked", "pause", "profile", "ref", "return", "scene", "script", "sound", "sprite", "start",
+    "string", "type", "unlock", "version", "video", "voice",
+];
+const STORY_STYLES: &[(char, &str)] = &[('i', "i"), ('b', "b"), ('s', "s"), ('u', "u"), ('C', "uppercase"), ('c', "smallcaps")];
+
+#[derive(Default)]
+struct StoryText {
+    out: String,
+    open: Vec<char>,
+    raw: bool,
+    small: bool,
+}
+
+impl StoryText {
+    fn close(&mut self) {
+        for (c, tag) in STORY_STYLES {
+            if self.open.contains(c) {
+                self.out.push_str(&format!("</{tag}>"));
+            }
+        }
+        self.open.clear();
+        if self.small {
+            self.out.push_str("></size>\n");
+        }
+    }
+
+    fn escape(&mut self, c: char) {
+        match c {
+            'n' => self.out.push('\n'),
+            'r' => {}
+            't' => self.out.push('\t'),
+            'p' => self.raw = !self.raw,
+            _ if self.raw => self.out.push(c),
+            '>' => {
+                self.close();
+                self.small = !self.small;
+                if self.small {
+                    self.out.push_str("\n<size=90%><noparse><</noparse>");
+                }
+            }
+            _ => {
+                let Some((_, tag)) = STORY_STYLES.iter().find(|(k, _)| *k == c) else {
+                    self.out.push(c);
+                    return;
+                };
+                if let Some(at) = self.open.iter().position(|&o| o == c) {
+                    self.open.remove(at);
+                    self.out.push_str(&format!("</{tag}>"));
+                } else {
+                    self.open.push(c);
+                    self.out.push_str(&format!("<{tag}>"));
+                }
+            }
+        }
+    }
+
+    fn feed(&mut self, line: &str, quote: Option<char>) -> bool {
+        let mut chars = line.char_indices();
+        while let Some((at, c)) = chars.next() {
+            if quote == Some(c) {
+                return false;
+            }
+            if c == '\\' {
+                let rest = line[at + 1..].trim_start();
+                if quote.is_none() && (rest.is_empty() || rest.starts_with('#')) {
+                    return true;
+                }
+                match chars.next() {
+                    Some((_, '!')) if quote.is_none() => return false,
+                    Some((_, e)) => self.escape(e),
+                    None => return false,
+                }
+            } else if c == '<' && !self.raw {
+                self.out.push_str("<noparse><</noparse>");
+            } else {
+                self.out.push(c);
+            }
+        }
+        false
+    }
+
+    fn finish(mut self) -> String {
+        self.close();
+        self.out.trim().to_string()
+    }
+}
+
+fn story_quoted(line: &str) -> Option<String> {
+    let at = line.find(['"', '\''])?;
+    let quote = line[at..].chars().next()?;
+    let mut text = StoryText::default();
+    text.feed(&line[at + 1..], Some(quote));
+    Some(text.finish())
+}
+
+fn without_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    for c in s.chars() {
+        match c {
+            '<' => depth += 1,
+            '>' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
+}
+
+fn story_word(line: &str) -> (&str, &str) {
+    let end = line.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(line.len());
+    line.split_at(end)
+}
+
+fn story_order(path: &Path) -> String {
+    let mut out = String::new();
+    let mut digits = String::new();
+    for c in path.to_string_lossy().to_ascii_lowercase().chars().chain(['\0']) {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            continue;
+        }
+        if !digits.is_empty() {
+            out.push_str(&format!("{digits:0>8}"));
+            digits.clear();
+        }
+        out.push(c);
+    }
+    out
+}
+
+pub fn unity_read_story(root: &Path) -> Vec<StoryLine> {
+    let Some(dir) = data_dir(root).map(|d| d.join(STORY_DIR)).filter(|d| d.is_dir()) else { return Vec::new() };
+    let mut files = Vec::new();
+    let mut stack = vec![dir.clone()];
+    while let Some(d) = stack.pop() {
+        for p in fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()) {
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")) && fs::metadata(&p).is_ok_and(|m| m.len() <= TEXT_LIMIT) {
+                files.push(p);
+            }
+        }
+    }
+    files.sort_by_cached_key(|p| story_order(p));
+    let texts: Vec<(String, String)> = files
+        .iter()
+        .filter_map(|p| {
+            let bytes = fs::read(p).ok()?;
+            let name = p.strip_prefix(&dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+            Some((name, String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string()))
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut names: HashMap<String, String> = HashMap::new();
+    for (file, text) in &texts {
+        for line in text.lines().map(str::trim_start) {
+            let (word, rest) = story_word(line);
+            if word != "character" {
+                continue;
+            }
+            let (code, rest) = story_word(rest.trim_start());
+            let name = story_quoted(rest.split('#').next().unwrap_or("")).map(|n| without_tags(&n)).unwrap_or_default();
+            if !code.is_empty() && names.insert(code.to_ascii_lowercase(), name.clone()).is_none() && !name.is_empty() {
+                out.push(StoryLine { text: name, who: String::new(), kind: "ui", file: file.clone() });
+            }
+        }
+    }
+    for (file, text) in &texts {
+        let mut lines = text.lines();
+        while let Some(line) = lines.next().map(str::trim_start) {
+            let (word, rest) = story_word(line);
+            let low = word.to_ascii_lowercase();
+            if STORY_COMMANDS.contains(&low.as_str()) {
+                let kind = match low.as_str() {
+                    "button" => "menu",
+                    "name" | "namelocked" => "ui",
+                    _ => continue,
+                };
+                if let Some(t) = story_quoted(rest).filter(|t| !t.contains('{')) {
+                    out.push(StoryLine { text: t, who: String::new(), kind, file: file.clone() });
+                }
+                continue;
+            }
+            let Some(who) = names.get(&low).filter(|_| rest.starts_with([' ', '\t'])) else { continue };
+            let mut rest = rest.trim_start();
+            while let Some(tail) = rest.strip_prefix(['+', '-']) {
+                let (sprite, after) = story_word(tail);
+                if sprite.is_empty() || !(after.is_empty() || after.starts_with([' ', '\t'])) {
+                    break;
+                }
+                rest = after.trim_start();
+            }
+            let mut said = StoryText::default();
+            let mut more = said.feed(rest, None);
+            while more {
+                let Some(next) = lines.next() else { break };
+                more = said.feed(next.trim_start(), None);
+            }
+            let text = said.finish();
+            if !text.is_empty() && !text.contains('{') {
+                out.push(StoryLine { text, who: who.clone(), kind: "say", file: file.clone() });
+            }
+        }
     }
     out
 }

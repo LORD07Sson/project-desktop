@@ -10625,6 +10625,180 @@ struct TodoItem {
     speaker: String,
     address_reg: AddressRegister,
     scene_nsfw: bool,
+    plain: Option<(String, Vec<String>)>,
+}
+
+struct Emphasis {
+    en: String,
+    tag: char,
+    at: f32,
+    text: String,
+}
+
+fn cut_emphasis(s: &str) -> Option<(String, Vec<Emphasis>)> {
+    let mut plain = String::with_capacity(s.len());
+    let mut found: Vec<(usize, usize, char)> = Vec::new();
+    let mut rest = s;
+    while let Some(at) = rest.find('<') {
+        plain.push_str(&rest[..at]);
+        let tail = &rest[at + 1..];
+        let tag = tail.chars().next().filter(|c| matches!(c, 'i' | 'b' | 'u' | 's'))?;
+        let inner = tail[1..].strip_prefix('>')?;
+        let end = inner.find('<')?;
+        rest = inner[end..].strip_prefix("</")?.strip_prefix(tag)?.strip_prefix('>')?;
+        found.push((plain.len(), plain.len() + end, tag));
+        plain.push_str(&inner[..end]);
+    }
+    if found.is_empty() {
+        return None;
+    }
+    plain.push_str(rest);
+    let len = plain.len().max(1) as f32;
+    let marks = found
+        .into_iter()
+        .map(|(from, to, tag)| Emphasis { en: String::new(), tag, at: from as f32 / len, text: plain[from..to].to_string() })
+        .collect();
+    Some((plain, marks))
+}
+
+fn short_emphasis(orig: &str) -> Option<(String, Vec<Emphasis>)> {
+    let (plain, marks) = cut_emphasis(orig)?;
+    let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count();
+    let inside: usize = marks.iter().map(|m| letters(&m.text)).sum();
+    let short = marks.iter().all(|m| letters(&m.text) > 0 && m.text.split_whitespace().count() <= 3 && !m.text.trim_end().ends_with(['.', '!', '?', '…']));
+    (short && letters(&plain) > inside).then_some((plain, marks))
+}
+
+fn emphasis_forms(en: &str) -> &'static [&'static str] {
+    match en {
+        "i" | "me" | "i'm" | "i'll" | "i've" | "i'd" => &["я", "меня", "мне", "мной"],
+        "you" | "you're" | "you'll" | "you've" | "you'd" => &["ты", "тебя", "тебе", "тобой", "вы", "вас", "вам", "вами"],
+        "he" | "him" | "he's" | "he'll" | "he'd" => &["он", "его", "него", "ему", "нему", "им", "ним", "нём", "нем"],
+        "she" | "her" | "she's" | "she'll" | "she'd" => &["она", "её", "ее", "неё", "нее", "ей", "ней"],
+        "we" | "us" | "we're" | "we'll" | "we've" => &["мы", "нас", "нам", "нами"],
+        "they" | "them" | "they're" | "they'll" | "they've" => &["они", "их", "них", "им", "ним", "ими", "ними"],
+        "this" | "that" | "it" | "that's" | "it's" => &["это", "этого", "этому", "этим", "этом", "то", "того", "тому", "тем", "том"],
+        _ => &[],
+    }
+}
+
+fn put_emphasis(ru: &str, marks: &[Emphasis]) -> String {
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let mut start: Option<usize> = None;
+    for (at, c) in ru.char_indices().chain([(ru.len(), ' ')]) {
+        match (c.is_alphanumeric() || c == '-' && start.is_some(), start) {
+            (true, None) => start = Some(at),
+            (false, Some(from)) => {
+                words.push((from, at));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    let low: Vec<String> = words.iter().map(|&(a, b)| ru[a..b].trim_end_matches('-').to_lowercase()).collect();
+    let akin = |a: &str, b: &str| {
+        let same = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+        let (la, lb) = (a.chars().count(), b.chars().count());
+        a == b || same >= 3 && la - same.min(la) <= 3 && lb - same.min(lb) <= 3 && same * 2 >= la.max(lb)
+    };
+    let mut spans: Vec<(usize, usize, char)> = Vec::new();
+    for m in marks {
+        let want: Vec<String> = m
+            .text
+            .split(|c: char| !c.is_alphanumeric() && c != '-')
+            .filter(|w| w.chars().any(char::is_alphanumeric))
+            .map(str::to_lowercase)
+            .collect();
+        let forms = emphasis_forms(m.en.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().replace('’', "'").as_str());
+        let mut best: Option<(f32, usize, usize)> = None;
+        for exact in [true, false] {
+            for i in 0..low.len() {
+                let n = if exact { want.len() } else { 1 };
+                if n == 0 || i + n > low.len() {
+                    continue;
+                }
+                let hit = if exact {
+                    low[i..i + n].iter().zip(&want).all(|(a, b)| a == b)
+                } else {
+                    forms.contains(&low[i].as_str()) || want.iter().any(|w| w.chars().count() >= 3 && akin(w, &low[i]))
+                };
+                let (from, to) = (words[i].0, words[i + n - 1].1);
+                if !hit || spans.iter().any(|s| from < s.1 && s.0 < to) {
+                    continue;
+                }
+                let far = (from as f32 / ru.len() as f32 - m.at).abs();
+                if best.is_none_or(|b| far < b.0) {
+                    best = Some((far, from, to));
+                }
+            }
+            if best.is_some() {
+                break;
+            }
+        }
+        if let Some((_, from, to)) = best {
+            spans.push((from, to, m.tag));
+        }
+    }
+    spans.sort_unstable();
+    let mut out = String::with_capacity(ru.len() + spans.len() * 7);
+    let mut pos = 0;
+    for (from, to, tag) in spans {
+        out.push_str(&format!("{}<{tag}>{}</{tag}>", &ru[pos..from], &ru[from..to]));
+        pos = to;
+    }
+    out.push_str(&ru[pos..]);
+    out
+}
+
+fn keep_emphasis(orig: &str, tagged: &str, plain_ru: &str) -> String {
+    let Some((_, en)) = short_emphasis(orig) else { return plain_ru.to_string() };
+    let ru = cut_emphasis(tagged).map(|(_, m)| m).filter(|m| m.len() == en.len()).unwrap_or_default();
+    let mut ru = ru.into_iter();
+    let marks: Vec<Emphasis> = en
+        .into_iter()
+        .map(|e| match ru.next() {
+            Some(r) => Emphasis { en: e.text, ..r },
+            None => Emphasis { en: e.text, text: String::new(), ..e },
+        })
+        .collect();
+    put_emphasis(plain_ru, &marks)
+}
+
+fn emphasis_in_english(ru: &str) -> bool {
+    ru.chars().any(is_cyrillic_char)
+        && cut_emphasis(ru).is_some_and(|(_, marks)| {
+            marks.iter().any(|m| {
+                let t = m.text.trim();
+                t == "I" || t.len() >= 2 && t.starts_with(|c: char| c.is_ascii_lowercase()) && t.chars().all(|c| c.is_ascii_alphabetic() || matches!(c, ' ' | '\''))
+            })
+        })
+}
+
+fn shield_for_nmt(text: &str, glossary: &[GlossaryEntry], colloquial: bool, nsfw: bool) -> (String, Vec<String>) {
+    let (mut shielded, mut tokens) = shield_text(text);
+    shielded = shield_angle_tags(&shielded, &mut tokens);
+    shielded = shield_glossary(&shielded, &mut tokens, glossary);
+    shielded = preprocess_en_for_nmt(&shielded, &mut tokens, colloquial, nsfw);
+    (shielded, tokens)
+}
+
+async fn translate_plain_emphasis(client: &reqwest::Client, batch: &[TodoItem], cfg: &RenpyTlConfig, seed: usize, cancel: &AtomicBool) -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = batch.iter().map(|_| None).collect();
+    let at: Vec<usize> = (0..batch.len()).filter(|&i| batch[i].plain.is_some()).collect();
+    let lines: Vec<String> = batch.iter().filter_map(|it| it.plain.as_ref().map(|p| p.0.clone())).collect();
+    if lines.is_empty() {
+        return out;
+    }
+    let Ok(done) = translate_batch_with_retry(client, &lines, cfg, seed, cancel).await else { return out };
+    for (&i, raw) in at.iter().zip(&done) {
+        let (Some((_, tokens)), Some((orig, _))) = (&batch[i].plain, short_emphasis(&batch[i].orig)) else { continue };
+        let ru = unshield_text(raw, tokens, &orig);
+        let whole = (0..tokens.len()).all(|idx| raw.contains(&format!("⟦{idx}⟧")));
+        if whole && !translation_is_suspect(&orig, &ru) {
+            out[i] = Some(ru);
+        }
+    }
+    out
 }
 
 fn english_left(tr: &str) -> Vec<String> {
@@ -12943,6 +13117,11 @@ pub(crate) fn polish_line_full(
     game_terms: &HashMap<String, GameTerm>,
     colloquial: bool,
 ) -> String {
+    if let Some((plain, _)) = short_emphasis(orig) {
+        let bare = cut_emphasis(hit).map_or_else(|| hit.to_string(), |(t, _)| t);
+        let done = polish_line_full(&plain, &bare, kind, mood, gender, listener, speaker, address_reg, profile, game_genders, game_terms, colloquial);
+        return keep_emphasis(orig, hit, &done);
+    }
     let mut fixed = postprocess_ru(orig, hit, colloquial);
     if kind == "say" && colloquial {
         fixed = fix_dialogue_imperatives(orig, &fixed);
@@ -13194,7 +13373,7 @@ async fn translate_plain_strings(
             } else if let Some(ui_hit) = builtin_ui_lookup(s) {
                 ru_map.insert(s.clone(), ui_hit.to_string());
                 cached_count += 1;
-            } else if let Some(hit) = tm_lookup(&tm_guard, s).filter(|hit| english_left(hit).is_empty() && !keeps_split_brand(s, hit)) {
+            } else if let Some(hit) = tm_lookup(&tm_guard, s).filter(|hit| english_left(hit).is_empty() && !emphasis_in_english(hit) && !keeps_split_brand(s, hit)) {
                 ru_map.insert(s.clone(), polish(hit));
                 cached_count += 1;
             } else if let Some(name_hit) = name_dict_lookup(s) {
@@ -13207,10 +13386,8 @@ async fn translate_plain_strings(
                 ru_map.insert(s.clone(), polish(&postprocess_ru(s, &base_hit, cfg.colloquial)));
                 cached_count += 1;
             } else {
-                let (mut shielded, mut tokens) = shield_text(s);
-                shielded = shield_angle_tags(&shielded, &mut tokens);
-                shielded = shield_glossary(&shielded, &mut tokens, &glossary);
-                shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, line_nsfw);
+                let (shielded, tokens) = shield_for_nmt(s, &glossary, cfg.colloquial, line_nsfw);
+                let plain = short_emphasis(s).map(|(p, _)| shield_for_nmt(&p, &glossary, cfg.colloquial, line_nsfw));
                 todo.push(TodoItem {
                     orig: s.clone(),
                     source: s.clone(),
@@ -13223,6 +13400,7 @@ async fn translate_plain_strings(
                     speaker: speaker.to_string(),
                     address_reg: address,
                     scene_nsfw: line_nsfw,
+                    plain,
                 });
             }
         }
@@ -13263,7 +13441,8 @@ async fn translate_plain_strings(
                         let count = batch.len();
                         let mut finals = Vec::with_capacity(count);
                         let mut skipped = 0usize;
-                        for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
+                        let plains = translate_plain_emphasis(&client_c, &batch, &cfg_c, bidx, &tracker_c.cancel).await;
+                        for ((it, tr), plain) in batch.into_iter().zip(translated_lines.into_iter()).zip(plains) {
                             let dropped_tok = |raw: &str| {
                                 (0..it.tokens.len()).any(|idx| !raw.contains(&format!("⟦{idx}⟧")))
                             };
@@ -13289,7 +13468,10 @@ async fn translate_plain_strings(
                                     raw_tr = mended;
                                 }
                             }
-                            if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
+                            if let Some(plain) = &plain {
+                                candidate = keep_emphasis(&it.orig, &candidate, plain);
+                            }
+                            if translation_is_suspect(&it.orig, &candidate) || plain.is_none() && dropped_tok(&raw_tr) {
                                 skipped += 1;
                                 continue;
                             }
@@ -13471,7 +13653,7 @@ async fn translate_items_pipeline(
                 let listener = listener_flags[item_idx];
                 let source = crate::translate::renpy::terms::hint_source(s, &game_terms);
                 let hinted = matches!(source, std::borrow::Cow::Owned(_));
-                let ready = ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty() && !keeps_split_brand(s, ru));
+                let ready = ru_map.get(s).is_some_and(|ru| english_left(ru).is_empty() && !keeps_split_brand(s, ru) && !emphasis_in_english(ru));
                 if let Some(ov_hit) = overrides.get(s) {
                     ru_map.insert(s.clone(), ov_hit.clone());
                     cached_count += 1;
@@ -13487,7 +13669,7 @@ async fn translate_items_pipeline(
                 } else if let Some(phrase_hit) = phrasebook_lookup(s, cfg.colloquial, gender, scene_nsfw) {
                     ru_map.insert(s.clone(), phrase_hit);
                     cached_count += 1;
-                } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && english_left(hit).is_empty() && !keeps_split_brand(s, hit)) {
+                } else if let Some(hit) = tm_lookup(&tm_guard, &source).filter(|hit| !keeps_order_to_hero(&source, hit) && !emphasis_in_english(hit) && english_left(hit).is_empty() && !keeps_split_brand(s, hit)) {
                     let spk_prof = speaker_profiles.get(&item.w.trim().to_ascii_lowercase());
                     let fixed = polish_line_full(
                         s,
@@ -13557,10 +13739,8 @@ async fn translate_items_pipeline(
                     }
                     cached_count += 1;
                 } else {
-                    let (mut shielded, mut tokens) = shield_text(&source);
-                    shielded = shield_angle_tags(&shielded, &mut tokens);
-                    shielded = shield_glossary(&shielded, &mut tokens, &game_glossary);
-                    shielded = preprocess_en_for_nmt(&shielded, &mut tokens, cfg.colloquial, scene_nsfw);
+                    let (shielded, tokens) = shield_for_nmt(&source, &game_glossary, cfg.colloquial, scene_nsfw);
+                    let plain = short_emphasis(&source).map(|(p, _)| shield_for_nmt(&p, &game_glossary, cfg.colloquial, scene_nsfw));
                     todo.push(TodoItem {
                         orig: s.clone(),
                         source: source.to_string(),
@@ -13573,6 +13753,7 @@ async fn translate_items_pipeline(
                         speaker: item.w.clone(),
                         address_reg: address_regs[item_idx],
                         scene_nsfw,
+                        plain,
                     });
                 }
             }
@@ -13659,7 +13840,8 @@ async fn translate_items_pipeline(
                         let count = batch.len();
                         let mut finals: Vec<(String, String, String, String, bool)> = Vec::with_capacity(count);
                         let mut skipped = 0usize;
-                        for (it, tr) in batch.into_iter().zip(translated_lines.into_iter()) {
+                        let plains = translate_plain_emphasis(&client_c, &batch, &cfg_c, bidx, &tracker_c.cancel).await;
+                        for ((it, tr), plain) in batch.into_iter().zip(translated_lines.into_iter()).zip(plains) {
                             let dropped_tok = |raw: &str| {
                                 (0..it.tokens.len()).any(|idx| !raw.contains(&format!("⟦{idx}⟧")))
                             };
@@ -13685,7 +13867,10 @@ async fn translate_items_pipeline(
                                     raw_tr = mended;
                                 }
                             }
-                            if translation_is_suspect(&it.orig, &candidate) || dropped_tok(&raw_tr) {
+                            if let Some(plain) = &plain {
+                                candidate = keep_emphasis(&it.orig, &candidate, plain);
+                            }
+                            if translation_is_suspect(&it.orig, &candidate) || plain.is_none() && dropped_tok(&raw_tr) {
                                 skipped += 1;
                                 continue;
                             }
@@ -13902,8 +14087,19 @@ pub async fn lt_renpy_tl_start(
                     let work = crate::translate::unity::unity_work_dir(&root);
                     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
                     let dialogue = crate::translate::unity::unity_read_script(&root);
+                    let story = tauri::async_runtime::spawn_blocking({
+                        let r = root.clone();
+                        move || crate::translate::unity::unity_read_story(&r)
+                    })
+                    .await
+                    .unwrap_or_default();
                     let mut have = HashSet::new();
                     let mut items: Vec<ExtractedItem> = Vec::new();
+                    for l in &story {
+                        if is_translatable_line(&l.text) && have.insert(l.text.clone()) {
+                            items.push(ExtractedItem { t: l.text.clone(), w: l.who.clone(), k: l.kind.into(), e: String::new(), c: String::new() });
+                        }
+                    }
                     for (t, w) in &dialogue {
                         if is_translatable_line(t) && have.insert(t.clone()) {
                             items.push(ExtractedItem { t: t.clone(), w: w.clone(), k: "say".into(), e: String::new(), c: String::new() });
@@ -13921,12 +14117,15 @@ pub async fn lt_renpy_tl_start(
                             items.push(ExtractedItem { t: t.clone(), w: String::new(), k: plain_line_kind(t).into(), e: String::new(), c: String::new() });
                         }
                     }
-                    let script: Vec<crate::translate::renpy::script::ScriptEntry> = dialogue
-                        .iter()
-                        .filter_map(|(t, w)| {
-                            serde_json::from_value(serde_json::json!({ "t": t, "w": w, "v": w, "k": if w.is_empty() { "narr" } else { "say" } })).ok()
-                        })
-                        .collect();
+                    let entry = |t: &str, w: &str, k: &str, f: &str| {
+                        let k = if k == "say" && w.is_empty() { "narr" } else { k };
+                        serde_json::from_value::<crate::translate::renpy::script::ScriptEntry>(serde_json::json!({ "t": t, "w": w, "v": w, "k": k, "f": f })).ok()
+                    };
+                    let script: Vec<crate::translate::renpy::script::ScriptEntry> = if story.is_empty() {
+                        dialogue.iter().filter_map(|(t, w)| entry(t, w, "say", "")).collect()
+                    } else {
+                        story.iter().filter(|l| l.kind != "ui").filter_map(|l| entry(&l.text, &l.who, l.kind, &l.file)).collect()
+                    };
                     translate_items_pipeline(app_bg.clone(), key_bg.clone(), tracker_bg.clone(), cfg.clone(), vec![(work.clone(), items, script)], false).await?;
                     let ru = read_json_map(&work.join(RENPY_TL_RU));
                     let seed_pairs = unity_seed_pairs(&app_bg);
