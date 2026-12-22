@@ -1,4 +1,5 @@
 import { clientHeaders, API_BASE, toast, openSheet, dismissSheet } from "./api.js";
+import { iconHtml } from "./icons.js";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -81,8 +82,8 @@ export function mountOwnerAccounts(box) {
 
   const locked = () => {
     token = "";
-    box.innerHTML = `<div class="pr-set-row"><span><b>Аккаунты каталога</b><small>Логины и пароли для входа в каталог. Открывается паролем владельца.</small></span>
-      <button type="button" class="btn sm" data-acc-open>Открыть</button></div>`;
+    box.innerHTML = `<section class="pr-set"><span class="pr-set-ic">${iconHtml("lock")}</span><div class="pr-set-main"><b>Кому открыт каталог</b><small>Логины и пароли. Откроются паролем владельца.</small></div>
+      <button type="button" class="btn sm" data-acc-open>Открыть</button></section>`;
   };
 
   async function render() {
@@ -97,14 +98,14 @@ export function mountOwnerAccounts(box) {
     if (!res.ok) { locked(); if (res.status === 403) toast("Сессия настроек истекла, введите пароль снова", "info"); return; }
     const { items } = await res.json();
     if (!box.isConnected) return;
-    box.innerHTML = `<div class="pr-set-row"><span><b>Аккаунты каталога</b><small>Если сменили пароль или удалили, человек выйдет из каталога сразу.</small></span>
-        <span class="pr-set-acts"><button type="button" class="btn sm primary" data-acc-new>Создать</button><button type="button" class="btn sm" data-acc-lock>Закрыть</button></span></div>
+    box.innerHTML = `<section class="pr-set"><span class="pr-set-ic ok">${iconHtml("lock")}</span><div class="pr-set-main"><b>Кому открыт каталог</b><small>Если сменить пароль или удалить логин, человек выйдет из каталога сразу.</small></div>
+        <span class="pr-set-acts"><button type="button" class="btn sm primary" data-acc-new>Создать</button><button type="button" class="btn sm" data-acc-lock>Закрыть</button></span></section>
       <div class="pr-acc-list">${items.map(a => `
         <div class="pr-acc">
           <span class="pr-acc-main"><b>${esc(a.login)}</b><small>${a.note ? `${esc(a.note)} · ` : ""}${a.sessions ? `вошли: ${a.sessions}` : "не входил"}</small></span>
           <span class="pr-set-acts">
             <button type="button" class="btn sm" data-acc-pass="${esc(a.login)}">Сменить пароль</button>
-            ${a.sessions ? `<button type="button" class="btn sm" data-acc-out="${esc(a.login)}">Выкинуть</button>` : ""}
+            ${a.sessions ? `<button type="button" class="btn sm" data-acc-out="${esc(a.login)}">Завершить вход</button>` : ""}
             <button type="button" class="btn sm danger" data-acc-del="${esc(a.login)}">Удалить</button>
           </span>
         </div>`).join("") || `<div class="pr-acc-empty">Аккаунтов пока нет.</div>`}</div>`;

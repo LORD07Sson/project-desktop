@@ -5,6 +5,8 @@ import { invoke, pickOutputDir, pickOutputFile } from "./tauri.js";
 import { downloadFile } from "./transfer.js";
 import { notifyDesktop } from "./desktop-notify.js";
 import { openCatalog, invalidateCfHeader } from "./parser-catalog.js";
+import { pressDone } from "./motion.js";
+import { iconHtml } from "./icons.js";
 import { askCatalogLogin, catalogLogout, mountOwnerAccounts } from "./parser-settings.js";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -37,7 +39,60 @@ function engineOf(c) {
   return /m3u8|dash|mpd|ism|mss/i.test(`${c.protocol || ""} ${c.ext || ""}`) ? "N_m3u8DL-RE" : "yt-dlp";
 }
 
+const HEIGHTS = [2160, 1440, 1080, 720, 576, 480, 360, 240];
+const SIDE_VIDEO = /(?:^|[^a-z])(?:preview|trailer|teaser|sample|promo|vast|ads?)(?:[^a-z]|$)/i;
+
+function heightOf(c) {
+  if (typeof c.quality === "number") return c.quality;
+  const text = `${c.name || ""} ${c.url || ""}`;
+  const size = text.match(/\d{3,4}x(\d{3,4})(?!\d)/);
+  const near = size ? Number(size[1]) : Number((text.match(/(?:^|[^\da-z])(2160|1440|1080|720|576|480|360|240)p?(?=[^\da-z]|$)/i) || [])[1]);
+  return HEIGHTS.find(h => h === near) || null;
+}
+
+function streamScore(c) {
+  return (c.alive === false ? -100 : 0) - (SIDE_VIDEO.test(c.url || "") ? 20 : 0)
+    + (c.protocol === "https" ? 4 : 0) + (c.ext === "mp4" ? 2 : 0)
+    + Math.min(1.5, (c.bitrate || 0) / 1e7) + (c.filesize && !c.filesize_estimated ? .4 : 0) + Math.min(.6, (c.mirrors?.length || 0) * .2);
+}
+
+function bestByHeight(list) {
+  const best = new Map();
+  list.forEach((c, i) => {
+    if (c.audio_only || c.drm || c.name) return;
+    const height = heightOf(c);
+    if (!height) return;
+    const score = streamScore(c);
+    if (score < -50) return;
+    const prev = best.get(height);
+    if (!prev || score > prev.score) best.set(height, { i, c, height, score });
+  });
+  return [...best.values()].sort((a, b) => b.height - a.height);
+}
+
+const sizeGuess = (c, duration) => c.filesize ? `${c.filesize_estimated ? "≈ " : ""}${fmtSize(c.filesize)}`
+  : c.bitrate && duration ? `≈ ${fmtSize(c.bitrate * duration / 8)}` : "";
+
+const PREF_KEY = "project_parser_prefs";
+const readPref = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || "{}") || {}; } catch (_) { return {}; } };
+const savePref = patch => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ ...readPref(), ...patch })); } catch (_) { } };
+
+function epRanges(nums) {
+  const n = [...nums].sort((a, b) => a - b);
+  const out = [];
+  for (const x of n) {
+    const last = out[out.length - 1];
+    if (last && x === last[1] + 1) last[1] = x; else out.push([x, x]);
+  }
+  return out.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(", ");
+}
+
 const ENGINE_KEY = "project_parser_engine";
+const ENGINE_NOTES = {
+  auto: ["Авто", "Сначала быстрый N_m3u8DL-RE, если не вышло, то yt-dlp."],
+  nm3u8: ["N_m3u8DL-RE", "Только потоки HLS и DASH, качает в несколько рук."],
+  ytdlp: ["yt-dlp", "Знает много сайтов, но потоки качает медленнее."],
+};
 const ENGINE_NAMES = { nm3u8: "N_m3u8DL-RE", ytdlp: "yt-dlp", megatools: "megatools", direct: "напрямую", torrent: "торрент" };
 
 function torrentStats(j) {
@@ -76,6 +131,8 @@ function expiryText(finishedAt) {
   if (!(Number(finishedAt) > 0)) return "";
   return left > 60 ? `удалится через ${Math.ceil(left / 60)} мин` : "удаляется";
 }
+
+const ttlLeft = at => Math.max(0, Math.min(100, (Number(at) + JOB_TTL_S - Date.now() / 1000) * 100 / JOB_TTL_S));
 
 function readEngine() {
   try { const v = localStorage.getItem(ENGINE_KEY); return v === "nm3u8" || v === "ytdlp" ? v : "auto"; } catch (_) { return "auto"; }
@@ -196,26 +253,33 @@ function layout() {
           <div class="pr-recent" id="pr-recent" hidden></div>
           <div class="pr-drop-hint" aria-hidden="true">Отпустите, чтобы найти видео</div>
           <div class="pr-settings" id="pr-settings" hidden>
-            <div class="pr-set-row pr-set-col">
-              <span><b>Загрузчик</b><small>Каким движком качать потоки.</small></span>
-              <div class="pr-engines" id="pr-engines" role="group" aria-label="Загрузчик">
-                <button type="button" class="pr-engine" data-engine="auto" title="Сначала N_m3u8DL-RE, если не вышло, то yt-dlp">Авто <small>по очереди</small></button>
-                <button type="button" class="pr-engine" data-engine="nm3u8" title="Только N_m3u8DL-RE: HLS и DASH">N_m3u8DL-RE <small>HLS и DASH</small></button>
-                <button type="button" class="pr-engine" data-engine="ytdlp" title="Только yt-dlp">yt-dlp <small>поддерживаемые сайты</small></button>
+            <section class="pr-set">
+              <span class="pr-set-ic">${iconHtml("download")}</span>
+              <div class="pr-set-main"><b>Чем качать</b><small id="pr-engine-note"></small>
+                <div class="pr-vs" id="pr-engines" role="group" aria-label="Чем качать">${Object.entries(ENGINE_NOTES).map(([k, [name]]) => `<button type="button" data-engine="${k}">${name}</button>`).join("")}</div>
               </div>
-            </div>
-            <div class="pr-set-row pr-set-col">
-              <span><b>Cookies</b><small>Только для глубокого анализа: Chromium подставит их исходному сайту, загрузчику они не уходят.</small></span>
-              <div class="pr-cookies-row">
-                <input id="pr-cookies" type="password" class="pr-cookies-input" placeholder="name=value; name2=value2" aria-label="Cookies для глубокого анализа" autocomplete="off" spellcheck="false">
-                <button type="button" class="btn sm" id="pr-cf-solve" title="Открыть страницу в окне приложения и забрать cookie после проверки Cloudflare">Пройти проверку CF</button>
-                <button type="button" class="btn sm" id="pr-cookies-clear" hidden>Очистить</button>
+            </section>
+            <section class="pr-set">
+              <span class="pr-set-ic">${iconHtml("tv")}</span>
+              <div class="pr-set-main"><b>Качество</b><small>Выберу его сам, а если такого нет, возьму ближайшее ниже.</small>
+                <div class="pr-vs" id="pr-pref-q" role="group" aria-label="Качество">${[2160, 1080, 720, 480].map(h => `<button type="button" data-prefq="${h}">${h === 2160 ? "лучшее" : `${h}p`}</button>`).join("")}</div>
               </div>
-            </div>
-            <div class="pr-set-row" id="pr-set-session" hidden>
-              <span><b>Каталог</b><small>Вы вошли в каталог.</small></span>
+            </section>
+            <section class="pr-set pr-set-wide">
+              <span class="pr-set-ic">${iconHtml("key")}</span>
+              <div class="pr-set-main"><b>Вход на сайт <span class="pr-cookie-st" id="pr-cookie-st" hidden></span></b><small>Если видео видно только после входа или проверки: cookies уходят сайту при глубоком анализе, загрузчику их не передаю.</small>
+                <div class="pr-cookies-row">
+                  <input id="pr-cookies" type="password" class="pr-cookies-input" placeholder="name=value; name2=value2" aria-label="Cookies для глубокого анализа" autocomplete="off" spellcheck="false">
+                  <button type="button" class="btn sm" id="pr-cf-solve" title="Открыть страницу из поля ссылки в окне приложения и забрать cookies">Войти в окне</button>
+                  <button type="button" class="btn sm" id="pr-cookies-clear" hidden>Очистить</button>
+                </div>
+              </div>
+            </section>
+            <section class="pr-set pr-set-wide" id="pr-set-session" hidden>
+              <span class="pr-set-ic ok">${iconHtml("board")}</span>
+              <div class="pr-set-main"><b>Каталог</b><small>Вход выполнен на этом компьютере.</small></div>
               <button type="button" class="btn sm" id="pr-catalog-logout">Выйти</button>
-            </div>
+            </section>
             <div class="pr-set-owner" id="pr-set-owner" hidden></div>
           </div>
         </div>
@@ -376,7 +440,9 @@ export async function loadParser() {
   });
   const hero = $("#pr-hero");
   catalogBtn.addEventListener("click", async () => {
+    catalogBtn.classList.add("busy");
     await refreshAccess();
+    catalogBtn.classList.remove("busy");
     if (!access.unlocked && state.previewRole) { toast("В режиме предпросмотра каталог недоступен", "info"); return; }
     if (!access.unlocked) {
       if (!await askCatalogLogin()) return;
@@ -447,9 +513,12 @@ export async function loadParser() {
   function syncSettingsMeta() {
     const hasCookies = !!cookieInput.value.trim();
     cookieClear.hidden = !hasCookies;
+    const cookieState = $("#pr-cookie-st");
+    cookieState.hidden = !hasCookies;
+    cookieState.textContent = cookieHost || (cookieOrigin ? hostOf(cookieOrigin) : "вставлены");
     const parts = [];
     if (engine !== "auto") parts.push(ENGINE_NAMES[engine] || engine);
-    if (hasCookies) parts.push("cookies");
+    if (hasCookies) parts.push("вход на сайт");
     setPill.hidden = !parts.length;
     setPill.textContent = parts.join(" · ");
     settingsBtn.classList.toggle("has-custom", !!parts.length);
@@ -646,7 +715,7 @@ export async function loadParser() {
   const cfBtn = $("#pr-cf-solve");
   cfBtn?.addEventListener("click", async () => {
     const raw = normalizeInputUrl(input.value);
-    if (!raw || !/^https?:\/\//i.test(raw)) { toast("Введите полный URL страницы", "warn"); return; }
+    if (!raw || !/^https?:\/\//i.test(raw)) { toast("Сначала вставьте ссылку на страницу", "warn"); return; }
     cfBtn.disabled = true;
     const idle = cfBtn.textContent;
     cfBtn.textContent = "Закройте окно после проверки…";
@@ -659,9 +728,9 @@ export async function loadParser() {
         lastCookieOrigin = cookieOrigin;
         syncSettingsMeta();
         invalidateCfHeader();
-        toast(`Cookies получены (${r.cookies.split(";").length} шт.)`, "ok");
+        toast(`Готово, запомнил вход на ${cookieHost || hostOf(raw)}`, "ok");
       } else {
-        toast("cf_clearance не найден, попробуйте снова", "warn");
+        toast("Проверка не пройдена, попробуйте снова", "warn");
       }
     } catch (e) {
       toast(String(e?.message || e), "error");
@@ -678,8 +747,22 @@ export async function loadParser() {
       b.setAttribute("aria-pressed", String(on));
     });
     results.querySelectorAll("[data-auto-engine]").forEach(el => { el.textContent = ENGINE_NAMES[engine] || el.dataset.autoEngine; });
+    $("#pr-engine-note").textContent = ENGINE_NOTES[engine][1];
+    const liked = readPref().quality || 1080;
+    body.querySelectorAll("[data-prefq]").forEach(b => {
+      const on = +b.dataset.prefq === (liked > 1080 ? 2160 : liked);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
     syncSettingsMeta();
   }
+
+  $("#pr-pref-q").addEventListener("click", ev => {
+    const btn = ev.target.closest("[data-prefq]");
+    if (!btn) return;
+    savePref({ quality: +btn.dataset.prefq, batch: Math.min(1080, +btn.dataset.prefq) });
+    syncEngine();
+  });
 
   $("#pr-engines").addEventListener("click", ev => {
     const btn = ev.target.closest("[data-engine]");
@@ -827,23 +910,16 @@ export async function loadParser() {
 
   function renderResults(r, analyzedUrl) {
     const diag = (r.diagnostics || []).map(d =>
-      `<span class="pr-chip ${d.ok ? "ok" : "no"}">L${d.level} ${esc(d.name)}: ${d.ok ? (d.count ?? 0) + " найдено" : "—"}</span>`).join("");
+      `<span class="pr-chip ${d.ok ? "ok" : "no"}" title="Уровень ${d.level}">${esc(d.name)}${d.ok ? ` <b>${d.count ?? 0}</b>` : ""}</span>`).join("");
     const poster = /^https:\/\//i.test(r.poster || "") ? r.poster : "";
     const host = hostOf(analyzedUrl);
     const count = (r.candidates || []).length;
-    // Лучший поток на каждое качество: mp4 по https надёжнее сегментированных и webm.
-    const byHeight = new Map();
-    (r.candidates || []).forEach((c, i) => {
-      if (typeof c.quality !== "number" || c.audio_only || c.drm || c.name) return;
-      const score = (c.protocol === "https" ? 2 : 0) + (c.ext === "mp4" ? 1 : 0);
-      const prev = byHeight.get(c.quality);
-      if (!prev || score > prev.score) byHeight.set(c.quality, { i, c, score });
-    });
-    const picks = [...byHeight.entries()].sort((a, b) => b[0] - a[0]).map(([, v]) => v);
-    const def = picks.find(p => p.c.quality <= 1080) || picks[0];
+    const picks = bestByHeight(r.candidates || []);
+    const wanted = readPref().quality || 1080;
+    const def = picks.find(p => p.height <= wanted) || picks[picks.length - 1];
     const pickHtml = picks.length >= 2 ? `
           <div class="pr-pick">
-            <select id="pr-pick" class="field-input">${picks.map(p => `<option value="${p.i}"${p === def ? " selected" : ""}>${p.c.quality}p${p.c.ext ? ` · ${esc(p.c.ext)}` : ""}${p.c.filesize ? ` · ${p.c.filesize_estimated ? "≈ " : ""}${fmtSize(p.c.filesize)}` : ""}</option>`).join("")}</select>
+            <div class="pr-qs" role="radiogroup" aria-label="Качество">${picks.map(p => `<button type="button" role="radio" aria-checked="${p === def}" class="${p === def ? "on" : ""}" data-pick="${p.i}" title="${esc([p.c.source, p.c.protocol, p.c.ext].filter(Boolean).join(" · "))}"><b>${p.height}p</b><small>${esc(sizeGuess(p.c, r.duration) || p.c.ext || "поток")}</small></button>`).join("")}</div>
             <button type="button" class="btn primary" id="pr-pick-dl" data-dl="${def.i}">Скачать</button>
           </div>` : "";
     const head = `
@@ -865,7 +941,7 @@ export async function loadParser() {
       </div>`;
 
     const rowsHtml = (r.candidates || []).map((c, i) => {
-      const q = c.name ? esc((c.ext || "файл").toUpperCase()) : typeof c.quality === "number" ? `${c.quality}p` : esc(c.quality || "?");
+      const q = c.name ? esc((c.ext || "файл").toUpperCase()) : heightOf(c) ? `${heightOf(c)}p` : c.audio_only ? "звук" : esc(c.quality || "?");
       const protoExt = [c.protocol, c.ext].filter(Boolean).join(" · ");
       const size = c.filesize ? `${c.filesize_estimated ? "≈ " : ""}${fmtSize(c.filesize)}` : "";
       const extras = [
@@ -877,7 +953,7 @@ export async function loadParser() {
         c.drm ? "DRM" : "",
       ].filter(Boolean).map(x => ` · ${esc(x)}`).join("");
       return `
-        <div class="pr-row">
+        <div class="pr-row${c.alive === false ? " is-dead" : ""}">
           <div class="pr-col pr-q">${q}</div>
           <div class="pr-col pr-info">
             ${c.name ? `<div class="pr-name" title="${esc(c.name)}">${esc(c.name)}</div>` : ""}
@@ -893,7 +969,7 @@ export async function loadParser() {
     }).join("");
 
     const candidatesBlock = (r.candidates && r.candidates.length)
-      ? (pickHtml ? `<details class="pr-reqs pr-all"><summary>Все потоки (${count}), выбрать вручную</summary><div class="pr-list">${rowsHtml}</div></details>` : `<div class="pr-list">${rowsHtml}</div>`)
+      ? (pickHtml ? `<details class="pr-reqs pr-all"><summary>Все потоки <span class="pr-cnt">${count}</span></summary><div class="pr-list">${rowsHtml}</div></details>` : `<div class="pr-list">${rowsHtml}</div>`)
       : `<div class="empty">${esc(r.reason?.message || "Видео не нашлось даже глубоким анализом.")} Проверьте, что ссылка открывает страницу с плеером, или выберите поток вручную из сетевых запросов ниже.${!r.deep ? `<div class="pr-empty-act"><button type="button" class="btn sm primary" data-retry-deep>Запустить глубокий анализ</button></div>` : ""}</div>`;
 
     const allReqs = (r.requests || []).filter(x => x.status && x.status < 400);
@@ -915,14 +991,20 @@ export async function loadParser() {
         </div>`;
     }).join("");
     const requestsBlock = reqs.length
-      ? `<details class="pr-reqs"><summary>Сетевые запросы страницы (${reqs.length}), выбрать вручную</summary><div class="pr-req-list">${reqRows}</div></details>`
+      ? `<details class="pr-reqs"><summary>Сетевые запросы страницы <span class="pr-cnt">${reqs.length}</span></summary><div class="pr-req-list">${reqRows}</div></details>`
       : "";
 
     const notice = r.reason && r.candidates?.length ? `<div class="pr-status">${esc(r.reason.message)}</div>` : "";
     results.innerHTML = head + notice + profileHtml(r.profile) + candidatesBlock + requestsBlock;
     hideStatus();
     bindProfile(r);
-    $("#pr-pick")?.addEventListener("change", e => { $("#pr-pick-dl").dataset.dl = e.target.value; });
+    results.querySelector(".pr-qs")?.addEventListener("click", e => {
+      const b = e.target.closest("[data-pick]");
+      if (!b) return;
+      results.querySelectorAll("[data-pick]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
+      $("#pr-pick-dl").dataset.dl = b.dataset.pick;
+      savePref({ quality: picks.find(p => p.i === +b.dataset.pick).height });
+    });
     syncEngine();
     const posterImg = $("#pr-poster-img");
     if (posterImg) {
@@ -948,11 +1030,11 @@ export async function loadParser() {
       if (cp) {
         const c = r.candidates?.[+cp.dataset.copy];
         if (!c?.url) return;
-        try { await navigator.clipboard.writeText(c.url); toast("Ссылка в буфере", "info"); } catch { toast("Не вышло скопировать", "error"); }
+        try { await navigator.clipboard.writeText(c.url); copied(cp); } catch { toast("Не вышло скопировать", "error"); }
       } else if (rc) {
         const q = reqs[+rc.dataset.reqCopy];
         if (!q?.url) return;
-        try { await navigator.clipboard.writeText(q.url); toast("Ссылка в буфере", "info"); } catch { toast("Не вышло скопировать", "error"); }
+        try { await navigator.clipboard.writeText(q.url); copied(rc); } catch { toast("Не вышло скопировать", "error"); }
       } else if (ev.target.closest("[data-auto-key]")) {
         const ab = ev.target.closest("[data-auto-key]");
         const idx = +ab.dataset.autoKey;
@@ -1010,6 +1092,11 @@ export async function loadParser() {
     }
   }
 
+  function copied(btn) {
+    if (btn.classList.contains("pd-ok")) return;
+    pressDone(btn, "Есть", 1100).then(() => { btn.classList.remove("pd-ok"); btn.textContent = "Копировать"; btn.style.minWidth = ""; });
+  }
+
   async function downloadCandidate(c, title, btn) {
     const rawBase = (c.name || "").replace(/\.[^.]+$/, "") || title || "video";
     const defaultName = sanitizeFileName(rawBase, "video");
@@ -1064,32 +1151,66 @@ export async function loadParser() {
 
   function profileHtml(p) {
     if (!p || (!p.translations?.length && !p.episodes?.length)) return "";
-    const voices = (p.translations || []).map((t, i) =>
-      `<option value="${i}"${t.selected ? " selected" : ""}>${esc(t.title)}${t.type === "subtitles" ? " (субтитры)" : ""}</option>`).join("");
-    const episodes = (p.episodes || []).map((e, i) =>
-      `<label class="pr-ep"><input type="checkbox" data-ep="${i}"${String(e.id) === String(p.current_episode) ? " checked" : ""}> ${esc(e.number ?? "")}<small>${esc(e.label || "")}</small></label>`).join("");
+    const pref = readPref();
+    const list = p.translations || [];
+    const mine = list.findIndex(t => t.title === pref.voice);
+    const current = mine >= 0 ? mine : Math.max(0, list.findIndex(t => t.selected));
+    const quality = [1080, 720, 480, 360].find(h => h <= (pref.batch || 720)) || 360;
+    const eps = p.episodes || [];
     return `
       <div class="pr-profile">
-        ${voices ? `<label class="pr-field">Озвучка <select id="pr-voice">${voices}</select></label>` : ""}
-        <label class="pr-field">Качество <select id="pr-quality">
-          <option value="1080">до 1080p</option><option value="720" selected>до 720p</option><option value="480">до 480p</option><option value="360">до 360p</option>
-        </select></label>
-        ${voices ? `<button type="button" class="btn sm" id="pr-voice-open">Найти потоки этой озвучки</button>` : ""}
-        <button type="button" class="btn sm primary" id="pr-enqueue">${episodes ? "Выбранные серии в очередь" : "В очередь"}</button>
-        ${episodes ? `<button type="button" class="btn sm" id="pr-ep-all">Выбрать все</button><div class="pr-eps">${episodes}</div>` : ""}
+        ${list.length ? `<div class="pr-line"><span class="pr-lab">Озвучка</span>
+          <div class="pr-vs" role="radiogroup" aria-label="Озвучка">${list.map((t, i) => `<button type="button" role="radio" class="${i === current ? "on" : ""}" aria-checked="${i === current}" data-voice="${i}">${esc(t.title)}${t.type === "subtitles" ? " <small>субтитры</small>" : ""}</button>`).join("")}</div></div>` : ""}
+        ${eps.length ? `<div class="pr-line"><span class="pr-lab">Серии</span>
+          <div class="pr-eps" aria-label="Серии" title="С зажатым Shift выделится весь промежуток">${eps.map((e, i) => `<button type="button" data-ep="${i}" aria-pressed="${String(e.id) === String(p.current_episode)}" title="${esc(e.label || "")}">${esc(e.number ?? "?")}</button>`).join("")}</div></div>` : ""}
+        <div class="pr-line pr-line-act"><span class="pr-lab">Качество</span>
+          <div class="pr-vs" role="radiogroup" aria-label="Качество">${[1080, 720, 480, 360].map(h => `<button type="button" role="radio" class="${h === quality ? "on" : ""}" aria-checked="${h === quality}" data-batchq="${h}">до ${h}p</button>`).join("")}</div>
+          <span class="u-flex1"></span>
+          ${eps.length ? `<button type="button" class="btn sm" id="pr-ep-all">Выбрать все</button>` : ""}
+          ${list.length ? `<button type="button" class="btn sm" id="pr-voice-open" title="Открыть плеер с этой озвучкой и найти его потоки">Потоки этой озвучки</button>` : ""}
+          <button type="button" class="btn sm primary" id="pr-enqueue">В очередь</button>
+        </div>
       </div>`;
   }
 
   function bindProfile(r) {
     const p = r.profile;
     if (!p) return;
-    const voice = () => p.translations?.[+($("#pr-voice")?.value ?? -1)];
+    const box = results.querySelector(".pr-profile");
+    if (!box) return;
+    const voice = () => p.translations?.[+(box.querySelector("[data-voice].on")?.dataset.voice ?? -1)];
     const epAllBtn = $("#pr-ep-all");
-    const syncEpAll = () => {
-      if (!epAllBtn) return;
-      const boxes = [...results.querySelectorAll("[data-ep]")];
-      epAllBtn.textContent = boxes.length && boxes.every(b => b.checked) ? "Снять выбор" : "Выбрать все";
+    const eps = [...box.querySelectorAll("[data-ep]")];
+    const isOn = b => b.getAttribute("aria-pressed") === "true";
+    const syncEps = () => {
+      const on = eps.filter(isOn);
+      if (epAllBtn) epAllBtn.textContent = eps.length && on.length === eps.length ? "Снять выбор" : "Выбрать все";
+      const nums = on.map(b => Number(p.episodes[+b.dataset.ep].number)).filter(Number.isInteger);
+      const enq = $("#pr-enqueue");
+      enq.textContent = !eps.length ? "В очередь" : on.length ? `В очередь: ${on.length > 1 && nums.length === on.length ? epRanges(nums) : `${on.length} шт.`}` : "Выберите серии";
+      if (eps.length && on.length === 1 && nums.length === 1) enq.textContent = `В очередь: серия ${nums[0]}`;
+      enq.disabled = !!eps.length && !on.length;
     };
+    let anchor = eps.findIndex(isOn);
+    box.addEventListener("click", ev => {
+      const pickOne = (sel, key) => {
+        const b = ev.target.closest(sel);
+        if (!b) return false;
+        box.querySelectorAll(sel).forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
+        savePref(key(b));
+        return true;
+      };
+      if (pickOne("[data-voice]", b => ({ voice: p.translations[+b.dataset.voice].title }))) return;
+      if (pickOne("[data-batchq]", b => ({ batch: +b.dataset.batchq }))) return;
+      const ep = ev.target.closest("[data-ep]");
+      if (!ep) return;
+      const at = eps.indexOf(ep);
+      const on = !isOn(ep);
+      const [from, to] = ev.shiftKey && anchor >= 0 ? [Math.min(anchor, at), Math.max(anchor, at)] : [at, at];
+      for (let i = from; i <= to; i++) eps[i].setAttribute("aria-pressed", ev.shiftKey ? true : on);
+      anchor = at;
+      syncEps();
+    });
     $("#pr-voice-open")?.addEventListener("click", () => {
       const v = voice();
       if (!v) return;
@@ -1105,17 +1226,15 @@ export async function loadParser() {
       analyze(true);
     });
     epAllBtn?.addEventListener("click", () => {
-      const boxes = [...results.querySelectorAll("[data-ep]")];
-      const on = !boxes.every(b => b.checked);
-      boxes.forEach(b => { b.checked = on; });
-      syncEpAll();
+      const on = !eps.every(isOn);
+      eps.forEach(b => b.setAttribute("aria-pressed", on));
+      syncEps();
     });
-    results.querySelector(".pr-eps")?.addEventListener("change", syncEpAll);
-    syncEpAll();
+    syncEps();
     $("#pr-enqueue")?.addEventListener("click", async ev => {
       const btn = ev.currentTarget;
-      const picked = [...results.querySelectorAll("[data-ep]:checked")].map(b => p.episodes[+b.dataset.ep]);
-      const quality = +$("#pr-quality").value;
+      const picked = eps.filter(isOn).map(b => p.episodes[+b.dataset.ep]);
+      const quality = +box.querySelector("[data-batchq].on").dataset.batchq;
       const title = r.title || "video";
       const v = voice();
       let payload;
@@ -1224,7 +1343,7 @@ export async function loadParser() {
       const line = merging
         ? "Склеиваю видео и звук…"
         : j.status === "running"
-          ? `${ENGINE_NAMES[j.active_engine] ? `${ENGINE_NAMES[j.active_engine]} · ` : ""}${j.active_engine === "torrent" ? torrentStats(j) : `${pct}%${amount}${speed ? ` · ${(speed / 1048576).toFixed(1)} МБ/с` : ""}${eta ? ` · ещё ${eta}` : ""}`}`
+          ? `${ENGINE_NAMES[j.active_engine] ? `${ENGINE_NAMES[j.active_engine]} · ` : ""}${j.active_engine === "torrent" ? torrentStats(j) : `${amount.slice(3)}${speed ? ` · ${(speed / 1048576).toFixed(1)} МБ/с` : ""}${eta ? ` · ещё ${eta}` : ""}`}`
           : (j.waiting || JOB_STATUS[j.status] || j.status);
       const indet = merging || !(j.status === "running" && pct > 0);
       const title = j.filename || j.name || "";
@@ -1232,22 +1351,20 @@ export async function loadParser() {
       if (!card) {
         const tmp = document.createElement("div");
         tmp.innerHTML = `<div class="pr-act${j.waiting ? " is-warn" : ""}" data-job-id="${esc(j.id)}">
-          <div class="pr-act-top"><b title="${esc(title)}">${esc(title)}</b><button type="button" class="btn sm" data-job-cancel="${esc(j.id)}">Отмена</button></div>
-          <div class="pr-act-bar${indet ? " indet" : ""}"><i style="width:${pct}%"></i></div>
-          <small${j.waiting ? ` class="pr-act-warn"` : ""}>${esc(line)}</small>
+          <span class="a3-ring${indet ? " indet" : ""}" style="--p:${pct}"><b>${indet ? "" : `${pct}%`}</b></span>
+          <div class="pr-act-main"><b title="${esc(title)}">${esc(title)}</b><small${j.waiting ? ` class="pr-act-warn"` : ""}>${esc(line)}</small></div>
+          <button type="button" class="btn sm" data-job-cancel="${esc(j.id)}">Отмена</button>
         </div>`;
         card = tmp.firstElementChild;
         activeWrap.appendChild(card);
       } else {
         card.classList.toggle("is-warn", !!j.waiting);
-        const bEl = card.querySelector(".pr-act-top b");
+        const bEl = card.querySelector(".pr-act-main b");
         if (bEl && bEl.textContent !== title) { bEl.textContent = title; bEl.title = title; }
-        const barEl = card.querySelector(".pr-act-bar");
-        if (barEl) {
-          barEl.classList.toggle("indet", indet);
-          const fillEl = barEl.querySelector("i");
-          if (fillEl) fillEl.style.width = `${pct}%`;
-        }
+        const ring = card.querySelector(".a3-ring");
+        ring.classList.toggle("indet", indet);
+        ring.style.setProperty("--p", pct);
+        ring.querySelector("b").textContent = indet ? "" : `${pct}%`;
         const smEl = card.querySelector("small");
         if (smEl) {
           smEl.textContent = line;
@@ -1266,20 +1383,21 @@ export async function loadParser() {
     if (box.dataset.restSig !== restSig) {
       box.dataset.restSig = restSig;
       const histBar = (done.length > 1 || clearable.length > 0) ? `<div class="pr-hist-bar">
-        ${done.length > 1 ? `<button type="button" class="btn sm primary" id="pr-save-all"${savingAll ? " disabled" : ""}>${savingAll ? esc(savingAll) : `Сохранить все готовые (${done.length}) в папку`}</button>` : ""}
-        ${clearable.length > 0 ? `<button type="button" class="btn sm" id="pr-clear-failed">Очистить ошибки и отмены (${clearable.length})</button>` : ""}
+        ${done.length > 1 ? `<button type="button" class="btn sm primary" id="pr-save-all"${savingAll ? " disabled" : ""}>${savingAll ? esc(savingAll) : `Сохранить все в папку · ${done.length}`}</button>` : ""}
+        ${clearable.length > 0 ? `<button type="button" class="btn sm" id="pr-clear-failed">Убрать неудачные · ${clearable.length}</button>` : ""}
       </div>` : "";
-      restWrap.innerHTML = rest.length ? `<details class="pr-reqs"${wasOpen ? " open" : ""}><summary>Готовые и завершённые (${rest.length}), файлы хранятся 30 минут</summary>
+      restWrap.innerHTML = rest.length ? `<details class="pr-reqs"${wasOpen ? " open" : ""}><summary>Готовые и завершённые <span class="pr-cnt">${rest.length}</span><small>файлы хранятся 30 минут</small></summary>
         ${histBar}
         <div class="pr-req-list">${rest.map(j => {
           const isSaving = savingJobs.has(j.id);
           const stCls = j.status === "done" ? "is-done" : j.status === "error" ? "is-err" : "is-muted";
           return `
         <div class="pr-req pr-job ${stCls}">
+          ${j.status === "done" && j.finished_at ? `<span class="pr-ttl" data-ttl="${Number(j.finished_at)}" style="--p:${ttlLeft(j.finished_at)}"></span>` : `<span class="pr-ttl none">${j.status === "error" ? "!" : "–"}</span>`}
           <div class="pr-req-ct"><span class="pr-jst ${stCls}">${esc(JOB_STATUS[j.status] || j.status)}</span>${j.size ? ` · ${fmtSize(j.size)}` : ""}${j.error ? ` · ${esc(j.error)}` : ""}${j.status === "done" && expiryText(j.finished_at) ? ` · <span class="pr-expire" data-expire="${Number(j.finished_at)}">${expiryText(j.finished_at)}</span>` : ""}</div>
           <div class="pr-req-url" title="${esc(j.filename || j.name)}">${esc(j.filename || j.name)}</div>
           <div class="pr-req-actions">
-            ${j.status === "done" ? `<button type="button" class="btn sm primary" data-job-save="${esc(j.id)}"${isSaving || savingAll ? " disabled" : ""}>${isSaving ? "Сохраняю…" : "Сохранить"}</button>` : ""}
+            ${j.status === "done" ? `<button type="button" class="btn sm${done.length > 1 ? "" : " primary"}" data-job-save="${esc(j.id)}"${isSaving || savingAll ? " disabled" : ""}>${isSaving ? "Сохраняю…" : "Сохранить"}</button>` : ""}
             <button type="button" class="btn sm" data-job-remove="${esc(j.id)}" title="${j.status === "done" ? "Убрать из списка и удалить файл с сервера" : "Убрать из списка"}"${isSaving ? " disabled" : ""}>✕</button>
           </div>
         </div>`;
@@ -1355,6 +1473,7 @@ export async function loadParser() {
         el.textContent = expiryText(el.dataset.expire);
         if (Number(el.dataset.expire) + JOB_TTL_S < Date.now() / 1000) expired = true;
       });
+      box.querySelectorAll("[data-ttl]").forEach(el => el.style.setProperty("--p", ttlLeft(el.dataset.ttl)));
       if (expired) loadHistory();
       else historyTimer = setTimeout(tickExpiry, 30000);
     }, 30000);

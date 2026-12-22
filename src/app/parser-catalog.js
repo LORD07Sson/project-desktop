@@ -379,10 +379,9 @@ const fmtAgo = v => {
   const now = new Date();
   const dayStart = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((dayStart(now) - dayStart(d)) / 86400e3);
-  const dm = d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
-  if (days <= 0) return `сегодня, ${dm}`;
-  if (days === 1) return `вчера, ${dm}`;
-  if (days < 31) return `${dm} (${days} дн. назад)`;
+  if (days <= 0) return "сегодня";
+  if (days === 1) return "вчера";
+  if (days < 31) return `${days} дн. назад`;
   return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
 };
 const fmtDateTime = v => {
@@ -394,12 +393,13 @@ const fmtDate = s => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleD
 
 function pager(page, pages, attr) {
   if (pages <= 1) return "";
-  const from = Math.max(1, Math.min(page - 4, pages - 9));
-  const nums = [];
-  for (let i = from; i <= Math.min(pages, from + 9); i++) nums.push(i);
-  const btn = (p, label, on = false, off = false) =>
-    `<button type="button" class="pc-page${on ? " on" : ""}" ${attr}="${p}"${off ? " disabled" : ""}>${label}</button>`;
-  return `<div class="pc-pager">${btn(1, "«", false, page === 1)}${btn(page - 1, "‹", false, page === 1)}${nums.map(n => btn(n, n, n === page)).join("")}${btn(page + 1, "›", false, page === pages)}${btn(pages, "»", false, page === pages)}</div>`;
+  const near = [1, pages, page - 2, page - 1, page, page + 1, page + 2, ...(page < 5 ? [2, 3, 4, 5] : []), ...(page > pages - 4 ? [pages - 4, pages - 3, pages - 2, pages - 1] : [])];
+  const nums = [...new Set(near)].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const btn = (p, label, on = false, off = false, tip = "") =>
+    `<button type="button" class="pc-page${on ? " on" : ""}" ${attr}="${p}"${off ? " disabled" : ""}${tip ? ` title="${tip}" aria-label="${tip}"` : ""}>${label}</button>`;
+  const gap = `<button type="button" class="pc-page pc-gap" data-pc-jump="${attr}" data-pages="${pages}" title="Перейти к странице">…</button>`;
+  const list = nums.map((n, i) => (i && n - nums[i - 1] > 1 ? gap : "") + btn(n, fmtNum(n), n === page)).join("");
+  return `<div class="pc-pager">${btn(page - 1, "‹", false, page === 1, "Назад")}${list}${btn(page + 1, "›", false, page === pages, "Дальше")}</div>`;
 }
 
 let tabLabels = {};
@@ -407,7 +407,7 @@ const TABS = [["authors", "Авторы", "Профили авторов с по
 const tabs = active => `<div class="pc-top">
   <div class="pc-headline"><span><b>Каталог</b><small>${esc((TABS.find(t => t[0] === active) || TABS[0])[2])}</small></span>
     <span class="pc-head-actions">
-      <button type="button" class="btn sm" data-pc-cf title="Открыть сайт в окне приложения и забрать cookie после проверки Cloudflare">Проверка CF</button>
+      <button type="button" class="btn sm" data-pc-cf title="Если сайт просит проверку Cloudflare: пройдите её в окне приложения">Пройти проверку</button>
       <button type="button" class="btn sm" data-pc-close title="Вернуться к поиску по ссылке">✕ Закрыть</button>
     </span></div>
   <div class="pc-tabs">${TABS.map(([id, n]) =>
@@ -584,6 +584,26 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     if (ev.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".overlay, .pp-zoom")) return;
     keys(ev);
   }, { signal: keyCtl.signal });
+  box.addEventListener("click", ev => {
+    const gap = ev.target.closest("[data-pc-jump]");
+    if (!gap) return;
+    ev.stopImmediatePropagation();
+    const input = document.createElement("input");
+    Object.assign(input, { type: "number", min: 1, max: gap.dataset.pages, placeholder: `1–${gap.dataset.pages}`, className: "pc-page pc-jump" });
+    input.setAttribute("aria-label", "Номер страницы");
+    const back = () => { if (input.isConnected) input.replaceWith(gap); };
+    input.addEventListener("keydown", e => {
+      if (e.key === "Escape") { e.stopPropagation(); back(); return; }
+      if (e.key !== "Enter" || !input.value) return;
+      const go = document.createElement("button");
+      go.setAttribute(gap.dataset.pcJump, Math.max(1, Math.min(+gap.dataset.pages, Math.round(+input.value))));
+      input.replaceWith(go);
+      go.click();
+    });
+    input.addEventListener("blur", back);
+    gap.replaceWith(input);
+    input.focus();
+  }, { signal: keyCtl.signal, capture: true });
   let hoverTimer = 0;
   let searchTimer = 0;
   let activeIo = null;
@@ -1464,7 +1484,7 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
           <input type="search" class="pc-search" placeholder="Имя автора или id" value="${esc(st.q)}" spellcheck="false">
           <select class="pc-select" data-pc-service>${initServices.map(([v, n]) => `<option value="${esc(v)}"${v === st.service ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
           <select class="pc-select" data-pc-sort>${SORTS.map(([v, n]) => `<option value="${v}"${v === st.sort ? " selected" : ""}>${n}</option>`).join("")}</select>
-          <button type="button" class="btn sm" data-pc-order title="${ord === "asc" ? "По возрастанию. Нажми, чтобы перевернуть" : "По убыванию. Нажми, чтобы перевернуть"}">${ord === "asc" ? "↑" : "↓"}</button>
+          <button type="button" class="btn sm pc-ordb${ord === "asc" ? " asc" : ""}" data-pc-order title="${ord === "asc" ? "По возрастанию. Нажмите, чтобы перевернуть" : "По убыванию. Нажмите, чтобы перевернуть"}"><svg class="pc-ord" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <button type="button" class="btn sm${st.imported ? " on" : ""}" data-pc-imported title="Показать только авторов с импортированными постами">С постами</button>
           ${can("random") ? `<button type="button" class="btn sm" data-pc-random="author">${DICE}Случайный</button>` : ""}
         </div>
@@ -1477,8 +1497,8 @@ export function openCatalog(box, { onPick, onClose, onQueued, labels }) {
     } else {
       const ordBtn = wrap.querySelector("[data-pc-order]");
       if (ordBtn) {
-        ordBtn.textContent = ord === "asc" ? "↑" : "↓";
-        ordBtn.title = ord === "asc" ? "По возрастанию. Нажми, чтобы перевернуть" : "По убыванию. Нажми, чтобы перевернуть";
+        ordBtn.classList.toggle("asc", ord === "asc");
+        ordBtn.title = ord === "asc" ? "По возрастанию. Нажмите, чтобы перевернуть" : "По убыванию. Нажмите, чтобы перевернуть";
       }
       wrap.querySelector("[data-pc-imported]")?.classList.toggle("on", !!st.imported);
     }
