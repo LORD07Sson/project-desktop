@@ -107,7 +107,12 @@ function cdp(method, params = {}, timeout = 30000) {
 
 async function frameContext(frame) {
   if (!frame) return undefined;
-  const el = await cdp("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(frame)})` });
+  const page = await cdp("Runtime.evaluate", { expression: "globalThis" });
+  const el = await cdp("Runtime.callFunctionOn", {
+    objectId: page.result.objectId,
+    functionDeclaration: "function (selector) { return document.querySelector(selector); }",
+    arguments: [{ value: frame }],
+  });
   if (!el.result.objectId) throw new Error("Фрейм не найден: " + frame);
   const { node } = await cdp("DOM.describeNode", { objectId: el.result.objectId });
   const id = contexts.get(node.frameId);
@@ -117,7 +122,7 @@ async function frameContext(frame) {
 
 async function frameOffset(frame) {
   if (!frame) return { x: 0, y: 0 };
-  return evaluate(`(() => { const e = document.querySelector(${JSON.stringify(frame)}), r = e.getBoundingClientRect(); return { x: r.x + e.clientLeft, y: r.y + e.clientTop }; })()`);
+  return callInPage("function (selector) { const e = document.querySelector(selector), r = e.getBoundingClientRect(); return { x: r.x + e.clientLeft, y: r.y + e.clientTop }; }", frame);
 }
 
 async function evaluate(expression, frame) {
