@@ -96,7 +96,8 @@ export async function api(method, path, body, extraHeaders) {
   if (extraHeaders) Object.assign(headers, extraHeaders);
   const url = `${API_BASE}${path}`;
   const controller = new AbortController();
-  const timeoutMs = /^\/titles\/\d+\/(?:take|nyaa-test|nyaa-browse)(?:\?|$)/.test(path) ? 45_000
+  const beat = /[?&]pulse=1\b/.test(path);
+  const timeoutMs = beat ? 4000 : /^\/titles\/\d+\/(?:take|nyaa-test|nyaa-browse)(?:\?|$)/.test(path) ? 45_000
     : /^\/report\/[^/]+\/(?:files\/\d+\/(?:qc|peaks)|assemble-estimate)(?:\?|$)/.test(path) ? 300_000
     // План сборки: сервер сперва достаёт видео серии из Telegram (сотни МБ) — это минуты, а не 20 с.
     : /^\/report\/[^/]+\/local-render\/plan(?:\?|$)/.test(path) ? 1_200_000
@@ -110,8 +111,8 @@ export async function api(method, path, body, extraHeaders) {
     cache: "default",
     signal: controller.signal,
   };
-  netStart();
-  const retryable = method === "GET" || path === "/presence/ping";
+  if (!beat) netStart();
+  const retryable = (method === "GET" && !beat) || path === "/presence/ping";
   try {
     if (Date.now() < fallbackUntil) resp = await viaFallback(method, path, init, !retryable);
     if (!resp) for (let attempt = 0; ; attempt++) {
@@ -137,7 +138,7 @@ export async function api(method, path, body, extraHeaders) {
     throw failure;
   } finally {
     clearTimeout(timeout);
-    netEnd();
+    if (!beat) netEnd();
   }
   if (!resp.ok) {
     let detail = resp.status;

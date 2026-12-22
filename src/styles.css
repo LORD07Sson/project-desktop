@@ -2097,22 +2097,8 @@ body.watch-open #app-screen { pointer-events: none; }
 .team-row .stat { font-size: var(--fs-xs); color: var(--ink-soft); text-align: right; flex: none; }
 .team-row .online-dot, .team-card .online-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--s-done); flex: none; }
 .team-row .online-dot.off, .team-card .online-dot.off { background: var(--ink-dim); }
-.svc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.svc-pill {
-  font-size: var(--fs-2xs); font-weight: 800; letter-spacing: .02em;
-  padding: 2px 9px; border-radius: var(--radius-pill); white-space: nowrap;
-}
 
-.svc-list-cell > h3 { padding: 8px 14px 0; }
-.svc-list { display: flex; flex-direction: column; }
 
-.svc-row-main { min-width: 0; flex: 1.2; }
-.svc-row-name { font-weight: 600; font-size: var(--fs-sm); }
-.svc-row-desc { color: var(--ink-dim); font-size: var(--fs-2xs); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.svc-row-latency { width: 76px; text-align: right; color: var(--ink-soft); font-size: var(--fs-xs); flex: none; font-variant-numeric: tabular-nums; }
-.svc-row-detail { width: 110px; text-align: right; color: var(--ink-dim); font-size: var(--fs-xs); flex: none; }
-.svc-stat { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.svc-stat > span:last-child { font-size: var(--fs-xs); font-weight: 600; }
 
 .an-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 @media (max-width: 1000px) { .an-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -2132,11 +2118,8 @@ body.watch-open #app-screen { pointer-events: none; }
 .an-perf-track { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
 .an-perf-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--fire), var(--gold)); }
 @media (prefers-reduced-motion: reduce) { .an-bar { animation: none; } }
-.svc-bottom-row { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; align-items: start; }
-@media (max-width: 900px) { .svc-bottom-row { grid-template-columns: 1fr; } }
 
 
-.svc-history-axis { display: flex; justify-content: space-between; font-size: var(--fs-2xs); color: var(--ink-dim); margin-top: 8px; }
 .team-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3202,19 +3185,7 @@ body.watch-open #app-screen { pointer-events: none; }
 .sheet.rm-sheet { width: min(680px, calc(100vw - 48px)); max-width: none; }
 .rm-dl { grid-template-columns: 160px 72px minmax(0, 1fr) auto; }
 
-.bs-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
 
-.bs-cell span { font-size: var(--fs-xs); color: var(--ink-dim); }
-.bs-cell b { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
-.bs-cell b.danger { color: var(--s-stop); }
-.bs-cell b.warn { color: var(--s-work); }
-.bs-cell em { font-style: normal; font-size: var(--fs-xs); color: var(--ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bs-errors-head { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--ink-dim); margin-bottom: 6px; }
-.bs-errors { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; user-select: text; }
-.bs-err { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: var(--fs-xs); line-height: 1.45; padding: 6px 10px; border-radius: var(--radius-sm); overflow-wrap: anywhere; border-left: 3px solid; background: var(--surface-2); }
-.bs-err.err { border-color: var(--s-stop); }
-.bs-err.warn { border-color: var(--s-work); color: var(--ink-soft); }
-@media (max-width: 1000px) { .bs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sheet.mn-sheet { width: min(720px, calc(100vw - 48px)); max-width: none; }
 .mn-auto { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--line); margin-bottom: 12px; }
 .mn-auto-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
