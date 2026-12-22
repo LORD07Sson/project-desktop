@@ -276,10 +276,6 @@ $("#me-profile")?.addEventListener("click", () => {
   switchTab("profile");
 });
 
-$("#me-news")?.addEventListener("click", () => {
-  import("./news.js").then(m => m.openNews()).catch(e => toast(`Не удалось открыть: ${e.message}`, "error"));
-});
-
 $("#more-settings")?.addEventListener("click", () => $("#open-settings")?.click());
 
 getVersion().then(v => {

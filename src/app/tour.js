@@ -16,7 +16,6 @@ function writeMem(patch) {
 }
 function markDone(id) { const m = readMem(); writeMem({ done: { ...m.done, [id]: Date.now() }, seen: { ...m.seen, [id]: 1 } }); }
 function markSeen(id) { const m = readMem(); writeMem({ seen: { ...m.seen, [id]: 1 } }); }
-export const isNewcomer = () => !readMem().welcome;
 export function tourHintsEnabled() { return readMem().hints !== false; }
 export function setTourHints(on) { writeMem({ hints: !!on }); }
 export function resetTourProgress() {
