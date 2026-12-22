@@ -8,6 +8,7 @@ import { openReportDetail } from "./report-detail.js";
 import { seriesParts } from "./reports.js";
 import { switchTab } from "./tabs.js";
 import { openBirthdaysSheet } from "./birthdays.js";
+import { clashOf, loadOf, slideWeek, wireDrag, wireThreads } from "./calendar-threads.js";
 
 const DAY_MS = 86400000;
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -122,7 +123,7 @@ function airLaneHtml(days, data) {
     const tokens = list.slice(0, AIR_TOKENS).map(e => {
       const poster = e.poster ? mediaUrl("/img_proxy", { url: e.poster }) : "";
       const ws = workState(e, work);
-      return `<button type="button" class="kcal-air-t${ws ? ` ${ws}` : ""}" data-day="${ymd(days[i])}" style="--c:${e.color}" title="${esc(`${e.name} · серия ${e.num} · ${hhmm(e.at)}${workWord[ws] || ""}`)}">${poster ? `<img src="${poster}" alt="" loading="lazy">` : ""}<b>${e.num}</b></button>`;
+      return `<button type="button" class="kcal-air-t${ws ? ` ${ws}` : ""}" data-tl="${e.id}" data-ep="${e.num}" data-day="${ymd(days[i])}" style="--c:${e.color}" title="${esc(`${e.name} · серия ${e.num} · ${hhmm(e.at)}${workWord[ws] || ""}`)}">${poster ? `<img src="${poster}" alt="" loading="lazy">` : ""}<b>${e.num}</b></button>`;
     }).join("");
     const more = list.length > AIR_TOKENS ? `<button type="button" class="kcal-air-more" data-day="${ymd(days[i])}" title="Ещё ${list.length - AIR_TOKENS}: ${esc(list.slice(AIR_TOKENS).map(e => `${e.name} · ${e.num}`).join(", "))}">+${list.length - AIR_TOKENS}</button>` : "";
     return `<div class="kcal-air-d">${tokens}${more}</div>`;
@@ -157,7 +158,7 @@ function dayEvents(date, data) {
   if (f.episodes) for (const e of airingsBetween(data.airings, startOfDay(date), addDays(startOfDay(date), 1))) out.push({ ...e, time: hhmm(e.at), sort: e.at.getHours() * 60 + e.at.getMinutes() });
   if (f.reminders) for (const r of data.reminders || []) if (r.date === key) out.push({ kind: "reminder", r, time: "—", sort: -1, color: REM_COLOR });
   if (f.birthdays) for (const b of data.birthdays) if (b.month === date.getMonth() + 1 && b.day === date.getDate()) out.push({ kind: "birthday", b, time: "весь день", sort: -2, color: BDAY_COLOR });
-  if (f.deadlines) for (const r of data.deadlines) if (r.deadline === key) out.push({ kind: "deadline", r, time: "23:59", sort: 24 * 60, color: `var(${STATUS_COLOR_VAR[r.status] || "--s-draft"})` });
+  if (f.deadlines) for (const r of data.deadlines) if (r.deadline.slice(0, 10) === key) out.push({ kind: "deadline", r, time: r.deadline.slice(11, 16) || "23:59", sort: 24 * 60, color: `var(${STATUS_COLOR_VAR[r.status] || "--s-draft"})` });
   return out.sort((a, b) => a.sort - b.sort);
 }
 
@@ -204,7 +205,7 @@ function ganttHtml(data) {
   const overdueAll = f.deadlines && inCurrentWindow ? overdueReports(data, today) : [];
   const overdueIds = new Set(overdueAll.map(r => r.public_id));
   const upcomingRows = f.deadlines ? data.deadlines
-    .filter(r => r.status !== "cancelled" && !overdueIds.has(r.public_id) && r.deadline >= ymd(days[0]) && r.deadline <= ymd(days[RANGE_DAYS - 1]))
+    .filter(r => r.status !== "cancelled" && !overdueIds.has(r.public_id) && r.deadline >= ymd(days[0]) && r.deadline.slice(0, 10) <= ymd(days[RANGE_DAYS - 1]))
     .sort((a, b) => a.deadline.localeCompare(b.deadline)) : [];
   const urgent = new Set(upcomingRows.filter(r => r.status !== "completed" && [0, 1].includes(dayDiff(parseDay(r.deadline), today))).slice(0, 12));
   const shown = showAllRows ? upcomingRows : [...urgent, ...upcomingRows.filter(r => !urgent.has(r))].slice(0, Math.max(ROWS_SHOWN, urgent.size))
@@ -212,38 +213,38 @@ function ganttHtml(data) {
   const undated = f.deadlines ? (showAllRows ? data.undated || [] : (data.undated || []).slice(0, Math.max(0, ROWS_SHOWN - shown.length))) : [];
   const hidden = upcomingRows.length - shown.length + (f.deadlines ? (data.undated || []).length - undated.length : 0);
   const overdueOpen = overdueAll.length > 0 && (showOverdue || (!shown.length && !undated.length));
+  const load = loadOf([...upcomingRows, ...overdueAll]);
+  const clash = d => (f.deadlines ? clashOf(load.get(ymd(d))) : "");
   const head = days.map((d) => {
     const evs = dayEvents(d, data);
-    return `<button type="button" class="kcal-dc${sameDay(d, today) ? " td" : ""}${sameDay(d, selected) ? " pick" : ""}${d.getDay() % 6 === 0 ? " we" : ""}" data-day="${ymd(d)}">
+    return `<button type="button" class="kcal-dc${sameDay(d, today) ? " td" : ""}${sameDay(d, selected) ? " pick" : ""}${d.getDay() % 6 === 0 ? " we" : ""}${clash(d) ? " clash" : ""}" data-day="${ymd(d)}"${clash(d) ? ` title="${esc(`В один день сдают больше одной серии. ${clash(d)}`)}"` : ""}>
       <small>${WD_SHORT[d.getDay()]}</small><b>${d.getDate()}</b><i>${evs.slice(0, 3).map(e => `<span style="background:${e.color}"></span>`).join("")}</i></button>`;
   }).join("");
-  const cols = days.map(d => `<span class="${d.getDay() % 6 === 0 ? "we" : ""}${sameDay(d, selected) ? " pick" : ""}" data-col="${ymd(d)}"></span>`).join("");
-  const body = shown.map(r => {
-    const end = Math.max(0, dayDiff(parseDay(r.deadline), days[0]));
-    const created = r.created_at ? dayDiff(parseDay(r.created_at), days[0]) : end - 2;
-    const st = Math.max(0, Math.min(created, end));
-    const cut = created < 0;
-    const left = dayDiff(parseDay(r.deadline), today);
-    const ep = epOf(r);
-    const poster = r.poster_url ? mediaUrl("/img_proxy", { url: r.poster_url }) : "";
-    return `<div class="kcal-r">
-      <div class="kcal-who">${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}<div><b>${esc(seriesName(r))}</b><span>${esc(r.public_id)}${ep != null ? ` · EP ${pad2(ep)}` : ""}</span></div></div>
-      <button type="button" class="kcal-bar${cut ? " cut" : ""}${left <= 1 && r.status !== "completed" ? " hot" : ""}" data-cal-report="${esc(r.public_id)}" style="--c:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"}); grid-column:${st + 2} / ${end + 3}" title="${esc(r.title)} · ${esc(stageOf(r))}"><span>${esc(stageOf(r))}</span><em></em>${r.status !== "completed" && (left === 0 || left === 1) ? `<i class="kcal-late-lbl ${left === 0 ? "today" : "tmrw"}${end >= days.length - 3 ? " in" : ""}">${left === 0 ? "сдать сегодня" : "сдать завтра"}</i>` : ""}</button>
-    </div>`;
-  }).join("");
-  const undatedBody = undated.map(r => {
-    const created = r.created_at ? dayDiff(parseDay(r.created_at), days[0]) : 0;
+  const cols = days.map(d => `<span class="${clash(d) ? "clash " : ""}${d.getDay() % 6 === 0 ? "we" : ""}${sameDay(d, selected) ? " pick" : ""}" data-col="${ymd(d)}"></span>`).join("");
+  const mayMove = can("reports.manage");
+  const rowHtml = r => {
+    const dated = !!r.deadline;
     const nowCol = dayDiff(today, days[0]);
-    const st = Math.max(0, Math.min(created, RANGE_DAYS - 1));
-    const end = Math.max(st, Math.min(nowCol + 3, RANGE_DAYS - 1));
-    if (nowCol < 0 || created > RANGE_DAYS - 1) return "";
+    const created = r.created_at ? dayDiff(parseDay(r.created_at), days[0]) : null;
+    if (!dated && (nowCol < 0 || (created ?? 0) > RANGE_DAYS - 1)) return "";
+    const due = dated ? Math.max(0, dayDiff(parseDay(r.deadline), days[0])) : 0;
+    const st = Math.max(0, dated ? Math.min(created ?? due - 2, due) : Math.min(created ?? 0, RANGE_DAYS - 1));
+    const end = dated ? due : Math.max(st, Math.min(nowCol + 3, RANGE_DAYS - 1));
+    const left = dated ? dayDiff(parseDay(r.deadline), today) : null;
+    const live = r.status !== "completed";
+    const soon = live && (left === 0 || left === 1);
     const ep = epOf(r);
+    const total = (r.pipeline_roles || []).length;
+    const done = live ? Math.min(total, r.pipeline_done || 0) : total;
+    const stage = `${stageOf(r)}${dated ? "" : ", срока нет"}`;
     const poster = r.poster_url ? mediaUrl("/img_proxy", { url: r.poster_url }) : "";
-    return `<div class="kcal-r">
-      <div class="kcal-who">${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}<div><b>${esc(seriesName(r))}</b><span>${esc(r.public_id)}${ep != null ? ` · EP ${pad2(ep)}` : ""}</span></div></div>
-      <button type="button" class="kcal-bar open${created < 0 ? " cut" : ""}" data-cal-report="${esc(r.public_id)}" style="--c:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"}); grid-column:${st + 2} / ${end + 3}" title="${esc(r.title)} — срок не задан"><span>${esc(stageOf(r))} · без срока</span></button>
+    return `<div class="kcal-r"${r.title_id ? ` data-tl="${r.title_id}" data-ep="${ep ?? ""}"` : ""}>
+      <div class="kcal-who">${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}<div><b title="${esc(seriesName(r))}">${esc(seriesName(r))}</b><span>${ep != null ? `Серия ${ep}, ` : ""}${esc(r.public_id)}</span></div></div>
+      <button type="button" class="kcal-bar${dated ? "" : " open"}${(created ?? 0) < 0 ? " cut" : ""}${live && dated && left <= 1 ? " hot" : ""}" data-cal-report="${esc(r.public_id)}" data-from="${st}" data-to="${end}" style="--c:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"}); --p:${total ? (done / total).toFixed(3) : 0}; grid-column:${st + 2} / ${end + 3}" title="${esc(`${r.title}. ${stage}${total ? `. Готово ролей: ${done} из ${total}` : ""}`)}"><i class="kcal-fill"></i><span>${esc(stage)}${total ? ` <u>${done}/${total}</u>` : ""}</span>${dated ? "<em></em>" : ""}${soon ? `<i class="kcal-late-lbl ${left === 0 ? "today" : "tmrw"}${end >= days.length - 3 ? " in" : ""}">${left === 0 ? "сдать сегодня" : "сдать завтра"}</i>` : ""}${mayMove && live ? `<i class="kcal-grab" title="${dated ? "Потяните, чтобы перенести срок" : "Потяните, чтобы поставить срок"}"></i>` : ""}</button>
     </div>`;
-  }).join("");
+  };
+  const body = shown.map(rowHtml).join("");
+  const undatedBody = undated.map(rowHtml).join("");
   const maxLate = overdueAll.length ? -dayDiff(parseDay(overdueAll[0].deadline), today) : 0;
   const overdueBlock = overdueAll.length ? `
     <div class="kcal-od" id="kcal-od">
@@ -278,7 +279,7 @@ function ganttHtml(data) {
         ${nowIdx >= 0 && nowIdx < RANGE_DAYS ? `<div class="kcal-now" id="cal-now" style="left:calc(var(--kcal-who) + (100% - var(--kcal-who)) * ${((nowIdx + frac) / RANGE_DAYS).toFixed(4)})"></div>` : ""}
       </div>
       ${overdueBlock}
-      <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden}, показать все</button>` : showAllRows && upcomingRows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span>${f.episodes ? `<span><i class="kcal-air-k"></i>выход серии</span>` : ""}<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
+      <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden}, показать все</button>` : showAllRows && upcomingRows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-clk"></i>у кого-то две сдачи в день</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span>${f.episodes ? `<span><i class="kcal-air-k"></i>выход серии</span>` : ""}<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
     </section>`;
 }
 
@@ -298,17 +299,18 @@ function agendaHtml(data) {
   const overdueN = overdueReports(data, today).length;
   const word = n => (n === 1 ? "событие" : n >= 2 && n <= 4 ? "события" : "событий");
   const nextD = evs.length ? null : nextEventDay(selected, data);
+  const clash = getFilters().deadlines ? clashOf(loadOf(data.deadlines).get(ymd(selected))) : "";
   const item = e => {
     if (e.kind === "episode") {
       const poster = e.poster ? mediaUrl("/img_proxy", { url: e.poster }) : "";
       const past = e.at.getTime() + e.minutes * 60000 < Date.now();
-      return `<button type="button" class="kcal-ai" data-cal-title="${e.id}"><time>${e.time}</time><span class="kcal-ad" style="--c:${e.color}"></span>
+      return `<button type="button" class="kcal-ai" data-cal-title="${e.id}" data-tl="${e.id}"><time>${e.time}</time><span class="kcal-ad" style="--c:${e.color}"></span>
         <span class="kcal-ac">${poster ? `<img src="${poster}" alt="" loading="lazy">` : ""}<span><b>${esc(e.name)} · ${e.num}</b><span>Выход серии${e.total ? ` · ${e.num} из ${e.total}` : ""}</span>${workPill(e, data.work || {}, past)}</span></span></button>`;
     }
     if (e.kind === "deadline") {
       const poster = e.r.poster_url ? mediaUrl("/img_proxy", { url: e.r.poster_url }) : "";
       const n = dayDiff(parseDay(e.r.deadline), today);
-      return `<button type="button" class="kcal-ai" data-cal-report="${esc(e.r.public_id)}"><time>${e.time}</time><span class="kcal-ad" style="--c:${n <= 1 ? "var(--amber)" : e.color}"></span>
+      return `<button type="button" class="kcal-ai" data-cal-report="${esc(e.r.public_id)}"${e.r.title_id ? ` data-tl="${e.r.title_id}"` : ""}><time>${e.time}</time><span class="kcal-ad" style="--c:${n <= 1 ? "var(--amber)" : e.color}"></span>
         <span class="kcal-ac${n <= 1 ? " hot" : ""}">${poster ? `<img src="${poster}" alt="" loading="lazy">` : ""}<span><b>${esc(seriesName(e.r))}${epOf(e.r) != null ? ` · ${epOf(e.r)}` : ""}</b><span>Срок · ${esc(stageOf(e.r).toLowerCase())} · ${dueWords(n)}</span></span></span></button>`;
     }
     if (e.kind === "birthday") return `<button type="button" class="kcal-ai" data-cal-bday><time>${e.time}</time><span class="kcal-ad" style="--c:${e.color}"></span><span class="kcal-ac"><span class="kcal-ic">🎂</span><span><b>${esc(e.b.name)}</b><span>День рождения</span></span></span></button>`;
@@ -317,6 +319,7 @@ function agendaHtml(data) {
   return `
     <div class="kcal-agh"><b>${pad2(selected.getDate())}</b><div><span>${MONTHS_GEN[selected.getMonth()]}</span><small>${WD_LONG[selected.getDay()]}${isToday ? " · сегодня" : ""}</small></div>
       <em class="chip${hot ? " hot" : ""}">${evs.length ? `${evs.length} ${word(evs.length)}` : "свободно"}</em></div>
+    ${clash ? `<p class="kcal-clash">Больше одной сдачи в день. ${esc(clash)}</p>` : ""}
     <div class="kcal-al${evs.length ? "" : " free"}">${evs.length ? evs.map(item).join("") : `<div class="kcal-empty"><span>Свободный день, сроков и релизов нет</span>${nextD ? `<button type="button" class="kcal-next-btn" data-day="${ymd(nextD)}">Ближайшее: ${nextD.getDate()} ${MONTHS_GEN[nextD.getMonth()]} →</button>` : ""}</div>`}</div>
     ${isToday && overdueN ? `<button type="button" class="kcal-ag-od" data-cal-overdue-jump><span class="kcal-od-dot"></span><span>Просрочено серий: <b>${overdueN}</b></span><i>${showOverdue ? "свернуть" : "показать"}</i></button>` : ""}`;
 }
@@ -346,6 +349,7 @@ function placeNowLine(root) {
 }
 
 let cache = null;
+let cameFrom = 0;
 
 function wireBody(body) {
   body.querySelectorAll("[data-cal-report]").forEach(b => b.addEventListener("click", () => openReportDetail(b.dataset.calReport)));
@@ -402,6 +406,19 @@ async function renderWeek() {
   if (seq !== requestSeq || !body.isConnected) return;
   body.innerHTML = bodyHtml(cache);
   wireBody(body);
+  const gantt = body.querySelector(".kcal-gt");
+  const show = wireThreads(gantt, body.querySelector("#kcal-ag"));
+  if (can("reports.manage")) {
+    wireDrag(gantt, {
+      days: Array.from({ length: RANGE_DAYS }, (_, i) => addDays(weekStart, i)),
+      reports: [...cache.deadlines, ...cache.undated],
+      today: dayDiff(new Date(), weekStart),
+      hush: () => show(""),
+      onSaved: () => { cache = null; renderWeek(); },
+    });
+  }
+  slideWeek(gantt, cameFrom);
+  cameFrom = 0;
   const label = root.querySelector(".page-header .kd-label");
   if (label) label.textContent = `Команда · ${MONTHS_NOM[selected.getMonth()].toLowerCase()} ${selected.getFullYear()}`;
 }
@@ -412,6 +429,7 @@ function renderShell() {
   root.querySelectorAll("[data-cal-nav]").forEach(b => b.addEventListener("click", () => {
     const dir = Number(b.dataset.calNav);
     if (dir === 0) { weekStart = startOfWeek(new Date()); pickDay(new Date()); return; }
+    cameFrom = dir;
     weekStart = addDays(weekStart, dir * 7);
     selected = addDays(selected, dir * 7);
     monthCursor = new Date(selected.getFullYear(), selected.getMonth(), 1);
