@@ -6,6 +6,22 @@ import { errMsg, esc, withBusy, confirmAction, UI_ICONS } from "./luatools-ui.js
 export const renpyTlProgress = new Map();
 export const renpyTlListeners = new Set();
 
+const tlRuns = [];
+const tlKeys = new Map();
+export function tlStarted(target, name) {
+  tlRuns.unshift({ target, name });
+  tlRuns.length = Math.min(tlRuns.length, 20);
+}
+function tlRun(key) {
+  if (!tlKeys.has(key)) {
+    const run = tlRuns.find(r => r.target.path && key.startsWith(r.target.path.toLowerCase())) || tlRuns.find(r => r.target.appId && ![...tlKeys.values()].includes(r));
+    if (run) tlKeys.set(key, run);
+  }
+  return tlKeys.get(key);
+}
+export const tlTarget = key => tlRun(key)?.target || { path: key };
+export const tlTitle = key => tlRun(key)?.name || key.split(/[\\/]/).filter(p => p && p !== "game").pop() || "Перевод игры";
+
 export function fmtTlEta(sec) {
   const s = Math.max(0, Math.round(sec || 0));
   if (s < 60) return `${s}с`;
@@ -33,7 +49,7 @@ export function formatGlossaryText(entries) {
   return (entries || []).map(e => `${e.src} -> ${e.dst}`).join("\n");
 }
 
-export async function renderRenpyTlCard(box, appId, sec = null) {
+export async function renderRenpyTlCard(box, appId, sec = null, gameTitle = "") {
   if (!box || !box.isConnected) return;
   let tl;
   let cfg;
@@ -175,6 +191,7 @@ export async function renderRenpyTlCard(box, appId, sec = null) {
     box.querySelector("#lt-tl-start")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try {
         const reextract = tl.total > 0 && tl.translated >= tl.total && tl.phase === "done";
+        tlStarted({ appId }, gameTitle);
         tl = await invoke("lt_renpy_tl_start", { appId, reextract });
         drawTl();
       } catch (err) { toast(errMsg(err), "error"); }

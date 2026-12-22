@@ -1,10 +1,18 @@
 
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { invoke as call, convertFileSrc } from "@tauri-apps/api/core";
 import { listen, emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getVersion } from "@tauri-apps/api/app";
-export { invoke, listen, emit, getCurrentWindow, WebviewWindow, convertFileSrc, getVersion };
+export { listen, emit, getCurrentWindow, WebviewWindow, convertFileSrc, getVersion };
+
+const watched = new Map();
+export const watchCommand = (cmd, fn) => { watched.set(cmd, fn); };
+export function invoke(cmd, args, options) {
+  const run = call(cmd, args, options);
+  watched.get(cmd)?.(run, args);
+  return run;
+}
 
 export function sendNotification({ title, body } = {}) {
   invoke("notify_desktop", { title: String(title || "Project"), body: body == null ? null : String(body) })

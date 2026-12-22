@@ -11,7 +11,8 @@ import {
 import { setLuatoolsDropHandler } from "./file-drop.js";
 import { parseLua, diffLua, setDepotLocked, setDepotEnabled, setDepotManifest } from "./luatools-parser.js";
 import { errMsg, esc, md, fmtSize, fmtDate, withBusy, shortHash, confirmAction, promptName, HOME_ICONS, UI_ICONS, DRAWER_ICONS } from "./luatools-ui.js";
-import { renpyTlProgress, renpyTlListeners, renderRenpyTlCard, renderRenpyHints } from "./luatools-renpy.js";
+import { renpyTlProgress, renpyTlListeners, renderRenpyTlCard, renderRenpyHints, fmtTlEta, tlStarted, tlTarget, tlTitle } from "./luatools-renpy.js";
+import { activity } from "./live-island.js";
 import { renderUtilities, launchTool } from "./luatools-utilities.js";
 import { renderTrainerTab } from "./luatools-trainer.js";
 import { agoText, humanDlError, tomlProblems } from "./luatools-diag.js";
@@ -52,7 +53,30 @@ function queueAdd(label, appId) {
   const item = { id: ++dlIdCounter, label, appId, status: "pending", progress: 0, error: null, startTime: Date.now() };
   dlQueue.items.push(item);
   syncNavBadges();
+  tellQueue(item);
   return item;
+}
+function tellQueue(item) {
+  const busy = item.status === "downloading" || item.status === "installing";
+  activity({
+    id: `lt:${item.id}`, kind: "down", title: item.label,
+    state: item.status === "done" ? "done" : item.status === "error" ? (item.error === "Отменено" ? "gone" : "error") : busy ? "run" : "wait",
+    pct: item.status === "downloading" && item.progress > 0 ? item.progress : undefined,
+    note: item.error || (item.status === "installing" ? "Устанавливаю" : [item.sub, item.speed ? `${fmtSize(item.speed)}/с` : ""].filter(Boolean).join(" · ")),
+    stop: () => queueCancel(item.id), stopText: "Отменить",
+  });
+}
+function tellTranslation(key, st) {
+  const id = `tl:${key}`;
+  if (st.running) {
+    const step = { extracting: "Достаю строки из игры", glossary: "Собираю имена", finalizing: "Записываю перевод" }[st.phase];
+    activity({
+      id, kind: "tl", title: tlTitle(key), state: "run",
+      pct: !step && st.total ? st.translated / st.total * 100 : undefined,
+      note: step || `${Number(st.translated).toLocaleString("ru-RU")} из ${Number(st.total).toLocaleString("ru-RU")} строк${st.eta_sec ? ` · ещё ${fmtTlEta(st.eta_sec)}` : ""}`,
+      stop: () => invoke("lt_renpy_tl_cancel", tlTarget(key)).catch(() => {}), stopText: "Пауза",
+    });
+  } else activity({ id, state: st.phase === "done" ? "done" : st.phase === "error" ? "error" : "gone", result: "Переведено", note: st.error || "" });
 }
 const outdatedGames = new Set();
 function syncNavBadges() {
@@ -86,6 +110,7 @@ function queueDone(item, ok, err) {
   item.status = ok ? "done" : "error";
   item.error = err || null;
   item.progress = 100;
+  tellQueue(item);
   dlQueue.items = dlQueue.items.filter(i => i.id !== item.id);
   dlQueue.history.unshift(item);
   dlQueue.history.length = Math.min(dlQueue.history.length, 20);
@@ -183,6 +208,7 @@ async function confirmOverwriteWithDiff(appId, filePath) {
 function queueStatus(item, status, progress) {
   item.status = status;
   if (progress != null) item.progress = progress;
+  tellQueue(item);
   if (currentPage === "downloads") renderPage("downloads");
 }
 
@@ -439,6 +465,7 @@ function attachGlobal(body) {
       if (downloaded != null) active.downloaded = downloaded;
       if (total != null) active.total = total;
       if (speed != null) active.speed = speed;
+      tellQueue(active);
       scheduleDownloadsRender();
     }
   });
@@ -448,6 +475,7 @@ function attachGlobal(body) {
     if (active) {
       active.progress = percent ?? active.progress;
       active.sub = `Депо ${depot_id} (${index}/${total})`;
+      tellQueue(active);
       scheduleDownloadsRender();
     }
   });
@@ -455,6 +483,7 @@ function attachGlobal(body) {
     const p = ev.payload || {};
     if (p.key && p.state) {
       renpyTlProgress.set(p.key, p.state);
+      tellTranslation(p.key, p.state);
       for (const fn of renpyTlListeners) {
         try { fn(p.key, p.state); } catch { }
       }
@@ -2319,6 +2348,7 @@ async function renderLibrary(el) {
         } else if (act === "tl-start") {
           const cur = manualTl.get(m.path);
           const reextract = Boolean(cur?.total && cur.translated >= cur.total);
+          tlStarted({ path: m.path }, m.name);
           const st = await invoke("lt_renpy_tl_start", { path: m.path, reextract });
           manualTl.set(m.path, st);
           toast(`Перевод «${m.name}» запущен`, "info");
@@ -3005,7 +3035,7 @@ async function openDetail(appId) {
     })();
     if (luaInfo) runDiagnostics(el.querySelector("#lt-diag"), appId, luaInfo);
     if (gameInfo.installed) {
-      renderRenpyTlCard(el.querySelector("#lt-tl-slot"), appId, el.querySelector("#lt-tl-sec"));
+      renderRenpyTlCard(el.querySelector("#lt-tl-slot"), appId, el.querySelector("#lt-tl-sec"), gameName(appId));
       renderRenpyHints(el.querySelector("#lt-renpy-sec"), appId);
     }
     el.querySelector("#lt-d-copy")?.addEventListener("click", () => {
