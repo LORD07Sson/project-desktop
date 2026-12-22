@@ -99,6 +99,6 @@ Windows через `vpk`:
 | `src-tauri/src/translate/unity/` | Unity: BepInEx и XUnity.AutoTranslator |
 | `src-tauri/src/translate/unreal/` | Unreal Engine 4 и 5: строки `.locres` и патч `.pak`; без `.locres` — строки в пакетах IoStore (`.utoc/.ucas`, байткод блюпринтов, FText, таблицы строк) с копией оглавления `*.utoc.pd_orig`; в офлайн-шрифты TextRender дорисовывается кириллица (distance field из Arial системы) |
 | `src-tauri/binaries/` | Плейсхолдеры `ffmpeg.exe`, `ffprobe.exe` (в CI подменяются shared-сборкой с `.dll`) |
-| `scripts/` | Служебные скрипты: `verify-modules.mjs`, `set-server.mjs`, `debug-launch.ps1` |
+| `scripts/` | Служебные скрипты: `verify-modules.mjs`, `set-server.mjs`, `debug-launch.ps1`, `film-score.js` (звук ролика на входе, запускается в браузере, результат — `src/assets/film-score.webm`) |
 | `.github/workflows/` | CI: проверки PR, stable/alpha-сборки, CodeQL |
 | `VERSION` | Номер версии |

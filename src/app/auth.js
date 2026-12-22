@@ -23,6 +23,7 @@ import { resetTelemetrySession } from "./telemetry.js";
 import { initAppAtmos } from "./nyaa-atmos.js";
 import { playSfx } from "./ui-sfx.js";
 import { startAuthCaustic, stopAuthCaustic } from "./auth-caustic.js";
+import { filmDue, playFilm } from "./auth-film.js";
 
 const SPLASH_MIN_MS = 700;
 const splashShownAt = Date.now();
@@ -63,7 +64,7 @@ export async function tryRestoreSession() {
   restoreTimer = null;
   if (submittingCode) return;
   const token = await invoke("token_load");
-  if (!token) { hideSplash(); return showAuth(); }
+  if (!token) { hideSplash(); showAuth(); if (filmDue()) openAuthFilm(); return; }
   state.token = token;
   try {
     const who = await api("GET", "/whoami");
@@ -176,6 +177,25 @@ function aimLogoFlight() {
     window.addEventListener("resize", aimLogoFlight);
   }
 }
+
+function openAuthFilm() {
+  stopAuthCaustic();
+  return playFilm({
+    onReveal: () => {
+      if ($("#auth-screen").hidden) return;
+      startAuthCaustic();
+      replayWordmark();
+      $("#code-input").focus();
+    },
+    onKey: e => {
+      if (!/^\d$/.test(e.key) && !e.ctrlKey) return false;
+      setOtpState("input");
+      $("#code-input").focus();
+      return true;
+    },
+  });
+}
+$("#auth-film-btn").addEventListener("click", openAuthFilm);
 
 export function showAuth(err) {
   requestAnimationFrame(aimLogoFlight);

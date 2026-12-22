@@ -1,0 +1,24 @@
+.film { position: fixed; inset: 0; background: #000; z-index: var(--z-overlay); overflow: hidden; cursor: none; transition: opacity .3s ease; }
+.film.ready { background: none; }
+.film.awake { cursor: default; }
+.film.off { opacity: 0; pointer-events: none; }
+.film canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.film-bar { position: absolute; right: 24px; bottom: 20px; display: flex; gap: 8px; opacity: 0; transform: translateY(6px); mix-blend-mode: difference; transition: opacity .25s ease, transform .25s ease; }
+.film-bar button { display: grid; place-items: center; height: 38px; border: 0; border-radius: var(--radius-pill); background: #fff; color: #000; font: 650 13px/1 var(--font); cursor: pointer; }
+.film-skip { padding: 0 18px; }
+.film-mute { width: 38px; padding: 0; }
+.film-mute svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.film-mute .off, .film.muted .film-mute .on { display: none; }
+.film.muted .film-mute .off { display: inline; }
+.film.awake .film-bar, .film-bar:focus-within { opacity: 1; transform: none; }
+:root[data-film="on"] body > :not(.film):not(.app-splash) { visibility: hidden !important; }
+:root[data-film="on"] #auth-caustic { visibility: visible; }
+:root:is([data-film="on"], [data-film="near"]) body > :not(.film) * { animation-play-state: paused !important; }
+:root:is([data-film="on"], [data-film="near"]) #auth-screen .auth-fly { animation: none !important; }
+:root[data-film="out"] #auth-screen .auth-split > * { animation: film-in .75s cubic-bezier(.16, 1, .3, 1) both; }
+:root[data-film="out"] #auth-screen .auth-split > :last-child { animation-delay: .12s; }
+@keyframes film-in { from { opacity: 0; transform: translateY(34px); } }
+.auth-film { position: absolute; z-index: 3; left: 24px; bottom: 20px; display: inline-flex; align-items: center; gap: 9px; height: 38px; padding: 0 16px 0 13px; border: 1px solid rgba(255, 255, 255, .14); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--bg) 76%, transparent); color: var(--ink); font: 600 var(--fs-sm)/1 var(--font); cursor: pointer; backdrop-filter: blur(12px); transition: background .18s ease, border-color .18s ease; }
+.auth-film:hover { background: color-mix(in srgb, var(--fire) 24%, var(--bg)); border-color: color-mix(in srgb, var(--fire) 55%, transparent); }
+.auth-film:active { transform: translateY(1px); }
+.auth-film svg { width: 13px; height: 13px; fill: currentColor; }
