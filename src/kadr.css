@@ -10455,13 +10455,9 @@ label.tm-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0
 .px-talk b { font-size: var(--fs-md); }
 .px-talk p { margin: 5px 0 8px; min-height: 4.5em; line-height: 1.5; color: var(--ink); }
 .px-talk small { font-size: var(--fs-xs); color: var(--ink-dim); }
-.px-ctl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 14px 18px 18px; border-top: 1px solid var(--line-soft); }
-.px-field { display: grid; gap: 5px; min-width: 0; font-size: var(--fs-xs); color: var(--ink-dim); }
-.px-field .fsel { width: 100%; justify-content: space-between; overflow: hidden; }
 @media (max-width: 760px), (max-height: 760px) {
   .sheet.px-sheet { width: 528px; }
   .px-view { width: 528px; height: 300px; }
   .px-face { width: 195px; height: 168px; }
   .px-talk { padding-left: 218px; }
-  .px-ctl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

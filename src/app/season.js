@@ -1,5 +1,4 @@
 import { apiGet, openSheet, dismissSheet } from "./api.js";
-import { enhanceSelects } from "./fancy-select.js";
 import { playSfx } from "./ui-sfx.js";
 import { showAccent } from "./ui-prefs.js";
 import yuiArt from "../assets/yui-pixel.png";
@@ -1312,23 +1311,23 @@ function drawScare(g, k) {
 const GIRL_W = 104, GIRL_H = 92;
 const SKIN = "#ffe9e0", SKIN_D = "#f3c3b8", HAIR = "#4b4660", HAIR_L = "#77718f", HAIR_D = "#332f49", TAIL = "#4c4f78", TAIL_L = "#7078ab", BOW = "#f7f5ff", BOW_D = "#cdc9e6", ROSE = "#a9cdf6", ROSE_D = "#6b9fdc";
 const OUTFITS = {
-  yui: { name: "Кружевное платье", top: "#f7f5ff", topD: "#cdc9e6", sleeve: "#f7f5ff", cut: "skirt", low: "#8fbcf0", lowD: "#6b9fdc", lowL: "#f7f5ff", sock: "#f7f5ff", shoe: "#4c4f78" },
-  school: { name: "Школьная форма", top: "#f7f5fb", topD: "#cfd0e4", sleeve: "#f7f5fb", cut: "skirt", low: "#3a4a86", lowD: "#29356a", lowL: "#5467ad", sock: "#f7f5fb", shoe: "#4b3040" },
-  yukata: { name: "Юката", top: "#3f7fc4", topD: "#2d5c9c", sleeve: "#3f7fc4", cut: "robe", low: "#3f7fc4", lowD: "#2d5c9c", lowL: "#ffffff", obi: "#f2c14e", obiD: "#d0932c", dots: ["#ffffff", "#ff9fc0"], sock: SKIN, shoe: "#8a4b32" },
-  winter: { name: "Зимнее пальто", top: "#c9536b", topD: "#9a3552", sleeve: "#c9536b", cut: "coat", low: "#c9536b", lowD: "#9a3552", lowL: "#e98397", sock: "#3a3350", shoe: "#7b4b38", hand: "#8fbcf0" },
-  witch: { name: "Ведьма", bow: "#ff9a3c", bowD: "#c96a1f", top: "#3b3057", topD: "#2a2140", sleeve: "#3b3057", cut: "skirt", low: "#5a4489", lowD: "#41306a", lowL: "#ff9a3c", sock: "#ff9a3c", shoe: "#2a2140" },
-  kimono: { name: "Праздничное кимоно", top: "#d8343f", topD: "#a5222f", sleeve: "#d8343f", cut: "robe", low: "#d8343f", lowD: "#a5222f", lowL: "#ffe3a0", obi: "#ffe3a0", obiD: "#d9a94b", dots: ["#ffd166", "#ffffff"], sock: "#ffffff", shoe: "#3a2432" },
-  stage: { name: "Сценический костюм", top: "#4fc3d9", topD: "#2f93ab", sleeve: "#ffffff", cut: "skirt", low: "#ff86ad", lowD: "#d95a86", lowL: "#ffffff", sock: "#ffffff", shoe: "#4fc3d9" },
+  yui: { top: "#f7f5ff", topD: "#cdc9e6", sleeve: "#f7f5ff", cut: "skirt", low: "#8fbcf0", lowD: "#6b9fdc", lowL: "#f7f5ff", sock: "#f7f5ff", shoe: "#4c4f78" },
+  school: { top: "#f7f5fb", topD: "#cfd0e4", sleeve: "#f7f5fb", cut: "skirt", low: "#3a4a86", lowD: "#29356a", lowL: "#5467ad", sock: "#f7f5fb", shoe: "#4b3040" },
+  yukata: { top: "#3f7fc4", topD: "#2d5c9c", sleeve: "#3f7fc4", cut: "robe", low: "#3f7fc4", lowD: "#2d5c9c", lowL: "#ffffff", obi: "#f2c14e", obiD: "#d0932c", dots: ["#ffffff", "#ff9fc0"], sock: SKIN, shoe: "#8a4b32" },
+  winter: { top: "#c9536b", topD: "#9a3552", sleeve: "#c9536b", cut: "coat", low: "#c9536b", lowD: "#9a3552", lowL: "#e98397", sock: "#3a3350", shoe: "#7b4b38", hand: "#8fbcf0" },
+  witch: { bow: "#ff9a3c", bowD: "#c96a1f", top: "#3b3057", topD: "#2a2140", sleeve: "#3b3057", cut: "skirt", low: "#5a4489", lowD: "#41306a", lowL: "#ff9a3c", sock: "#ff9a3c", shoe: "#2a2140" },
+  kimono: { top: "#d8343f", topD: "#a5222f", sleeve: "#d8343f", cut: "robe", low: "#d8343f", lowD: "#a5222f", lowL: "#ffe3a0", obi: "#ffe3a0", obiD: "#d9a94b", dots: ["#ffd166", "#ffffff"], sock: "#ffffff", shoe: "#3a2432" },
+  stage: { top: "#4fc3d9", topD: "#2f93ab", sleeve: "#ffffff", cut: "skirt", low: "#ff86ad", lowD: "#d95a86", lowL: "#ffffff", sock: "#ffffff", shoe: "#4fc3d9" },
 };
 const POSE = { x: 0, y: 0, l: 18, r: 18, le: 8, re: 8, a: 0, b: 0, sway: 0, turn: 0, glad: 0 };
 const DANCES = {
-  idle: { name: "Без танца", beat: 7, poses: [{}, { y: 1, l: 14, r: 14 }] },
-  bon: { name: "Бон-одори", beat: 5, poses: [{ x: -2, l: 60, r: 138, re: 20, sway: -1, a: 1, turn: -18 }, { x: -3, y: 1, l: 50, r: 150, re: 26, sway: -2, turn: -26 }, { l: 92, r: 92, le: 34, re: 34, b: 1, glad: 1 }, { x: 2, l: 138, r: 60, le: 20, sway: 1, b: 1, turn: 18 }, { x: 3, y: 1, l: 150, r: 50, le: 26, sway: 2, turn: 26 }, { l: 92, r: 92, le: 34, re: 34, a: 1, glad: 1 }] },
-  wave: { name: "Волна", beat: 4, poses: [{ x: -3, l: 118, r: 158, le: 20, sway: -2, turn: -22 }, { x: -1, y: 1, l: 132, r: 146, sway: -1, a: 1 }, { y: -2, l: 146, r: 146, glad: 1 }, { x: 1, y: 1, l: 146, r: 132, sway: 1, b: 1 }, { x: 3, l: 158, r: 118, re: 20, sway: 2, turn: 22 }, { x: 1, y: 1, l: 146, r: 132, sway: 1, a: 1 }, { y: -2, l: 146, r: 146, glad: 1 }, { x: -1, y: 1, l: 132, r: 146, sway: -1, b: 1 }] },
-  hop: { name: "Прыжки", beat: 3, poses: [{ y: 3, l: 22, r: 22, le: 20, re: 20 }, { y: -7, l: 142, r: 142, a: 3, b: 1, glad: 1 }, { y: 2, l: 70, r: 70, le: 30, re: 30 }, { y: -7, l: 142, r: 142, a: 1, b: 3, glad: 1 }, { y: 3, l: 80, r: 80, le: 70, re: 70 }, { l: 60, r: 60, le: 95, re: 95, glad: 1, turn: 12 }] },
-  spin: { name: "Поворот", beat: 3, poses: [{ y: 1, l: 60, r: 40 }, { l: 88, r: 88, turn: 90, y: -1 }, { l: 95, r: 95, turn: 180, y: -2 }, { l: 95, r: 95, turn: 270, y: -1 }, { l: 80, r: 100, turn: 360 }, { y: 2, l: 30, r: 140, re: 20, glad: 1, turn: 346 }, { y: 1, l: 26, r: 148, re: 12, glad: 1, turn: 346 }, { y: 2, l: 30, r: 140, re: 20, glad: 1, turn: 346 }] },
-  para: { name: "Парапара", beat: 3, poses: [{ x: -1, l: 40, le: 110, r: 146, a: 1 }, { x: 1, l: 146, r: 40, re: 110, b: 1 }, { x: -1, l: 92, r: 92, le: 80, re: 80, a: 1 }, { x: 1, l: 92, r: 92, b: 1, glad: 1 }, { x: -1, l: 146, r: 146, le: -30, re: -30, a: 1 }, { x: 1, l: 30, r: 30, le: 100, re: 100, b: 1 }, { x: -1, l: 60, r: 146, a: 1, turn: -24 }, { x: 1, l: 146, r: 60, b: 1, turn: 24, glad: 1 }] },
-  cheer: { name: "", beat: 2, poses: [{ y: 1, l: 120, r: 120, glad: 1 }, { y: -6, l: 146, r: 146, glad: 1, a: 1, b: 1 }] },
+  idle: { beat: 7, poses: [{}, { y: 1, l: 14, r: 14 }] },
+  bon: { beat: 5, poses: [{ x: -2, l: 60, r: 138, re: 20, sway: -1, a: 1, turn: -18 }, { x: -3, y: 1, l: 50, r: 150, re: 26, sway: -2, turn: -26 }, { l: 92, r: 92, le: 34, re: 34, b: 1, glad: 1 }, { x: 2, l: 138, r: 60, le: 20, sway: 1, b: 1, turn: 18 }, { x: 3, y: 1, l: 150, r: 50, le: 26, sway: 2, turn: 26 }, { l: 92, r: 92, le: 34, re: 34, a: 1, glad: 1 }] },
+  wave: { beat: 4, poses: [{ x: -3, l: 118, r: 158, le: 20, sway: -2, turn: -22 }, { x: -1, y: 1, l: 132, r: 146, sway: -1, a: 1 }, { y: -2, l: 146, r: 146, glad: 1 }, { x: 1, y: 1, l: 146, r: 132, sway: 1, b: 1 }, { x: 3, l: 158, r: 118, re: 20, sway: 2, turn: 22 }, { x: 1, y: 1, l: 146, r: 132, sway: 1, a: 1 }, { y: -2, l: 146, r: 146, glad: 1 }, { x: -1, y: 1, l: 132, r: 146, sway: -1, b: 1 }] },
+  hop: { beat: 3, poses: [{ y: 3, l: 22, r: 22, le: 20, re: 20 }, { y: -7, l: 142, r: 142, a: 3, b: 1, glad: 1 }, { y: 2, l: 70, r: 70, le: 30, re: 30 }, { y: -7, l: 142, r: 142, a: 1, b: 3, glad: 1 }, { y: 3, l: 80, r: 80, le: 70, re: 70 }, { l: 60, r: 60, le: 95, re: 95, glad: 1, turn: 12 }] },
+  spin: { beat: 3, poses: [{ y: 1, l: 60, r: 40 }, { l: 88, r: 88, turn: 90, y: -1 }, { l: 95, r: 95, turn: 180, y: -2 }, { l: 95, r: 95, turn: 270, y: -1 }, { l: 80, r: 100, turn: 360 }, { y: 2, l: 30, r: 140, re: 20, glad: 1, turn: 346 }, { y: 1, l: 26, r: 148, re: 12, glad: 1, turn: 346 }, { y: 2, l: 30, r: 140, re: 20, glad: 1, turn: 346 }] },
+  para: { beat: 3, poses: [{ x: -1, l: 40, le: 110, r: 146, a: 1 }, { x: 1, l: 146, r: 40, re: 110, b: 1 }, { x: -1, l: 92, r: 92, le: 80, re: 80, a: 1 }, { x: 1, l: 92, r: 92, b: 1, glad: 1 }, { x: -1, l: 146, r: 146, le: -30, re: -30, a: 1 }, { x: 1, l: 30, r: 30, le: 100, re: 100, b: 1 }, { x: -1, l: 60, r: 146, a: 1, turn: -24 }, { x: 1, l: 146, r: 60, b: 1, turn: 24, glad: 1 }] },
+  cheer: { beat: 2, poses: [{ y: 1, l: 120, r: 120, glad: 1 }, { y: -6, l: 146, r: 146, glad: 1, a: 1, b: 1 }] },
 };
 
 function poseAt(name, t) {
@@ -1638,7 +1637,7 @@ const FESTS = [
   { id: "tanabata", name: "Танабата", on: [707, 707], accent: "violet", star: "hana", kind: "summer", wear: "yukata", dance: "spin", guests: [["hana", 38]], props: ["milky", "bamboo"] },
   { id: "natsu", name: "Летний мацури", on: [815, 815], accent: "original", star: "yui", kind: "summer", wear: "yukata", dance: "bon", guests: [["senpai", 14], ["kohai", 34]], props: ["stalls", "lanterns", "fireworks"] },
   { id: "tsukimi", name: "Цукими", on: [0, 0], accent: "violet", star: "hana", kind: "autumn", wear: "yukata", dance: "wave", guests: [["hana", 46]], props: ["moon", "dango"] },
-  { id: "anime", name: "День аниме", on: [1022, 1022], accent: "violet", star: "yui", kind: "autumn", wear: "stage", dance: "wave", guests: [["kohai", 10], ["ram", 34]], props: ["screen"] },
+  { id: "anime", name: "День аниме", on: [1022, 1022], accent: "violet", star: "yui", kind: "autumn", wear: "stage", dance: "para", guests: [["kohai", 10], ["ram", 34]], props: ["screen"] },
   { id: "halloween", name: "Хэллоуин", on: [1031, 1031], accent: "amber", star: "jiang", kind: "halloween", wear: "witch", dance: "spin", guests: [["jiang", 38], ["ram", 14]], props: ["moon", "pumpkins"] },
   { id: "momiji", name: "Момидзи", on: [1123, 1123], accent: "original", star: "hana", kind: "autumn", wear: "kimono", dance: "wave", guests: [["hana", 32]], props: ["torii"] },
   { id: "xmas", name: "Рождество", on: [1225, 1225], accent: "mint", star: "senpai", kind: "winter", wear: "winter", dance: "hop", guests: [["senpai", 24], ["kohai", 44]], props: ["tree", "lights"] },
@@ -1833,8 +1832,6 @@ const FEST_KEY = "project-fest-theme", SKIP_KEY = "project-fest-skip";
 const WISH = { ny: "С Новым годом!", setsubun: "Счастье в дом!", valentine: "Шоколадку?", hina: "С Хинамацури!", hanami: "Пойдём смотреть сакуру?", kodomo: "С праздником детей!", tanabata: "Загадайте желание", natsu: "Мацури начался!", tsukimi: "Какая сегодня луна", anime: "С Днём аниме!", halloween: "Сладость или гадость?", momiji: "Клёны покраснели!", xmas: "С Рождеством!" };
 const EVE_DAYS = 3;
 const HERO_SIZE = { hero: [60, 64, 3, 44], yui: [104, 98, 2, 92], mini: [26, 42, 4, 36] };
-const PARTS = { now: "Как сейчас", dawn: "Утро", day: "День", dusk: "Вечер", night: "Ночь" };
-const PART_HOUR = { dawn: 6, day: 13, dusk: 19, night: 23 };
 const MOONS = { 2025: 1006, 2026: 925, 2027: 915, 2028: 1003, 2029: 922, 2030: 912, 2031: 1001, 2032: 919 };
 const SCARE_REST = 4 * 60000;
 const SAYS = {
@@ -2134,30 +2131,22 @@ const GIRL_X = 46, HERO_X = 126;
 export async function openPixelScene() {
   if (document.querySelector(".px-sheet")) return;
   await loadFeasters();
-  const opts = (list, on) => list.map(([v, name]) => `<option value="${v}"${v === on ? " selected" : ""}>${name}</option>`).join("");
-  const today = sceneNow(), field = (id, name, html) => `<label class="px-field"><span>${name}</span><select class="ta-input" id="${id}">${html}</select></label>`;
   const overlay = openSheet(`
     <button type="button" class="ta-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     <canvas class="px-view" width="${SCENE_W}" height="${SCENE_H}" role="img"></canvas>
-    <div class="px-talk"><canvas class="px-face" width="130" height="112" aria-hidden="true"></canvas><b>Юи</b><p></p><small></small></div>
-    <div class="px-ctl">
-      ${field("px-day", "Праздник", opts([["now", `${today.id === "bday" || today === festAt() ? "Сегодня" : FESTS.includes(today) ? "Скоро" : "Сейчас"}: ${today.name}`], ...FESTS.map(f => [f.id, f.name]), ...["winter", "spring", "summer", "autumn"].map(k => [k, SEASON_SCENE[k].name])], "now"))}
-      ${field("px-part", "Время суток", opts(Object.entries(PARTS), "now"))}
-      ${field("px-wear", "Наряд", opts([["day", "По празднику"], ...Object.entries(OUTFITS).map(([k, o]) => [k, o.name])], "day"))}
-      ${field("px-dance", "Танец", opts([["day", "По празднику"], ...Object.entries(DANCES).filter(([, o]) => o.name).map(([k, o]) => [k, o.name])], "day"))}
-    </div>`);
+    <div class="px-talk"><canvas class="px-face" width="130" height="112" aria-hidden="true"></canvas><b>Юи</b><p></p><small></small></div>`);
   const sheet = overlay.querySelector(".sheet"), $ = q => sheet.querySelector(q), view = $(".px-view").getContext("2d"), face = $(".px-face").getContext("2d"), says = $(".px-talk p");
   sheet.classList.add("px-sheet");
   const back = pixelBoard(SCENE_W, SCENE_H), girl = pixelBoard(GIRL_W, GIRL_H), own = pixelBoard(PX_W, PX_H), mini = pixelBoard(MINI_W, MINI_H), art = new window.Image();
-  const s = { t: 0, sc: today, part: "day", text: "", said: 0, blinkAt: 24, faceBlink: 30, glad: 0, bits: [], hop: 0, hGlad: 0, mad: 0, gone: 0, taps: 0, cheer: 0 };
+  const s = { t: 0, sc: sceneNow(), part: "day", text: "", said: 0, blinkAt: 24, faceBlink: 30, glad: 0, bits: [], hop: 0, hGlad: 0, mad: 0, gone: 0, taps: 0, cheer: 0 };
   let timer = 0;
 
   const paint = () => {
-    const t = Math.floor(s.t), wear = $("#px-wear").value === "day" ? s.sc.wear : $("#px-wear").value, dance = $("#px-dance").value === "day" ? s.sc.dance : $("#px-dance").value, jump = [0, 2, 5, 7, 5, 2, 0][Math.ceil(s.hop)] || 0;
+    const t = Math.floor(s.t), jump = [0, 2, 5, 7, 5, 2, 0][Math.ceil(s.hop)] || 0;
     view.drawImage(back.canvas, 0, 0);
     drawFront(view, s.sc, s.part, t);
     for (const [id, x] of s.sc.guests || []) { drawMini(mini, id, t + x * 3); view.drawImage(mini.canvas, x, 49 - (s.cheer ? Math.round(Math.abs(Math.sin(s.cheer * 0.8 + x)) * 6) : 0)); }
-    drawGirl(girl, wear, danceAt(s.glad ? "cheer" : dance, s.t), s.t >= s.blinkAt, s.t);
+    drawGirl(girl, s.sc.wear, danceAt(s.glad ? "cheer" : s.sc.dance, s.t), s.t >= s.blinkAt, s.t);
     view.drawImage(girl.canvas, GIRL_X, 4);
     drawHero(own, s.sc.kind, { t, bob: t % 12 > 5 ? 1 : 0, blink: t % 40 > 37, wave: s.hGlad ? 1 + (s.hGlad >> 1) % 3 : 0, look: -1, mood: s.mad ? "mad" : s.hGlad ? "glad" : "", gone: s.gone > 0 });
     view.drawImage(own.canvas, HERO_X, 51 - jump);
@@ -2183,19 +2172,6 @@ export async function openPixelScene() {
     }
     timer = setTimeout(tick, 50);
   };
-  const stage = () => {
-    const day = $("#px-day").value, part = $("#px-part").value, now = new Date(), hour = part === "now" ? now.getHours() + now.getMinutes() / 60 : PART_HOUR[part];
-    s.sc = day === "now" ? sceneNow() : FESTS.find(f => f.id === day) || SEASON_SCENE[day];
-    s.part = part === "now" ? skyAt(hour, s.sc.kind === "winter" || s.sc.kind === "autumn" || s.sc.kind === "halloween") : part;
-    s.text = s.sc.id === "bday" ? `Сегодня день рождения: ${feasters.join(", ")}! Задуваем свечи и бежим поздравлять.` : SAYS[s.sc.id];
-    s.said = still() ? s.text.length : 0;
-    s.taps = 0;
-    says.textContent = s.text.slice(0, s.said);
-    $(".px-talk small").textContent = day === "now" ? festNote() : "";
-    $(".px-view").setAttribute("aria-label", `Пиксельная сценка: ${s.sc.name}`);
-    drawBack(back, s.sc, s.part, hour);
-    paint();
-  };
   const spot = e => {
     const r = view.canvas.getBoundingClientRect(), x = (e.clientX - r.left) * SCENE_W / r.width, y = (e.clientY - r.top) * SCENE_H / r.height;
     return y < 18 || y > 97 ? "" : x > HERO_X + 2 && x < HERO_X + PX_W && y > 50 ? "hero" : x > GIRL_X + 32 && x < GIRL_X + 74 ? "girl" : (s.sc.guests || []).some(q => x > q[1] + 4 && x < q[1] + 22) && y > 50 && y < 86 ? "guest" : "";
@@ -2214,13 +2190,19 @@ export async function openPixelScene() {
     s.gone = 90;
     if (s.taps % 3 === 0) setTimeout(scare, 400);
   });
-  sheet.addEventListener("change", stage);
   $("[data-close]").addEventListener("click", () => dismissSheet(overlay));
   overlay.addEventListener("sheet-dismissed", () => clearTimeout(timer));
   art.onload = paint;
   art.src = yuiArt;
-  enhanceSelects(sheet, ".px-field select");
-  stage();
+  const now = new Date(), hour = now.getHours() + now.getMinutes() / 60;
+  s.part = skyAt(hour, ["winter", "autumn", "halloween"].includes(s.sc.kind));
+  s.text = s.sc.id === "bday" ? `Сегодня день рождения: ${feasters.join(", ")}! Задуваем свечи и бежим поздравлять.` : SAYS[s.sc.id];
+  s.said = still() ? s.text.length : 0;
+  says.textContent = s.text.slice(0, s.said);
+  $(".px-talk small").textContent = festNote();
+  view.canvas.setAttribute("aria-label", `Пиксельная сценка: ${s.sc.name}`);
+  drawBack(back, s.sc, s.part, hour);
+  paint();
   if (!still()) tick();
 }
 

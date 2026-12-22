@@ -239,8 +239,8 @@ function ganttHtml(data) {
     const stage = `${stageOf(r)}${dated ? "" : ", срока нет"}`;
     const poster = r.poster_url ? mediaUrl("/img_proxy", { url: r.poster_url }) : "";
     return `<div class="kcal-r"${r.title_id ? ` data-tl="${r.title_id}" data-ep="${ep ?? ""}"` : ""}>
-      <div class="kcal-who">${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}<div><b title="${esc(seriesName(r))}">${esc(seriesName(r))}</b><span>${ep != null ? `Серия ${ep}, ` : ""}${esc(r.public_id)}</span></div></div>
-      <button type="button" class="kcal-bar${dated ? "" : " open"}${(created ?? 0) < 0 ? " cut" : ""}${live && dated && left <= 1 ? " hot" : ""}" data-cal-report="${esc(r.public_id)}" data-from="${st}" data-to="${end}" style="--c:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"}); --p:${total ? (done / total).toFixed(3) : 0}; grid-column:${st + 2} / ${end + 3}" title="${esc(`${r.title}. ${stage}${total ? `. Готово ролей: ${done} из ${total}` : ""}`)}"><i class="kcal-fill"></i><span>${esc(stage)}${total ? ` <u>${done}/${total}</u>` : ""}</span>${dated ? "<em></em>" : ""}${soon ? `<i class="kcal-late-lbl ${left === 0 ? "today" : "tmrw"}${end >= days.length - 3 ? " in" : ""}">${left === 0 ? "сдать сегодня" : "сдать завтра"}</i>` : ""}${mayMove && live ? `<i class="kcal-grab" title="${dated ? "Потяните, чтобы перенести срок" : "Потяните, чтобы поставить срок"}"></i>` : ""}</button>
+      <div class="kcal-who">${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="kcal-ph"></span>`}<div><b title="${esc(seriesName(r))}">${esc(seriesName(r))}</b><span>${ep != null ? `Серия ${ep}` : ""}<i>${esc(r.public_id)}</i></span></div></div>
+      <button type="button" class="kcal-bar${dated ? "" : " open"}${(created ?? 0) < 0 ? " cut" : ""}${live && dated && left <= 1 ? " hot" : ""}" data-cal-report="${esc(r.public_id)}" data-from="${st}" data-to="${end}" style="--c:var(${STATUS_COLOR_VAR[r.status] || "--s-draft"}); --p:${total ? (done / total).toFixed(3) : 0}; --n:${total || 1}; grid-column:${st + 2} / ${end + 3}" title="${esc(`${r.title}. ${stage}${total ? `. Готово ролей: ${done} из ${total}` : ""}`)}"><i class="kcal-fill"></i><span>${esc(stage)}${total ? ` <u>${done}/${total}</u>` : ""}</span>${dated ? "<em></em>" : ""}${soon ? `<i class="kcal-late-lbl ${left === 0 ? "today" : "tmrw"}${end >= days.length - 3 ? " in" : ""}">${left === 0 ? "сдать сегодня" : "сдать завтра"}</i>` : ""}${mayMove && live ? `<i class="kcal-grab" title="${dated ? "Потяните, чтобы перенести срок" : "Потяните, чтобы поставить срок"}"></i>` : ""}</button>
     </div>`;
   };
   const body = shown.map(rowHtml).join("");
@@ -276,7 +276,7 @@ function ganttHtml(data) {
         <div class="kcal-cols">${cols}</div>
         ${airLaneHtml(days, data)}
         ${body + undatedBody || (overdueAll.length ? "" : `<div class="kcal-quiet">${f.deadlines ? "<b>В эти две недели сроков нет</b><span>Посмотрите соседние недели стрелками ← и →</span>" : `<b>Сроки скрыты фильтром</b><button type="button" class="btn sm" data-cal-show>Показать сроки</button>`}</div>`)}
-        ${nowIdx >= 0 && nowIdx < RANGE_DAYS ? `<div class="kcal-now" id="cal-now" style="left:calc(var(--kcal-who) + (100% - var(--kcal-who)) * ${((nowIdx + frac) / RANGE_DAYS).toFixed(4)})"></div>` : ""}
+        ${nowIdx >= 0 && nowIdx < RANGE_DAYS ? `<div class="kcal-now" id="cal-now" style="left:calc(var(--kcal-who) + (100% - var(--kcal-who)) * ${((nowIdx + frac) / RANGE_DAYS).toFixed(4)})"><i>${pad2(now.getHours())}:${pad2(now.getMinutes())}</i></div>` : ""}
       </div>
       ${overdueBlock}
       <div class="kcal-lg">${hidden > 0 ? `<button type="button" class="kcal-more" data-cal-more>ещё ${hidden}, показать все</button>` : showAllRows && upcomingRows.length + (data.undated || []).length > ROWS_SHOWN ? `<button type="button" class="kcal-more" data-cal-more>свернуть до ${ROWS_SHOWN}</button>` : ""}<span><i class="kcal-dia"></i>срок сдачи</span><span><i class="kcal-clk"></i>у кого-то две сдачи в день</span><span><i class="kcal-late"></i>просрочено</span><span><i class="kcal-nowk"></i>сейчас</span>${f.episodes ? `<span><i class="kcal-air-k"></i>выход серии</span>` : ""}<span><i class="kcal-dot" style="background:${BDAY_COLOR}"></i>день рождения</span><span><i class="kcal-dot" style="background:${REM_COLOR}"></i>напоминание</span></div>
@@ -346,6 +346,7 @@ function placeNowLine(root) {
   const idx = dayDiff(now, weekStart);
   const frac = (now.getHours() + now.getMinutes() / 60) / 24;
   line.style.left = `calc(var(--kcal-who) + (100% - var(--kcal-who)) * ${((idx + frac) / RANGE_DAYS).toFixed(4)})`;
+  line.firstElementChild.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
 }
 
 let cache = null;
