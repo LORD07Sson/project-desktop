@@ -11,7 +11,7 @@ import { isDevModeOn, setDevModeOn } from "./devmode.js";
 import { desktopNotifyEnabled, setDesktopNotifyEnabled, NOTIFY_KINDS, notifyKinds, setNotifyKind, quietHours, setQuietHours } from "./desktop-notify.js";
 import { ACCENTS, SCALES, START_TABS, currentAccent, applyAccent, currentScale, applyScale, currentMotion, applyMotion, backdropOn, applyBackdrop, startTab, setStartTab, sfxOn, applySfx } from "./ui-prefs.js";
 import { GROUPS as SHORTCUT_GROUPS } from "./shortcuts-help.js";
-import { SEASONS, seasonPref, applySeason, seasonFxOn, applySeasonFx } from "./season.js";
+import { SEASONS, seasonPref, applySeason, seasonFxOn, applySeasonFx, HERO_KINDS, heroPref, applyHero, openPixelScene, festThemeOn, applyFestTheme, festNote, keepMyAccent } from "./season.js";
 import { selectBarOn, setSelectBar } from "./select-bar.js";
 import { ATMOS_MIX, atmosMix, setAtmosMix, refreshAppAtmos } from "./nyaa-atmos.js";
 import { openNoticeEditor } from "./team-notice.js";
@@ -341,6 +341,8 @@ async function buildSettings() {
             ${row(ICONS.bell, "Звуки и живые иконки", "Короткий отклик и микродвижение дуотон-иконок в меню и кнопках", sw("s-sfx", sfxOn()), "звуки иконки тактильный отклик клик")}
             ${row(ICONS.look, "Сезонное оформление", "Снег зимой, сакура весной, светлячки летом, листопад осенью", seg("data-st-season", Object.entries(SEASONS), seasonPref()), "сезон зима весна лето осень снег листья сакура светлячки")}
             ${row(ICONS.motion, "Эффекты сезона", "Живая гирлянда в верхней полосе, шар вокруг логотипа, снег и листья за окном", sw("s-season-fx", seasonFxOn()), "сезон эффекты частицы листья снег гирлянда")}
+            ${row(ICONS.look, "Праздничная тема", `Один день празднует весь клиент: цвета, верхняя полоса, снегопад и поздравление. Наутро всё вернётся. ${esc(festNote())}`, sw("s-fest", festThemeOn()), "праздник тема новый год рождество хэллоуин танабата мацури день аниме цвет")}
+            ${row(ICONS.look, "Пиксельный герой в углу", "Приходит за три дня до праздника и прячется, если мешает. По нажатию откроется сценка", `${seg("data-st-hero", Object.entries(HERO_KINDS), heroPref())}<button type="button" class="btn" id="s-px-scene">Сценка</button>`, "пиксель герой юи снеговик пугало заяц краб ёжик танец праздник сценка скример")}
             ${row(ICONS.motion, "Панелька при выделении", "Выделите текст, и рядом появятся «Копировать», «Искать на Nyaa», цитата в заметку и переход по таким же словам", sw("s-select-bar", selectBarOn()), "выделение текст панель копировать цитата найти")}
             ${row(ICONS.backdrop, "Фон из кадра тайтла", "Размытая обложка серии за интерфейсом", sw("s-backdrop", backdropOn()), "фон обложка размытие")}
           </div>
@@ -1046,6 +1048,7 @@ async function buildSettings() {
   overlay.querySelectorAll('.glass-demo:not([data-kind="matte"])').forEach(el => demos.observe(el));
   overlay.querySelectorAll("[data-st-accent]").forEach(b => b.addEventListener("click", () => {
     overlay.querySelectorAll("[data-st-accent]").forEach(x => x.classList.toggle("on", x === b));
+    keepMyAccent();
     applyAccent(b.dataset.stAccent);
     refreshAppAtmos();
   }));
@@ -1072,6 +1075,12 @@ async function buildSettings() {
   }));
   overlay.querySelector("#s-backdrop").addEventListener("change", e => applyBackdrop(e.target.checked));
   overlay.querySelector("#s-season-fx").addEventListener("change", e => applySeasonFx(e.target.checked));
+  overlay.querySelector("#s-fest").addEventListener("change", e => applyFestTheme(e.target.checked));
+  overlay.querySelectorAll("[data-st-hero]").forEach(b => b.addEventListener("click", () => {
+    pick("data-st-hero", null, b.dataset.stHero);
+    applyHero(b.dataset.stHero);
+  }));
+  overlay.querySelector("#s-px-scene").addEventListener("click", openPixelScene);
   overlay.querySelector("#s-select-bar").addEventListener("change", e => setSelectBar(e.target.checked));
   overlay.querySelector("#s-sfx").addEventListener("change", e => applySfx(e.target.checked));
 

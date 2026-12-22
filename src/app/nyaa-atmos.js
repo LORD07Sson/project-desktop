@@ -8,7 +8,7 @@ import banner4k2 from "../assets/nyaa/banner4-2k.webp";
 import banner4k4 from "../assets/nyaa/banner4-4k.webp";
 import { invoke, pickInputFile } from "./tauri.js";
 import { toast, askConfirm } from "./api.js";
-import { ACCENTS, currentAccent } from "./ui-prefs.js";
+import { ACCENTS, shownAccent } from "./ui-prefs.js";
 
 const BUILTIN = [
   { k2: banner1k2, k4: banner1k4, pos: "center 35%", neon: "#5fe3a1", neon2: "#6ec8ff", bg: "#08110f", panel: "#0f1b18", panel2: "#152622" },
@@ -55,6 +55,7 @@ export function setAtmosMix(v) {
   syncAppAtmos();
 }
 export function refreshAppAtmos() { syncAppAtmos(); }
+window.addEventListener("accent-shown", () => syncAppAtmos());
 const mixHex = (a, b, k) => "#" + hexRgb(a).map((v, i) => Math.round(v * (1 - k) + hexRgb(b)[i] * k).toString(16).padStart(2, "0")).join("");
 
 function syncAppAtmos() {
@@ -62,7 +63,7 @@ function syncAppAtmos() {
   const mode = atmosMix();
   const on = !!current && mode !== "own";
   if (on) {
-    const sw = (ACCENTS[currentAccent()] || ACCENTS.original).sw;
+    const sw = (ACCENTS[shownAccent()] || ACCENTS.original).sw;
     const k = mode === "half" ? 0.5 : 0;
     const c = { neon: mixHex(current.neon, sw[2], k), neon2: mixHex(current.neon2, sw[3], k), bg: mixHex(current.bg, sw[0], k), panel: mixHex(current.panel, sw[1], k), panel2: mixHex(current.panel2, sw[1], k) };
     de.dataset.nyAtmos = "1";

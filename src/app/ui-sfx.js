@@ -60,6 +60,11 @@ function burst(ac, { filter = "bandpass", freq = 1800, freqEnd = freq, q = 2, t 
 }
 
 const SYNTH = {
+  scare(ac, v) {
+    tone(ac, { type: "sawtooth", f0: 196, f1: 58, dur: 0.42, gain: 0.05 * v, attack: 0.02 });
+    tone(ac, { type: "square", f0: 311, f1: 92, t: 0.03, dur: 0.3, gain: 0.022 * v });
+    burst(ac, { filter: "lowpass", freq: 1400, freqEnd: 260, q: 0.8, dur: 0.4, gain: 0.09 * v });
+  },
   bell(ac, v) {
     tone(ac, { type: "sine", f0: 1046, dur: 0.34, gain: 0.11 * v });
     tone(ac, { type: "sine", f0: 2093, dur: 0.24, gain: 0.055 * v });

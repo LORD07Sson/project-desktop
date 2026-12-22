@@ -29,12 +29,25 @@ function set(key, value) {
 const root = document.documentElement;
 
 export function currentAccent() { const v = get(KEYS.accent, "original"); return ACCENTS[v] ? v : "original"; }
+let guestAccent = "";
+export function shownAccent() { return guestAccent || currentAccent(); }
+function paintAccent(key) {
+  if (key === "original") delete root.dataset.accent;
+  else root.dataset.accent = key;
+}
+export function showAccent(name) {
+  const key = ACCENTS[name] ? name : "";
+  if (key === guestAccent) return;
+  guestAccent = key;
+  paintAccent(shownAccent());
+  window.dispatchEvent(new window.Event("accent-shown"));
+}
 export function applyAccent(name) {
   const key = ACCENTS[name] ? name : "original";
   set(KEYS.accent, key);
+  guestAccent = "";
   ["--fire", "--ember", "--gold", "--on-accent", "--accent-soft", "--accent-grad"].forEach(p => root.style.removeProperty(p));
-  if (key === "original") delete root.dataset.accent;
-  else root.dataset.accent = key;
+  paintAccent(key);
 }
 
 export function currentScale() {
