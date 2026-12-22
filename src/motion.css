@@ -116,7 +116,7 @@ button .gl { color: inherit; }
 .ms-bubble-row > .ms-acts { transition: opacity .15s .25s, transform .15s .25s, margin .3s cubic-bezier(.22, .9, .3, 1); }
 .ms-acts .rl-open { background: rgba(255, 255, 255, .08); color: var(--ink); }
 .ms-acts .ms-del.rl-open, .fi-act.fi-del.rl-open { background: color-mix(in srgb, var(--s-stop) 18%, transparent); color: #ff9a92; }
-.rl-b.rl-ok, .rd-hero .detail-head-actions .icon-btn.rl-ok { background: color-mix(in srgb, var(--s-done) 24%, rgba(10, 14, 11, .8)); color: color-mix(in srgb, var(--s-done) 70%, #fff); transition: background .2s, color .2s; }
+.rl-b.rl-ok, .ms-acts button.rl-ok, .ms-acts button.rl-ok:hover, .rd-hero .detail-head-actions .icon-btn.rl-ok { background: color-mix(in srgb, var(--s-done) 24%, rgba(10, 14, 11, .8)); color: color-mix(in srgb, var(--s-done) 70%, #fff); transition: background .2s, color .2s; }
 .rl-ok > svg:not(.rl-tick) { display: none; }
 .rl-tick { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4 !important; stroke-linecap: round; stroke-linejoin: round; }
 .rl-tick path { stroke-dasharray: 1; animation: rl-tick .26s .06s ease-out both; }
