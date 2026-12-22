@@ -3,13 +3,16 @@ import { apiGet, apiPost, askConfirm, openSheet, dismissSheet, toast } from "./a
 import { $, esc, relTime } from "./utils.js";
 import { can } from "./state.js";
 import { openExternal } from "./tauri.js";
-import { kindOf, isOn365, summarize, checkFacts, sameTitle, groupItems } from "./a365-core.js";
+import { kindOf, isOn365, summarize, checkFacts, sameTitle, groupItems, guessByFile, rankSeries } from "./a365-core.js";
 import { mountPublishBanner } from "./publish-requests.js";
 
 let view = "finals";
 let finalsFilter = "todo";
 let archFilter = "missing";
 let openEp = null;
+let freshEp = null;
+let startAt = 0;
+let tickTimer = null;
 let query = "";
 let pollTimer = null;
 let last = null;
@@ -41,7 +44,7 @@ function pillHtml(it) {
   if (it.stage === "done") return `<span class="a3-pill ok">Залито${it.mbit ? ` · ${Math.round(it.mbit)} Мбит/с` : ""}</span>`;
   if (k === "elsewhere") return `<span class="a3-pill ok">Уже на 365</span>`;
   if (it.stage === "uploading") return `<span class="a3-pill run">${it.replaces ? "Перезаливается" : "Заливается"} ${Math.max(0, Math.min(100, it.progress || 0))}%</span>`;
-  if (it.stage === "queued" && it.start_in && !it.attempt) return `<span class="a3-pill run">Старт через ${it.start_in} с</span>`;
+  if (it.stage === "queued" && it.start_in && !it.attempt) return `<span class="a3-pill run">Старт через <b data-a3-left>${it.start_in}</b> с</span>`;
   if (it.stage === "queued" && it.attempt) return `<span class="a3-pill warn">Повтор ${it.attempt + 1}</span>`;
   if (it.stage === "queued") return `<span class="a3-pill run">${it.replaces ? "Перезаливка" : "В очереди"}${it.queue_pos ? ` №${it.queue_pos}` : ""}</span>`;
   if (k === "unbound") return `<span class="a3-pill">Не привязано</span>`;
@@ -53,13 +56,12 @@ function pillHtml(it) {
 
 function detailHtml(it) {
   const k = kindOf(it);
-  const link = url => `<button type="button" class="a3-link" data-a3-open="${esc(url)}">${esc(url)}</button>`;
+  const link = url => `<button type="button" class="a3-link" data-a3-open="${esc(url)}" title="${esc(url)}">Открыть на 365 ↗</button>`;
   if (it.stage === "done") {
-    return link(it.url)
+    return `<div class="a3-doneline">${link(it.url)}${it.done_at ? `<span>залито ${esc(relTime(it.done_at))}</span>` : ""}</div>`
       + (it.newer ? `<div class="a3-note warn">На 365 лежит прежняя версия: видео изменилось (${esc(it.newer.file || "новый файл")}${it.newer.size ? ` · ${fmtSize(it.newer.size)}` : ""}). Перезалейте новую.</div>` : "")
       + (it.replaced_url ? `<div class="a3-note warn">Это перезаливка, прежний перевод удалите на сайте 365: ${link(it.replaced_url)}</div>` : "")
-      + (it.reupload_error ? `<div class="a3-note bad">Перезалить не вышло: ${esc(it.reupload_error)}</div>` : "")
-      + (it.done_at ? `<div class="a3-note">залито ${esc(relTime(it.done_at))}</div>` : "");
+      + (it.reupload_error ? `<div class="a3-note bad">Перезалить не вышло: ${esc(it.reupload_error)}</div>` : "");
   }
   const replacing = it.replaces ? `<div class="a3-note warn">Перезаливка, прежний перевод потом удалите на сайте: ${link(it.replaces)}</div>` : "";
   if (it.stage === "uploading") {
@@ -141,7 +143,8 @@ function finalsHtml(d) {
       : finalsFilter === "queue" ? kindOf(it) === "queue"
         : finalsFilter === "newer" ? kindOf(it) === "newer"
           : todo(it));
-  const groups = groupItems(shown);
+  const asCards = finalsFilter === "done" || finalsFilter === "all";
+  const groups = asCards ? [] : groupItems(shown);
   const empty = query ? "Ничего не нашлось" : { todo: "Всё собранное уже на 365 🎉", queue: "Очередь пуста", done: "На 365 пока ничего нет",
     newer: "Все залитые серии в последней версии", all: "Собранных финалов пока нет" }[finalsFilter];
   return `
@@ -152,13 +155,24 @@ function finalsHtml(d) {
       <span class="u-flex1"></span>
       <button type="button" class="btn ghost sm" data-a3-checkall>Проверить всё</button>
     </div>
-    <div class="a3-list">${groups.map(g => `
+    ${asCards && shown.length ? `<div class="a3-cards">${byTitle(shown).map(cardHtml).join("")}</div>` : ""}
+    <div class="a3-list">${asCards && shown.length ? "" : groups.map(g => `
       <section class="a3-group">
         ${groups.length > 1 ? `<div class="a3-ghead"><b>${esc(g.title)}</b><span>${g.items.length}</span></div>` : ""}
         ${g.items.map(finalRowHtml).join("")}
       </section>`).join("") || `<div class="a3-empty">${empty}</div>`}</div>`;
 }
 
+
+function byTitle(items) {
+  const map = new Map();
+  for (const it of items) {
+    const k = normLoose(it.title);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(it);
+  }
+  return [...map.values()];
+}
 
 function archiveHtml(d) {
   const a = d.archive || { items: [] };
@@ -206,14 +220,16 @@ function chipTitle(it) {
 
 function cardHtml(list) {
   const first = list[0];
-  const withPoster = list.find(it => it.poster) || first;
+  const fromFinals = first.season == null;
+  const poster = (list.find(it => it.poster) || {}).poster || posterOf(first);
+  const seasonOn = (list.find(it => it.series_season) || {}).series_season;
   const name = first.title || first.tag || "?";
   const count = k => list.filter(it => kindOf(it) === k).length;
   const on = list.filter(isOn365).length;
   const ready = list.filter(it => kindOf(it) === "ready");
   const bad = count("bad");
   const newer = count("newer");
-  const unbound = !first.studio && !first.bound;
+  const unbound = !fromFinals && !first.studio && !first.bound;
   const where = first.studio ? "тайтл студии"
     : first.bound ? (first.auto ? "подобрано авто" : "привязан вручную")
       : "не привязан к 365";
@@ -224,9 +240,9 @@ function cardHtml(list) {
   const upAll = !ready.length ? ""
     : canUpload() ? `<button type="button" class="a3-tag ready a3-upall" data-a3-upall="${esc(ready.map(it => it.key).join(","))}" data-a3-name="${esc(name)}" title="Залить все серии, которых нет на 365">↑ Залить ${ready.length}</button>`
       : `<span class="a3-tag ready">${ready.length} можно залить</span>`;
-  const meta = [`${esc(String(first.season))}-й сезон`,
+  const meta = fromFinals ? [seasonOn ? `на 365: ${esc(seasonOn)}` : ""].filter(Boolean) : [`${esc(String(first.season))}-й сезон`,
     `<span class="${unbound ? "a3-warn" : first.auto ? "a3-auto" : ""}"${first.auto ? ` title="Аниме на 365 подобрано автоматически, проверьте, что это нужное"` : ""}>${esc(where)}</span>${first.bound ? bindBtn : ""}`,
-    withPoster.series_season ? `на 365: ${esc(withPoster.series_season)}` : ""].filter(Boolean);
+    seasonOn ? `на 365: ${esc(seasonOn)}` : ""].filter(Boolean);
   const progress = list.length ? Math.round(on * 100 / list.length) : 0;
   const open = list.find(it => it.key === openEp);
   const sorted = list.slice().sort((x, y) => Number(x.episode) - Number(y.episode));
@@ -234,13 +250,13 @@ function cardHtml(list) {
   return `
     <div class="${cardCls}">
       <div class="a3-tcard-top">
-        <div class="a3-tposter">${withPoster.poster ? `<img src="${esc(withPoster.poster)}" alt="" loading="lazy">` : `<span>${esc(name.slice(0, 1).toUpperCase())}</span>`}</div>
+        <div class="a3-tposter">${poster ? `<img src="${esc(poster)}" alt="" loading="lazy">` : `<span>${esc(name.slice(0, 1).toUpperCase())}</span>`}</div>
         <div class="a3-tbody">
           <div class="a3-thead">
             <div class="a3-tname" title="${esc(name)}">${esc(name)}</div>
-            ${first.bound ? "" : bindBtn}
+            ${fromFinals || first.bound ? "" : bindBtn}
           </div>
-          <div class="a3-tmeta">${meta.map(m => `<span class="a3-mi">${m}</span>`).join("")}</div>
+          ${meta.length ? `<div class="a3-tmeta">${meta.map(m => `<span class="a3-mi">${m}</span>`).join("")}</div>` : ""}
           <div class="a3-tstat">
             <div class="a3-tprog" title="${progress}% на 365"><i style="width:${progress}%"></i></div>
             <b>${on}</b><span>из ${list.length} на 365</span>
@@ -255,8 +271,8 @@ function cardHtml(list) {
         const [tone, mark] = CHIP[kindOf(it)] || ["", ""];
         return `<button type="button" class="a3-chip ${tone}${it.key === openEp ? " on" : ""}" data-a3-chip="${esc(it.key)}" title="Серия ${esc(String(it.episode))}: ${esc(chipTitle(it))}"><b>${esc(String(it.episode))}</b>${mark ? `<i>${mark}</i>` : ""}</button>`;
       }).join("")}</div>
-      ${open ? `<div class="a3-tdetail">${rowHtml({ ...open, label: `«${name}», серия ${open.episode}` }, `Серия ${esc(String(open.episode))}`,
-        `${esc(open.file || "")}${open.size ? ` · ${fmtSize(open.size)}` : ""}`)}</div>` : ""}
+      ${open ? `<div class="a3-tdetail${open.key === freshEp ? " fresh" : ""}">${rowHtml({ ...open, label: open.public_id || `«${name}», серия ${open.episode}` }, `Серия ${esc(String(open.episode))}`,
+        `${open.public_id ? `${esc(open.public_id)} · ` : ""}${esc(open.file || "")}${open.size ? ` · ${fmtSize(open.size)}` : ""}`)}</div>` : ""}
     </div>`;
 }
 
@@ -324,7 +340,7 @@ function manualHtml() {
         <div class="a3-mhead"><span class="a3-mstep">2</span><div><b>Файлы и отправка</b><span>Загрузка идёт напрямую на сервер Anime 365</span></div></div>
         <label class="a3-drop" for="a3-mvideo">
           <span class="a3-drop-ic">${A3_IC.film}</span>
-          <span class="a3-drop-body"><b>Видеофайл *</b><span class="a3-drop-name" id="a3-mvideo-name">Нажмите, чтобы выбрать .mp4, .mkv, .webm</span></span>
+          <span class="a3-drop-body"><b>Видеофайл *</b><span class="a3-drop-name" id="a3-mvideo-name">Бросьте сюда или выберите: серию и аниме возьму из имени</span></span>
           <input class="a3-drop-in" id="a3-mvideo" type="file" accept="video/*,.mkv,.mp4,.webm,.avi,.mov,.ts">
         </label>
         <label class="a3-drop" for="a3-msub">
@@ -416,9 +432,37 @@ function keepForm(root, fn) {
   ids.forEach((id, i) => { const el = root.querySelector(id); if (el && saved[i] != null) el.value = saved[i]; });
   const cb = root.querySelector("#a3-mauthor"); if (cb && author != null) cb.checked = author;
   ["#a3-mvideo", "#a3-msub"].forEach((id, i) => { const el = root.querySelector(id); if (el && files[i]?.length) el.files = files[i]; });
-  syncDropLabel(root, "#a3-mvideo", "#a3-mvideo-name", "Нажмите, чтобы выбрать .mp4, .mkv, .webm");
+  syncDropLabel(root, "#a3-mvideo", "#a3-mvideo-name", "Бросьте сюда или выберите: серию и аниме возьму из имени");
   syncDropLabel(root, "#a3-msub", "#a3-msub-name", "Необязательно · .ass, .ssa, .srt, .vtt");
   syncEpHighlight(root);
+}
+
+async function pickSeries(root, s) {
+  manual.series = s; manual.episodes = null; manual.check = null;
+  keepForm(root, () => paint(root));
+  await loadSeriesEpisodes(root);
+}
+
+async function fromFileName(root, file) {
+  const every = [...((last || {}).items || []), ...(((last || {}).archive || {}).items || [])];
+  const guess = guessByFile(file.name, every);
+  const num = root.querySelector("#a3-mnum");
+  if (num && !num.value && guess.number != null) num.value = guess.number;
+  const hint = [];
+  if (num && guess.number != null && Number(num.value) !== guess.number) hint.push(`В имени файла серия ${guess.number}, а выбрана ${num.value}.`);
+  if (!manual.series) {
+    const id = guess.item && guess.item.series_id;
+    const title = guess.item ? guess.item.series_title || guess.item.title : guess.title;
+    if (id) {
+      try { await pickSeries(root, (await apiGet(`/a365/series/${id}`)).series); } catch (_) { }
+    }
+    const input = root.querySelector("#a3-msearch");
+    if (!manual.series && input && title && !input.value) { input.value = title; input.dispatchEvent(new window.Event("input")); }
+  }
+  syncEpHighlight(root);
+  const st = root.querySelector("#a3-mstatus");
+  if (st && hint.length) st.innerHTML = `<div class="a3-note warn">${esc(hint.join(" "))}</div>`;
+  else if (manual.series && root.querySelector("#a3-mnum")?.value && !manual.check) root.querySelector("[data-a3-mcheck]")?.click();
 }
 
 async function manualSend(root) {
@@ -450,7 +494,7 @@ async function manualSend(root) {
       ...(sub ? { subUuid: sub.uuid, subFilename: f.sub.name, subSize: f.sub.size } : {}),
     });
     manual.check = null;
-    show(`<div class="a3-note">✅ Перевод добавлен, появится на сайте после модерации 365.</div><button type="button" class="a3-link" data-a3-open="${esc(res.url)}">${esc(res.url)}</button>`);
+    show(`<div class="a3-note ok">✅ Перевод добавлен, появится на сайте после модерации 365.</div><button type="button" class="a3-link" data-a3-open="${esc(res.url)}" title="${esc(res.url)}">Открыть на 365 ↗</button>`);
     toast("Перевод добавлен на Anime 365.", "ok");
     loadSeriesEpisodes(root);
   } catch (e) {
@@ -471,7 +515,7 @@ async function loadSeriesEpisodes(root) {
   if (view === "manual") keepForm(root, () => paint(root));
 }
 
-function searchSeries(input, results, onPick) {
+function searchSeries(input, results, onPick, season) {
   let timer = null;
   let seq = 0;
   input.addEventListener("input", () => {
@@ -484,9 +528,11 @@ function searchSeries(input, results, onPick) {
       try {
         const r = await apiGet("/a365/search", { q });
         if (my !== seq) return;
-        results.innerHTML = (r.items || []).map((s, i) => `<button type="button" class="a3-pick" data-i="${i}">${seriesCardHtml(s)}</button>`).join("")
+        const found = rankSeries(r.items || [], q, season);
+        const mark = s => !season ? "" : s.season_number === Number(season) ? `<span class="a3-pill ok">сезон совпадает</span>` : `<span class="a3-pill">другой сезон</span>`;
+        results.innerHTML = found.map((s, i) => `<button type="button" class="a3-pick" data-i="${i}">${seriesCardHtml(s, mark(s))}</button>`).join("")
           || `<div class="a3-note">Ничего не нашлось.</div>`;
-        results.querySelectorAll("[data-i]").forEach(b => b.addEventListener("click", () => onPick(r.items[Number(b.dataset.i)])));
+        results.querySelectorAll("[data-i]").forEach(b => b.addEventListener("click", () => onPick(found[Number(b.dataset.i)])));
       } catch (e) { results.innerHTML = `<div class="a3-note bad">${esc(e.message)}</div>`; }
     }, 350);
   });
@@ -523,7 +569,7 @@ function openBind(root, tag, season, name) {
       await apiPost("/a365/check", { archive: true });
     } catch (e) { toast(e.message, "error"); }
     refresh(root);
-  });
+  }, season);
   input.dispatchEvent(new window.Event("input"));
   input.focus();
 }
@@ -557,13 +603,17 @@ function liveHtml(every) {
   const pct = running ? Math.max(0, Math.min(100, it.progress || 0)) : 0;
   const name = it.label || it.public_id || `«${it.title}», серия ${it.episode}`;
   const rest = queue.length - 1;
+  const grace = Math.max(1, (last && last.grace) || it.start_in || 1);
+  const ring = running
+    ? `<span class="a3-ring" style="--p:${pct}"><b>${pct}%</b></span>`
+    : `<span class="a3-ring wait" data-a3-ring="${grace}" style="--p:${Math.min(100, it.start_in * 100 / grace)}"><b data-a3-left>${it.start_in}</b></span>`;
   return `
     <section class="a3-live${running ? " running" : ""}">
+      ${ring}
       <div class="a3-rposter">${posterOf(it) ? `<img src="${esc(posterOf(it))}" alt="">` : `<span>${esc(String(it.title || "?").slice(0, 1).toUpperCase())}</span>`}</div>
       <div class="a3-main">
-        <div class="a3-livekick">${running ? `${it.replaces ? "Перезаливается" : "Заливается"} · ${pct}%` : `Старт через ${it.start_in} с`}${rest > 0 ? ` · ещё ${rest} в очереди` : ""}</div>
+        <div class="a3-livekick">${running ? (it.replaces ? "Перезаливается" : "Заливается") : "Скоро старт, можно передумать"}${rest > 0 ? ` · ещё ${rest} в очереди` : ""}</div>
         <div class="a3-title"><span class="a3-name">${esc(it.title || "")}</span><span class="a3-epn">серия ${esc(String(it.episode ?? "?"))}</span></div>
-        ${running ? `<div class="a3-bar"><i style="width:${pct}%"></i></div>` : ""}
         ${it.text ? `<div class="a3-note">${esc(it.text)}</div>` : ""}
       </div>
       <div class="a3-actions">${actionsHtml({ ...it, label: name })}</div>
@@ -652,11 +702,7 @@ function paint(root) {
   }
   if (view === "manual" && !manual.series) {
     const input = root.querySelector("#a3-msearch");
-    searchSeries(input, root.querySelector("#a3-mresults"), s => {
-      manual.series = s; manual.episodes = null; manual.check = null;
-      keepForm(root, () => paint(root));
-      loadSeriesEpisodes(root);
-    });
+    searchSeries(input, root.querySelector("#a3-mresults"), s => pickSeries(root, s));
   }
 }
 
@@ -696,6 +742,20 @@ function linkTwins(d) {
   }
 }
 
+function tick(root) {
+  clearInterval(tickTimer);
+  const waiting = [...(last?.items || []), ...((last?.archive || {}).items || [])].find(it => it.stage === "queued" && it.start_in && !it.attempt);
+  if (!waiting) return;
+  startAt = Date.now() + waiting.start_in * 1000;
+  tickTimer = setInterval(() => { // DevSkim: ignore DS172411
+    const left = Math.max(0, Math.ceil((startAt - Date.now()) / 1000));
+    root.querySelectorAll("[data-a3-left]").forEach(el => { el.textContent = left; });
+    const ring = root.querySelector("[data-a3-ring]");
+    if (ring) ring.style.setProperty("--p", left * 100 / Number(ring.dataset.a3Ring));
+    if (!left || !root.isConnected) clearInterval(tickTimer);
+  }, 1000);
+}
+
 async function refresh(root) {
   let d;
   try { d = await apiGet("/a365"); } catch (e) {
@@ -706,6 +766,7 @@ async function refresh(root) {
   linkTwins(d);
   last = d;
   if (view === "manual") keepForm(root, () => paint(root)); else paint(root);
+  tick(root);
   clearTimeout(pollTimer);
   const every = [...(d.items || []), ...((d.archive || {}).items || [])];
   if (every.some(it => it.stage === "queued" || it.stage === "uploading") || (d.archive && (d.archive.scanning || d.archive.checking))) {
@@ -783,7 +844,7 @@ function bind(root) {
     if (b.dataset.a3Af) { archFilter = b.dataset.a3Af; paint(root); return; }
     if (b.dataset.a3Open) { openExternal(b.dataset.a3Open); return; }
     if (b.hasAttribute("data-a3-authors")) { editAuthors(root, b.dataset.a3Authors); return; }
-    if (b.dataset.a3Chip) { openEp = openEp === b.dataset.a3Chip ? null : b.dataset.a3Chip; paint(root); return; }
+    if (b.dataset.a3Chip) { openEp = openEp === b.dataset.a3Chip ? null : b.dataset.a3Chip; freshEp = openEp; paint(root); freshEp = null; return; }
     if (b.dataset.a3Bind != null && b.dataset.a3Season) { openBind(root, b.dataset.a3Bind, b.dataset.a3Season, b.dataset.a3Name); return; }
     if (b.hasAttribute("data-a3-mclear")) { manual.series = null; manual.episodes = null; manual.check = null; keepForm(root, () => paint(root)); return; }
     if (b.dataset.a3Ep) {
@@ -879,7 +940,12 @@ function bind(root) {
     searchTimer = setTimeout(() => { query = e.target.value.trim().toLowerCase(); paint(root); }, 150); // DevSkim: ignore DS172411
   });
   const invalidateManual = e => {
-    if (e.target.id === "a3-mvideo") { syncDropLabel(root, "#a3-mvideo", "#a3-mvideo-name", "Нажмите, чтобы выбрать .mp4, .mkv, .webm"); return; }
+    if (e.target.id === "a3-mvideo") {
+      if (e.type !== "change") return;
+      syncDropLabel(root, "#a3-mvideo", "#a3-mvideo-name", "Бросьте сюда или выберите: серию и аниме возьму из имени");
+      if (e.target.files[0]) fromFileName(root, e.target.files[0]);
+      return;
+    }
     if (e.target.id === "a3-msub") { syncDropLabel(root, "#a3-msub", "#a3-msub-name", "Необязательно · .ass, .ssa, .srt, .vtt"); return; }
     if (e.target.closest("#a3-mnum, #a3-meptype")) syncEpHighlight(root);
     if (e.target.closest("#a3-mnum, #a3-meptype, #a3-mtype, #a3-mauthors") && manual.check) {

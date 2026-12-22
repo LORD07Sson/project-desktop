@@ -4,18 +4,20 @@ import { can } from "./state.js";
 import { openExternal, pickOutputFile } from "./tauri.js";
 import { downloadFile } from "./transfer.js";
 import { loadA365 } from "./a365.js";
-import { mountPublishBanner } from "./publish-requests.js";
+import { mountPublishBanner, KODIK_MAIN, KODIK_MORE, KODIK_RULES } from "./publish-requests.js";
+import { pressDone } from "./motion.js";
+import { iconHtml } from "./icons.js";
 import { playSfx } from "./ui-sfx.js";
 
 const CABINET = "https://bd.kodikres.com";
 const PART_KEY = "project-uploads-part";
 const VIEW_KEY = "project-kodik-view";
 
-const VIEWS = [
-  ["upload", "Заливка"], ["converter", "Конвертер"], ["catalog", "Каталог"], ["translations", "Озвучки"], ["dumps", "Файлы базы"], ["api", "API"],
-  ["player", "API плеера"], ["iframe", "Параметры iframe"], ["scripts", "Скрипты"], ["dle", "Модули DLE"],
-  ["stats", "Статистика"], ["faq", "FAQ"],
-];
+const VIEWS = [["upload", "Заливка"], ["converter", "Конвертер"], ["catalog", "Каталог"], ["translations", "Озвучки"], ["stats", "Статистика"]];
+const SITE_VIEWS = [["iframe", "Ссылка на плеер", "link"], ["dumps", "Файлы базы", "box"], ["api", "API", "server"], ["player", "API плеера", "tv"],
+  ["scripts", "Скрипты", "puzzle"], ["dle", "Модули DLE", "wrench"], ["faq", "Вопросы", "chat"]];
+const isSite = v => SITE_VIEWS.some(([k]) => k === v);
+let siteOpen = false;
 
 const store = {
   get: (k, d) => { try { return localStorage.getItem(k) || d; } catch (_) { return d; } },
@@ -127,23 +129,64 @@ export async function loadKodik() {
         <button type="button" class="btn ghost sm" data-kk-open="/">Кабинет ↗</button>
       </div>
     </div>
-    <div class="a3-seg kk-views" role="tablist">${VIEWS.map(([k, t]) => `<button type="button" role="tab" class="${view === k ? "on" : ""}" aria-selected="${view === k}" data-kk-view="${k}">${t}</button>`).join("")}</div>
+    <div class="kk-views">
+      <div class="a3-seg" role="tablist">${VIEWS.map(([k, t]) => `<button type="button" role="tab" data-kk-view="${k}">${t}</button>`).join("")}</div>
+      <div class="kk-site">
+        <button type="button" class="kk-site-b" data-kk-site title="Плеер на своём сайте: ссылки, скрипты, API">${iconHtml("globe")}<span>Для сайта</span><i></i></button>
+        <div class="kk-site-w"><div class="kk-site-in" role="tablist">${SITE_VIEWS.map(([k, t, ic], n) => `<button type="button" role="tab" style="--n:${n}" data-kk-view="${k}">${iconHtml(ic)}<span>${t}</span></button>`).join("")}</div></div>
+      </div>
+    </div>
     <div class="kk-body"></div>`;
+  siteOpen = isSite(view);
+  syncViews(root);
   await RENDER[view](root.querySelector(".kk-body"));
   return true;
+}
+
+function syncViews(root) {
+  root.querySelectorAll("[data-kk-view]").forEach(b => {
+    const on = b.dataset.kkView === view;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on);
+    if (b.closest(".kk-site")) b.tabIndex = siteOpen ? 0 : -1;
+  });
+  root.querySelector(".kk-site").classList.toggle("open", siteOpen);
+  root.querySelector("[data-kk-site]").setAttribute("aria-expanded", siteOpen);
+}
+
+function showView(root, next) {
+  view = next;
+  store.set(VIEW_KEY, view);
+  siteOpen = isSite(view);
+  syncViews(root);
+  const old = root.querySelector(".kk-body");
+  const box = document.createElement("div");
+  box.className = "kk-body kk-body-in";
+  old.replaceWith(box);
+  RENDER[view](box);
 }
 
 const openLink = url => openExternal(url).catch(err => toast(`Не удалось открыть ссылку: ${err?.message || err}`, "error"));
 
 function onClick(e) {
   const v = e.target.closest("[data-kk-view]");
-  if (v) { view = v.dataset.kkView; store.set(VIEW_KEY, view); loadKodik(); return; }
+  if (v) { if (v.dataset.kkView !== view) showView(e.currentTarget, v.dataset.kkView); return; }
+  if (e.target.closest("[data-kk-site]")) { siteOpen = !siteOpen; syncViews(e.currentTarget); return; }
   const open = e.target.closest("[data-kk-open]");
   if (open) { openLink(CABINET + open.dataset.kkOpen); return; }
   const copy = e.target.closest("[data-kk-copy]");
   if (copy) {
     const src = copy.dataset.kkCopy ? copy.dataset.kkCopy : copy.closest(".kk-code")?.querySelector("pre")?.textContent;
-    navigator.clipboard.writeText(src || "").then(() => toast("Скопировано", "success"));
+    navigator.clipboard.writeText(src || "").then(() => {
+      if (copy.classList.contains("kk-trow")) {
+        copy.classList.add("copied");
+        setTimeout(() => copy.classList.remove("copied"), 1200);
+        return;
+      }
+      if (copy.classList.contains("pd-ok")) return;
+      const was = copy.innerHTML;
+      pressDone(copy, "Скопировано", 1200).then(() => { copy.classList.remove("pd-ok"); copy.innerHTML = was; copy.style.minWidth = ""; });
+    }, () => toast("Не удалось скопировать", "error"));
   }
 }
 
@@ -656,7 +699,7 @@ async function renderTranslations(box) {
     const max = Math.max(1, ...teams.map(r => r.count));
     const ours = ranked.find(r => isOurs(r));
     const totalTitles = teams.reduce((a, r) => a + r.count, 0);
-    const rowHtml = r => `<button type="button" class="kk-trow${isOurs(r) ? " ours" : ""}" data-kk-copy="${esc(String(r.id))}" title="Нажми, чтобы скопировать ID ${esc(String(r.id))}">
+    const rowHtml = r => `<button type="button" class="kk-trow${isOurs(r) ? " ours" : ""}" data-kk-copy="${esc(String(r.id))}" title="Нажмите, чтобы скопировать ID ${esc(String(r.id))}">
         <span class="kk-rank">${r.rank}</span>
         <span class="kk-tname"><b>${esc(r.title)}</b><i>ID ${esc(String(r.id))}</i></span>
         <span class="kk-tbar"><u style="width:${Math.max(1.5, r.count / max * 100)}%"></u></span>
@@ -669,9 +712,9 @@ async function renderTranslations(box) {
         ${ours ? `<div class="kk-tile ok"><b>#${ours.rank}</b><span>место ${esc(oursName())} · ${fmtNum(ours.count)} тайтлов</span></div>` : ""}
         <div class="kk-tile"><b>${esc(teams[0]?.title || "—")}</b><span>больше всех · ${fmtNum(teams[0]?.count || 0)} тайтлов</span></div>
       </div>
-      <p class="kk-dim kk-lead">ID озвучки нужен для параметров translation_id, only_translations и hide_translations. Нажми на строку, чтобы скопировать.</p>
+      <p class="kk-dim kk-lead">ID озвучки нужен для параметров translation_id, only_translations и hide_translations. Нажмите на строку, чтобы скопировать.</p>
       ${service.length ? `<p class="kk-dim kk-lead">Не в рейтинге: ${service.map(s => `«${esc(s.title)}» (ID ${esc(String(s.id))}, ${fmtNum(s.count)} материалов)`).join(", ")} — служебная отметка Kodik для материалов, которым перевод не нужен: в основном русские фильмы и сериалы с оригинальной дорожкой.</p>` : ""}
-      ${list.length ? `<div class="kk-tgrid">${list.slice(0, 300).map(rowHtml).join("")}</div>${list.length > 300 ? `<div class="kk-dim kk-count">Показаны первые 300 из ${list.length}, уточни поиск.</div>` : ""}` : `<div class="kk-empty">Ничего не нашлось.</div>`}`;
+      ${list.length ? `<div class="kk-tgrid">${list.slice(0, 300).map(rowHtml).join("")}</div>${list.length > 300 ? `<div class="kk-dim kk-count">Показаны первые 300 из ${list.length}, уточните поиск.</div>` : ""}` : `<div class="kk-empty">Ничего не нашлось.</div>`}`;
   };
   const load = async () => {
     out.innerHTML = `<div class="kk-skel"></div>`;
@@ -844,30 +887,28 @@ const IFRAME_PARAMS = [
   ["lgbt_preview_icon, lgbt_confirmation", "true", "Иконка и предупреждение о LGBT-контенте"],
 ];
 
+const IFRAME_FIELDS = [
+  ["season", "Сезон", "1"], ["episode", "Серия", "3"], ["start_from", "Начать с секунды", "90"], ["skip_button", "Кнопки пропуска", "[opening]12-60"],
+  ["only_translations", "Только озвучки, ID", "735,737"], ["hide_translations", "Скрыть озвучки, ID", "735,737"], ["geoblock", "Закрыть в странах", "RU,UA"], ["poster", "Свой постер", "https://…/poster.jpg"],
+];
+const IFRAME_FLAGS = [["auto_translation", "сразу верхняя озвучка"], ["only_episode", "только эта серия"], ["only_season", "только этот сезон"], ["hide_selectors", "без выбора серий и озвучки"],
+  ["hide_resume_button", "без «Продолжить просмотр»"], ["translations", "без выбора озвучки"]];
+
 function renderIframe(box) {
   box.innerHTML = `
     <p class="kk-dim">Параметры дописываются к ссылке плеера: <code>?a=1&amp;b=2</code>. Многое можно задать глобально в настройках плеера в кабинете, но параметр в ссылке важнее.</p>
-    ${table(["Параметр", "Пример", "Что делает"], IFRAME_PARAMS)}
-    <h4>Конструктор ссылки</h4>
     <div class="kk-builder">
-      <input class="field-input" data-ib="link" placeholder="Ссылка на плеер (из каталога: кнопка «Ссылка»)">
-      <div class="kk-bgrid">
-        <input class="field-input" data-ib="season" placeholder="season">
-        <input class="field-input" data-ib="episode" placeholder="episode">
-        <input class="field-input" data-ib="start_from" placeholder="start_from, сек">
-        <input class="field-input" data-ib="only_translations" placeholder="only_translations">
-        <input class="field-input" data-ib="hide_translations" placeholder="hide_translations">
-        <input class="field-input" data-ib="skip_button" placeholder="skip_button">
-        <input class="field-input" data-ib="geoblock" placeholder="geoblock">
-        <input class="field-input" data-ib="poster" placeholder="poster">
-      </div>
-      <div class="kk-checks">${["auto_translation", "only_episode", "only_season", "hide_selectors", "hide_resume_button"].map(k => `<label><input type="checkbox" data-ib="${k}"> ${k}</label>`).join("")}<label><input type="checkbox" data-ib="translations"> translations=false</label></div>
+      <label class="kk-f"><span>Ссылка на плеер</span><input class="field-input" data-ib="link" placeholder="Скопируйте в каталоге кнопкой «Ссылка»"></label>
+      <div class="kk-bgrid">${IFRAME_FIELDS.map(([k, label, ph]) => `<label class="kk-f"><span>${label} <code>${k}</code></span><input class="field-input" data-ib="${k}" placeholder="${esc(ph)}"></label>`).join("")}</div>
+      <div class="kk-checks">${IFRAME_FLAGS.map(([k, label]) => `<label title="${k}"><input type="checkbox" data-ib="${k}"> ${label}</label>`).join("")}</div>
       <div class="kk-out"></div>
-    </div>`;
+    </div>
+    <h4>Все параметры</h4>
+    ${table(["Параметр", "Пример", "Что делает"], IFRAME_PARAMS)}`;
   const out = box.querySelector(".kk-out");
   const build = () => {
     const link = box.querySelector('[data-ib="link"]').value.trim();
-    if (!link) { out.innerHTML = `<div class="kk-dim">Вставь ссылку, и здесь появится готовая ссылка и код iframe.</div>`; return; }
+    if (!link) { out.innerHTML = `<div class="kk-dim">Вставьте ссылку, и здесь появятся готовая ссылка и код для сайта.</div>`; return; }
     let url;
     try { url = new URL(playerUrl(link)); } catch (_) { out.innerHTML = `<div class="kk-dim">Это не ссылка.</div>`; return; }
     for (const el of box.querySelectorAll("[data-ib]")) {
@@ -1167,7 +1208,7 @@ async function renderStats(box) {
       const total = cur.reduce((a, r) => a + r.count, 0);
       if (!cur.length || !total) {
         const name = (sources.find(x => x.value === statsState.src) || {}).title || "этого источника";
-        out.innerHTML = `<div class="kk-empty"><b>Показов нет</b><p>У «${esc(name)}» за ${days} дн. ни одного показа. Выбери другой источник или период.</p></div>`;
+        out.innerHTML = `<div class="kk-empty"><b>Показов нет</b><p>У «${esc(name)}» за ${days} дн. ни одного показа. Выберите другой источник или период.</p></div>`;
         return;
       }
       const prevTotal = prev.reduce((a, r) => a + r.count, 0);
@@ -1239,7 +1280,7 @@ async function renderStats(box) {
         `<p class="kk-dim kk-src-hint">Это не отдельные источники, а части «Всех сайтов»: их не складывают. Если доля озвучки 100%, значит все показы аккаунта идут через плееры с ${esc(oursName())}.</p>`;
     } catch (err) {
       out.innerHTML = /KODIK_LOGIN/.test(err.message)
-        ? `<div class="kk-empty"><b>Нужен вход в кабинет</b><p>Добавь в <code>/etc/telegram-bot.env</code> две строки и перезапусти сервис:</p>${codeBlock("KODIK_LOGIN=логин_кабинета\nKODIK_PASSWORD=пароль_кабинета")}${codeBlock("systemctl restart telegram-miniapp", "Перезапуск")}</div>`
+        ? `<div class="kk-empty"><b>Нужен вход в кабинет</b><p>Добавьте в <code>/etc/telegram-bot.env</code> две строки и перезапустите сервис:</p>${codeBlock("KODIK_LOGIN=логин_кабинета\nKODIK_PASSWORD=пароль_кабинета")}${codeBlock("systemctl restart telegram-miniapp", "Перезапуск")}</div>`
         : `<div class="kk-empty">${esc(err.message)}</div>`;
     }
   };
@@ -1253,9 +1294,9 @@ const FAQ = [
   ["Что считается аниме?", "Китайские и корейские 3D-мультфильмы — аниме. Материалы Netflix — в той категории, что на Netflix."],
   ["Как взять ссылку на серию?", "В API — with_episodes / with_episodes_data (ссылка на каждую серию); в iframe — season + episode и only_episode=true; в кабинете — по номеру сезона в колонке «S»."],
   ["Что за «ссылка на страницу»?", "Готовая страница с плеером (with_page_links=true) — когда своего сайта нет. Вид настраивается в кабинете: «Страница для соц сетей»."],
-  ["Как парсить последние серии?", "/list с sort=updated_at (по умолчанию) и проходить страницы по next, пока не дойдёшь до уже известного updated_at."],
+  ["Как парсить последние серии?", "/list с sort=updated_at (по умолчанию) и проходить страницы по next, пока не дойдёте до уже известного updated_at."],
   ["Есть ли лимиты API?", "Жёстких не объявлено; на нашей стороне ответы кэшируются на 5 минут. Выгрузки базы лучше качать не ровно в начале часа, так скорость выше."],
-  ["Нашёл ошибку в материале", "В таблице кабинета — значок треугольника «Добавить заказ на обновление», или чат поддержки справа снизу, или support@kodikres.com."],
+  ["Ошибка в материале, что делать?", "В таблице кабинета — значок треугольника «Добавить заказ на обновление», или чат поддержки справа снизу, или support@kodikres.com."],
 ];
 
 function renderFaq(box) {
@@ -1303,7 +1344,7 @@ async function renderUpload(box) {
   try { d = await apiGet("/kodik/uploads"); } catch (err) { box.innerHTML = `<div class="kk-empty">${esc(err.message)}</div>`; return; }
   if (!box.isConnected) return;
   if (!d.configured) {
-    box.innerHTML = `<div class="kk-empty"><b>Нужен вход в Kodik Converter</b><p>Добавь на сервере в <code>/etc/telegram-bot.env</code>:</p>
+    box.innerHTML = `<div class="kk-empty"><b>Нужен вход в Kodik Converter</b><p>Добавьте на сервере в <code>/etc/telegram-bot.env</code>:</p>
       ${codeBlock("KODIK_CONVERTER_LOGIN=логин_конвертера\nKODIK_CONVERTER_PASSWORD=пароль_конвертера")}${codeBlock("systemctl restart telegram-miniapp", "Перезапуск")}</div>`;
     return;
   }
@@ -1470,7 +1511,7 @@ function paintUpload(box) {
           const busy = UP_BUSY.includes(stage);
           const cls = busy ? "run" : stage === "failed" ? "bad" : it.presence === "base" ? "ok" : it.presence === "converter" ? "run" : it.presence === "none" ? "warn" : "";
           const tip = busy ? (it.kodik?.text || "отправляю") : stage === "failed" ? `ошибка: ${it.kodik?.error || ""}` : it.presence === "base" ? "уже на Kodik (нажмите, чтобы заменить)" : it.presence === "converter" ? `в конвертере: ${it.converter_status}` : "нет на Kodik (нажмите, чтобы залить)";
-          return `<button type="button" class="kk-ep ${cls}" data-up-key="${esc(it.key)}" title="${esc(tip)}"${busy ? " disabled" : ""}>
+          return `<button type="button" class="kk-ep ${cls}" data-up-key="${esc(it.key)}" title="${esc(tip)}"${busy ? ` style="--p:${it.kodik?.pct ?? 0}" disabled` : ""}>
             <b>${esc(String(it.episode ?? "?"))}</b><span>${busy ? `${it.kodik?.pct ?? 0}%` : cls === "ok" ? "✓" : cls === "warn" ? "↑" : cls === "bad" ? "!" : "⏳"}</span></button>`;
         }).join("")}</div>
         ${g.eps.filter(it => upStage(it) === "failed").map(it => `<div class="kk-uperr">${esc(String(it.episode))} серия: ${esc(it.kodik?.error || "не отправилось")}</div>`).join("")}
@@ -1480,13 +1521,7 @@ function paintUpload(box) {
   grid.querySelectorAll(".kk-tcard img").forEach(img => img.addEventListener("error", () => { const ph = document.createElement("div"); ph.className = "kk-noposter"; img.replaceWith(ph); }));
 }
 
-const UP_FIELDS = [
-  ["title", "Название (по-русски) *"], ["year", "Год *"], ["season", "Сезон"], ["episode", "Серия *"],
-  ["translation", "Озвучка *"], ["quality", "Качество (пусто — определю по файлу)"], ["shikimori_id", "Shikimori ID"],
-  ["worldart_link", "Ссылка на World Art"], ["kinopoisk_id", "КиноПоиск ID"], ["imdb_id", "IMDb ID"],
-  ["torrent_link", "Ссылка на страницу торрента"], ["note", "Комментарий"],
-];
-
+const latinOnly = v => /[a-z]/i.test(v) && !/[а-яё]/i.test(v);
 async function openUploadForm(it, onDone, batch = null) {
   const overlay = openSheet(`
     <div class="ta-head">
@@ -1517,6 +1552,7 @@ async function openUploadForm(it, onDone, batch = null) {
     return;
   }
   const f = pre.fields;
+  const field = ([k, label]) => `<label class="pub-f-${k}"><span>${esc(label)}</span><input class="field-input" name="${k}" value="${esc(String(f[k] ?? ""))}" autocomplete="off"></label>`;
   sheet.innerHTML = `
     <div class="ta-head">
       <div class="ta-head-main">
@@ -1528,33 +1564,56 @@ async function openUploadForm(it, onDone, batch = null) {
       </div>
       <button type="button" class="ta-close" data-x aria-label="Закрыть">${KK_IC.close}</button>
     </div>
-    <div class="ta-body kk-upform">
+    <div class="ta-body kk-upform pub-review">
       ${pre.already ? `<div class="bc-warn">На Kodik у ${esc(oursName())} эта серия уже есть (серии: ${esc(pre.ours_episodes.join(", "))}). Отправлять повторно стоит, только если это замена.</div>` : ""}
       ${!pre.found ? `<div class="bc-warn">Тайтла пока нет в базе Kodik: поля заполнены из нашего тайтла, проверьте название и год.</div>` : ""}
       <form class="kk-bgrid kk-upgrid">
-        ${UP_FIELDS.map(([k, label]) => `<label><span>${esc(label)}</span><input class="field-input" name="${k}" value="${esc(String(f[k] ?? ""))}"></label>`).join("")}
+        ${KODIK_MAIN.map(field).join("")}
         <label><span>Приоритет</span><select class="field-input" name="priority">
-          <option value="1"${String(f.priority) === "1" ? " selected" : ""}>Высокий — новинка</option><option value="0"${String(f.priority) === "0" ? " selected" : ""}>Обычный</option><option value="-1">Низкий</option>
+          <option value="1"${String(f.priority) === "1" ? " selected" : ""}>Высокий, новинка</option><option value="0"${String(f.priority) === "0" ? " selected" : ""}>Обычный</option><option value="-1">Низкий</option>
         </select></label>
+        <details class="pub-more">
+          <summary>Ещё поля <span>${KODIK_MORE.filter(([k]) => String(f[k] ?? "").trim()).length} из ${KODIK_MORE.length} заполнено</span></summary>
+          <div class="kk-bgrid kk-upgrid">${KODIK_MORE.map(field).join("")}</div>
+        </details>
       </form>
       <p class="kk-dim kk-up-rules">Правила конвертера: название только по-русски, озвучка как в базе, без вшитой рекламы. При ошибке в полях файл удалят.</p>
     </div>
     <div class="ta-foot">
       <button type="button" class="btn ghost" data-x${batch ? ` title="Закрыть и остановить очередь"` : ""}>${batch ? "Остановить" : "Отмена"}</button>
-      <div class="pub-foot-acts">${skipBtn}<button type="button" class="btn primary" data-send>${batch && batch.step < batch.total ? "Отправить и дальше" : "Отправить в Kodik"}</button></div>
+      <div class="pub-foot-acts"><span class="pub-foot-need" role="status"></span>${skipBtn}<button type="button" class="btn primary" data-send>${batch && batch.step < batch.total ? "Отправить и дальше" : "Отправить в Kodik"}</button></div>
     </div>`;
   sheet.querySelectorAll("[data-x]").forEach(b => b.addEventListener("click", () => dismissSheet(overlay)));
   wireSkip();
-  sheet.querySelector("[data-send]").addEventListener("click", async e => {
-    const form = sheet.querySelector("form");
+  const form = sheet.querySelector("form");
+  const send = sheet.querySelector("[data-send]");
+  const sync = () => {
+    const bad = [];
+    for (const [k, [ok, text]] of Object.entries(KODIK_RULES)) {
+      const input = form.elements[k];
+      const fail = !ok(input.value.trim());
+      input.classList.toggle("is-bad", fail);
+      input.setAttribute("aria-invalid", String(fail));
+      if (fail) bad.push(text);
+      if (fail && input.closest("details")) input.closest("details").open = true;
+    }
+    const latin = !bad.length && latinOnly(form.elements.title.value);
+    form.elements.title.classList.toggle("is-bad", latin || bad.includes(KODIK_RULES.title[1]));
+    sheet.querySelector(".pub-foot-need").textContent = bad.length ? `Проверьте: ${bad.join(", ")}` : latin ? "Kodik просит название по-русски" : "";
+    send.disabled = bad.length > 0;
+  };
+  form.addEventListener("input", sync);
+  form.addEventListener("submit", e => { e.preventDefault(); if (!send.disabled) send.click(); });
+  sync();
+  send.addEventListener("click", async () => {
     const fields = Object.fromEntries([...form.elements].filter(x => x.name).map(x => [x.name, x.value.trim()]));
-    e.target.disabled = true;
+    send.disabled = true;
     try {
       await apiPost("/kodik/upload", { key: it.key, fields, again: (it.kodik || {}).stage === "done" });
       toast("Отправляю в Kodik, статус в списке", "success");
       dismissSheet(overlay);
       onDone();
-    } catch (err) { toast(err.message, "error"); e.target.disabled = false; }
+    } catch (err) { toast(err.message, "error"); send.disabled = false; }
   });
 }
 

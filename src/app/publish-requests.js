@@ -15,7 +15,7 @@ const IC = {
   ext: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M10 14 19 5M19 14v5H5V5h5"/></svg>`,
 };
 
-const KODIK_MAIN = [
+export const KODIK_MAIN = [
   ["title", "Название *"],
   ["year", "Год *"],
   ["season", "Сезон"],
@@ -23,7 +23,7 @@ const KODIK_MAIN = [
   ["translation", "Озвучка *"],
   ["quality", "Качество (пусто — по файлу)"],
 ];
-const KODIK_MORE = [
+export const KODIK_MORE = [
   ["shikimori_id", "Shikimori ID"],
   ["worldart_link", "Ссылка на World Art"],
   ["kinopoisk_id", "КиноПоиск ID"],
@@ -31,10 +31,10 @@ const KODIK_MORE = [
   ["torrent_link", "Ссылка на торрент"],
   ["note", "Комментарий для Kodik"],
 ];
-const KODIK_RULES = {
+export const KODIK_RULES = {
   title: [v => !!v, "название"],
   year: [v => /^\d{4}$/.test(v), "год из 4 цифр"],
-  episode: [v => !!v, "серию"],
+  episode: [v => /^\d+([.,]\d+)?$/.test(v), "номер серии"],
   translation: [v => !!v, "озвучку"],
   worldart_link: [v => !v || /world-art\.ru\/[^/]+\/[^/]+\.php\?id=\d+/.test(v), "ссылку на World Art"],
 };
