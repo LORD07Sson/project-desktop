@@ -910,13 +910,16 @@ pub(crate) fn speaker_gender(who: &str) -> char {
             | "milf" | "landlady" | "niece" | "widow" | "bride" | "witch" | "succubus"
             | "stripper" | "hooker" | "cheerleader" | "babysitter" | "nanny" | "hostess" | "nun"
             | "priestess" | "sorceress" | "empress" | "duchess" | "countess" | "cowgirl"
-            | "schoolgirl" | "catgirl" | "bunnygirl" | "elfgirl" | "heroine" => {
+            | "schoolgirl" | "catgirl" | "bunnygirl" | "elfgirl" | "heroine" | "demoness"
+            | "vampiress" | "elfess" | "foxgirl" | "wolfgirl" | "doggirl" | "dragongirl"
+            | "slimegirl" | "monstergirl" | "valkyrie" | "mermaid" | "dryad" | "harpy" | "lamia" => {
                 return 'F';
             }
             "dad" | "father" | "papa" | "stepdad" | "uncle" | "brother" | "stepbro"
             | "stepbrother" | "bro" | "boy" | "man" | "guy" | "dude" | "mr" | "sir" | "lord"
             | "king" | "prince" | "master" | "husband" | "boyfriend" | "bf" | "son"
-            | "grandpa" | "male" => {
+            | "grandpa" | "male" | "schoolboy" | "catboy" | "dogboy" | "wolfboy" | "foxboy"
+            | "bunnyboy" | "incubus" | "beastman" => {
                 return 'M';
             }
             _ => {}
@@ -13028,6 +13031,7 @@ pub(crate) fn polish_line_full(
     let fixed = fix_sense_ru(orig, &fixed);
     let fixed = fix_titled_name_ru(&fixed);
     let fixed = unify_name_spelling_ru(orig, &fixed, game_genders);
+    let fixed = crate::translate::renpy::people::fix_race_words(orig, &fixed);
     let fixed = if colloquial { crate::translate::renpy::gender::fit_swear(orig, hit, &fixed, profile.map_or(2, |p| p.swear_level(orig, mood))) } else { fixed };
     let fixed = tidy_ru(orig, &fixed);
     let fixed = copy_question_runs(orig, &shrink_grown_ru(orig, &fixed));

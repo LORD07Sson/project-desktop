@@ -30,6 +30,114 @@ impl VoiceRegister {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kin {
+    Cat,
+    Beast,
+    Noble,
+    Rough,
+    Machine,
+    Tempter,
+    School,
+}
+
+fn kin_word(word: &str) -> Option<(Kin, bool)> {
+    Some(match word {
+        "catgirl" | "catboy" | "neko" | "nekomimi" => (Kin::Cat, true),
+        "foxgirl" | "wolfgirl" | "doggirl" | "dogboy" | "bunnygirl" | "bunnyboy" | "kitsune" | "beastkin" | "beastman" | "demihuman" | "werewolf" => (Kin::Beast, true),
+        "elf" | "vampire" | "vampiress" | "valkyrie" => (Kin::Noble, true),
+        "angel" | "dragon" | "goddess" => (Kin::Noble, false),
+        "orc" | "dwarf" | "minotaur" => (Kin::Rough, true),
+        "goblin" | "troll" | "ogre" => (Kin::Rough, false),
+        "android" | "cyborg" => (Kin::Machine, true),
+        "robot" | "golem" => (Kin::Machine, false),
+        "succubus" | "incubus" => (Kin::Tempter, true),
+        "schoolgirl" | "schoolboy" | "highschooler" => (Kin::School, true),
+        _ => return None,
+    })
+}
+
+fn kin_at(words: &[&str], at: usize) -> Option<(Kin, bool, usize)> {
+    let word = words[at].trim_end_matches("'s");
+    if let Some(&next) = words.get(at + 1).filter(|w| matches!(**w, "girl" | "boy" | "schooler")) {
+        let found = kin_word(&format!("{word}{next}")).or_else(|| kin_word(word).filter(|_| next != "schooler"));
+        if let Some((kin, _)) = found {
+            return Some((kin, true, at + 2));
+        }
+    }
+    kin_word(word).map(|(kin, sure)| (kin, sure, at + 1))
+}
+
+fn stated_kin(clause: &str, speaker: &str, known: &HashMap<String, Vec<(usize, &str)>>) -> Option<(String, Kin, bool)> {
+    const AFTER: &[&str] = &["and", "but", "who", "with", "from", "of", "now", "too", "after", "so", "you", "here", "that", "in", "not"];
+    let words: Vec<&str> = clause.split(|c: char| !(c.is_ascii_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()).collect();
+    if words.iter().any(|w| matches!(*w, "if" | "like" | "as" | "think" | "thought" | "wish" | "were" | "pretend")) {
+        return None;
+    }
+    let (who, start) = (0..words.len()).find_map(|i| {
+        let w = words[i];
+        let next = words.get(i + 1).copied().unwrap_or("");
+        if w == "i'm" {
+            Some((speaker.to_string(), i + 1))
+        } else if w == "i" && next == "am" {
+            Some((speaker.to_string(), i + 2))
+        } else if next == "is" && known.contains_key(w) {
+            Some((w.to_string(), i + 2))
+        } else {
+            w.strip_suffix("'s").filter(|n| known.contains_key(*n) && matches!(next, "a" | "an")).map(|n| (n.to_string(), i + 1))
+        }
+    })?;
+    let lead = words.iter().enumerate().skip(start).take(5).take_while(|(_, w)| !matches!(**w, "not" | "no" | "with" | "for" | "to" | "of" | "your" | "his" | "her"));
+    for (i, _) in lead {
+        if let Some((kin, sure, end)) = kin_at(&words, i) {
+            let whole = words.get(end).is_none_or(|w| AFTER.contains(w));
+            return whole.then_some((who, kin, sure));
+        }
+    }
+    None
+}
+
+fn infer_kins(per_spk: &HashMap<String, Vec<(usize, &str)>>) -> HashMap<String, Vec<Kin>> {
+    let mut votes: HashMap<String, Vec<(Kin, usize)>> = HashMap::new();
+    let mut add = |who: &str, kin: Kin, n: usize| {
+        let list = votes.entry(who.to_string()).or_default();
+        match list.iter_mut().find(|(k, _)| *k == kin) {
+            Some(v) => v.1 += n,
+            None => list.push((kin, n)),
+        }
+    };
+    for (spk, lines) in per_spk {
+        let name: Vec<&str> = spk.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).collect();
+        for i in 0..name.len() {
+            if let Some((kin, _, _)) = kin_at(&name, i) {
+                add(spk, kin, 2);
+            }
+        }
+        for &(_, line) in lines {
+            let low = en_lower(line);
+            if low.split(|c: char| !c.is_ascii_alphabetic()).any(|w| w.starts_with("nya") && w[3..].chars().all(|c| matches!(c, 'a' | 'n' | 'h'))) {
+                add(spk, Kin::Cat, 1);
+            }
+            if line.contains('?') || !low.contains("i'm") && !low.contains("i am") && !low.contains(" is ") && !low.contains("'s a") {
+                continue;
+            }
+            for clause in low.split(['.', ',', '!', ';', ':', '(', ')', '\n']) {
+                if let Some((who, kin, sure)) = stated_kin(clause, spk, per_spk) {
+                    add(&who, kin, if sure { 2 } else { 1 });
+                }
+            }
+        }
+    }
+    votes
+        .into_iter()
+        .map(|(who, list)| {
+            let best = list.iter().filter(|(k, n)| *n >= 2 && *k != Kin::School).max_by_key(|(_, n)| *n).map(|(k, _)| *k);
+            let school = list.iter().any(|(k, n)| *n >= 2 && *k == Kin::School).then_some(Kin::School);
+            (who, best.into_iter().chain(school).collect())
+        })
+        .collect()
+}
+
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub(crate) struct SpeakerProfile {
@@ -46,6 +154,7 @@ pub(crate) struct SpeakerProfile {
     warm: bool,
     shy: bool,
     lewd: bool,
+    kin: Vec<Kin>,
     tics: Vec<String>,
 }
 
@@ -65,16 +174,23 @@ impl Default for SpeakerProfile {
             warm: false,
             shy: false,
             lewd: false,
+            kin: Vec::new(),
             tics: Vec::new(),
         }
     }
 }
 
 impl SpeakerProfile {
+    fn is(&self, kin: Kin) -> bool {
+        self.kin.contains(&kin)
+    }
+
     pub(crate) fn swear_level(&self, orig: &str, mood: LineMood) -> u8 {
         let base: u8 = if self.register == VoiceRegister::Rude || self.profanity >= 2 {
             3
-        } else if self.shy {
+        } else if self.profanity == 1 && self.is(Kin::Rough) {
+            3
+        } else if self.shy || self.profanity == 0 && (self.is(Kin::School) || self.is(Kin::Noble) || self.is(Kin::Machine)) {
             1
         } else {
             2
@@ -84,7 +200,7 @@ impl SpeakerProfile {
         let shout = orig.contains("!!") || orig.contains("?!") || orig.contains("!?") || letters >= 6 && caps * 10 >= letters * 8;
         let heated = match mood {
             LineMood::Angry | LineMood::Unhinged | LineMood::Yandere | LineMood::Scared => orig.contains('!'),
-            LineMood::Aroused | LineMood::Nympho | LineMood::Masochist | LineMood::Dominant => true,
+            LineMood::Aroused | LineMood::Nympho | LineMood::Masochist | LineMood::Dominant => !self.is(Kin::School),
             LineMood::Flirty | LineMood::Playful => self.lewd,
             _ => false,
         };
@@ -104,6 +220,8 @@ pub(crate) struct VoiceOverride {
     profanity: Option<u8>,
     #[serde(default)]
     slang: Option<u8>,
+    #[serde(default, rename = "type")]
+    kind: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -211,6 +329,7 @@ pub(crate) fn infer_speaker_profiles(
     let game_avg_hes = global_hes as f32 / total_say.max(1) as f32;
     let game_avg_lewd = global_lewd as f32 / total_say.max(1) as f32;
     let game_avg_warm = global_warm_hits as f32 / total_say.max(1) as f32;
+    let mut kins = infer_kins(&per_spk);
     let mut out = HashMap::new();
     for (spk, lines) in per_spk {
         let n = lines.len().max(1) as f32;
@@ -341,8 +460,32 @@ pub(crate) fn infer_speaker_profiles(
             warm,
             shy,
             lewd,
+            kin: Vec::new(),
             tics: tics.into_iter().take(5).map(|(w, _)| w).collect(),
         };
+        prof.kin = match overrides.get(&spk).and_then(|ov| ov.kind.as_deref()) {
+            Some(kind) => {
+                let low = kind.to_lowercase();
+                let words: Vec<&str> = low.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).collect();
+                (0..words.len()).filter_map(|i| kin_at(&words, i).map(|(kin, _, _)| kin)).collect()
+            }
+            None => kins.remove(&spk).unwrap_or_default(),
+        };
+        if prof.is(Kin::School) {
+            prof.lewd = false;
+        } else if prof.is(Kin::Tempter) {
+            prof.lewd = true;
+            prof.shy = false;
+        }
+        if prof.register == VoiceRegister::Neutral {
+            if prof.is(Kin::School) || prof.is(Kin::Rough) {
+                prof.register = VoiceRegister::Casual;
+            } else if prof.is(Kin::Machine) {
+                prof.register = VoiceRegister::Formal;
+            } else if prof.is(Kin::Noble) {
+                prof.register = VoiceRegister::Polite;
+            }
+        }
         if let Some(ov) = overrides.get(&spk) {
             if let Some(r) = ov.register.as_deref().and_then(VoiceRegister::from_str) {
                 prof.register = r;
@@ -720,6 +863,24 @@ pub(crate) fn apply_voice_profile_ru(orig: &str, text: &str, profile: &SpeakerPr
         ] {
             s = replace_ru_word(&s, bad, good);
         }
+    }
+
+    if (profile.is(Kin::Cat) || profile.is(Kin::Beast)) && profile.register != VoiceRegister::Rude {
+        if en_low.contains("my ears") {
+            for (from, to) in [("мои уши", "мои ушки"), ("Мои уши", "Мои ушки"), ("моих ушей", "моих ушек"), ("моими ушами", "моими ушками"), ("моим ушам", "моим ушкам")] {
+                s = replace_ru_phrase(&s, from, to);
+            }
+        }
+        if en_low.contains("my tail") {
+            for (from, to) in [("мой хвост", "мой хвостик"), ("Мой хвост", "Мой хвостик"), ("моего хвоста", "моего хвостика"), ("моим хвостом", "моим хвостиком"), ("моему хвосту", "моему хвостику")] {
+                s = replace_ru_phrase(&s, from, to);
+            }
+        }
+    }
+    if profile.is(Kin::School) && profile.profanity <= 1 && ["damn", "dammit", "damn it", "crap", "dang", "shoot", "darn"].iter().any(|w| contains_en_word(&en_low, w)) && !en_low.contains("fuck") {
+        s = replace_ru_phrase(&s, "Чёрт возьми", "Блин");
+        s = replace_ru_phrase(&s, "чёрт возьми", "блин");
+        s = replace_ru_word(&s, "чёрт", "блин");
     }
 
     s
