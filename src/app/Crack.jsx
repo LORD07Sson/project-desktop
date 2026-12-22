@@ -1,5 +1,5 @@
 
-import { For, Show, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { apiPost, toast } from "./api.js";
 import { initials } from "./utils.js";
 import { loadAvatars } from "./profile.js";
@@ -254,66 +254,6 @@ export async function strike(e, publicId, target, setTargets) {
   }
 }
 
-const EYE_PAIRS = (level, gloom) => (level <= 0 ? 0 : level < 0.3 ? 1 : level < 0.5 ? 2 : level < 1 ? 3 + Math.round((level - 0.5) * 6) : 8)
-  + Math.round(gloom * 6);
-let eyeSeq = 0;
-
-export function Eyes(props) {
-  let box;
-  const [pairs, setPairs] = createSignal([]);
-  const spawn = () => {
-    if (!box || !props.active() || document.hidden) return;
-    const alive = pairs().filter(p => !p.gone);
-    const gloom = props.gloom();
-    if (alive.length >= EYE_PAIRS(props.level(), gloom)) return;
-    const hb = box.getBoundingClientRect();
-    const art = box.parentElement.querySelector(".kd-slide-art")?.getBoundingClientRect();
-    const from = 0.56 - gloom * 0.5;
-    for (let k = 0; k < 20; k++) {
-      const x = hb.width * (from + Math.random() * (0.98 - from)), y = hb.height * (0.08 + Math.random() * 0.84);
-      const inArt = art && art.width && x > art.left - hb.left - 30 && x < art.right - hb.left + 30 && y > art.top - hb.top - 20 && y < art.bottom - hb.top + 20;
-      if (inArt || alive.some(p => Math.hypot(p.x - x, p.y - y) < 70)) continue;
-      const pair = { id: ++eyeSeq, x, y, size: 0.6 + Math.random() * 0.8, blink: 2.5 + Math.random() * 4, delay: Math.random() * 3, tilt: (Math.random() - 0.5) * 16 };
-      setPairs(l => [...l, pair]);
-      setTimeout(() => { pair.gone = true; box?.querySelector(`[data-eye="${pair.id}"]`)?.classList.add("gone"); }, 5000 + Math.random() * 8000);
-      setTimeout(() => setPairs(l => l.filter(p => p.id !== pair.id)), 15000);
-      return;
-    }
-  };
-  const timer = setInterval(spawn, 1300);
-  let raf = 0;
-  const look = ev => {
-    if (raf || !box) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      const hb = box.getBoundingClientRect();
-      box.querySelectorAll(".kd-eye-pair").forEach(el => {
-        const dx = ev.clientX - hb.left - +el.dataset.x, dy = ev.clientY - hb.top - +el.dataset.y;
-        const d = Math.hypot(dx, dy) || 1;
-        el.style.setProperty("--px", `${(dx / d * 1.6).toFixed(2)}px`);
-        el.style.setProperty("--py", `${(dy / d * 1.1).toFixed(2)}px`);
-      });
-    });
-  };
-  document.addEventListener("mousemove", look);
-  onCleanup(() => { clearInterval(timer); document.removeEventListener("mousemove", look); cancelAnimationFrame(raf); });
-  return (
-    <div class={`kd-eyes${props.level() >= 1 ? " red" : ""}`} ref={el => { box = el; }} aria-hidden="true"
-      style={{ "--dread": Math.max(0, (props.level() - 0.35) * 1.2).toFixed(2), "--beat": `${(1.9 - props.level() * 0.9).toFixed(2)}s` }}>
-      <Show when={props.gloom() > 0}><div class="kd-gloom" /></Show>
-      <Show when={props.level() >= 0.4}><div class="kd-dread" /></Show>
-      <For each={pairs()}>
-        {p => (
-          <span class="kd-eye-pair" data-eye={p.id} data-x={p.x} data-y={p.y}
-            style={{ left: `${p.x}px`, top: `${p.y}px`, "--s": p.size, "--blink": `${p.blink}s`, "--delay": `${p.delay}s`, "--tilt": `${p.tilt}deg` }}>
-            <i /><i />
-          </span>
-        )}
-      </For>
-    </div>
-  );
-}
-
 export function aimLens(e) {
   const el = e.currentTarget;
   el.style.setProperty("--lx", `${e.offsetX}px`);
@@ -369,6 +309,7 @@ function piecesFor(seed, extra = 9) {
     const dx = px - g.cx, dy = py - g.cy, dist = Math.hypot(dx, dy) || 1;
     const push = 6 + rand() * 10 + (40 - Math.min(40, dist)) * 0.35;
     return {
+      poly,
       clip: `polygon(${poly.map(([x, y]) => `${(x / W * 100).toFixed(2)}% ${(y / H * 100).toFixed(2)}%`).join(",")})`,
       origin: `${(px / W * 100).toFixed(1)}% ${(py / H * 100).toFixed(1)}%`,
       ex: `${(dx / dist * push * 2.4).toFixed(1)}px`,
@@ -385,24 +326,412 @@ function piecesFor(seed, extra = 9) {
   return pieces;
 }
 
+const pictures = new Map();
+function picture(src) {
+  if (!pictures.has(src)) {
+    const img = new Image();
+    img.src = src;
+    pictures.set(src, img.decode().then(() => img, e => { pictures.delete(src); throw e; }));
+  }
+  return pictures.get(src);
+}
+const pixelRatio = () => Math.min(2, window.devicePixelRatio || 1);
+function cover(ctx, img, w, h) {
+  const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  ctx.drawImage(img, (w - img.naturalWidth * k) / 2, (h - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+}
+
+export function TonedImage(props) {
+  let canvas, shown = null, gone = false;
+  const draw = (img, gloom) => {
+    const width = props.soft ? 160 : img.naturalWidth;
+    canvas.width = width;
+    canvas.height = Math.round(width * img.naturalHeight / img.naturalWidth);
+    const ctx = canvas.getContext("2d");
+    ctx.filter = props.soft
+      ? `blur(2.8px) saturate(${1.2 - gloom * .8}) brightness(${.55 - gloom * .3})`
+      : `saturate(${1 - gloom * .65}) brightness(${1 - gloom * .42})`;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  };
+  const tone = createMemo(() => Math.round(props.gloom() * 50) / 50);
+  createEffect(() => { const gloom = tone(); if (shown) draw(shown, gloom); });
+  picture(props.src).then(img => {
+    if (gone) return;
+    shown = img;
+    draw(img, tone());
+    props.onReady?.();
+  }, () => gone || props.onFail?.());
+  onCleanup(() => { gone = true; });
+  return <canvas ref={el => { canvas = el; }} class={props.class} data-src={props.src} aria-hidden="true" />;
+}
+
+function sheet(w, h, ratio) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.ceil(w * ratio));
+  c.height = Math.max(1, Math.ceil(h * ratio));
+  const ctx = c.getContext("2d");
+  ctx.scale(ratio, ratio);
+  return [c, ctx];
+}
+
+const PIECE_PAD = 14;
+const BACK_EDGE = 90;
+const bakedPieces = new Map();
+export function bakePieces(seed, src, w, h) {
+  const ratio = pixelRatio();
+  const glow = getComputedStyle(document.documentElement).getPropertyValue("--fire-rgb").trim() || "160, 107, 255";
+  const key = [seed, src.replace(/([?&])mtok=[^&]*/, "$1"), w, h, ratio, glow].join("|");
+  if (bakedPieces.has(key)) return bakedPieces.get(key);
+  const work = picture(src).then(img => {
+    const [poster, pctx] = sheet(w, h, ratio);
+    pctx.filter = "saturate(.6) brightness(.85) contrast(1.1)";
+    cover(pctx, img, w, h);
+    const [back, bctx] = sheet(w + BACK_EDGE * 2, h + BACK_EDGE * 2, ratio);
+    bctx.translate(BACK_EDGE, BACK_EDGE);
+    bctx.save();
+    bctx.globalAlpha = .1;
+    bctx.beginPath();
+    bctx.roundRect(0, 0, w, h, 14);
+    bctx.clip();
+    bctx.filter = "grayscale(1) blur(2px)";
+    cover(bctx, img, w, h);
+    bctx.restore();
+    bctx.strokeStyle = "rgba(255, 255, 255, .12)";
+    bctx.beginPath();
+    bctx.roundRect(-.5, -.5, w + 1, h + 1, 14);
+    bctx.stroke();
+    const parts = piecesFor(seed).map(p => {
+      const pts = p.poly.map(([x, y]) => [x / W * w, y / H * h]);
+      const [xs, ys] = [pts.map(q => q[0]), pts.map(q => q[1])];
+      const x = Math.floor(Math.min(...xs)) - PIECE_PAD, y = Math.floor(Math.min(...ys)) - PIECE_PAD;
+      const cw = Math.ceil(Math.max(...xs)) + PIECE_PAD - x, ch = Math.ceil(Math.max(...ys)) + PIECE_PAD - y;
+      const trace = ctx => { ctx.beginPath(); pts.forEach(([a, b], n) => (n ? ctx.lineTo(a, b) : ctx.moveTo(a, b))); ctx.closePath(); };
+      const [node, ctx] = sheet(cw, ch, ratio);
+      ctx.translate(-x, -y);
+      ctx.save();
+      ctx.shadowColor = `rgba(${glow}, .45)`;
+      ctx.shadowBlur = 8 * ratio;
+      trace(ctx);
+      ctx.fill();
+      ctx.restore();
+      trace(ctx);
+      ctx.clip();
+      ctx.drawImage(poster, 0, 0, w, h);
+      const [ox, oy] = p.origin.split(" ").map((v, n) => parseFloat(v) / 100 * (n ? h : w));
+      const [ex, ey, er, ez] = [parseFloat(p.ex), parseFloat(p.ey), parseFloat(p.er) * Math.PI / 180, +p.ez];
+      bctx.save();
+      bctx.globalCompositeOperation = "destination-over";
+      bctx.shadowColor = "rgba(0, 0, 0, .75)";
+      bctx.shadowBlur = 28 * ratio;
+      bctx.shadowOffsetY = 14 * ratio;
+      bctx.translate(ox + ex, oy + ey);
+      bctx.rotate(er);
+      bctx.scale(ez * .94, ez * .94);
+      bctx.translate(-ox, -oy);
+      trace(bctx);
+      bctx.fill();
+      bctx.restore();
+      return { node, x, y, w: cw, h: ch, ox, oy, ex, ey, er, ez, fy: parseFloat(p.fy), fr: parseFloat(p.fr) * Math.PI / 180, dur: parseFloat(p.fdur), late: parseFloat(p.fdelay) };
+    });
+    return { back, parts };
+  });
+  work.catch(() => bakedPieces.delete(key));
+  if (bakedPieces.size > 11) bakedPieces.delete(bakedPieces.keys().next().value);
+  bakedPieces.set(key, work);
+  return work;
+}
+
+const EYE_PAIRS = (level, gloom) => (level <= 0 ? 0 : level < 0.3 ? 1 : level < 0.5 ? 2 : level < 1 ? 3 + Math.round((level - 0.5) * 6) : 8)
+  + Math.round(gloom * 6);
+const span = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+const mix = (a, b, k) => a + (b - a) * k;
+const curve = (t, stops) => {
+  const n = stops.findIndex(([at]) => at > t);
+  return n < 1 ? stops.at(n < 0 ? -1 : 0)[1] : mix(stops[n - 1][1], stops[n][1], span(t, stops[n - 1][0], stops[n][0]));
+};
+const FLICKER = [[0, 0], [.61, 0], [.62, .55], [.64, .2], [.66, 0], [.67, 0], [.68, .7], [.69, .1], [.7, 0], [1, 0]];
+const HEART = [[0, 0], [.08, 1], [.18, .25], [.26, .75], [.4, 0], [1, 0]];
+const BLINK = [[0, 1], [.92, 1], [.95, .08], [1, 1]];
+
+function eyeSprite(color) {
+  const [c, ctx] = sheet(64, 56, 2);
+  ctx.translate(32, 28);
+  const shape = () => { ctx.beginPath(); ctx.ellipse(0, .4, 5.5, 2.6, 0, 0, Math.PI * 2); };
+  for (const [blur, grow, alpha] of [[36, 6, .22], [12, 2, .55]]) {
+    ctx.save();
+    ctx.shadowColor = `rgba(${color}, ${alpha})`;
+    ctx.shadowBlur = blur;
+    ctx.shadowOffsetX = 400;
+    ctx.beginPath();
+    ctx.ellipse(-200, .4, 5.5 + grow, 2.6 + grow, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const fill = ctx.createRadialGradient(0, .5, 0, 0, .5, 7);
+  fill.addColorStop(0, "rgba(255, 255, 230, .95)");
+  fill.addColorStop(.45, `rgba(${color}, .95)`);
+  fill.addColorStop(.8, `rgba(${color}, .5)`);
+  ctx.fillStyle = fill;
+  shape();
+  ctx.fill();
+  return c;
+}
+
+function dripsFor(seed, count) {
+  const r = rng(`${seed}:dead`);
+  return Array.from({ length: count }, () => {
+    const [left, height, dur, late] = [.22 + r() * .72, Math.round(6 + r() * 14) * 4, 5 + r() * 6, r() * 8];
+    const [node, ctx] = sheet(25, height + 20, 2);
+    ctx.translate(10, 10);
+    const fill = ctx.createLinearGradient(0, 0, 0, height);
+    fill.addColorStop(0, "rgb(90, 0, 0)");
+    fill.addColorStop(1, "rgb(200, 12, 10)");
+    ctx.fillStyle = fill;
+    ctx.shadowColor = "rgba(255, 10, 0, .6)";
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, 5, height, [0, 0, 3, 3]);
+    ctx.fill();
+    return { left, height, dur, late, node };
+  });
+}
+
+function veil(w, h, level, gloom) {
+  const [base, ctx] = sheet(w, h, .5);
+  const paint = (c, x, y, rx, ry, stops) => {
+    c.save();
+    c.translate(x, y);
+    c.scale(rx, ry);
+    const fill = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    stops.forEach(([at, color]) => fill.addColorStop(at, color));
+    c.fillStyle = fill;
+    c.fillRect(-9, -9, 18, 18);
+    c.restore();
+  };
+  ctx.globalAlpha = gloom;
+  if (gloom > 0) paint(ctx, w * .72, h * .5, w * .48, h * .72, [[.28, "rgba(0, 0, 0, 0)"], [.66, "rgba(0, 0, 0, .55)"], [1, "rgba(0, 0, 0, .9)"]]);
+  if (level < .4) return { base };
+  const dread = Math.max(0, (level - .35) * 1.2);
+  ctx.globalAlpha = dread;
+  paint(ctx, w * .6, h * .5, w * .6 * Math.SQRT2, h * .5 * Math.SQRT2, [[.35, "rgba(70, 0, 4, 0)"], [.75, "rgba(70, 0, 4, .55)"], [1, "rgba(25, 0, 2, .9)"]]);
+  const [pulse, pctx] = sheet(w, h, .5);
+  pctx.globalAlpha = dread;
+  paint(pctx, w * .6, h * .5, w * .6 * Math.SQRT2, h * .5 * Math.SQRT2, [[.35, "rgba(150, 0, 10, 0)"], [.75, "rgba(150, 0, 10, .24)"], [1, "rgba(120, 0, 8, .34)"]]);
+  return { base, pulse };
+}
+
 const exploded = new Set();
-export function Pieces(props) {
-  const pieces = piecesFor(props.seed);
-  const settled = exploded.has(props.seed) || motionOff();
+export function DoomStage(props) {
+  const root = document.documentElement;
+  const burst = !props.calm && !exploded.has(props.seed) && !motionOff();
   exploded.add(props.seed);
-  return (
-    <div class={`kd-pieces${settled ? " settled" : ""}`} aria-hidden="true">
-      <For each={pieces}>
-        {p => (
-          <span style={{ "transform-origin": p.origin, "--ex": p.ex, "--ey": p.ey, "--er": p.er, "--ez": p.ez }}>
-            <em style={{ "transform-origin": p.origin, "--fy": p.fy, "--fr": p.fr, "animation-duration": p.fdur, "animation-delay": p.fdelay }}>
-              <i style={{ "background-image": `url("${props.src}")`, "clip-path": p.clip }} />
-            </em>
-          </span>
-        )}
-      </For>
-    </div>
-  );
+  const drips = dripsFor(props.seed, 9);
+  const eyes = [];
+  const mouse = [-1, -1];
+  let canvas, ctx, eye, shade, shadeKey = "", art = null, spot = null, lines = null;
+  let w = 0, h = 0, ratio = 1, raf = 0, last = 0, clock = Math.random() * 40, artAt = 0, seen = true, gone = false;
+
+  const fit = () => {
+    ratio = pixelRatio();
+    [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    if (!w) return;
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+    shadeKey = "";
+    const box = canvas.parentElement.querySelector(".kd-slide-art");
+    spot = box?.clientWidth ? { x: box.offsetLeft, y: box.offsetTop, w: box.clientWidth, h: box.clientHeight } : null;
+    if (spot && props.src && props.broken()) {
+      bakePieces(props.seed, props.src, spot.w, spot.h).then(done => {
+        if (gone) return;
+        if (!art) artAt = clock;
+        art = done;
+        frame();
+      }, () => { });
+    }
+    frame();
+  };
+
+  const spawn = () => {
+    if (!w || !seen || !props.active() || document.hidden || motionOff()) return;
+    const gloom = props.gloom();
+    if (eyes.filter(e => clock < e.dies).length >= EYE_PAIRS(props.level(), gloom)) return;
+    const home = canvas.getBoundingClientRect();
+    const hero = canvas.closest(".kd-hero");
+    const busy = [...canvas.parentElement.querySelectorAll(".kd-slide-tx > *")].map(el => { const r = document.createRange(); r.selectNodeContents(el); return [r.getBoundingClientRect(), 44, 24]; });
+    for (const [el, px, py] of [[canvas.parentElement.querySelector(".kd-slide-art"), 60, 34], [hero.querySelector(".kd-pager"), 40, 22], [hero.querySelector(".kd-cnt"), 40, 22]]) if (el) busy.push([el.getBoundingClientRect(), px, py]);
+    const from = 0.56 - gloom * 0.5;
+    for (let k = 0; k < 20; k++) {
+      const x = w * (from + Math.random() * (0.98 - from)), y = h * (0.08 + Math.random() * 0.84);
+      const taken = busy.some(([r, px, py]) => r.width && x > r.left - home.left - px && x < r.right - home.left + px && y > r.top - home.top - py && y < r.bottom - home.top + py);
+      if (taken || eyes.some(e => Math.hypot(e.x - x, e.y - y) < 70)) continue;
+      eyes.push({ x, y, size: 0.6 + Math.random() * 0.8, blink: 2.5 + Math.random() * 4, late: Math.random() * 3, tilt: (Math.random() - 0.5) * 16 * Math.PI / 180, born: clock, dies: clock + 5 + Math.random() * 8 });
+      return;
+    }
+  };
+
+  const drawPieces = () => {
+    const { back, parts } = art;
+    const since = burst ? clock - artAt : 9;
+    ctx.save();
+    ctx.translate(spot.x + spot.w / 2, spot.y + spot.h / 2);
+    ctx.rotate(2 * Math.PI / 180);
+    ctx.translate(-spot.w / 2, -spot.h / 2);
+    ctx.globalAlpha = span(since, 0, .5);
+    ctx.drawImage(back, -BACK_EDGE, -BACK_EDGE, spot.w + BACK_EDGE * 2, spot.h + BACK_EDGE * 2);
+    ctx.globalAlpha = 1;
+    if (since < 1.1) {
+      const k = since / 1.1, r = spot.h * .8 * mix(.4, 1.6, k);
+      const fill = ctx.createRadialGradient(spot.w / 2, spot.h / 2, 0, spot.w / 2, spot.h / 2, r);
+      fill.addColorStop(0, "rgba(255, 245, 235, .9)");
+      fill.addColorStop(.3, "rgba(255, 80, 40, .4)");
+      fill.addColorStop(.62, "rgba(255, 80, 40, 0)");
+      ctx.globalAlpha = curve(k, [[0, 0], [.25, 1], [1, 0]]);
+      ctx.fillStyle = fill;
+      ctx.fillRect(spot.w / 2 - r, spot.h / 2 - r, r * 2, r * 2);
+      ctx.globalAlpha = 1;
+    }
+    const q = span(since, 0, 1.3), ease = x => 1 - (1 - x) ** 4;
+    const push = q < .12 ? 1.8 * ease(q / .12) : mix(1.8, 1, ease((q - .12) / .88));
+    const turn = q < .12 ? 2 * ease(q / .12) : mix(2, 1, ease((q - .12) / .88));
+    for (const p of parts) {
+      const wave = Math.sin((clock - p.late) / p.dur * Math.PI);
+      const size = q < 1 ? (q < .12 ? mix(1, 1.06, q / .12) : mix(1.06, p.ez, ease((q - .12) / .88))) : p.ez;
+      ctx.save();
+      ctx.translate(p.ox + p.ex * push, p.oy + p.ey * push);
+      ctx.rotate(p.er * turn);
+      ctx.scale(size, size);
+      ctx.translate(0, p.fy * wave);
+      ctx.rotate(p.fr * wave);
+      ctx.drawImage(p.node, p.x - p.ox, p.y - p.oy, p.w, p.h);
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+
+  const drawDrips = () => {
+    for (const p of drips) {
+      const t = ((clock + p.late) / p.dur) % 1;
+      const grown = mix(.2, 1, span(t, 0, .7) ** 2);
+      const x = p.left * w;
+      ctx.drawImage(p.node, x - 10, -1 - 10 * grown, 25, (p.height + 20) * grown);
+      const fall = span(t, .69, 1);
+      ctx.globalAlpha = 1 - fall;
+      ctx.fillStyle = "rgb(170, 8, 8)";
+      ctx.beginPath();
+      ctx.ellipse(x + 2.5, (p.height - 1.5) * grown + 380 * fall * fall, 3.5, 4.5 * grown, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  };
+
+  const drawEyes = red => {
+    eye ||= eyeSprite(red ? "255, 40, 28" : "255, 196, 92");
+    for (let n = eyes.length - 1; n >= 0; n--) {
+      const e = eyes[n];
+      if (clock > e.dies + 1.8) { eyes.splice(n, 1); continue; }
+      const age = clock - e.born;
+      const shown = (1 - (1 - span(age, 0, 2.4)) ** 2) * (1 - span(clock, e.dies, e.dies + 1.8) ** 2) * .92;
+      const lid = age > e.late ? curve(((age - e.late) / e.blink) % 1, BLINK) : 1;
+      const [dx, dy] = [mouse[0] - e.x, mouse[1] - e.y], far = Math.hypot(dx, dy) || 1;
+      const look = mouse[0] < 0 && mouse[1] < 0 ? [0, 0] : [dx / far * 1.6, dy / far * 1.1];
+      ctx.save();
+      ctx.globalAlpha = shown;
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.tilt);
+      ctx.scale(e.size, e.size * lid);
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * (e.size * 13 + 11) / 2, 0);
+        ctx.rotate(-side * 8 * Math.PI / 180);
+        ctx.scale(-side, 1);
+        ctx.drawImage(eye, -32, -28, 64, 56);
+        ctx.fillStyle = "#120404";
+        ctx.fillRect(-1 - side * look[0], -2.3 + look[1] * .4, 2, 5);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  };
+
+  function frame() {
+    if (gone || !w) return;
+    const [level, gloom, broken] = [props.level(), props.gloom(), props.broken()];
+    const key = `${level.toFixed(2)}:${gloom.toFixed(2)}`;
+    if (key !== shadeKey) { shade = veil(w, h, level, gloom); shadeKey = key; }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (broken) {
+      if (art && spot) drawPieces();
+      if (!motionOff()) drawDrips();
+      if (!lines) {
+        const [c, lctx] = sheet(4, 3, 1);
+        lctx.fillStyle = "rgba(0, 0, 0, .042)";
+        lctx.fillRect(0, 0, 4, 1);
+        lines = ctx.createPattern(c, "repeat");
+      }
+      ctx.save();
+      ctx.translate(0, clock % .4 < .2 ? 0 : 1);
+      ctx.fillStyle = lines;
+      ctx.fillRect(0, -1, w, h + 1);
+      ctx.restore();
+    }
+    ctx.drawImage(shade.base, 0, 0, w, h);
+    if (shade.pulse && !motionOff()) {
+      ctx.globalAlpha = curve((clock / (1.9 - level * .9)) % 1, HEART);
+      if (ctx.globalAlpha > .01) ctx.drawImage(shade.pulse, 0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
+    const dark = gloom > .9 && !motionOff() ? curve((clock / 4.7) % 1, FLICKER) * gloom : 0;
+    if (dark > .01) { ctx.fillStyle = `rgba(0, 0, 0, ${dark})`; ctx.fillRect(0, 0, w, h); }
+    drawEyes(level >= 1);
+  }
+
+  const awake = () => !gone && seen && props.active() && !document.hidden && root.dataset.paused !== "1" && !motionOff();
+  const loop = now => {
+    raf = 0;
+    if (!awake()) return;
+    const slow = props.level() < .4 ? 30 : 0;
+    if (!last) last = now;
+    if (now - last >= slow) {
+      clock += Math.min(.05, (now - last) / 1000);
+      last = now;
+      frame();
+    }
+    raf = requestAnimationFrame(loop);
+  };
+  const wake = () => { if (!raf && awake()) { last = 0; raf = requestAnimationFrame(loop); } };
+
+  const look = e => {
+    if (!props.active() || !w) return;
+    const home = canvas.getBoundingClientRect();
+    mouse[0] = e.clientX - home.left;
+    mouse[1] = e.clientY - home.top;
+  };
+  const sizes = new ResizeObserver(fit);
+  const sight = new window.IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); });
+  const flags = new MutationObserver(() => { if (motionOff()) frame(); wake(); });
+  const timer = setInterval(spawn, 1300);
+  onMount(() => {
+    ctx = canvas.getContext("2d");
+    sizes.observe(canvas);
+    sight.observe(canvas);
+    flags.observe(root, { attributes: true, attributeFilter: ["data-paused", "data-motion"] });
+    document.addEventListener("mousemove", look, { passive: true });
+    document.addEventListener("visibilitychange", wake);
+  });
+  createEffect(() => { if (props.active()) wake(); });
+  createEffect(on(() => `${props.level().toFixed(2)}:${props.gloom().toFixed(2)}:${props.broken()}`, () => { if (ctx) fit(); }, { defer: true }));
+  onCleanup(() => {
+    gone = true;
+    cancelAnimationFrame(raf);
+    clearInterval(timer);
+    sizes.disconnect();
+    sight.disconnect();
+    flags.disconnect();
+    document.removeEventListener("mousemove", look);
+    document.removeEventListener("visibilitychange", wake);
+  });
+  return <canvas class="kd-stage" ref={el => { canvas = el; }} aria-hidden="true" />;
 }
 
 const DAY_MS = 86400000;

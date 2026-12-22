@@ -91,8 +91,8 @@ function domBannerUrls() {
   const seen = new Set();
   const list = [];
   document.querySelectorAll(".kd-slide-ban").forEach(img => {
-    if (!img.complete || img.naturalWidth < 800 || img.naturalHeight < 200) return;
-    let src = img.src;
+    if (img.width < 800 || img.height < 200) return;
+    let src = img.dataset.src;
     try {
       const u = new URL(src);
       if (u.searchParams.has("w")) u.searchParams.set("w", "2560");

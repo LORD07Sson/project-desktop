@@ -3,7 +3,7 @@ import brandLogoUrl from "../assets/brand-logo.png";
 import { render } from "solid-js/web";
 import { pipelinePct, plural, $, esc, initials, STATUS_COLOR_VAR } from "./utils.js";
 import { loadPeopleNames, personName } from "./people-names.js";
-import { For, Show, createSignal, createEffect, onCleanup } from "solid-js";
+import { For, Show, createSignal, createEffect, on, onCleanup } from "solid-js";
 import { apiGet, openSheet, dialogSkeletonHtml, keepOnReload } from "./api.js";
 
 import { avatarHtml, loadAvatars } from "./profile.js";
@@ -16,7 +16,7 @@ import { imgProxy, titleArt } from "./title-page.js";
 import { state } from "./state.js";
 import { switchTab } from "./tabs.js";
 import { setBackdrop } from "./backdrop.js";
-import { Crack, Shards, Pieces, TimeLens, Eyes, aimLens, aimedTarget, placeTargets, strike, timeJump, crackLevel, gloomLevel, deadFxHtml, btnCrackHtml } from "./Crack.jsx";
+import { Crack, Shards, DoomStage, TonedImage, bakePieces, TimeLens, aimLens, aimedTarget, placeTargets, strike, timeJump, crackLevel, gloomLevel, btnCrackHtml } from "./Crack.jsx";
 
 const DAY_MS = 86400000;
 const WEEKDAYS_SHORT = ["ВС", "ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ"];
@@ -166,8 +166,22 @@ function Hero(props) {
   const [paused, setPaused] = createSignal(false);
   const tick = setInterval(() => setNow(new Date()), 1000);
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const flip = setInterval(() => { if (!reducedMotion && !paused() && items.length > 1) setIdx(i => (i + 1) % items.length); }, 8000);
-  onCleanup(() => { clearInterval(tick); clearInterval(flip); });
+  const [leaving, setLeaving] = createSignal([]);
+  const fades = new Set();
+  let flip;
+  const turn = () => {
+    clearTimeout(flip);
+    if (reducedMotion || paused() || items.length < 2) return;
+    flip = setTimeout(() => (document.hidden ? turn() : setIdx(i => (i + 1) % items.length)), 8000);
+  };
+  createEffect(on([idx, paused], turn));
+  createEffect(on(idx, (to, from) => {
+    if (from === undefined) return;
+    setLeaving(l => [...l.filter(i => i !== to), from]);
+    const fade = setTimeout(() => { fades.delete(fade); setLeaving(l => l.filter(i => i !== from)); }, 1200);
+    fades.add(fade);
+  }, { defer: false }));
+  onCleanup(() => { clearInterval(tick); clearTimeout(flip); fades.forEach(clearTimeout); });
   createEffect(() => {
     const r = items[idx()]?.r;
     if (r) setBackdrop(titleArt(r.title_id, "banner", 1440), imgProxy(r.poster_url));
@@ -188,6 +202,14 @@ function Hero(props) {
           const gloom = () => gloomLevel(liveLeft(), now());
           const broken = () => crack() >= 1;
           const onSlide = () => i() === idx();
+          const live = () => onSlide() || leaving().includes(i());
+          const [bannerReady, setBannerReady] = createSignal(false);
+          let artEl;
+          createEffect(() => {
+            if (!poster || !broken() || i() !== (idx() + 1) % items.length) return;
+            const soon = setTimeout(() => { if (artEl?.clientWidth) bakePieces(r.public_id, poster, artEl.clientWidth, artEl.clientHeight).catch(() => { }); }, 2500);
+            onCleanup(() => clearTimeout(soon));
+          });
           const [targets, setTargets] = createSignal(null);
           const loadTargets = () => {
             if (targets() !== null || crack() <= 0) return;
@@ -195,14 +217,14 @@ function Hero(props) {
             apiGet(`/report/${r.public_id}/strike`).then(d => setTargets(placeTargets(r.public_id, d.targets || []))).catch(() => {});
           };
           return (
-            <div class={`kd-slide${i() === idx() ? " on" : ""}${banner && !bannerFailed() ? "" : " no-ban"}${crack() > 0 ? " doom" : ""}${broken() ? " dead" : ""}${gloom() > 0.9 ? " flicker" : ""}`}
+            <div class={`kd-slide${onSlide() ? " on" : ""}${live() ? " live" : ""}${banner && !bannerFailed() ? "" : " no-ban"}${crack() > 0 ? " doom" : ""}${broken() ? " dead" : ""}`}
               style={{ "--gloom": gloom().toFixed(3) }}>
-              <div class="kd-slide-amb" style={poster ? { "background-image": `url("${poster}")` } : {}} />
+              <Show when={poster && !bannerReady()}><TonedImage class="kd-slide-amb" src={poster} gloom={gloom} soft /></Show>
               <Show when={banner}>
-                <img class="kd-slide-ban" src={banner} alt="" onLoad={() => setBannerFailed(false)} onError={() => setBannerFailed(true)} />
+                <TonedImage class="kd-slide-ban" src={banner} gloom={gloom} onReady={() => setBannerReady(true)} onFail={() => setBannerFailed(true)} />
               </Show>
               <Show when={poster}>
-                <div class={`kd-slide-art${crack() >= 0.5 && crack() < 1 ? " creak" : ""}${crack() > 0 ? " timepiece" : ""}`} style={{ "--creak": `${(7 - crack() * 4.5).toFixed(2)}s` }}
+                <div class={`kd-slide-art${crack() >= 0.5 && crack() < 1 ? " creak" : ""}${crack() > 0 ? " timepiece" : ""}`} style={{ "--creak": `${(7 - crack() * 4.5).toFixed(2)}s` }} ref={el => { artEl = el; }}
                   title="Открыть серию" onMouseEnter={loadTargets}
                   onMouseMove={e => { aimLens(e); e.currentTarget.classList.toggle("aim", !!aimedTarget(e, targets())); }}
                   onClick={e => {
@@ -210,19 +232,18 @@ function Hero(props) {
                     if (t) strike(e, r.public_id, t, setTargets);
                     else timeJump(e, () => openReportDetail(r.public_id));
                   }}>
-                  <div class={`kd-art-glass${broken() ? " shattered" : ""}`}>
-                    <img src={poster} alt="" />
-                    <Crack seed={r.public_id} level={crack} />
-                  </div>
-                  <Show when={broken()}><Pieces seed={r.public_id} src={poster} /></Show>
+                  <Show when={!broken()}>
+                    <div class="kd-art-glass">
+                      <img src={poster} alt="" />
+                      <Crack seed={r.public_id} level={crack} />
+                    </div>
+                  </Show>
                   <Show when={crack() > 0}><TimeLens src={poster} targets={targets} /></Show>
                   <Shards seed={r.public_id} level={crack} src={poster} active={() => onSlide() && !broken()} />
                 </div>
               </Show>
               <div class="kd-slide-fade" />
-              { }
-              <Show when={broken()}><div class="kd-dead" innerHTML={deadFxHtml(r.public_id, { veins: 0, drips: 9 })} /></Show>
-              <Show when={crack() > 0}><Eyes level={crack} gloom={gloom} active={onSlide} /></Show>
+              <Show when={crack() > 0 && live()}><DoomStage seed={r.public_id} src={poster} level={crack} gloom={gloom} broken={broken} active={onSlide} calm={i() !== 0} /></Show>
               <div class="kd-slide-tx">
                 <span class={`kd-kick ${it.tone === "red" || left === 0 ? "hot" : ""}`}><i />{heroKick(it)}</span>
                 <h2 class="kd-ttl">{showName(r)}</h2>
