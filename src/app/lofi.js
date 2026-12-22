@@ -2,16 +2,17 @@
 import { $, esc, fitInViewport } from "./utils.js";
 import { attachPulse, detachPulse } from "./lofi-pulse.js";
 import { openRelay, relaySupported } from "./lofi-relay.js";
+import { createDeck } from "./lofi-deck.js";
 
 const STATIONS = [
-  { id: "lofihiphop", name: "Lofi Hip Hop Radio", note: "zeno.fm", url: "https://stream.zeno.fm/0r0xa792kwzuv" },
-  { id: "lautlofi", name: "laut.fm · lofi", note: "лоуфай без перерыва", url: "https://lofi.stream.laut.fm/lofi" },
-  { id: "chillhop", name: "FluxFM · Chillhop", note: "чиллхоп и битс", url: "https://streams.fluxfm.de/Chillhop/mp3-128/audio/" },
-  { id: "ilovechill", name: "I Love Chillhop", note: "ilovemusic.de", url: "https://streams.ilovemusic.de/iloveradio17.mp3" },
-  { id: "lofimusic", name: "Lofi Music", note: "zeno.fm", url: "https://stream.zeno.fm/f3wvbbqmdg8uv" },
-  { id: "neverland", name: "Radio Neverland", note: "аниме-лоуфай и джаз", url: "https://stream.zeno.fm/oaqigxpfjzqvv", jp: true },
-  { id: "jpcitypop", name: "Japan City Pop", note: "シティポップ · BOX", url: "https://play.streamafrica.net/japancitypop", jp: true, relay: true },
-  { id: "nightwave", name: "Nightwave Plaza", note: "вейпорвейв, фьюча-фанк", url: "https://radio.plaza.one/mp3", jp: true },
+  { id: "lofihiphop", art: ["#2f7d4a", "#e0573f", "#9dbb8c"], name: "Lofi Hip Hop Radio", note: "zeno.fm", url: "https://stream.zeno.fm/0r0xa792kwzuv" },
+  { id: "lautlofi", art: ["#7f8fd6", "#6a2f86", "#e9dcd6"], name: "laut.fm · lofi", note: "лоуфай без перерыва", url: "https://lofi.stream.laut.fm/lofi" },
+  { id: "chillhop", art: ["#d98a3d", "#7b2f3a", "#f0d49a"], name: "FluxFM · Chillhop", note: "чиллхоп и битс", url: "https://streams.fluxfm.de/Chillhop/mp3-128/audio/" },
+  { id: "ilovechill", art: ["#c2456f", "#3a2f7a", "#f2b7a0"], name: "I Love Chillhop", note: "ilovemusic.de", url: "https://streams.ilovemusic.de/iloveradio17.mp3" },
+  { id: "lofimusic", art: ["#3f7f9c", "#1f3b4f", "#d8c08a"], name: "Lofi Music", note: "zeno.fm", url: "https://stream.zeno.fm/f3wvbbqmdg8uv" },
+  { id: "neverland", art: ["#5b4aa0", "#c65a86", "#8fd0d8"], name: "Radio Neverland", note: "аниме-лоуфай и джаз", url: "https://stream.zeno.fm/oaqigxpfjzqvv", jp: true },
+  { id: "jpcitypop", art: ["#e2527f", "#2c6fb3", "#f7c66a"], name: "Japan City Pop", note: "シティポップ · BOX", url: "https://play.streamafrica.net/japancitypop", jp: true, relay: true },
+  { id: "nightwave", art: ["#8a4fd0", "#2bb3b8", "#f06fb0"], name: "Nightwave Plaza", note: "вейпорвейв, фьюча-фанк", url: "https://radio.plaza.one/mp3", jp: true },
 ];
 const STORE = "lofi-radio";
 
@@ -40,6 +41,8 @@ function fmtPillTime(sec) {
 
 function updatePillTime() {
   const timeEl = $("#lofi-pill-time");
+  const onAir = document.querySelector("#lofi-panel:not([hidden]) .lr-time");
+  if (onAir) onAir.textContent = status === "playing" ? fmtPillTime((Date.now() - startedAt) / 1000) : "";
   if (!timeEl) return;
   if (status === "loading") {
     timeEl.textContent = "…";
@@ -58,6 +61,7 @@ function syncPillTimer() {
 }
 
 let audio = null;
+let deck = null;
 let source = "plain";
 let relay = null;
 let run = 0;
@@ -239,31 +243,41 @@ function render() {
     navigator.mediaSession.playbackState = on ? "playing" : status === "idle" ? "paused" : "none";
   }
   if (panel.hidden) return;
-  panel.querySelector(".lr-vinyl").classList.toggle("spin", on);
-  panel.querySelector(".lr-eq").classList.toggle("on", on);
-  panel.querySelector(".lr-now b").textContent = cur.name;
+  deck.spin(on);
+  panel.querySelectorAll(".lr-eq").forEach(q => q.classList.toggle("on", on));
+  deck.show(cur);
   const stEl = panel.querySelector(".lr-status");
   stEl.textContent = STATUS_TEXT[status];
   stEl.dataset.s = status;
   panel.querySelector("[data-lr-play]").classList.toggle("on", status === "playing" || status === "loading");
   panel.querySelector("[data-lr-play]").setAttribute("aria-label", on ? "Пауза" : "Играть");
-  panel.querySelectorAll("[data-lr-st]").forEach(b => b.classList.toggle("cur", b.dataset.lrSt === cur.id));
+  panel.querySelectorAll("[data-lr-st]").forEach(b => {
+    const now = b.dataset.lrSt === cur.id;
+    if (now && !b.classList.contains("cur")) b.parentElement.scrollTop = b.offsetTop - b.parentElement.offsetTop - (b.parentElement.clientHeight - b.offsetHeight) / 2;
+    b.classList.toggle("cur", now);
+  });
 }
 
 function panelHtml() {
   return `
-    <div class="lr-top">
-      <div class="lr-vinyl" aria-hidden="true"><i></i></div>
-      <div class="lr-now">
-        <small>Lofi-радио</small>
-        <b></b>
-        <span class="lr-status"></span>
-        <span class="lr-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <div class="lr-deck">
+      <div class="lr-vinyl" title="Пластинку можно крутить">
+        <div class="lr-disc"><i class="lr-art"></i><span class="lr-t t1"></span><span class="lr-t t2">STEREO<b>33⅓</b></span><span class="lr-t t3">SIDE A</span></div>
       </div>
-      <button type="button" class="lr-play" data-lr-play aria-label="Играть">
-        <svg class="pl" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></svg>
-        <svg class="pa" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3.2"/></svg>
-      </button>
+      <div class="lr-now">
+        <b></b>
+        <span class="lr-air"><span class="lr-status"></span><span class="lr-time"></span></span>
+      </div>
+      <div class="lr-ctl">
+        <button type="button" class="lr-skip" data-lr-skip="-1" aria-label="Предыдущая станция"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+        <span class="lr-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <button type="button" class="lr-play" data-lr-play aria-label="Играть">
+          <svg class="pl" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></svg>
+          <svg class="pa" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3.2"/></svg>
+        </button>
+        <span class="lr-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <button type="button" class="lr-skip" data-lr-skip="1" aria-label="Следующая станция"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+      </div>
     </div>
     <div class="lr-list" role="listbox" aria-label="Станции">
       ${STATIONS.map((s, i) => `${s.jp && !STATIONS[i - 1]?.jp ? `<div class="lr-group">日本 · японское</div>` : ""}<button type="button" class="lr-st" data-lr-st="${s.id}" role="option"><b>${esc(s.name)}</b><small>${esc(s.note)}</small></button>`).join("")}
@@ -298,11 +312,14 @@ function openPanel() {
     panel.innerHTML = panelHtml();
     panel.dataset.built = "1";
     panel.querySelector("[data-lr-play]").addEventListener("click", toggle);
+    panel.querySelectorAll("[data-lr-skip]").forEach(b => b.addEventListener("click", () => lofiRadio.pick(STATIONS.indexOf(cur) + Number(b.dataset.lrSkip))));
+    deck = createDeck(panel.querySelector(".lr-deck"), held => { if (audio) audio.volume = held ? volume * .3 : volume; });
     panel.querySelectorAll("[data-lr-st]").forEach(b => b.addEventListener("click", () => pick(b.dataset.lrSt)));
     Object.keys(LEVEL_INPUTS).forEach(k => panel.querySelector(`[data-lr-${LEVEL_INPUTS[k]}]`).addEventListener("input", e => setLevel(k, +e.target.value)));
   }
   panel.hidden = false;
   $("#lofi-btn").setAttribute("aria-expanded", "true");
+  deck.wake();
   render();
   fitInViewport(panel);
 }

@@ -10,9 +10,10 @@ import { loadPeopleNames } from "./people-names.js";
 import { devModeActive, fillReportDevPanel } from "./devmode.js";
 import { overviewKpis } from "./report-overview-core.js";
 import { pickOutputFile, pickInputFile, pinReportWindow, openExternal } from "./tauri.js";
-import { esc, initials, STATUS_COLOR_VAR, isOverdue, parseNoteTime, secondsFromTimeInput, noteTimePrefix, formatRange, formatWhen } from "./utils.js";
+import { cyclePill } from "./motion.js";
+import { esc, initials, PRIORITY_LABELS, PRIORITY_ICONS, STATUS_COLOR_VAR, isOverdue, parseNoteTime, secondsFromTimeInput, noteTimePrefix, formatRange, formatWhen } from "./utils.js";
 import { runQcAnalysis, QC_EXTENSIONS } from "./qc.js";
-import { changeStatusDialog, priorityDialog, deadlineDialog, loadReports, listNeighbors, seriesParts, posterSrc } from "./reports.js";
+import { changeStatusDialog, deadlineDialog, loadReports, listNeighbors, seriesParts, posterSrc } from "./reports.js";
 import { assignDialog } from "./assign.js";
 import { loadRoles, loadAssignable, userOptionsHtml, openTitleAdminDetail, markAssWithDubbers, showDubberLines } from "./titles-admin.js";
 import { decodeSubs } from "./subs-core.js";
@@ -697,7 +698,23 @@ export async function openReportDetail(publicId) {
     });
     if (canEdit) {
       sheet.querySelector("#chip-assign")?.addEventListener("click", () => assignDialog([publicId], render));
-      sheet.querySelector("#chip-priority").addEventListener("click", () => priorityDialog(publicId, render, detail.priority));
+      cyclePill(sheet.querySelector("#chip-priority"), {
+        options: Object.entries(PRIORITY_LABELS).map(([value, label]) => ({ value, label, icon: PRIORITY_ICONS[value] })),
+        value: detail.priority,
+        title: "Приоритет: клик или колесо",
+        commit: async priority => {
+          try {
+            await apiPost(`/report/${publicId}/details`, { priority });
+          } catch (e) {
+            toast(`Не удалось изменить приоритет: ${e.message}`, "error");
+            throw e;
+          }
+          detail.priority = priority;
+          detail.priority_label = PRIORITY_LABELS[priority];
+          toast(`Приоритет: ${PRIORITY_LABELS[priority].toLowerCase()}.`, "success");
+          loadReports();
+        },
+      });
       sheet.querySelector("#chip-deadline").addEventListener("click", () => deadlineDialog(publicId, detail.deadline, render));
     }
     import("./local-render.js").then(m => m.attachLocalRenderCard(publicId, overlay)).catch(() => { });

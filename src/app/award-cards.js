@@ -1,6 +1,7 @@
 /* global DOMMatrix */
 
 import { apiGet } from "./api.js";
+import { loadPeopleNames, personName } from "./people-names.js";
 import { esc, BADGE_RARITY_ORDER } from "./utils.js";
 
 const ART_FILES = import.meta.glob("../assets/award-art/*.webp", { eager: true, query: "?url", import: "default" });
@@ -66,6 +67,7 @@ const EASE_IN = "cubic-bezier(.16,.84,.24,1)";
 const EASE_OUT = "cubic-bezier(.5,0,.75,0)";
 
 let root = null;
+let opened = { list: [], owner: "" };
 
 function cardId(b, i) {
   const code = { common: "C", rare: "R", epic: "E", legendary: "L", custom: "X" }[b.rarity] || "C";
@@ -99,6 +101,16 @@ function cardHtml(b, i) {
     </button>`;
 }
 
+function backHtml(b, i, owner) {
+  const state = b.unlocked ? "ПОЛУЧЕНО" : b.target ? `${Math.max(0, Math.min(b.target, b.current || 0))} ИЗ ${b.target}` : "ЕЩЁ НЕ ПОЛУЧЕНО";
+  return `<span class="ac-back" aria-hidden="true"><span class="ac-plate">
+    <span class="ac-eng sm">PROJECT · ${cardId(b, i)}</span>
+    <span class="ac-eng who${owner.length > 14 ? " long" : ""}">${esc(owner)}</span>
+    <span class="ac-eng md">${esc(b.label)}</span>
+    <span class="ac-eng sm">${state}</span>
+  </span></span>`;
+}
+
 function sortBadges(list) {
   return list.slice().sort((a, b) => (b.unlocked ? 1 : 0) - (a.unlocked ? 1 : 0)
     || (BADGE_RARITY_ORDER[a.rarity] ?? 9) - (BADGE_RARITY_ORDER[b.rarity] ?? 9));
@@ -119,9 +131,10 @@ export async function openAwardCollection(focusLabel, userId = "") {
   requestAnimationFrame(() => root && root.classList.add("in"));
 
   let me;
-  try { me = await badgesOf(userId); } catch (_) { me = null; }
+  try { [me] = await Promise.all([badgesOf(userId), loadPeopleNames().catch(() => null)]); } catch (_) { me = null; }
   if (!root) return;
   const list = sortBadges((me && me.badges) || []);
+  opened = { list, owner: personName(userId || me?.telegram_id, me?.display_name || me?.name || "") };
   const grid = root.querySelector(".ac-grid");
   if (!list.length) { grid.innerHTML = `<div class="ac-empty">Наград пока нет</div>`; }
   else grid.innerHTML = list.map(cardHtml).join("");
@@ -253,6 +266,9 @@ function focusCard(card) {
   layer.innerHTML = "";
   layer.appendChild(clone);
   layer.hidden = false;
+  const i = Number(card.dataset.i);
+  if (opened.list[i]) clone.insertAdjacentHTML("beforeend", backHtml(opened.list[i], i, opened.owner));
+  layer.insertAdjacentHTML("beforeend", `<span class="ac-hint">Потяните, чтобы повернуть</span>`);
   card.classList.add("lifted");
   focused = { card, clone };
   const to = clone.getBoundingClientRect();
@@ -266,8 +282,60 @@ function focusCard(card) {
       { transform: "none" },
     ], { duration: 520, easing: EASE_IN });
   }
-  layer.onpointermove = (e) => { if (!reduced()) tiltTo(clone, e, 12); };
-  layer.onclick = unfocus;
+  const spin = wireSpin(layer, clone);
+  layer.onpointermove = (e) => { if (!spin.move(e) && !reduced()) tiltTo(clone, e, 12); };
+  layer.onclick = () => { if (!spin.dragged()) unfocus(); };
+}
+
+function wireSpin(layer, clone) {
+  let base = 0;
+  let speed = 0;
+  let hand = null;
+  let moved = false;
+  let raf = 0;
+  const put = () => {
+    clone.style.setProperty("--base", `${base.toFixed(2)}deg`);
+    clone.classList.toggle("flip", Math.cos(base * Math.PI / 180) < 0);
+  };
+  const settle = () => {
+    const goal = Math.round((base + Math.max(-170, Math.min(170, speed * 9))) / 180) * 180;
+    const step = () => {
+      if (!clone.isConnected || hand) return;
+      speed = (speed + (goal - base) * .022) * .84;
+      base += speed;
+      if (Math.abs(goal - base) < .15 && Math.abs(speed) < .1) { base = goal; clone.classList.remove("spin"); } else raf = requestAnimationFrame(step);
+      put();
+    };
+    if (reduced()) { base = goal; clone.classList.remove("spin"); put(); return; }
+    raf = requestAnimationFrame(step);
+  };
+  layer.onpointerdown = (e) => {
+    moved = false;
+    if (e.button || !e.target.closest(".ac-big")) return;
+    cancelAnimationFrame(raf);
+    hand = { id: e.pointerId, x: e.clientX, from: e.clientX };
+    speed = 0;
+    layer.setPointerCapture(e.pointerId);
+  };
+  layer.onpointerup = layer.onpointercancel = () => {
+    if (!hand) return;
+    hand = null;
+    if (moved || base % 180) settle();
+  };
+  return {
+    dragged: () => moved,
+    move: (e) => {
+      if (!hand || e.pointerId !== hand.id) return clone.classList.contains("spin");
+      if (!moved && Math.abs(e.clientX - hand.from) < 5) return true;
+      if (!moved) { moved = true; clone.classList.add("spin"); resetTilt(clone); layer.querySelector(".ac-hint")?.classList.add("off"); }
+      const d = (e.clientX - hand.x) * .55;
+      hand.x = e.clientX;
+      base += d;
+      speed = speed * .5 + d * .5;
+      put();
+      return true;
+    },
+  };
 }
 
 function unfocus() {
@@ -277,8 +345,11 @@ function unfocus() {
   solo = false;
   const layer = root.querySelector(".ac-focus");
   focused = null;
-  layer.onpointermove = null;
+  layer.onpointermove = layer.onpointerdown = layer.onpointerup = layer.onpointercancel = null;
   layer.onclick = null;
+  clone.classList.remove("flip", "spin");
+  clone.style.removeProperty("--base");
+  layer.querySelector(".ac-hint")?.remove();
   layer.classList.remove("on");
   const done = () => { layer.hidden = true; layer.innerHTML = ""; card.classList.remove("lifted"); };
   if (leave) { focused = null; closeCollection(); return; }

@@ -18,7 +18,7 @@ import { openRolesSheet } from "./roles.js";
 import { openExternal, sendNotification } from "./tauri.js";
 import { markMyReportsSeen } from "./notifications.js";
 import { wireGraffiti } from "./graffiti.js";
-import { imgProxy } from "./title-page.js";
+import { worksHtml, wireWorks } from "./works.js";
 import { openAwardCollection, badgeIconHtml } from "./award-cards.js";
 import mascotUrl from "../assets/ayaya-club-ayaya.gif";
 
@@ -309,28 +309,6 @@ function wireProfileCommon(root, telegramId, onReload) {
   root.querySelectorAll("[data-open-awards]").forEach(btn => {
     btn.addEventListener("click", () => openAwardCollection(null, btn.dataset.openAwards || ""));
   });
-  // Voiced titles: the poster swings its characters out like a lighter lid; one open at a time.
-  const setVr = (card, open) => {
-    const lid = card.querySelector(".pf-vr-lid");
-    card.querySelector("[data-pf-vr]").setAttribute("aria-expanded", String(open));
-    if (open) {
-      card.classList.remove("closing");
-      card.classList.add("open");
-      lid.hidden = false;
-      return;
-    }
-    if (!card.classList.contains("open")) return;
-    const done = () => { card.classList.remove("open", "closing"); lid.hidden = true; };
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "off") { done(); return; }
-    card.classList.add("closing");
-    lid.addEventListener("animationend", done, { once: true });
-  };
-  root.querySelectorAll("[data-pf-vr]").forEach(btn => btn.addEventListener("click", () => {
-    const card = btn.closest(".pf-vr");
-    const open = !card.classList.contains("open") || card.classList.contains("closing");
-    root.querySelectorAll(".pf-vr.open").forEach(c => { if (c !== card) setVr(c, false); });
-    setVr(card, open);
-  }));
 }
 
 export async function loadProfile() {
@@ -398,7 +376,7 @@ export async function loadProfile() {
       <section class="pff-sec pff-rv" id="pff-work">
         <h2 class="pff-h">Работа</h2>
         ${prepHtml(me)}
-        ${voicedRolesHtml(me)}
+        ${worksHtml(me)}
         ${myWorkHtml(me)}
         <div class="pff-two">
           ${goalCardHtml}
@@ -434,6 +412,7 @@ export async function loadProfile() {
     </div>
   `;
   wireFolio(root);
+  wireWorks(root, me);
   wireGraffiti(root, me.telegram_id);
   wireProfileCommon(root, me.telegram_id, () => loadProfile());
   fillPauseCard(root, me.telegram_id);
@@ -829,32 +808,6 @@ function prepHtml(me) {
 }
 
 // Characters this person voiced, grouped by title (voiced_roles from /me and /user/{id}).
-function voicedRolesHtml(d) {
-  const groups = (d.voiced_roles || []).filter(g => g.characters?.length);
-  if (!groups.length) return "";
-  const total = groups.reduce((s, g) => s + g.characters.length, 0);
-  const autoOpen = groups.length === 1;
-  return `
-    <section class="pf-card pf-voiced">
-      <div class="pf-card-head"><h3 class="pf-h-ic">${roleSvg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>')}Озвученные персонажи</h3><span class="pf-voiced-m">${total} в ${groups.length} ${plural(groups.length, "тайтле", "тайтлах", "тайтлах")}</span></div>
-      <div class="pf-vr-grid">${groups.map(g => {
-        const poster = imgProxy(g.poster_url);
-        return `
-        <div class="pf-vr${autoOpen ? " open" : ""}">
-          <button type="button" class="pf-vr-poster" data-pf-vr aria-expanded="${autoOpen}" title="${esc(g.title_name || "")}">
-            ${poster ? `<img src="${poster}" alt="" loading="lazy">` : `<span class="ph"></span>`}
-            <span class="pf-vr-count">${g.characters.length}</span>
-            <span class="pf-vr-name">${esc(g.title_name || "Без названия")}</span>
-          </button>
-          <div class="pf-vr-lid"${autoOpen ? "" : " hidden"}><div class="pf-voiced-chars">${g.characters.map(c => {
-            const img = imgProxy(c.image_url);
-            return `<div class="pf-voiced-char">${img ? `<img src="${img}" alt="" loading="lazy">` : `<span class="ph"></span>`}<span>${esc(c.name)}</span></div>`;
-          }).join("")}</div></div>
-        </div>`;
-      }).join("")}</div>
-    </section>`;
-}
-
 function myBadgesHtml(d) {
   const all = (d.badges || []).slice().sort((a, b) => (b.unlocked ? 1 : 0) - (a.unlocked ? 1 : 0) || (BADGE_RARITY_ORDER[a.rarity] ?? 9) - (BADGE_RARITY_ORDER[b.rarity] ?? 9));
   if (!all.length) return "";
@@ -1215,7 +1168,7 @@ export async function openUserProfile(telegramId) {
       <section class="pff-sec pff-rv" id="pff-work">
         <h2 class="pff-h">Работа</h2>
         ${prepHtml(d)}
-        ${voicedRolesHtml(d)}
+        ${worksHtml(d, false)}
         ${myWorkHtml(d, true)}
         <div class="pff-two">
           <section class="pf-card pf-tenure"><h3>Стаж в команде</h3>${tenureProgressHtml(d.member_since_days) || `<div class="pf-quiet">стаж появится позже</div>`}</section>
@@ -1251,6 +1204,7 @@ export async function openUserProfile(telegramId) {
     </div>
   `;
   wireFolio(sheet);
+  wireWorks(sheet, d);
   wireGraffiti(sheet, telegramId);
   fillPulse(sheet, `/user/${encodeURIComponent(telegramId)}`);
   fillRecentActivity(sheet, `/user/${encodeURIComponent(telegramId)}`);

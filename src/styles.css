@@ -1915,7 +1915,7 @@ kbd {
   --wm-ease: cubic-bezier(.22, .9, .3, 1); --wm-spring: cubic-bezier(.34, 1.56, .64, 1); }
 .wm-modal.on { opacity: 1; }
 .wm-modal .wm-chip, .wm-modal .wm-ghost { backdrop-filter: none; }
-body:has(.wm-modal) .wm-frame { animation-play-state: paused; }
+:root[data-watch-open] .wm-frame { animation-play-state: paused; }
 .wm-modal button { font: inherit; color: inherit; }
 .wm-sheet { width: min(920px, 94vw); max-height: 88vh; overflow: auto; border-radius: var(--radius-xl); background: var(--wm-bg2); border: 1px solid var(--wm-line); transform: translateY(30px) scale(.96); transition: transform .45s var(--wm-spring); scrollbar-width: none; }
 .wm-modal.on .wm-sheet { transform: none; }

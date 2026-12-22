@@ -119,6 +119,13 @@ export const STATUS_DOT_CLASS = {
 };
 
 export const PRIORITY_LABELS = { low: "Низкий", normal: "Обычный", high: "Высокий", urgent: "Срочный" };
+const prioIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+export const PRIORITY_ICONS = {
+  low: prioIcon("m6 10 6 6 6-6"),
+  normal: prioIcon("M6 9.5h12M6 14.5h12"),
+  high: prioIcon("m6 15 6-6 6 6"),
+  urgent: prioIcon("M13 3 5.5 13.5H12L11 21l7.5-10.5H12L13 3Z"),
+};
 
 export const STATUS_COLOR_VAR = {
   draft: "--s-draft", working: "--s-work", review: "--s-review",

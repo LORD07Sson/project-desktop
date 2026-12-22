@@ -202,3 +202,34 @@
   .ac-glit::before, .ac-glit::after { animation: none; opacity: .6; }
   .ac-char { transform: translateX(-50%); }
 }
+.ac-big { cursor: grab; touch-action: none; transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(calc(var(--base, 0deg) + var(--ry, 0deg))); }
+.ac-big.spin { cursor: grabbing; transition: none; }
+.ac-big.flip .ac-face { visibility: hidden; }
+.ac-back {
+  position: absolute; inset: 0; display: block; visibility: hidden; transform: scaleX(-1);
+  padding: calc(2 * var(--r) + 6px);
+  background: linear-gradient(225deg, var(--f1) 0%, var(--f2) 38%, var(--f1) 62%, var(--f2) 100%);
+  -webkit-mask:
+    radial-gradient(var(--r), #0000 98%, #000) round calc(-1.5 * var(--r)) calc(-1.5 * var(--r)) / calc(3 * var(--r)) calc(3 * var(--r)),
+    linear-gradient(#000 0 0) no-repeat 50% / calc(100% - 3 * var(--r)) calc(100% - 3 * var(--r));
+  mask:
+    radial-gradient(var(--r), #0000 98%, #000) round calc(-1.5 * var(--r)) calc(-1.5 * var(--r)) / calc(3 * var(--r)) calc(3 * var(--r)),
+    linear-gradient(#000 0 0) no-repeat 50% / calc(100% - 3 * var(--r)) calc(100% - 3 * var(--r));
+}
+.ac-big.flip .ac-back { visibility: visible; }
+.ac-plate {
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; box-sizing: border-box; height: 100%; padding: 22px 16px; text-align: center;
+  background:
+    linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .16) 46%, rgba(255, 255, 255, .05) 54%, transparent 68%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .035) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, color-mix(in srgb, var(--b1) 55%, #7d8088), color-mix(in srgb, var(--b2) 60%, #3b3d43));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), inset 0 0 0 4px rgba(0, 0, 0, .22);
+}
+.ac-eng { color: rgba(6, 6, 10, .92); text-shadow: 0 1px 0 rgba(255, 255, 255, .34); font-weight: 700; }
+.ac-eng.sm { font: 600 11px/1.2 ui-monospace, "JetBrains Mono", monospace; letter-spacing: .1em; }
+.ac-eng.md { font-size: var(--fs-base); text-wrap: balance; }
+.ac-eng.who { max-width: 100%; margin: auto 0 10px; font-size: 34px; font-weight: 800; line-height: 1.05; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ac-eng.who.long { font-size: 24px; }
+.ac-eng.md { margin-bottom: auto; }
+.ac-hint { position: absolute; bottom: max(28px, 8vh); left: 50%; transform: translateX(-50%); font-size: var(--fs-sm); color: rgba(255, 255, 255, .62); pointer-events: none; transition: opacity .3s; }
+.ac-hint.off { opacity: 0; }

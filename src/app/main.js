@@ -8,6 +8,7 @@ import { tryRestoreSession } from "./auth.js";
 installFileLogging();
 installWindowChrome();
 startSplash();
+import "./root-flags.js";
 import "./density.js";
 import "./ui-prefs.js";
 import "./season.js";

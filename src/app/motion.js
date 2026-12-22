@@ -1,6 +1,6 @@
 const root = document.documentElement;
 const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-const still = () => root.dataset.motion === "off" || !!calm?.matches || typeof window.Element?.prototype.animate !== "function";
+export const still = () => root.dataset.motion === "off" || !!calm?.matches || typeof window.Element?.prototype.animate !== "function";
 const SVG = 'viewBox="0 0 20 20" aria-hidden="true"';
 
 const dots = () => {
@@ -267,3 +267,197 @@ document.addEventListener("click", e => {
   };
   requestAnimationFrame(look);
 }, true);
+
+const reveals = new WeakMap();
+
+export function matrixReveal(img, { delay = 0, hold = false, cell = 7, ms = 1450 } = {}) {
+  reveals.get(img)?.();
+  if (!img || still()) return null;
+  const host = img.parentElement;
+  let raf = 0;
+  let cv = null;
+  let ended = false;
+  let armed = !hold;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    cancelAnimationFrame(raf);
+    cv?.remove();
+    host.classList.remove("mx-wait");
+    img.style.removeProperty("opacity");
+    reveals.delete(img);
+  };
+  const run = () => {
+    if (ended || !armed || cv || !img.complete || !img.naturalWidth) return;
+    const w = img.offsetWidth;
+    const h = img.offsetHeight;
+    if (!w || !h) { end(); return; }
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv = document.createElement("canvas");
+    cv.className = "mx";
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    host.append(cv);
+    host.classList.remove("mx-wait");
+    const g = cv.getContext("2d");
+    const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const sw = w / k;
+    const sh = h / k;
+    const sx = (img.naturalWidth - sw) / 2;
+    const sy = (img.naturalHeight - sh) / 2;
+    const cols = Math.ceil(w / cell);
+    const rows = Math.ceil(h / cell);
+    const noise = Float32Array.from({ length: cols * rows }, () => Math.random());
+    let t0 = 0;
+    const draw = now => {
+      if (ended) return;
+      if (!img.isConnected) { end(); return; }
+      t0 ||= now + delay;
+      const t = Math.max(0, Math.min(1, (now - t0) / ms));
+      const up = t / .5 * 1.2;
+      const melt = Math.max(0, (t - .5) / .5) * 1.4;
+      const glow = Math.max(0, 1 - Math.abs(t - .5) / .22);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.globalCompositeOperation = "source-over";
+      g.globalAlpha = 1;
+      g.clearRect(0, 0, w, h);
+      const sparks = [];
+      g.beginPath();
+      for (let y = 0; y < rows; y++) {
+        const v = (y + .5) / rows;
+        for (let x = 0; x < cols; x++) {
+          const r = noise[y * cols + x];
+          const lit = up - (1 - v) - r * .16;
+          if (lit <= 0) continue;
+          if (melt > 0 && v + r * .36 < melt) { g.rect(x * cell, y * cell, cell + .5, cell + .5); continue; }
+          const rad = cell * (Math.min(1, lit / .14) * .3 + glow * .12);
+          const cx = (x + .5) * cell;
+          const cy = (y + .5) * cell;
+          if (lit < .05) { sparks.push(cx, cy); continue; }
+          g.moveTo(cx + rad, cy);
+          g.arc(cx, cy, rad, 0, 6.3);
+        }
+      }
+      g.fillStyle = "#fff";
+      g.fill();
+      g.globalCompositeOperation = "source-in";
+      g.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+      if (glow > 0) {
+        g.globalCompositeOperation = "source-atop";
+        g.fillStyle = `rgba(255,255,255,${(glow * .3).toFixed(3)})`;
+        g.fillRect(0, 0, w, h);
+      }
+      if (sparks.length) {
+        g.globalCompositeOperation = "source-over";
+        g.fillStyle = "rgba(255,255,255,.75)";
+        for (let i = 0; i < sparks.length; i += 2) g.fillRect(sparks[i] - 1, sparks[i + 1] - 1.5, 2, 3);
+      }
+      if (t >= 1) { end(); return; }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+  };
+  img.style.opacity = "0";
+  host.classList.add("mx-wait");
+  reveals.set(img, end);
+  if (!img.complete || !img.naturalWidth) {
+    img.addEventListener("load", run);
+    img.addEventListener("error", () => { if (!img.dataset.fallback) end(); });
+    setTimeout(() => { if (!cv && armed) end(); }, 9000);
+  }
+  run();
+  return () => { armed = true; run(); };
+}
+
+const CYCLE_WAIT = 1100;
+
+export function cyclePill(btn, { options, value, title, commit }) {
+  const chip = document.createElement("span");
+  const n = options.length;
+  let at = Math.max(0, options.findIndex(o => o.value === value));
+  let saved = at;
+  let timer = 0;
+  let turned = 0;
+  chip.innerHTML = `<span class="cy-ic"></span><span class="cy-w"></span>`;
+  const [ic, win] = chip.children;
+  const opt = i => options[((i % n) + n) % n];
+  const item = (i, pos) => {
+    const s = document.createElement("span");
+    s.className = "cy-i";
+    s.dataset.p = pos;
+    s.textContent = opt(i).label;
+    if (pos) s.setAttribute("aria-hidden", "true");
+    return s;
+  };
+  const icon = pos => {
+    const s = document.createElement("span");
+    s.className = "cy-g";
+    s.dataset.p = pos;
+    s.innerHTML = opt(at).icon;
+    return s;
+  };
+  const dress = () => {
+    chip.className = `priority-chip cy ${opt(at).value}`;
+    btn.title = title;
+    btn.setAttribute("aria-label", `${title}. Сейчас: ${opt(at).label}`);
+  };
+  const width = () => {
+    const mid = win.querySelector('[data-p="0"]');
+    if (mid?.offsetWidth) win.style.width = `${Math.ceil(mid.offsetWidth)}px`;
+  };
+  const build = () => {
+    ic.replaceChildren(icon(0));
+    win.replaceChildren(item(at - 1, -1), item(at, 0), item(at + 1, 1));
+    dress();
+    width();
+  };
+  const step = dir => {
+    at = (at + dir + n) % n;
+    if (still()) build();
+    else {
+      const out = String(-2 * dir);
+      win.querySelectorAll(`[data-p="${out}"]`).forEach(s => s.remove());
+      for (const s of win.children) s.dataset.p = String(Number(s.dataset.p) - dir);
+      const neu = item(at + dir, dir * 2);
+      win.append(neu);
+      ic.querySelectorAll(':scope > :not([data-p="0"])').forEach(s => s.remove());
+      if (ic.firstElementChild) ic.firstElementChild.dataset.p = String(-dir);
+      const g = icon(dir);
+      ic.append(g);
+      void neu.offsetWidth;
+      neu.dataset.p = String(dir);
+      g.dataset.p = "0";
+      dress();
+      width();
+    }
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (at === saved) return;
+      const was = saved;
+      const want = at;
+      saved = want;
+      try {
+        await commit(opt(want).value);
+      } catch (_) {
+        saved = was;
+        if (at === want) { at = was; build(); }
+      }
+    }, CYCLE_WAIT);
+  };
+  btn.replaceChildren(chip);
+  build();
+  document.fonts?.ready.then(width);
+  btn.addEventListener("click", e => step(e.shiftKey ? -1 : 1));
+  btn.addEventListener("contextmenu", e => { e.preventDefault(); step(-1); });
+  btn.addEventListener("wheel", e => {
+    e.preventDefault();
+    if (e.timeStamp - turned < 140) return;
+    turned = e.timeStamp;
+    step(e.deltaY > 0 ? 1 : -1);
+  }, { passive: false });
+  btn.addEventListener("keydown", e => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    step(e.key === "ArrowDown" ? 1 : -1);
+  });
+}

@@ -7,7 +7,7 @@
   width: 48px; height: 48px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none;
   transition: --fan-c .175s ease-in-out;
 }
-body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
+:root[data-apps-off]:not(#_) #tabstrip.fan { display: none; }
 #tabstrip.fan > .sg-in { display: none; }
 #tabstrip.fan::before {
   content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
@@ -113,26 +113,26 @@ body:has(#titlebar-apps[hidden]) #tabstrip.fan { display: none; }
   #tabstrip.fan { transition: none; }
   #tabstrip :is(.fan-it, .fan-h, .fan-it .tab-lbl, .fan-btn, .fan-scrim) { transition: none !important; }
 }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions { flex: 1; min-width: 0; gap: 4px; }
-body:has(#tabstrip.fan) #titlebar-team { margin-left: 4px; }
-body:has(#tabstrip.fan) #titlebar-team[hidden] + #open-cmdk { margin-left: 0; }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk {
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions { flex: 1; min-width: 0; gap: 4px; }
+:root[data-fan]:not(#_) #titlebar-team { margin-left: 4px; }
+:root[data-fan]:not(#_) #titlebar-team[hidden] + #open-cmdk { margin-left: 0; }
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-cmdk {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: clamp(260px, 30vw, 520px); height: 36px; border-radius: var(--radius-md); padding: 0 8px 0 14px; gap: 10px;
 }
-body:has(#tabstrip.fan) #open-cmdk .tb-search-lbl { display: block; flex: 1; text-align: left; }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > .ib-wrap { margin-left: auto; }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch { margin-left: 10px; position: relative; }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch::before {
+:root[data-fan]:not(#_) #open-cmdk .tb-search-lbl { display: block; flex: 1; text-align: left; }
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > .ib-wrap { margin-left: auto; }
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-watch { margin-left: 10px; position: relative; }
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-watch::before {
   content: ""; position: absolute; left: -9px; top: 8px; bottom: 8px; width: 1px; background: var(--glass-border); pointer-events: none;
 }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #me-wrap { margin: 0 10px 0 2px; }
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #me-wrap { margin: 0 10px 0 2px; }
 @media (max-width: 1300px) {
-  body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk { position: relative; left: auto; top: auto; transform: none; width: clamp(180px, 24vw, 300px); }
+  :root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-cmdk { position: relative; left: auto; top: auto; transform: none; width: clamp(180px, 24vw, 300px); }
 }
 @media (max-width: 700px) {
-  body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk { width: 36px; padding: 0; justify-content: center; }
-  body:has(#tabstrip.fan) #open-cmdk .tb-search-lbl { display: none; }
+  :root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-cmdk { width: 36px; padding: 0; justify-content: center; }
+  :root[data-fan]:not(#_) #open-cmdk .tb-search-lbl { display: none; }
 }
 .titlebar-team .stack .avatar.is-on { border-color: var(--s-done); }
 .titlebar-team .tb-on { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; font: 700 11px var(--font); font-style: normal; color: var(--s-done); white-space: nowrap; }
@@ -182,8 +182,8 @@ body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #me-wrap { margin: 0 10px 0
   border-color: rgba(255, 255, 255, .20);
 }
 
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions { gap: 6px; }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk {
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions { gap: 6px; }
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-cmdk {
   height: 32px;
   border-radius: 999px;
   padding: 0 13px;
@@ -195,13 +195,13 @@ body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 8px 20px -12px rgba(0, 0, 0, .78);
   transition: background .22s ease, border-color .22s ease, color .22s ease, box-shadow .22s ease, transform .2s cubic-bezier(.22, 1, .36, 1);
 }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk:hover {
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-cmdk:hover {
   background: rgba(20, 22, 34, .74);
   border-color: color-mix(in srgb, var(--fire) 42%, rgba(255, 255, 255, .22));
   color: rgba(255, 255, 255, .94);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .20), 0 10px 24px -12px rgba(0, 0, 0, .86), 0 0 18px -8px color-mix(in srgb, var(--fire) 45%, transparent);
 }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk:active {
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-cmdk:active {
   transform: translate(-50%, -50%) scale(.988);
 }
 
@@ -347,14 +347,14 @@ body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk:active {
 }
 .btn.watch-cta:active { transform: scale(.96); }
 
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch { margin-left: 8px; }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-watch::before {
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-watch { margin-left: 8px; }
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-watch::before {
   left: -7px;
   top: 7px;
   bottom: 7px;
   background: rgba(255, 255, 255, .12);
 }
-body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #me-wrap { margin: 0 4px 0 2px; }
+:root[data-fan]:not(#_) .titlebar-apps .tb-actions > #me-wrap { margin: 0 4px 0 2px; }
 .tb-me {
   width: 32px;
   height: 32px;
@@ -489,10 +489,10 @@ body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #me-wrap { margin: 0 4px 0 
 }
 
 @media (max-width: 1300px) {
-  body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk:active { transform: scale(.985); }
+  :root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-cmdk:active { transform: scale(.985); }
 }
 @media (max-width: 700px) {
-  body:has(#tabstrip.fan) .titlebar-apps .tb-actions > #open-cmdk { width: 32px; padding: 0; justify-content: center; }
+  :root[data-fan]:not(#_) .titlebar-apps .tb-actions > #open-cmdk { width: 32px; padding: 0; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   .titlebar-left .logo, .titlebar-team, .tb-actions .icon-btn, #tools-btn, .btn.watch-cta, .tb-me, .window-controls, .win-btn, .win-btn::before, .win-btn svg, .tb-actions #lofi-btn.lofi-btn, .lr-pill-clip, .lr-pill-in, .lr-ic .lr-svg, .lr-ic .li-wave { transition: none; }
