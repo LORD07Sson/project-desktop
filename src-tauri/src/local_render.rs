@@ -198,7 +198,7 @@ async fn download_from(
     let tools_for_extract = tools.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         let out = hidden_command("powershell")
-            .args(["-NoProfile", "-Command", &format!("(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash", zip_for_check.display())])
+            .args(["-NoProfile", "-Command", &format!("(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash", crate::antivirus::ps_quote(&zip_for_check.to_string_lossy()))])
             .output()
             .map_err(|e| format!("Не удалось проверить сумму ffmpeg: {e}"))?;
         let hash = String::from_utf8_lossy(&out.stdout).trim().to_lowercase();
@@ -212,8 +212,8 @@ async fn download_from(
                 "-Command",
                 &format!(
                     "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                    zip_for_check.display(),
-                    tools_for_extract.join("x").display()
+                    crate::antivirus::ps_quote(&zip_for_check.to_string_lossy()),
+                    crate::antivirus::ps_quote(&tools_for_extract.join("x").to_string_lossy())
                 ),
             ])
             .output()

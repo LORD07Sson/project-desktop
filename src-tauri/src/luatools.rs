@@ -2359,6 +2359,27 @@ pub async fn lt_depot_downloader_run(app_id: u64, depot_id: u64) -> Result<Strin
 
 const GH_MIRRORS: &[&str] = &["https://lua.tools/api/gh/", "https://ghfast.top/", "https://ghproxy.net/", "https://gh.ddlc.top/"];
 
+async fn gh_release_sha256(client: &reqwest::Client, url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    if parsed.host_str() != Some("github.com") { return None; }
+    let segs: Vec<&str> = parsed.path_segments()?.collect();
+    let (owner, repo, release, name) = match segs.as_slice() {
+        [o, r, "releases", "latest", "download", n] => (*o, *r, "latest".to_string(), *n),
+        [o, r, "releases", "download", tag, n] => (*o, *r, format!("tags/{tag}"), *n),
+        _ => return None,
+    };
+    let json: serde_json::Value = client.get(format!("https://api.github.com/repos/{owner}/{repo}/releases/{release}"))
+        .header("User-Agent", "project-desktop").send().await.ok()?
+        .json().await.ok()?;
+    json["assets"].as_array()?.iter()
+        .find(|a| {
+            a["name"].as_str() == Some(name)
+                || a["browser_download_url"].as_str().and_then(|u| u.rsplit('/').next()) == Some(name)
+        })?["digest"].as_str()?
+        .strip_prefix("sha256:")
+        .map(str::to_ascii_lowercase)
+}
+
 async fn gh_download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
     let is_gh = reqwest::Url::parse(url).ok()
         .and_then(|u| u.host_str().map(|h| h == "github.com" || h.ends_with(".githubusercontent.com")))
@@ -2366,10 +2387,23 @@ async fn gh_download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, Str
     let mut candidates = vec![url.to_string()];
     if is_gh { candidates.extend(GH_MIRRORS.iter().map(|m| format!("{m}{url}"))); }
     let mut last_err = String::new();
-    for c in candidates {
+    let mut want: Option<String> = None;
+    for (i, c) in candidates.into_iter().enumerate() {
+        if i == 1 {
+            want = gh_release_sha256(client, url).await;
+            if want.is_none() {
+                return Err(format!("GitHub недоступен ({last_err}), а контрольной суммы для проверки файла с зеркала нет — скачивание отменено"));
+            }
+        }
         match client.get(&c).header("User-Agent", "project-desktop").send().await {
             Ok(r) if r.status().is_success() => match r.bytes().await {
-                Ok(b) if !b.is_empty() && !b.starts_with(b"<!") && !b.starts_with(b"<html") => return Ok(b.to_vec()),
+                Ok(b) if !b.is_empty() && !b.starts_with(b"<!") && !b.starts_with(b"<html") => {
+                    if want.as_ref().is_some_and(|w| *w != sha256_hex(&b)) {
+                        last_err = format!("{c}: контрольная сумма не совпала с GitHub");
+                        continue;
+                    }
+                    return Ok(b.to_vec());
+                }
                 Ok(_) => last_err = format!("{c}: пустой или HTML-ответ"),
                 Err(e) => last_err = e.to_string(),
             },

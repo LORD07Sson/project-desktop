@@ -113,7 +113,7 @@ fn extract(dir: &Path, zip: &Path) -> Result<(), String> {
         .args([
             "-NoProfile",
             "-Command",
-            &format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force", zip.display(), tmp.display()),
+            &format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force", crate::antivirus::ps_quote(&zip.to_string_lossy()), crate::antivirus::ps_quote(&tmp.to_string_lossy())),
         ])
         .output()
         .map_err(|e| format!("Не удалось распаковать движок: {e}"))?;
