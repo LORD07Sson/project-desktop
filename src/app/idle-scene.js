@@ -1,3 +1,4 @@
+import { buildWinter } from "./idle/idle-winter.js";
 
 const PREF_KEY = "project-idle-scene";
 export const IDLE_CHOICES = [["off", "Выключен"], ["5", "5 мин"], ["10", "10 мин"], ["15", "15 мин"]];
@@ -873,18 +874,19 @@ function mediaPlaying() {
 
 export function showIdleScene() {
   if (current) return;
+  const winter = seasonLook() === SEASON_LOOKS.winter;
   const box = document.createElement("div");
   box.className = "idle-scene";
   box.innerHTML = `<canvas></canvas>
     <div class="idle-top"><b data-idle-clock></b><span data-idle-away></span><button type="button" class="idle-back" data-idle-back>Вернуться</button></div>
     <div class="idle-bottom">
       <div class="idle-seg" role="group"><button type="button" data-idle-mode="day">☀ День</button><button type="button" data-idle-mode="night">☾ Ночь</button></div>
-      <span class="idle-hint">Проведите мышью по траве · любая клавиша — назад</span>
+      <span class="idle-hint">Проведите мышью по ${winter ? "снегу" : "траве"} · любая клавиша — назад</span>
     </div>`;
   document.body.appendChild(box);
   const canvas = box.querySelector("canvas");
   let scene;
-  try { scene = buildScene(canvas); } catch (error) { console.warn("Экран ожидания: WebGL не поднялся", error); }
+  try { scene = winter ? buildWinter(canvas, { program, moonPhase, isWeakGpu, minQuality: MIN_QUALITY }) : buildScene(canvas); } catch (error) { console.warn("Экран ожидания: WebGL не поднялся", error); }
   if (!scene) { box.remove(); return; }
 
   const since = lastActive;
@@ -954,9 +956,14 @@ export function showIdleScene() {
   window.addEventListener("focus", resume);
   document.addEventListener("visibilitychange", resume);
 
-  current = { close };
+  const shown = { close };
+  current = shown;
   scene.resize();
-  requestAnimationFrame(() => box.classList.add("on"));
+  Promise.resolve(scene.ready).then(() => {
+    if (current !== shown) return;
+    scene.draw(0, 0, night, null);
+    box.classList.add("on");
+  }).catch(error => { console.warn("Экран ожидания: зимняя сцена не загрузилась", error); close(); });
   raf = requestAnimationFrame(frame);
 }
 
