@@ -205,7 +205,7 @@ void main() {
   vec4 c = pair(uTuftA, uTuftB, vUv, uNight);
   c.rgb *= mix(1.0, 0.72 + 0.28 * uLit, uNight) * mix(0.78, 1.0, smoothstep(0.0, 0.3, vRise));
   c.rgb = mix(c.rgb, mix(vec3(0.74, 0.79, 0.86), vec3(0.09, 0.13, 0.24), uNight) * c.a, vFar * 0.32);
-  o = c * smoothstep(0.018, 0.07, vRise);
+  o = c * smoothstep(0.018, 0.07, vRise) * smoothstep(0.95, 0.9, vRise);
 }`;
 
 const FLAKE_VS = `#version 300 es
