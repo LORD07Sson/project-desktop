@@ -113,6 +113,17 @@ export function wireWorks(root, d) {
     $(".pw-by").textContent = [w.season, rolesOf(w)].filter(Boolean).join("\n");
     $(".pw-cap").textContent = n > 1 ? `Дальше\n${list[(at + 1) % n].title_name || ""}` : "";
   };
+  const more = e => {
+    const c = $(".pw-chars");
+    if (!c) return;
+    const over = () => c.scrollHeight > c.clientHeight + 2;
+    if (e?.type !== "scroll") {
+      c.classList.remove("is-tight");
+      c.classList.toggle("is-tight", over());
+    }
+    c.classList.toggle("is-more", over());
+    c.classList.toggle("is-end", c.scrollTop + c.clientHeight > c.scrollHeight - 3);
+  };
   const place = () => {
     card.dataset.mode = mode;
     card.dataset.side = side();
@@ -154,6 +165,7 @@ export function wireWorks(root, d) {
     }
     if (swap) fill();
     const fresh = place();
+    more();
     if (swap) rollText($(".pw-cur"), two(at + 1));
     if (calm) return;
     for (const el of [...flies, ...shots.children]) {
@@ -173,6 +185,8 @@ export function wireWorks(root, d) {
 
   fill();
   place();
+  text.addEventListener("scroll", more, true);
+  if (typeof window.ResizeObserver === "function") new window.ResizeObserver(more).observe(stage);
   stage.addEventListener("click", async e => {
     const step = e.target.closest("[data-pw-step]");
     if (step) { go(at + Number(step.dataset.pwStep)); return; }
