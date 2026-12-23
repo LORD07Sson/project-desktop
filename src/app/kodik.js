@@ -8,6 +8,7 @@ import { mountPublishBanner, KODIK_MAIN, KODIK_MORE, KODIK_RULES } from "./publi
 import { pressDone } from "./motion.js";
 import { iconHtml } from "./icons.js";
 import { playSfx } from "./ui-sfx.js";
+import { imgProxy } from "./title-page.js";
 
 const CABINET = "https://bd.kodikres.com";
 const PART_KEY = "project-uploads-part";
@@ -233,9 +234,11 @@ function posterOf(r) {
   return postersOf(r)[0] || "";
 }
 
+const posterSrc = url => /^https:\/\/([a-z0-9-]+\.)?(shikimori\.(io|one)|shikiimg\.com)\//.test(url || "") ? imgProxy(url) : url;
+
 function postersOf(r) {
   const m = r.material_data || {};
-  return [...new Set([m.anime_poster_url, ...(r.screenshots || []).slice(0, 1), m.poster_url].filter(u => /^https:\/\//.test(u || "")))];
+  return [...new Set([m.anime_poster_url, m.poster_url, ...(r.screenshots || []).slice(0, 1)].map(posterSrc).filter(u => /^https:\/\//.test(u || "")))];
 }
 
 const fmtNum = n => Math.round(Number(n) || 0).toLocaleString("ru-RU");
@@ -1659,7 +1662,7 @@ async function renderConverter(box) {
   const card = f => {
     const i = f.info || {};
     const [ru, orig] = String(i.title || "").split(" / ");
-    const poster = posters[i.shikimori_id] || "";
+    const poster = posterSrc(posters[i.shikimori_id]) || "";
     const busy = convBusy(f);
     const wait = !busy && f.status_class !== "error" && !i.in_base ? convWait(i.date) : "";
     return `<article class="kk-card kk-ccard">
