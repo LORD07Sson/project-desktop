@@ -7,7 +7,7 @@ const ACTIONS = {
   a365_bind: "тайтл привязан к Anime 365", a365_manual: "перевод добавлен на Anime 365 вручную",
   approve_request: "заявка одобрена", grant_access: "доступ выдан", revoke_access: "доступ отозван",
   permissions_set: "изменены права", role_create: "создана роль", role_delete: "удалена роль",
-  delete_report: "отчёт удалён", trash_restore: "восстановлено из корзины", lockdown_on: "включена блокировка", lockdown_off: "снята блокировка",
+  delete_report: "отчёт удалён", trash_restore: "восстановлено из корзины", lockdown_on: "включена блокировка", lockdown_off: "снята блокировка", broadcast_send: "отправлена рассылка", broadcast_delete: "рассылка удалена у всех",
   assemble_start: "запущена сборка финала", assemble_cancel: "сборка финала отменена", assemble_profile: "изменён профиль сборки",
   autopost_publish: "опубликован автопост", autopost_undo: "автопост отменён", local_render: "финал собран локально",
   speed_limits: "изменены лимиты скорости", logs_clean: "логи очищены", logs_settings: "изменены настройки логов",

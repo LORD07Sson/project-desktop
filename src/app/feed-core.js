@@ -30,6 +30,8 @@ const ADMIN = {
   revoke_access: ["admin", "bad", "Доступ отозван"],
   lockdown_on: ["admin", "bad", "Аварийный режим включён"],
   lockdown_off: ["admin", "ok", "Аварийный режим снят"],
+  broadcast_send: ["admin", "ok", "Рассылка команде"],
+  broadcast_delete: ["admin", "bad", "Рассылка удалена у всех"],
   title_intro: ["admin", "", "Заставка тайтла"],
   assemble_profile: ["admin", "", "Профиль сборки финала"],
   speed_limits: ["admin", "", "Лимиты скорости"],
