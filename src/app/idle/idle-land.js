@@ -1,11 +1,11 @@
 import { LAND } from "./land-data.js";
-import { ACTS_GLSL, skyActs } from "./sky-acts.js";
+import { ACTS_GLSL, LIFE_GLSL, SLOTS, SPRITE_VS, skyActs, skyLife, spriteFs } from "./sky-acts.js";
 
 const FILES = import.meta.glob(["./*.webp", "./*.bin"], { eager: true, query: "?url", import: "default" });
 const file = name => FILES[`./${name}`];
 
 const SEASONS = {
-  winter: { flake: 1, flakes: 3600, day: [[0.77, 0.85, 0.93], [0.25, 0.45, 0.74]], night: [[0.07, 0.115, 0.23], [0.012, 0.024, 0.07]], cloud: [1, 1, 1], haze: [0.74, 0.79, 0.86], hazeNight: [0.09, 0.13, 0.24], stiff: 46, relax: 0, moon: 0, mist: 0 },
+  winter: { flake: 1, flakes: 30000, day: [[0.77, 0.85, 0.93], [0.25, 0.45, 0.74]], night: [[0.07, 0.115, 0.23], [0.012, 0.024, 0.07]], cloud: [1, 1, 1], haze: [0.74, 0.79, 0.86], hazeNight: [0.09, 0.13, 0.24], stiff: 46, relax: 0, moon: 0, mist: 0 },
   summer: { flake: 0, flakes: 170, day: [[0.76, 0.86, 0.94], [0.21, 0.44, 0.78]], night: [[0.07, 0.115, 0.23], [0.012, 0.024, 0.07]], cloud: [1.03, 1.01, 0.98], haze: [0.62, 0.72, 0.62], hazeNight: [0.06, 0.1, 0.17], stiff: 34, relax: 7, moon: 0.5, mist: 0 },
   spring: { flake: 2, flakes: 420, day: [[0.95, 0.85, 0.87], [0.36, 0.55, 0.83]], night: [[0.10, 0.10, 0.23], [0.016, 0.022, 0.068]], cloud: [1.03, 0.97, 0.98], haze: [0.78, 0.76, 0.78], hazeNight: [0.08, 0.095, 0.17], stiff: 36, relax: 6, moon: 0.5, mist: 0.4 },
   autumn: { flake: 3, flakes: 210, day: [[0.88, 0.86, 0.82], [0.33, 0.48, 0.7]], night: [[0.08, 0.11, 0.21], [0.014, 0.022, 0.062]], cloud: [1.03, 0.98, 0.92], haze: [0.76, 0.7, 0.58], hazeNight: [0.08, 0.1, 0.17], stiff: 34, relax: 8, moon: 0.5, mist: 0.12 },
@@ -49,6 +49,7 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }
 vec2 plate(vec2 uv, vec2 fit) { vec2 p = 0.5 + (uv - 0.5) * fit; return vec2(p.x, 1.0 - p.y); }
+vec3 soak(vec3 c, float k) { return mix(c, dot(c, vec3(0.3, 0.55, 0.15)) * vec3(0.90, 0.98, 1.06), k * 0.42) * mix(1.0, 0.62, k); }
 uniform float uMoonlit;
 vec3 dusk(vec3 c, float k) {
   float l = dot(c, vec3(0.3, 0.55, 0.15)), warm = smoothstep(0.12, 0.34, c.r - c.b);
@@ -60,15 +61,20 @@ const FULL_VS = `#version 300 es
 out vec2 vUv;
 void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.999, 1.0); }`;
 
+const FOG = `
+#define SNOWFOG mix(vec3(0.765, 0.805, 0.850), vec3(0.085, 0.110, 0.170) * (0.6 + 0.6 * uLit), uNight)
+vec3 snowfog(vec4 s, float y) { return uVeil < 0.001 ? s.rgb : mix(s.rgb, SNOWFOG * s.a, uVeil * mix(0.07, 0.62, exp(-max(y - 0.545, 0.0) * 13.0))); }`;
+
 const BACK_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 o;
-uniform float uTime, uNight, uAspect, uPhase, uLit, uWet, uDrift;
+uniform float uTime, uNight, uAspect, uPhase, uLit, uWet, uDrift, uVeil;
 uniform vec2 uFit, uSun, uMoon;
 uniform vec3 uDayLow, uDayTop, uNightLow, uNightTop, uCloudTint;
 uniform sampler2D uSnowA, uSnowB, uCloudA, uCloudB;
 ${COMMON}
+${FOG}
 ${ACTS_GLSL}void main() {
   vec2 p = plate(vUv, uFit);
   float h = clamp((0.56 - p.y) / 0.56, 0.0, 1.0);
@@ -93,8 +99,7 @@ ${ACTS_GLSL}void main() {
     night = mix(night, mix(night + 0.015, face, lit), smoothstep(1.0, 0.9, r2));
   }
   vec3 c = mix(day, night, uNight);
-  act(uAct[0], sp, h, c);
-  act(uAct[1], sp, h, c);
+  for (int i = 0; i < ${SLOTS}; i++) act(uAct[i], sp, h, c);
   vec2 cu = vec2(0.5 + (p.x - 0.5) * ${(PLATE / CLOUD).toFixed(5)} + uDrift * (0.6 + 0.4 * h), p.y / ${CLOUD_CUT.toFixed(2)});
   cu += (vec2(fbm(cu * 9.0 + uTime * 0.012), fbm(cu * 9.0 + 40.0 - uTime * 0.01)) - 0.47) * vec2(0.004, 0.008);
   vec4 cl = pair(uCloudA, uCloudB, cu, uNight);
@@ -104,18 +109,20 @@ ${ACTS_GLSL}void main() {
   cl.rgb *= mix(uCloudTint, vec3(0.84, 0.94, 1.16), uNight);
   cl.rgb *= mix(1.0, 0.40 + 0.80 * uLit * exp(-md * 2.6), uNight);
   cl.rgb += a * (1.0 - a) * mix(vec3(0.5, 0.42, 0.3) * exp(-sd * 3.0), vec3(0.45, 0.55, 0.75) * uLit * exp(-md * 7.0), uNight);
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < ${SLOTS}; i++) {
     float bolt = stormOf(uAct[i]);
     if (bolt > 0.003) { float near = stormAt(uAct[i], sp) * bolt; cl.rgb += (a * 0.75 + 0.05) * near * vec3(0.62, 0.70, 1.0) * mix(0.35, 1.0, uNight); }
   }
   float veil = fbm(vec2(p.x * 3.2 - uTime * 0.010, p.y * 7.0)) * 0.5 + 0.5;
   vec3 grey = mix(vec3(0.50, 0.55, 0.61), vec3(0.040, 0.052, 0.085), uNight);
-  c = mix(c, grey * (0.75 + 0.5 * h) * veil * 1.25, uWet * 0.72);
-  cl.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.66, 0.72), vec3(0.72), uNight), uWet);
+  c = mix(c, grey * (0.75 + 0.5 * h) * veil * 1.25, uWet * mix(0.90, 0.78, uNight));
+  cl.rgb *= mix(vec3(1.0), mix(vec3(0.56, 0.60, 0.66), vec3(0.62), uNight), uWet);
   c = c * (1.0 - a) + cl.rgb;
+  if (uVeil > 0.001) c = mix(c, SNOWFOG * (0.93 + 0.14 * veil), uVeil * mix(0.66, 0.40, h));
   vec4 s = pair(uSnowA, uSnowB, p, uNight);
   s.rgb *= mix(1.0, 0.72 + 0.28 * uLit, uNight);
-  s.rgb = dusk(s.rgb, uNight) * mix(1.0, 0.74, uWet);
+  s.rgb = soak(dusk(s.rgb, uNight), uWet * mix(1.0, 0.6, uNight));
+  s.rgb = snowfog(s, p.y);
   c = c * (1.0 - s.a) + s.rgb;
   o = vec4(c + (hash(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
 }`;
@@ -129,10 +136,11 @@ const FIELD_FS = `#version 300 es
 precision highp float;
 in vec2 vXZ;
 out vec4 o;
-uniform float uTime, uNight, uLit;
+uniform float uTime, uNight, uLit, uVeil;
 uniform vec2 uFit, uRes;
 uniform sampler2D uSnowA, uSnowB, uTrail;
 ${COMMON}
+${FOG}
 const vec2 STEP = vec2(${(1 / TRAIL_W).toFixed(8)}, ${(1 / TRAIL_H).toFixed(8)});
 float deep(vec2 t) { return (texture(uTrail, t).r - 0.50196) * 1.99; }
 void main() {
@@ -164,6 +172,7 @@ void main() {
   float pick = hash(gc), tw = pow(0.5 + 0.5 * sin(uTime * (0.7 + pick * 1.6) + hash(gc + 4.0) * 60.0), 24.0);
   float spark = step(0.988, pick) * smoothstep(0.32, 0.0, length(fract(gp) - 0.5)) * tw;
   c += spark * mix(vec3(0.7, 0.66, 0.6) * smoothstep(0.55, 0.9, base.r), vec3(0.5, 0.62, 0.8) * uLit * smoothstep(0.12, 0.5, base.b), uNight);
+  c = snowfog(vec4(c, 1.0), p.y);
   o = vec4(c, 1.0) * smoothstep(0.9, 1.0, s.a);
 }`;
 
@@ -182,9 +191,10 @@ const TREE_FS = `#version 300 es
 precision highp float;
 in vec2 vT;
 out vec4 o;
-uniform float uTime, uNight, uLit, uStiff, uWet;
+uniform float uTime, uNight, uLit, uStiff, uWet, uVeil;
 uniform sampler2D uTreeA, uTreeB;
 ${COMMON}
+${FOG}
 void main() {
   float up = clamp((0.72 - vT.y) / 0.72, 0.0, 1.0), out_ = abs(vT.x - 0.5) * 2.0;
   float gust = 0.35 + 0.65 * noise(vec2(uTime * 0.22, 9.0));
@@ -193,7 +203,8 @@ void main() {
   sway += (vec2(noise(vT * 5.0 + vec2(uTime * 0.8, 0.0)), noise(vT * 5.0 + vec2(30.0, uTime * 0.7))) - 0.5) * 0.0075 * gust;
   vec4 c = pair(uTreeA, uTreeB, vT - sway * limb * uStiff, uNight);
   c.rgb *= mix(1.0, 0.72 + 0.28 * uLit, uNight);
-  c.rgb = dusk(c.rgb, uNight) * mix(1.0, 0.76, uWet);
+  c.rgb = soak(dusk(c.rgb, uNight), uWet * mix(0.9, 0.6, uNight));
+  if (uVeil > 0.001) c.rgb = mix(c.rgb, SNOWFOG * c.a, uVeil * 0.30);
   o = c;
 }`;
 
@@ -250,7 +261,7 @@ void main() {
   vec4 c = pair(uTuftA, uTuftB, vUv, uNight);
   c.rgb *= mix(1.0, 0.72 + 0.28 * uLit, uNight) * mix(mix(0.78, 0.42, uBlend), 1.0, smoothstep(0.0, 0.3 + 0.16 * uBlend, vRise)) * vTone;
   c.rgb = mix(c.rgb, mix(uHazeDay, uHazeNight, uNight) * c.a, vFar * mix(0.32, 0.06, uBlend));
-  c.rgb = dusk(c.rgb, uNight) * mix(1.0, 0.74, uWet);
+  c.rgb = soak(dusk(c.rgb, uNight), uWet * mix(1.0, 0.6, uNight));
   o = c * smoothstep(0.018, 0.07, vRise) * smoothstep(0.95, 0.9, vRise);
 }`;
 
@@ -258,33 +269,43 @@ const FLAKE_VS = `#version 300 es
 in vec4 aFlake;
 uniform mat4 uVP;
 uniform float uTime, uPx, uWide, uGale, uSnow;
-out float vA, vSoft;
+out float vA, vSoft, vSeed, vShade;
+out vec2 vLean;
 void main() {
-  float s = aFlake.w, depth = 1.6 + 20.0 * aFlake.z * aFlake.z;
-  vA = clamp((uSnow - fract(s * 91.7)) * 8.0, 0.0, 1.0);
-  float w = depth * uWide + 1.0, tall = depth * 0.95 + 1.0, fall = 0.55 + 0.5 * s;
-  float x = (aFlake.x - 0.5) * 2.0 * w + uTime * (0.38 + 0.2 * s) + uGale * (0.8 + 0.4 * s) + sin(uTime * (0.6 + s) + s * 40.0) * 0.16;
-  float y = aFlake.y * tall - uTime * fall;
+  float s = aFlake.w, r1 = fract(s * 91.7), r2 = fract(s * 17.3), depth = 1.15 + 21.0 * pow(aFlake.z, 1.12);
+  vA = clamp((uSnow - r1 * 0.94) * 9.0, 0.0, 1.0);
+  float w = depth * uWide + 1.4, tall = depth * 0.95 + 1.6, big = 0.0058 + 0.0072 * r2 * r2, fall = 0.60 + 28.0 * big + 0.16 * r1;
+  float y = mod(aFlake.y * tall - uTime * fall, tall) - 0.17 * depth + 0.3, z = 6.0 - depth;
+  vec2 eddy = vec2(sin(y * 1.15 + uTime * 0.62 + z * 0.55) + 0.55 * sin(y * 2.7 - uTime * 0.9 + z * 1.3), cos(y * 0.95 - uTime * 0.5 + z * 0.8));
+  float x = (aFlake.x - 0.5) * 2.0 * w + uTime * 0.34 + uGale * (0.95 + 0.25 * r1) + eddy.x * 0.21 + sin(uTime * (1.5 + 1.7 * r1) + s * 40.0) * (0.028 + 0.05 * r2);
   x = mod(x + w, 2.0 * w) - w;
-  y = mod(y, tall) - 0.17 * depth + 0.4;
-  vec4 c = uVP * vec4(x, y, 6.0 - depth, 1.0);
-  float size = (0.007 + 0.009 * fract(s * 17.0)) * uPx / depth;
-  float blur = clamp((3.4 - depth) / 1.8, 0.0, 1.0);
-  size *= 1.0 + blur * 0.9;
-  vSoft = mix(0.45, 1.0, blur);
-  vA *= min(1.0, size / 1.6) * mix(0.92, 0.42, blur);
-  gl_PointSize = clamp(size, 1.6, 34.0) + 1.0;
+  z += eddy.y * 0.16 + cos(uTime * (1.3 + r2) + s * 23.0) * 0.05;
+  vec4 c = uVP * vec4(x, y, z, 1.0);
+  float size = big * uPx / max(c.w, 0.6), blur = clamp((2.9 - depth) / 1.5, 0.0, 1.0);
+  size *= 1.0 + 1.1 * blur;
+  float dot_ = max(size, 1.35);
+  vA *= min(1.0, pow(size / dot_, 1.5) * 1.25) * mix(0.96, 0.32, blur) * smoothstep(23.0, 15.0, depth);
+  vSoft = mix(0.50, 1.0, blur);
+  vSeed = s * 60.0;
+  vShade = 0.5 + 0.5 * sin(uTime * (1.1 + 2.3 * r1) + s * 70.0);
+  vLean = normalize(vec2(0.30 + 0.2 * sin(s * 9.0), 1.0));
+  gl_PointSize = min(dot_ * 1.35 + 1.0, 40.0);
   gl_Position = c;
 }`;
 const FLAKE_FS = `#version 300 es
 precision highp float;
-in float vA, vSoft;
+in float vA, vSoft, vSeed, vShade;
+in vec2 vLean;
 out vec4 o;
 uniform float uNight, uLit;
 void main() {
-  float r = length(gl_PointCoord - 0.5) * 2.0;
-  float a = smoothstep(1.0, 1.0 - vSoft, r) * vA * mix(0.95, 0.6, uNight);
-  o = vec4(mix(vec3(1.0), vec3(0.66, 0.76, 0.94) * (0.7 + 0.3 * uLit), uNight) * a, a);
+  vec2 q = (gl_PointCoord - 0.5) * 2.35;
+  q = vec2(dot(q, vec2(vLean.y, -vLean.x)) * 1.16, dot(q, vLean) * 0.90);
+  float an = atan(q.y, q.x) + vSeed, r = length(q) * (1.0 + 0.09 * sin(an * 3.0) + 0.08 * sin(an * 5.0 + vSeed));
+  float a = smoothstep(1.0, 1.0 - vSoft, r) * vA;
+  vec3 day = mix(vec3(0.70, 0.765, 0.85), vec3(1.0), smoothstep(0.15, 0.75, vShade + 0.35 * (0.5 - gl_PointCoord.y))), night = vec3(0.60, 0.70, 0.90) * (0.62 + 0.34 * uLit) * (0.72 + 0.4 * vShade);
+  a *= mix(0.95, 0.66, uNight);
+  o = vec4(mix(day, night, uNight) * a, a);
 }`;
 
 const LIFE_VS = `#version 300 es
@@ -293,17 +314,18 @@ uniform mat4 uVP;
 uniform float uTime, uPx, uNight, uKind, uWide;
 uniform vec4 uCrown;
 out float vGlow, vSeed, vFlap;
-flat out float vKind;
+flat out float vKind, vPx, vWay;
 ${HILL}
 void main() {
   float s = aFlake.w, size = 0.03, kind = uKind;
   vec3 p;
-  vGlow = 1.0;
+  vGlow = 1.0; vWay = 1.0;
   if (kind > 3.5 && aFlake.x < 0.1) kind = 5.0;
   if (kind > 4.5) {
     float a = uTime * (0.34 + 0.22 * s) + s * 6.2832, R = 2.6 + 4.0 * fract(s * 7.0);
     p = vec3(uCrown.x + cos(a) * R + sin(uTime * 1.1 + s * 9.0) * 0.5, uCrown.y + 0.4 + sin(a * 2.0 + s * 3.0) * 0.8 + s * 1.6, uCrown.z + sin(a) * R * 0.7);
-    size = 0.46;
+    vWay = sin(a) > 0.0 ? -1.0 : 1.0;
+    size = 0.92;
   } else if (kind > 3.5 || kind < 0.5) {
     float d = 2.6 + 15.0 * aFlake.z * aFlake.z;
     p = vec3((aFlake.x - 0.5) * 2.0 * d * uWide, 0.0, 6.0 - d);
@@ -318,34 +340,36 @@ void main() {
     bool tree = aFlake.x < 0.38;
     if (tree) { float a = s * 40.0; p = vec3(uCrown.x + cos(a) * uCrown.w * aFlake.z, 0.0, uCrown.z + sin(a) * uCrown.w * 0.8 * aFlake.z); tall = uCrown.w * 1.4; p.x += drop * 2.4; }
     else p = vec3((fract((aFlake.x - 0.38) / 0.62 + uTime * 0.012) - 0.5) * 2.0 * (d * uWide + 1.0), 0.0, 6.0 - d);
-    p.x += sin(uTime * (1.2 + s) + s * 9.0) * 0.28;
+    float rock = uTime * (1.2 + s) + s * 9.0;
+    p.x += sin(rock) * 0.30;
     p.z += cos(uTime * (0.8 + s) + s * 14.0) * 0.2;
-    p.y = hill(p.xz) + (1.0 - drop) * tall;
+    p.y = hill(p.xz) + (1.0 - drop) * tall + 0.055 * cos(rock * 2.0);
     vGlow = smoothstep(0.0, 0.06, drop) * smoothstep(1.0, 0.95, drop);
-    size = kind < 2.5 ? 0.034 : 0.085;
+    size = kind < 2.5 ? 0.040 : 0.128;
     size *= 0.75 + 0.5 * fract(s * 13.0);
   }
   vec4 c = uVP * vec4(p, 1.0);
   vSeed = s; vKind = kind;
-  vFlap = kind > 4.5 ? sin(uTime * (9.0 + 4.0 * s) + s * 40.0) : uTime * (1.4 + 1.8 * s) + s * 30.0;
-  gl_PointSize = clamp(size * uPx / c.w, 1.5, 70.0);
+  vFlap = kind > 4.5 ? uTime * (5.0 + 2.0 * s) + s * 40.0 : uTime * (1.4 + 1.8 * s) + s * 30.0;
+  gl_PointSize = clamp(size * uPx / c.w, 1.5, 90.0);
+  vPx = 1.0 / gl_PointSize;
   gl_Position = c;
 }`;
 const LIFE_FS = `#version 300 es
 precision highp float;
 in float vGlow, vSeed, vFlap;
-flat in float vKind;
+flat in float vKind, vPx, vWay;
 out vec4 o;
 uniform float uNight, uLit;
+uniform sampler2D uSheet;
+${LIFE_GLSL}
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
   float r = length(q);
   if (vKind > 4.5) {
-    float x = abs(q.x), lift = vFlap * 0.42 * x, y = q.y + lift;
-    float wing = smoothstep(0.03, -0.03, max(y - 0.16 + 0.5 * abs(fract(x * 3.0) - 0.5) - 0.12 * x, -y - 0.18 * (1.0 - x) - 0.03)) * smoothstep(1.0, 0.94, x);
-    float body = smoothstep(1.0, 0.8, length(vec2(q.x * 8.5, q.y * 3.6))), ears = smoothstep(0.03, 0.0, abs(x - 0.07) + (-q.y - 0.36) * 0.3 - 0.03) * step(q.y, -0.2) * step(-0.38, q.y);
-    float a = clamp(wing + body + ears, 0.0, 1.0) * 0.94;
-    o = vec4(mix(vec3(0.09, 0.06, 0.08), vec3(0.012, 0.011, 0.028), uNight) * a, a);
+    float f = fract(vFlap) * 16.0;
+    vec4 c = cellAt(uSheet, vec4(floor(f) * 128.0, 512.0, 128.0, 128.0) / SHEET.xyxy, vec2(0.5 + 0.5 * q.x * vWay, gl_PointCoord.y), vPx);
+    o = vec4(c.rgb * mix(vec3(1.25), vec3(0.28, 0.30, 0.55), uNight) + c.a * mix(vec3(0.045, 0.03, 0.035), vec3(0.006, 0.006, 0.016), uNight), c.a) * 0.97;
   } else if (vKind > 3.5 || vKind < 0.5) {
     float core = smoothstep(0.24, 0.05, r), halo = pow(max(1.0 - r, 0.0), 2.6);
     vec3 fire = vKind > 3.5 ? vec3(1.0, 0.5, 0.12) : vec3(0.78, 1.0, 0.3);
@@ -353,17 +377,15 @@ void main() {
     float a = smoothstep(1.0, 0.2, r) * vGlow * 0.6 * (1.0 - uNight);
     o = vec4(day * a + (fire * halo * 0.75 + (fire * 0.4 + 0.6) * core) * vGlow * uNight, a);
   } else {
-    float an = vSeed * 40.0 + vFlap * 0.5, tilt = 0.28 + 0.72 * abs(cos(vFlap));
+    float an = vSeed * 40.0 + vFlap * 0.5, turn = cos(vFlap), tilt = (turn < 0.0 ? -1.0 : 1.0) * (0.10 + 0.90 * abs(turn));
     vec2 l = mat2(cos(an), sin(an), -sin(an), cos(an)) * q;
-    l.y /= tilt;
     bool leaf = vKind > 2.5;
-    float shape = leaf ? abs(l.y) - 0.5 * (1.0 - l.x * l.x * 1.15) * (1.0 - 0.3 * l.x) : length(l * vec2(1.1, 1.45)) - 0.9 + 0.35 * smoothstep(0.5, 1.0, l.x) * (1.0 - smoothstep(0.0, 0.3, abs(l.y)));
-    float a = smoothstep(0.09, -0.09, shape) * vGlow;
-    vec3 c = leaf ? mix(vec3(0.78, 0.27, 0.07), vec3(0.92, 0.66, 0.16), fract(vSeed * 13.0)) : mix(vec3(0.97, 0.74, 0.82), vec3(1.0, 0.92, 0.94), fract(vSeed * 13.0));
-    if (leaf) c *= 1.0 - 0.3 * smoothstep(0.09, 0.0, abs(l.y));
-    c *= 0.78 + 0.32 * abs(cos(vFlap));
-    c = mix(c, c * vec3(0.2, 0.25, 0.4) * (0.6 + 0.6 * uLit), uNight);
-    o = vec4(c * a, a);
+    l.x = l.x / tilt + 0.16 * sin(vFlap) * l.y * l.y;
+    vec4 c = cellAt(uSheet, vec4((leaf ? 0.0 : 512.0) + floor(fract(vSeed * 13.0) * 4.0) * 128.0, 640.0, 128.0, 128.0) / SHEET.xyxy, vec2(0.5 + 0.5 * l.x, 0.5 - 0.5 * l.y), vPx / abs(tilt)) * vGlow;
+    float thin = 0.5 + 0.5 * sin(vFlap * 0.7 + vSeed * 9.0);
+    c.rgb *= (turn < 0.0 ? 0.86 : 1.0) * (0.74 + 0.36 * abs(turn)) + (leaf ? vec3(0.30, 0.17, 0.03) : vec3(0.10, 0.05, 0.06)) * thin * (1.0 - abs(turn));
+    c.rgb = mix(c.rgb, c.rgb * vec3(0.2, 0.25, 0.4) * (0.6 + 0.6 * uLit), uNight);
+    o = c;
   }
 }`;
 
@@ -419,13 +441,13 @@ float sheet(vec2 p, float scale, float speed, float len, float seed) {
   p.y += uTime * speed * (0.8 + 0.4 * hash(vec2(col, seed))) + hash(vec2(col, seed + 3.0)) * 20.0;
   float row = floor(p.y), pick = hash(vec2(col + seed, row));
   vec2 f = fract(p) - vec2(0.2 + 0.6 * hash(vec2(row, col + seed)), 0.0);
-  return step(1.0 - 0.55 * uWet, pick) * smoothstep(0.10, 0.0, abs(f.x)) * smoothstep(0.0, 0.25, f.y) * smoothstep(0.75, 0.55, f.y);
+  return step(1.0 - 0.55 * uWet, pick) * smoothstep(0.085, 0.0, abs(f.x)) * smoothstep(0.0, 0.25, f.y) * smoothstep(0.75, 0.55, f.y);
 }
 void main() {
   vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
   float swell = 0.55 + 0.75 * fbm(vec2(p.x * 1.6 + p.y * 0.4 - uTime * 0.35, uTime * 0.22));
-  float k = sheet(p, 34.0, 4.2, 9.0, 1.0) * 0.30 + sheet(p, 70.0, 5.2, 9.0, 7.0) * 0.24 + sheet(p, 130.0, 6.0, 8.0, 13.0) * 0.20;
-  float far = smoothstep(0.30, 0.75, noise(vec2((p.x + p.y * 0.13) * 90.0, p.y * 5.0 + uTime * 9.0))) * 0.07;
+  float k = sheet(p, 62.0, 6.4, 10.0, 1.0) * 0.27 + sheet(p, 118.0, 8.2, 10.0, 7.0) * 0.24 + sheet(p, 205.0, 9.6, 9.0, 13.0) * 0.22;
+  float far = smoothstep(0.30, 0.75, noise(vec2((p.x + p.y * 0.13) * 90.0, p.y * 5.0 + uTime * 9.0))) * 0.09;
   float a = (k + far) * swell * uWet, fog = uWet * 0.13 * swell * exp(-abs(vUv.y - 0.44) * 7.0);
   vec3 tint = mix(vec3(0.86, 0.91, 0.97), vec3(0.42, 0.52, 0.72) * (0.6 + 0.4 * uLit), uNight);
   a = clamp(a + fog, 0.0, 0.6);
@@ -435,7 +457,7 @@ void main() {
 const SHOWER = { spring: 0.62, summer: 1, autumn: 0.85, halloween: 0.4 };
 function weather(season) {
   const rule = SHOWER[season], between = (a, b) => a + Math.random() * (b - a), ease = (v, to, dt, tau) => v + (to - v) * (1 - Math.exp(-dt / tau));
-  let wet = 0, goal = 0, turn = rule ? between(240, 540) : Infinity, gust = 0, blow = 0, gale = 0, snow = 0.45, drift = Math.random() * 0.24 - 0.12, way = 1, pull = 1;
+  let wet = 0, goal = 0, turn = rule ? between(240, 540) : Infinity, gust = 0, blow = 0, gale = 0, snow = 0.55, swell = Math.random() * 6.28, drift = Math.random() * 0.24 - 0.12, way = 1, pull = 1;
   return {
     step(time, dt) {
       if (time > turn) { goal = goal ? 0 : rule * between(0.65, 1); turn = time + (goal ? between(30, 50) : between(300, 600)); }
@@ -443,7 +465,7 @@ function weather(season) {
       blow = Math.max(0, Math.sin(time * 0.071 + 1) * 0.6 + Math.sin(time * 0.173) * 0.5);
       gust = ease(gust, blow, dt, 2.5);
       gale += dt * gust * 2.6;
-      snow = ease(snow, 0.42 + 0.58 * gust, dt, 4);
+      snow = ease(snow, Math.min(1, 0.52 + 0.34 * Math.sin(time * 0.043 + swell) + 0.22 * gust), dt, 5);
       if (Math.abs(drift) > 0.14) way = -Math.sign(drift);
       pull = ease(pull, way, dt, 14);
       drift += pull * dt * (0.0011 + 0.0011 * gust);
@@ -471,7 +493,7 @@ export function buildLand(canvas, season, { program, moonPhase, isWeakGpu, minQu
   const back = program(gl, FULL_VS, BACK_FS), field = program(gl, FIELD_VS, FIELD_FS), tree = program(gl, TREE_VS, TREE_FS);
   const tuft = program(gl, TUFT_VS, TUFT_FS), flake = snowy ? program(gl, FLAKE_VS, FLAKE_FS) : program(gl, LIFE_VS, LIFE_FS);
   const mist = look.mist ? program(gl, FULL_VS, MIST_FS) : null, glow = spooky ? program(gl, GLOW_VS, GLOW_FS) : null;
-  const rain = snowy ? null : program(gl, FULL_VS, RAIN_FS);
+  const rain = snowy ? null : program(gl, FULL_VS, RAIN_FS), sprite = program(gl, SPRITE_VS, spriteFs(COMMON));
   const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   let disposed = false;
@@ -533,6 +555,19 @@ export function buildLand(canvas, season, { program, moonPhase, isWeakGpu, minQu
   const flakeVao = gl.createVertexArray();
   gl.bindVertexArray(flakeVao);
   attrib(flake, "aFlake", Float32Array.from({ length: look.flakes * 4 }, Math.random), 4);
+  const life = skyLife(), herd = [gl.createVertexArray(), gl.createVertexArray()].map(vao => {
+    const buffer = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, 96 * life.size * 4, gl.DYNAMIC_DRAW);
+    ["aAt", "aCell", "aMore", "aRest"].forEach((name, i) => {
+      const loc = gl.getAttribLocation(sprite.p, name);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, life.size * 4, i * 16);
+      gl.vertexAttribDivisor(loc, 1);
+    });
+    return { vao, buffer };
+  });
   const glowVao = glow && gl.createVertexArray();
   if (glow) { gl.bindVertexArray(glowVao); attrib(glow, "aLamp", new Float32Array(LAMPS.flatMap(([x, y, z]) => [x, y, z])), 3); }
   gl.bindVertexArray(null);
@@ -626,7 +661,7 @@ export function buildLand(canvas, season, { program, moonPhase, isWeakGpu, minQu
   const acts = skyActs(season), sky = weather(season);
   let air = sky.step(0, 0);
   let tex = null;
-  const layers = ["ground", "tree", "tuft"].flatMap(name => [`${season}-${name}-day.webp`, `${season}-${name}-night.webp`]).concat(`${season}-sky-day.webp`, `${season}-sky-night.webp`);
+  const layers = ["ground", "tree", "tuft"].flatMap(name => [`${season}-${name}-day.webp`, `${season}-${name}-night.webp`]).concat(`${season}-sky-day.webp`, `${season}-sky-night.webp`, "sky-life.webp");
   const ready = Promise.all(layers.map(name => texture(file(name))).concat(fetch(file(`${season}-spots.bin`)).then(r => r.arrayBuffer()))).then(list => {
     if (disposed) return;
     plant(new Float32Array(list.pop()));
@@ -690,8 +725,37 @@ export function buildLand(canvas, season, { program, moonPhase, isWeakGpu, minQu
     if (u.uVP) gl.uniformMatrix4fv(u.uVP, false, cam.vp);
     if (u.uAspect) gl.uniform1f(u.uAspect, aspect);
     if (u.uWet) gl.uniform1f(u.uWet, air.wet);
+    if (u.uVeil) gl.uniform1f(u.uVeil, veiled());
     Object.entries(textures).forEach(([name, t], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], i); });
     return u;
+  }
+
+  const veiled = () => snowy ? Math.max(0, Math.min(1, (air.snow - 0.42) / 0.55)) : 0;
+  const view = {
+    get aspect() { return aspect; },
+    get half() { return cam.half; },
+    project(x, y, z) {
+      const v = cam.vp, w = v[3] * x + v[7] * y + v[11] * z + v[15];
+      return [(v[0] * x + v[4] * y + v[8] * z + v[12]) / w * aspect / 2, (v[1] * x + v[5] * y + v[9] * z + v[13]) / w / 2, 1 / (2 * cam.half * w)];
+    },
+    shade(x, y, z) {
+      let s = 0;
+      for (let i = 0; i < 6; i++) s = (y - hill(x - SUN[0] * s, z - SUN[2] * s)) / SUN[1];
+      const gx = x - SUN[0] * s, gz = z - SUN[2] * s;
+      return gz < 4 && gz > -14 ? this.project(gx, hill(gx, gz), gz) : null;
+    },
+  };
+  function drawLife(list, { vao, buffer }, time, night, behind) {
+    const n = Math.min(96, list.length / life.size);
+    if (!n) return;
+    const u = use(sprite, time, night, { uSheet: tex[8], uSnowA: tex[0], uSnowB: tex[1] });
+    gl.uniform2f(u.uRes, canvas.width, canvas.height);
+    gl.uniform1f(u.uBehind, behind ? 1 : 0);
+    gl.uniform3fv(u.uCloudTint, look.cloud);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(list), 0, n * life.size);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
   }
 
   function draw(time, dt, night, cursor) {
@@ -706,12 +770,13 @@ export function buildLand(canvas, season, { program, moonPhase, isWeakGpu, minQu
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
-    let u = use(back, time, night, { uSnowA: tex[0], uSnowB: tex[1], uCloudA: tex[6], uCloudB: tex[7] });
+    let u = use(back, time, night, { uSnowA: tex[0], uSnowB: tex[1], uCloudA: tex[6], uCloudB: tex[7], uSheet: tex[8] });
     gl.uniform2fv(u.uSun, cam.toScreen(SUN));
     gl.uniform2fv(u.uMoon, cam.toScreen(MOON));
     gl.uniform1f(u.uPhase, phase);
     gl.uniform1f(u.uDrift, air.drift);
-    gl.uniform4fv(u["uAct[0]"], acts.step(time, night));
+    const now = acts.step(time, night), alive = life.step(now, view, night);
+    gl.uniform4fv(u["uAct[0]"], now);
     gl.uniform3fv(u.uDayLow, look.day[0]); gl.uniform3fv(u.uDayTop, look.day[1]);
     gl.uniform3fv(u.uNightLow, look.night[0]); gl.uniform3fv(u.uNightTop, look.night[1]); gl.uniform3fv(u.uCloudTint, look.cloud);
     gl.bindVertexArray(emptyVao);
@@ -729,6 +794,7 @@ export function buildLand(canvas, season, { program, moonPhase, isWeakGpu, minQu
 
     gl.depthMask(false);
     gl.disable(gl.DEPTH_TEST);
+    drawLife(alive.far, herd[0], time, night, true);
     u = use(tree, time, night, { uTreeA: tex[2], uTreeB: tex[3] });
     gl.uniform4fv(u.uBox, data.tree);
     gl.uniform1f(u.uStiff, spooky ? 0.45 : snowy ? 1 : 1.35);
@@ -744,6 +810,7 @@ export function buildLand(canvas, season, { program, moonPhase, isWeakGpu, minQu
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 14, count);
 
     gl.disable(gl.DEPTH_TEST);
+    drawLife(alive.near, herd[1], time, night, false);
     if (mist) {
       u = use(mist, time, night, {});
       gl.uniform1f(u.uMist, look.mist);
@@ -751,12 +818,14 @@ export function buildLand(canvas, season, { program, moonPhase, isWeakGpu, minQu
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     if (glow) { use(glow, time, night, {}); gl.bindVertexArray(glowVao); gl.drawArrays(gl.POINTS, 0, LAMPS.length); }
-    u = use(flake, time, night, {});
+    if (snowy) gl.enable(gl.DEPTH_TEST);
+    u = use(flake, time, night, snowy ? {} : { uSheet: tex[8] });
     if (u.uKind) gl.uniform1f(u.uKind, look.flake);
     if (u.uGale) { gl.uniform1f(u.uGale, air.gale); gl.uniform1f(u.uSnow, air.snow); }
     if (u.uCrown) gl.uniform4f(u.uCrown, 1.8, hill(1.8, -16.5) + (blossom ? 5 : 3), -16.5, blossom ? 3.7 : 2.4);
     gl.bindVertexArray(flakeVao);
     gl.drawArrays(gl.POINTS, 0, Math.round(look.flakes * (weak ? quality : 1)));
+    gl.disable(gl.DEPTH_TEST);
     if (rain && air.wet > 0.01) { use(rain, time, night, {}); gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
