@@ -10,6 +10,7 @@ const I = {
   bot_api: `<path d="M4 9h13l-3.5-3.5M20 15H7l3.5 3.5"/>`,
   database: `<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>`,
   disk: `<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 14h6M17 14h.01"/>`,
+  watcher: `<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>`,
   telegram: `<path d="m21 4-3 16-6-4.5L9 19v-5l9-8-11 7-4-1.5z"/>`,
 };
 
@@ -18,14 +19,15 @@ export const NODES = {
   edge: { name: "Nginx", what: "Принимает все запросы снаружи, шифрует их и раздаёт сервисам.", hit: ["me"], fail: "Приложение и мини-апп не откроются ни у кого. Бот в Telegram продолжит отвечать." },
   api_rs: { name: "Основной API", what: "Отвечает почти на все запросы приложения. Написан на Rust.", hit: ["me"], fail: "Приложение покажет ошибку почти в каждом разделе. Бот продолжит отвечать." },
   dashboard_api: { name: "Старый API", what: "Отдаёт то, что ещё не переехало на основной API. Написан на Python.", hit: ["me"], fail: "Не откроется часть разделов, которая ещё живёт на старом API. Остальное продолжит работать." },
-  telegram_bot: { name: "Бот", what: "Отвечает в Telegram, напоминает о сроках, собирает серии и ведёт архив.", hit: [], fail: "Бот замолчит, встанут напоминания, сборка серий и архив. Приложение продолжит открываться." },
+  telegram_bot: { name: "Бот", what: "Отвечает в Telegram, напоминает о сроках, собирает серии и ведёт архив.", hit: ["watcher"], fail: "Бот замолчит, встанут напоминания, сборка серий и архив. Приложение продолжит открываться." },
+  watcher: { name: "Наблюдатель", what: "Алгоритмы, которые сами следят за делами команды. Нажимать ничего не нужно." },
   bot_api: { name: "Bot API", what: "Свой сервер Telegram: через него проходят большие файлы.", hit: ["telegram_bot"], fail: "Ни бот, ни приложение не смогут передать файл или сообщение через Telegram." },
   database: { name: "База", what: "Отчёты, сообщения, тайтлы и настройки команды.", hit: ["api_rs", "dashboard_api", "telegram_bot", "me"], fail: "Остановится всё: отчёты, сообщения и тайтлы хранятся здесь." },
   disk: { name: "Диск", what: "Файлы команды, база и временные видео для сборки.", hit: ["database", "bot_api"], fail: "Когда место кончится, перестанут сохраняться файлы и записи в базе." },
   telegram: { name: "Telegram", what: "Серверы самого Telegram. Задержка измерена от нашего сервера.", hit: ["bot_api", "telegram_bot"], fail: "Сообщения и файлы из Telegram не придут. Приложение продолжит работать с тем, что уже на сервере." },
 };
 
-const EDGES = [["me", "edge"], ["edge", "api_rs"], ["edge", "dashboard_api"], ["api_rs", "database"], ["dashboard_api", "database"], ["telegram_bot", "database"], ["telegram_bot", "bot_api"], ["bot_api", "telegram"], ["bot_api", "disk"], ["database", "disk"]];
+const EDGES = [["me", "edge"], ["edge", "api_rs"], ["edge", "dashboard_api"], ["api_rs", "database"], ["dashboard_api", "database"], ["telegram_bot", "database"], ["watcher", "telegram_bot"], ["telegram_bot", "bot_api"], ["bot_api", "telegram"], ["bot_api", "disk"], ["database", "disk"]];
 const DEAD = new Set(["down", "gone"]);
 
 function routeOf(key) {

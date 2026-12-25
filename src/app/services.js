@@ -33,6 +33,20 @@ function fmtUptime(s) {
   return d ? `${d} д ${h} ч` : h ? `${h} ч ${m} м` : `${m} м`;
 }
 
+const agoText = s => (s < 10 ? "только что" : s < 60 ? `${s} с назад` : s < 3600 ? `${Math.floor(s / 60)} мин назад` : s < 86400 ? `${Math.floor(s / 3600)} ч назад` : `${Math.floor(s / 86400)} д назад`);
+const everyText = s => (s < 60 ? `каждые ${s} с` : s === 60 ? "раз в минуту" : s < 3600 ? `каждые ${s / 60} мин` : s === 3600 ? "раз в час" : `каждые ${s / 3600} ч`);
+const watchState = w => (w.run ? "run" : w.ago == null ? "wait" : w.bad ? "bad" : w.ago > Math.max(w.every * 2 + 60, 180) ? "late" : "ok");
+const WATCH_TEXT = { run: "работает сейчас", wait: "ещё не запускался" };
+
+function watchHtml(list) {
+  const rank = { bad: 0, late: 0, run: 1 };
+  return list.map(w => ({ ...w, s: watchState(w) })).sort((a, b) => (rank[a.s] ?? 2) - (rank[b.s] ?? 2)).map(w => {
+    const news = w.note?.text ? `${w.note.text}, ${agoText(w.note.ago || 0)}` : "";
+    const say = [w.what, everyText(w.every), w.s === "bad" && "последний запуск закончился ошибкой", w.s === "late" && "давно не запускался", news].filter(Boolean).join("\n");
+    return `<li data-s="${w.s}" title="${esc(say)}"><b>${esc(w.name)}</b><span>${w.s === "bad" ? "ошибка, " : ""}${WATCH_TEXT[w.s] || agoText(w.ago)}</span>${news ? `<p>${esc(news)}</p>` : ""}</li>`;
+  }).join("");
+}
+
 function shortfalls(incidents) {
   const out = {};
   for (const inc of incidents) {
@@ -135,6 +149,11 @@ function mountLive(root, d) {
     if (failedAt) return k === "me" ? "operational" : k === "edge" ? "down" : "no_data";
     if (k === "me") return rtt == null ? "wait" : rtt > SLOW ? "degraded" : "operational";
     if (k === "telegram") return !now ? "wait" : now.telegram_ms == null ? "down" : "operational";
+    if (k === "watcher") {
+      if (!now?.watchers) return now ? "no_data" : "wait";
+      if (now.units?.telegram_bot && !now.units.telegram_bot.on) return "down";
+      return now.watchers.some(w => ["bad", "late"].includes(watchState(w))) ? "degraded" : "operational";
+    }
     if (now && k === "disk" && now.disk_pct != null) return now.disk_pct >= 95 ? "down" : now.disk_pct >= 85 ? "degraded" : "operational";
     const u = now?.units?.[k];
     if (u && !u.on) return "down";
@@ -145,6 +164,12 @@ function mountLive(root, d) {
     const u = now?.units?.[k];
     if (k === "me") return failedAt ? "сервер молчит" : rtt == null ? "измеряю" : `вам ${fmtMs(rtt)}`;
     if (k === "telegram") return !now ? "измеряю" : now.telegram_ms == null ? "не отвечает" : fmtMs(now.telegram_ms);
+    if (k === "watcher") {
+      const list = now?.watchers;
+      if (!list) return now ? "нет данных" : "измеряю";
+      const off = list.filter(w => ["bad", "late"].includes(watchState(w)));
+      return off.length ? `сбой: ${off[0].name}` : `${list.length} ${plural(list.length, "алгоритм", "алгоритма", "алгоритмов")}`;
+    }
     if (k === "disk") return `занято ${pct(now?.disk_pct ?? info.disk?.used_pct)}`;
     if (k === "database") return now?.db_idle != null && now.db_idle < 4 ? "пишет сейчас" : fmtBytes(info.database?.size_bytes);
     if (u && !u.on) return "остановлен";
@@ -154,6 +179,7 @@ function mountLive(root, d) {
   const factsOf = k => {
     const u = now?.units?.[k];
     const out = [];
+    if (k === "watcher") return out;
     if (k === "me") {
       out.push(["Туда и обратно", rtt == null ? "—" : fmtMs(rtt)]);
       const list = own.rtt || [];
@@ -172,7 +198,7 @@ function mountLive(root, d) {
     const n = NODES[picked];
     const s = STATUS[statusOf(picked)] || STATUS.wait;
     if (full) {
-      card.innerHTML = `<header><h3>${esc(n.name)}</h3><span class="sv-st"></span></header><p class="sv-what">${esc(n.what)}</p><dl></dl><div class="sv-spark" hidden><svg viewBox="0 0 ${KEEP - 1} 40" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg></div>
+      card.innerHTML = `<header><h3>${esc(n.name)}</h3><span class="sv-st"></span></header><p class="sv-what">${esc(n.what)}</p><dl></dl>${picked === "watcher" ? `<ul class="sv-watch"></ul>` : ""}<div class="sv-spark" hidden><svg viewBox="0 0 ${KEEP - 1} 40" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg></div>
         ${n.fail ? `<div class="sv-if"><h4>${picked === "disk" ? "Если кончится место" : "Если остановится"}</h4><p>${esc(n.fail)}</p><button type="button" class="btn" data-sim></button></div>` : ""}`;
     }
     const tag = card.querySelector(".sv-st");
@@ -182,6 +208,11 @@ function mountLive(root, d) {
     const facts = factsOf(picked);
     if (dl.childElementCount !== facts.length) dl.innerHTML = facts.map(([k]) => `<div><dt>${esc(k)}</dt><dd></dd></div>`).join("");
     facts.forEach(([, v], i) => { const el = dl.children[i].lastElementChild; if (el.textContent !== v) el.textContent = v; });
+    const watch = card.querySelector(".sv-watch");
+    if (watch) {
+      const html = watchHtml(now?.watchers || []);
+      if (watch.dataset.html !== html) { watch.innerHTML = html; watch.dataset.html = html; }
+    }
     const line = picked === "me" ? own.rtt : own[picked];
     const box = card.querySelector(".sv-spark");
     box.hidden = !(line?.length > 2);
@@ -245,6 +276,7 @@ function mountLive(root, d) {
     busy("telegram_bot", ["telegram_bot", "bot_api", "telegram"], 2);
     busy("bot_api", ["telegram", "bot_api", "telegram_bot"], 1.5);
     busy("dashboard_api", ["edge", "dashboard_api", "database"], 2);
+    if (now.watchers?.some(w => w.every >= 60 && w.ago != null && w.ago < 7)) map.travel(["watcher", "telegram_bot", "database"], 300);
     if (now.db_idle != null && now.db_idle < 3) map.travel(["database", "disk"], 700);
     if (now.io > 300000) map.travel(["bot_api", "disk"], 400);
   };
