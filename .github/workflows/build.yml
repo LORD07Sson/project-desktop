@@ -17,6 +17,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
 
@@ -111,7 +113,8 @@ jobs:
           cp src-tauri/binaries/ffmpeg.exe pack_dir/
           cp src-tauri/binaries/ffprobe.exe pack_dir/
           cp src-tauri/binaries/*.dll pack_dir/
-          echo "Автосборка из main (commit ${{ github.sha }})." > release_notes.md
+          node scripts/release-notes.mjs > release_notes.md
+          cat release_notes.md
           vpk pack \
             --packId ProjectDesktop \
             --packVersion "${{ env.PKG_VERSION }}" \
