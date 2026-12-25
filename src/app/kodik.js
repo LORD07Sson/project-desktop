@@ -1568,7 +1568,9 @@ async function openUploadForm(it, onDone, batch = null) {
       <button type="button" class="ta-close" data-x aria-label="Закрыть">${KK_IC.close}</button>
     </div>
     <div class="ta-body kk-upform pub-review">
-      ${pre.already ? `<div class="bc-warn">На Kodik у ${esc(oursName())} эта серия уже есть (серии: ${esc(pre.ours_episodes.join(", "))}). Отправлять повторно стоит, только если это замена.</div>` : ""}
+      ${(pre.notes || []).map(n => `<div class="bc-warn">${esc(n)}</div>`).join("")}
+      ${pre.dup ? `<div class="bc-warn">${esc(pre.dup)}. Отправлять повторно стоит, только если это замена.</div>
+      <label class="pub-again"><input type="checkbox" data-again> Повторно отправить в Kodik (замена ранее загруженной серии)</label>` : ""}
       ${!pre.found ? `<div class="bc-warn">Тайтла пока нет в базе Kodik: поля заполнены из нашего тайтла, проверьте название и год.</div>` : ""}
       <form class="kk-bgrid kk-upgrid">
         ${KODIK_MAIN.map(field).join("")}
@@ -1590,6 +1592,7 @@ async function openUploadForm(it, onDone, batch = null) {
   wireSkip();
   const form = sheet.querySelector("form");
   const send = sheet.querySelector("[data-send]");
+  const again = sheet.querySelector("[data-again]");
   const sync = () => {
     const bad = [];
     for (const [k, [ok, text]] of Object.entries(KODIK_RULES)) {
@@ -1602,17 +1605,19 @@ async function openUploadForm(it, onDone, batch = null) {
     }
     const latin = !bad.length && latinOnly(form.elements.title.value);
     form.elements.title.classList.toggle("is-bad", latin || bad.includes(KODIK_RULES.title[1]));
-    sheet.querySelector(".pub-foot-need").textContent = bad.length ? `Проверьте: ${bad.join(", ")}` : latin ? "Kodik просит название по-русски" : "";
-    send.disabled = bad.length > 0;
+    sheet.querySelector(".pub-foot-need").textContent = bad.length ? `Проверьте: ${bad.join(", ")}` : latin ? "Kodik просит название по-русски"
+      : again && !again.checked ? "Серия уже была в Kodik: отметьте повторную отправку" : "";
+    send.disabled = bad.length > 0 || !!(again && !again.checked);
   };
   form.addEventListener("input", sync);
+  again?.addEventListener("change", sync);
   form.addEventListener("submit", e => { e.preventDefault(); if (!send.disabled) send.click(); });
   sync();
   send.addEventListener("click", async () => {
     const fields = Object.fromEntries([...form.elements].filter(x => x.name).map(x => [x.name, x.value.trim()]));
     send.disabled = true;
     try {
-      await apiPost("/kodik/upload", { key: it.key, fields, again: (it.kodik || {}).stage === "done" });
+      await apiPost("/kodik/upload", { key: it.key, fields, stamp: pre.stamp, again: !!again?.checked });
       toast("Отправляю в Kodik, статус в списке", "success");
       dismissSheet(overlay);
       onDone();

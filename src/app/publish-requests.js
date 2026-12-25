@@ -382,9 +382,10 @@ export async function openPublishRequestsSheet(focusId = null) {
           <span class="pub-st ${kkCan ? "is-ok" : "is-bad"}">${kkCan ? (kk.found ? "Найдено в базе Kodik" : "Новый тайтл в Kodik") : "Недоступно"}</span>
         </div>
         ${kkCan ? `
-          ${kk.already ? `<div class="bc-warn">Эта серия уже есть на Kodik (серии: ${esc((kk.ours_episodes || []).join(", "))}). Одобряйте, только если это замена.</div>` : ""}
+          ${kk.dup ? `<div class="bc-warn">${esc(kk.dup)}. Одобряйте, только если это замена.</div>` : ""}
+          ${(kk.notes || []).map(n => `<div class="bc-warn">${esc(n)}</div>`).join("")}
           ${!kk.found ? `<div class="bc-warn">Тайтла ещё нет в базе Kodik: проверьте русское название и год перед отправкой.</div>` : ""}
-          ${kk.stage === "done" ? `<label class="pub-again"><input type="checkbox" id="pub-kk-again"> Повторно отправить в Kodik (замена ранее загруженной серии)</label>` : ""}
+          ${kk.dup ? `<label class="pub-again"><input type="checkbox" id="pub-kk-again"> Повторно отправить в Kodik (замена ранее загруженной серии)</label>` : ""}
           <form class="kk-bgrid kk-upgrid" id="pub-kk-form">
             ${KODIK_MAIN.map(kkInput).join("")}
             <label><span>Приоритет</span><select class="field-input" name="priority">
@@ -459,6 +460,7 @@ export async function openPublishRequestsSheet(focusId = null) {
       const wantKk = !!sheet.querySelector("#pub-do-kodik")?.checked;
       const wantPost = !!sheet.querySelector("#pub-do-post")?.checked;
       const needAgain = wantPost && post?.dup && !sheet.querySelector("#pub-post-again")?.checked;
+      const needKkAgain = wantKk && kk?.dup && !sheet.querySelector("#pub-kk-again")?.checked;
       const bad = [];
       if (kkForm) for (const [k, [ok, text]] of Object.entries(KODIK_RULES)) {
         const input = kkForm.elements[k];
@@ -468,8 +470,9 @@ export async function openPublishRequestsSheet(focusId = null) {
         if (fail) bad.push(text);
         if (fail && input.closest("details")) input.closest("details").open = true;
       }
-      need.textContent = bad.length ? `Проверьте для Kodik: ${bad.join(", ")}` : needAgain ? "Серия уже есть в канале: отметьте повторную публикацию" : "";
-      approveBtn.disabled = !data.has_final || (!wantA3 && !wantKk && !wantPost) || bad.length > 0 || needAgain;
+      need.textContent = bad.length ? `Проверьте для Kodik: ${bad.join(", ")}` : needAgain ? "Серия уже есть в канале: отметьте повторную публикацию"
+        : needKkAgain ? "Серия уже была в Kodik: отметьте повторную отправку" : "";
+      approveBtn.disabled = !data.has_final || (!wantA3 && !wantKk && !wantPost) || bad.length > 0 || needAgain || needKkAgain;
     };
     const wirePost = () => {
       sheet.querySelectorAll("#pub-do-post, #pub-post-again").forEach(x => x.addEventListener("change", syncApprove));
@@ -503,6 +506,7 @@ export async function openPublishRequestsSheet(focusId = null) {
     }
     sheet.querySelector("#pub-do-a365")?.addEventListener("change", syncApprove);
     sheet.querySelector("#pub-do-kodik")?.addEventListener("change", syncApprove);
+    sheet.querySelector("#pub-kk-again")?.addEventListener("change", syncApprove);
 
     sheet.querySelector("#pub-rev-reject").addEventListener("click", async ev => {
       const btn = ev.currentTarget;
