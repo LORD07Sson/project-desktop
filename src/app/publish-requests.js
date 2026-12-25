@@ -1,6 +1,8 @@
 import { apiGet, apiPost, openSheet, dismissSheet, toast, dialogSkeletonHtml, mediaUrl, forceMediaToken } from "./api.js";
 import { esc, relTime, plural } from "./utils.js";
 import { can } from "./state.js";
+import { fmtBytes } from "./nyaa-core.js";
+import { personName } from "./people-names.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
 import { checkFacts } from "./a365-core.js";
 import { downloadAttachment } from "./attachments.js";
@@ -10,6 +12,7 @@ import { openChannelPostSheet, postChecksHtml, sanitize } from "./channel-post.j
 const IC = {
   upload: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
   close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
+  film: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10.5 9.5 4 2.5-4 2.5z"/></svg>`,
   back: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>`,
   check: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
   dl: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 19h16"/></svg>`,
@@ -576,6 +579,7 @@ export async function openSubmitPublishSheet(publicId, label = "") {
       </div>
       <div class="ta-body">
         <p class="pub-hint">Выберите площадки, куда нужно выложить собранный финал. Заявка уйдёт админам и владельцу на проверку, без их одобрения видео не опубликуется. Пока заявка ждёт, финал можно пересобрать или залить заново: на проверку пойдёт тот файл, что лежит в финале.</p>
+        <div class="pub-pick-file" data-pub-final><span class="pub-pick-file-ic">${IC.film}</span><div><b>Ищу финал серии…</b><small>&nbsp;</small></div></div>
         <div class="pub-pick-grid">
           ${can("posts.manage") ? `<label class="pub-pick-card"><input type="checkbox" id="ps-post" disabled><span><b>Пост в Telegram</b><small id="ps-post-note">Собираю по прошлой серии…</small></span></label>` : ""}
           <label class="pub-pick-card"><input type="checkbox" id="ps-kodik" checked><span><b>Kodik</b><small>Отправка через конвертер</small></span></label>
@@ -601,6 +605,40 @@ export async function openSubmitPublishSheet(publicId, label = "") {
     const send = overlay.querySelector("#ps-send");
     const tg = overlay.querySelector("#ps-post");
     const sync = () => { send.disabled = !kk.checked && !a3.checked && !tg?.checked; };
+    const fileBox = overlay.querySelector("[data-pub-final]");
+    const loadFinal = async () => {
+      const [name, facts] = fileBox.querySelectorAll("b, small");
+      let d;
+      try {
+        d = await apiGet(`/report/${publicId}/publish-request`);
+      } catch (err) {
+        name.textContent = "Не удалось узнать, какой файл уйдёт";
+        facts.textContent = err.message;
+        return;
+      }
+      const f = d.final;
+      name.textContent = f?.name || d.filename || "Финала пока нет";
+      name.title = name.textContent;
+      if (!f) { facts.textContent = d.has_final ? "Последний собранный финал" : "Сначала соберите серию"; return; }
+      facts.textContent = [f.version > 1 && `версия ${f.version}`, f.size && fmtBytes(f.size), [f.by_id ? personName(f.by_id, f.by) : f.by, f.at && relTime(f.at)].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+      if (f.count > 1) facts.after(Object.assign(document.createElement("small"), { textContent: `Сборок финала ${f.count}, уйдёт последняя` }));
+      if (!PLAYABLE.test(f.name)) return;
+      const show = Object.assign(document.createElement("button"), { type: "button", className: "btn ghost sm", textContent: "Посмотреть" });
+      fileBox.append(show);
+      show.addEventListener("click", () => {
+        const open = fileBox.nextElementSibling.matches(".pub-video");
+        if (open) fileBox.nextElementSibling.remove();
+        else {
+          const box = Object.assign(document.createElement("div"), { className: "pub-video" });
+          const video = Object.assign(document.createElement("video"), { controls: true, playsInline: true, preload: "metadata", src: mediaUrl(`/report/${publicId}/files/${f.db_id}/download`, { view: 1 }) });
+          video.addEventListener("error", () => { if (video.isConnected) { box.remove(); show.textContent = "Посмотреть"; toast("Видео не открылось: сервер ещё достаёт файл или его формат здесь не играет.", "error"); } });
+          box.append(video);
+          fileBox.after(box);
+        }
+        show.textContent = open ? "Посмотреть" : "Скрыть";
+      });
+    };
+    loadFinal();
     const loadPost = async () => {
       const note = overlay.querySelector("#ps-post-note");
       try {

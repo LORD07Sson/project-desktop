@@ -9829,6 +9829,14 @@ button.tt-genre.on {
 .cp-sheet .cp-publish { position: sticky; bottom: -16px; margin-inline: -16px; padding: 12px 16px 16px; border-top: 1px solid var(--line-soft); background: var(--surface); }
 @media (max-width: 760px) { .pub-post { grid-template-columns: minmax(0, 1fr); } }
 .pub-foot-acts { display: flex; align-items: center; gap: 8px; }
+.pub-pick-file { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: rgba(255, 255, 255, .03); }
+.pub-pick-file-ic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: rgba(var(--fire-rgb), .14); color: var(--fire); }
+.pub-pick-file-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.pub-pick-file > div { flex: 1; min-width: 0; }
+.pub-pick-file b { display: block; overflow: hidden; color: var(--ink); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.pub-pick-file small { display: block; margin-top: 2px; color: var(--ink-dim); font-size: var(--fs-xs); }
+.pub-pick-file .btn { flex: none; }
+.pub-pick-file + .pub-video { margin-top: 10px; }
 .pub-pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .pub-pick-card {
   display: flex;
