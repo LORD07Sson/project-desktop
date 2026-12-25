@@ -53,7 +53,12 @@ function program(gl, vs, fs) {
 let lastActive = Date.now();
 let current = null;
 
-const nightByClock = () => { const h = new Date().getHours(); return h < 6 || h >= 19; };
+const LIGHT = { winter: [7.5, 9, 16, 17.5], summer: [4, 6, 19.5, 21.5], spring: [5.5, 7.5, 18.5, 20], autumn: [6.5, 8, 17.5, 19], halloween: [7, 8.5, 16.5, 18] };
+const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+function moodByClock(season) {
+  const h = hourNow(), [first, morning, evening, dark] = LIGHT[season];
+  return h < first || h >= dark ? "night" : h < morning || h >= evening ? "dusk" : "day";
+}
 const pad2 = n => String(n).padStart(2, "0");
 
 function mediaPlaying() {
@@ -68,7 +73,7 @@ export function showIdleScene() {
   box.innerHTML = `<canvas></canvas>
     <div class="idle-top"><b data-idle-clock></b><span data-idle-away></span><button type="button" class="idle-back" data-idle-back>Вернуться</button></div>
     <div class="idle-bottom">
-      <div class="idle-seg" role="group"><button type="button" data-idle-mode="day">☀ День</button><button type="button" data-idle-mode="night">☾ Ночь</button></div>
+      <div class="idle-seg" role="group"><button type="button" data-idle-mode="day">☀ День</button><button type="button" data-idle-mode="dusk"></button><button type="button" data-idle-mode="night">☾ Ночь</button></div>
       <span class="idle-hint">Проведите мышью по ${season === "winter" ? "снегу" : "траве"} · любая клавиша — назад</span>
     </div>`;
   document.body.appendChild(box);
@@ -78,15 +83,27 @@ export function showIdleScene() {
   if (!scene) { box.remove(); return; }
 
   const since = lastActive;
-  let night = nightByClock() ? 1 : 0, nightGoal = night;
+  const morning = () => hourNow() >= 2 && hourNow() < 12;
+  let goal = moodByClock(season), picked = false, dawn = morning(), mood = { from: goal, to: goal, k: 1, dawn };
   let cursor = null, lastHit = null, raf = 0, prev = window.performance.now(), t0 = prev;
   const clock = box.querySelector("[data-idle-clock]");
   const away = box.querySelector("[data-idle-away]");
-  const syncMode = () => box.querySelectorAll("[data-idle-mode]").forEach(b => b.classList.toggle("on", (b.dataset.idleMode === "night") === (nightGoal === 1)));
+  const syncMode = () => {
+    box.querySelectorAll("[data-idle-mode]").forEach(b => b.classList.toggle("on", b.dataset.idleMode === goal));
+    box.querySelector('[data-idle-mode="dusk"]').textContent = dawn ? "◓ Рассвет" : "◓ Закат";
+  };
+  const turnTo = name => {
+    if (goal !== "dusk" && mood.to !== "dusk") dawn = morning();
+    goal = name;
+    syncMode();
+    scene.load(name).catch(error => { console.warn("Экран ожидания: свет не загрузился", error); if (goal === name) { goal = mood.to; syncMode(); } });
+  };
   const tickText = () => {
     const now = new Date();
     clock.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
     away.textContent = `нет на месте ${Math.max(1, Math.round((Date.now() - since) / 60000))} мин`;
+    const light = moodByClock(season);
+    if (!picked && light !== goal) turnTo(light);
   };
   syncMode();
   tickText();
@@ -98,14 +115,15 @@ export function showIdleScene() {
   const frame = now => {
     const dt = Math.min(0.1, (now - prev) / 1000);
     prev = now;
-    night += (nightGoal - night) * Math.min(1, dt * 1.6);
+    if (mood.k < 1) mood.k = Math.min(1, mood.k + dt * (goal === mood.to ? 0.5 : 1.6));
+    else if (goal !== mood.to && scene.has(goal)) mood = { from: mood.to, to: goal, k: 0, dawn };
     frameAvg += (dt - frameAvg) * 0.05;
     if (now - qualityAt > 1200 && frameAvg > 0.022 && scene.quality() > MIN_QUALITY) {
       scene.setQuality(scene.quality() - 0.15); qualityAt = droppedAt = now; frameAvg = 1 / 60; saveQuality();
     } else if (now - qualityAt > 5000 && now - droppedAt > 60000 && frameAvg < 0.012 && scene.quality() < 1) {
       scene.setQuality(scene.quality() + 0.1); qualityAt = now; saveQuality();
     }
-    scene.draw((now - t0) / 1000, dt, night, cursor);
+    scene.draw((now - t0) / 1000, dt, mood, cursor);
     raf = document.hidden || !document.hasFocus() ? 0 : requestAnimationFrame(frame);
   };
   const resume = () => { if (!raf && current) { prev = window.performance.now(); raf = requestAnimationFrame(frame); } };
@@ -138,7 +156,7 @@ export function showIdleScene() {
   box.addEventListener("pointerleave", () => { cursor = null; lastHit = null; });
   box.addEventListener("wheel", close, { passive: true });
   box.querySelector("[data-idle-back]").addEventListener("click", close);
-  box.querySelectorAll("[data-idle-mode]").forEach(b => b.addEventListener("click", () => { nightGoal = b.dataset.idleMode === "night" ? 1 : 0; syncMode(); }));
+  box.querySelectorAll("[data-idle-mode]").forEach(b => b.addEventListener("click", () => { picked = true; turnTo(b.dataset.idleMode); }));
   window.addEventListener("resize", onResize);
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("focus", resume);
@@ -147,9 +165,9 @@ export function showIdleScene() {
   const shown = { close };
   current = shown;
   scene.resize();
-  Promise.resolve(scene.ready).then(() => {
+  scene.begin(goal).then(() => {
     if (current !== shown) return;
-    scene.draw(0, 0, night, null);
+    scene.draw(0, 0, mood, null);
     box.classList.add("on");
   }).catch(error => { console.warn("Экран ожидания: сцена не загрузилась", error); close(); });
   raf = requestAnimationFrame(frame);
