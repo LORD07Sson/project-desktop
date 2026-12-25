@@ -100,7 +100,8 @@ export function postChecksHtml(check) {
     ${check.checks.map(c => `<div class="cp-ck is-${c.level === "bad" ? "bad" : "warn"}"><i></i><span>${esc(c.text)}${c.link ? ` <a href="${esc(c.link)}" target="_blank" rel="noopener">открыть</a>` : ""}</span></div>`).join("")
       || `<div class="cp-ck is-ok"><i></i><span>Замечаний нет</span></div>`}
     ${check.prev ? `<div class="cp-diff"><b>${diff.length ? `Что поменялось после серии ${esc(check.prev.episode)}` : `Текст как в серии ${esc(check.prev.episode)}`}</b>${diff.map(t => `<span>${esc(t)}</span>`).join("")}</div>`
-      : `<div class="cp-diff"><b>Прошлых серий в канале не нашёл</b><span>Текст собран по обычной форме постов, проверьте название и хештег.</span></div>`}`;
+      : `<div class="cp-diff"><b>Прошлых серий в канале не нашёл</b><span>Текст собран по обычной форме постов, проверьте название и хештег.</span></div>`}
+    ${check.basis?.length ? `<div class="cp-diff"><b>Откуда взяты имена</b>${check.basis.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}`;
 }
 
 export async function openChannelPostSheet(openId = null, { publicId = "", reviewing = false, onClose = null } = {}) {
@@ -689,13 +690,29 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
         renderPreview();
       }
     });
-    el.querySelector("#cp-go")?.addEventListener("click", publishNow);
+    el.querySelector("#cp-go")?.addEventListener("click", publishReport);
+  }
+
+  async function publishReport(e) {
+    const btn = e.currentTarget, again = !!check.dup;
+    if (!await askConfirm(`${again ? "Эта серия уже есть в канале, выйдет второй пост. " : ""}Опубликовать пост в ${meta.channel}? Его сразу увидят подписчики.`)) return;
+    btn.disabled = true;
+    await flush();
+    try {
+      await apiPost(`/report/${publicId}/post-publish`, { post_rev: check.rev, post_again: again });
+      toast("Пост отправляется в канал, итог пришлёт бот.", "success");
+      document.dispatchEvent(new CustomEvent("publish-requests:changed"));
+      close();
+    } catch (err) {
+      toast(err.message, "error");
+      await recheck();
+      renderPreview();
+    }
   }
 
   async function publishNow(e) {
     const btn = e.currentTarget;
-    const twin = ofReport() && check.dup ? "Эта серия уже есть в канале, выйдет второй пост. " : "";
-    if (!await askConfirm(`${twin}Опубликовать пост в ${meta.channel}? Его сразу увидят подписчики.`)) return;
+    if (!await askConfirm(`Опубликовать пост в ${meta.channel}? Его сразу увидят подписчики.`)) return;
     btn.disabled = true;
     await flush();
     try {
