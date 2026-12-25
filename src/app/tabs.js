@@ -97,6 +97,15 @@ export async function loadActiveTab(force) {
   else state.loadedTabs.delete(name);
 }
 
+let reportTimer = 0;
+document.addEventListener("project:report-changed", () => {
+  clearTimeout(reportTimer);
+  reportTimer = setTimeout(() => {
+    const open = document.querySelector(".report-detail-overlay");
+    if (state.activeTab === "overview" || (state.activeTab === "board" && open)) loadActiveTab(true).catch(() => { });
+  }, 300);
+});
+
 function finishEntrance(panel) {
   if (!panel) return;
   for (const a of panel.getAnimations({ subtree: true })) {

@@ -436,7 +436,12 @@ export function apiGet(path, params, extraHeaders) {
   }
   return p.then(d => (d && typeof d === "object" ? globalThis.structuredClone(d) : d));
 }
-export function apiPost(path, body) { return api("POST", path, body || {}); }
+const REPORT_WRITE = /^\/(?:report\/[^/]+\/(?:status|details|delete|assign|unassign|pipeline)|reports\/bulk)(?:\/|$)/;
+export async function apiPost(path, body) {
+  const res = await api("POST", path, body || {});
+  if (REPORT_WRITE.test(path)) document.dispatchEvent(new CustomEvent("project:report-changed"));
+  return res;
+}
 export function apiDelete(path) { return api("DELETE", path); }
 
 export function mediaUrl(path, params) {
