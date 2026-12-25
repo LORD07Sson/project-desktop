@@ -1841,7 +1841,7 @@ const HERO_BITS = { winter: ["#ffffff", "#d5e5fb", "#a9c4ec"], spring: ["#ffd3e2
 const HERO_NAME = { winter: "Снеговик", spring: "Заяц", summer: "Краб", autumn: "Ёжик", halloween: "Пугало", yui: "Юи" };
 const FEST_KEY = "project-fest-theme", SKIP_KEY = "project-fest-skip";
 const WISH = { ny: "С Новым годом!", setsubun: "Счастье в дом!", valentine: "Шоколадку?", hina: "С Хинамацури!", hanami: "Пойдём смотреть сакуру?", kodomo: "С праздником детей!", tanabata: "Загадайте желание", natsu: "Мацури начался!", tsukimi: "Какая сегодня луна", anime: "С Днём аниме!", halloween: "Сладость или гадость?", momiji: "Клёны покраснели!", xmas: "С Рождеством!" };
-const EVE_DAYS = 3;
+const EVE_DAYS = 3, HERO_EVE = 1;
 const HERO_SIZE = { hero: [60, 64, 3, 44], yui: [104, 98, 2, 92], mini: [26, 42, 4, 36] };
 const MOONS = { 2025: 1006, 2026: 925, 2027: 915, 2028: 1003, 2029: 922, 2030: 912, 2031: 1001, 2032: 919 };
 const SCARE_REST = 4 * 60000;
@@ -1904,7 +1904,7 @@ export function festNote() {
 const dayWord = n => (n === 1 ? "завтра" : `через ${n} ${n % 10 === 1 && n % 100 !== 11 ? "день" : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? "дня" : "дней"}`);
 
 function celebrate() {
-  eve = seasonPref() === "auto" ? festSoon() : null;
+  eve = seasonPref() === "auto" ? festSoon(HERO_EVE) : null;
   party = eve && !eve.left && festThemeOn() ? eve.f : null;
   let skip = "";
   try { skip = localStorage.getItem(SKIP_KEY) || ""; } catch (_) { }
@@ -1993,7 +1993,7 @@ function heroWake() {
   if (!heroTimer && hero && !hero.box.hidden && !document.hidden && document.hasFocus()) heroTimer = setTimeout(heroTick, 100);
 }
 
-const HERO_STRIP = 38, VISIT = 40000, VISIT_REST = 45 * 60000;
+const HERO_STRIP = 38, VISIT = 40000, VISIT_REST = 3 * 3600000;
 function heroBusy(high) {
   const r = hero.box.getBoundingClientRect(), floor = window.innerHeight - 6, top = floor - high + 8;
   for (const k of [0.3, 0.5, 0.7]) for (const y of [top, (top + floor) / 2, floor]) {
@@ -2022,7 +2022,7 @@ function heroTick() {
   const h = hero, app = document.getElementById("app-screen");
   h.t++;
   if (h.t % 5 === 1 && Date.now() - h.visit > VISIT_REST) { h.visit = Date.now(); h.greetAt = h.t + 20; }
-  const gone = !!eve?.left && heroPref() !== "always" && Date.now() - h.visit > VISIT && !h.box.classList.contains("say") && !h.body.matches(":hover");
+  const gone = heroPref() !== "always" && Date.now() - h.visit > VISIT && !h.box.classList.contains("say") && !h.body.matches(":hover");
   if (h.t % 5 === 1) h.box.classList.toggle("duck", gone || !app || app.hidden || !!document.getElementById("app-splash") || !!document.querySelector(".idle-scene, .overlay") || heroBusy(HERO_STRIP));
   const shown = !h.box.classList.contains("duck"), over = h.body.matches(":hover");
   if (shown && h.t % 5 === 1 && !over) h.box.classList.toggle("low", heroBusy(hero.peek * hero.px));
