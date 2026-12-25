@@ -874,7 +874,7 @@ export function wayHtml(detail, now, { overdue = false, canEdit = false, fresh =
   </section>`;
 }
 
-export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0, now = null) {
+export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0, now = null, pub = null) {
   if (!can("reports.assemble") && !can("reports.files")) return "";
   const list = fileList || [];
   const { hasFinal, hasVideo, hasSubs: ownSubs, hasAudio, audio, video, subs } = classifyFiles(list);
@@ -892,6 +892,7 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0, no
   const layers = `<span class="rd-iso${hasFinal ? " done" : ""}" title="${esc([hasVideo ? "видео есть" : "нет видео", hasSubs ? "субтитры есть" : "нет субтитров", voiced ? "озвучка сдана" : "озвучка не сдана"].join(", "))}"><i class="${hasVideo ? "on" : ""}"></i><i class="${hasSubs ? "on" : ""}"></i><i class="${voiced ? "on" : ""}"></i></span>`;
   const assemble = can("reports.assemble") ? `${layers}<button class="rd-add${ready ? " primary" : hasVideo ? "" : " idle"}" id="report-assemble"${missing.length && !hasFinal ? ` title="Ждёт: ${esc(missing.join(" и "))}"` : ""}>${iconHtml("film")}${hasFinal ? "Собрать заново" : "Собрать финал"}</button>` : "";
   const post = can("posts.manage") && hasFinal ? `<button class="rd-add" id="report-post">${iconHtml("megaphone")}Пост в канал</button>` : "";
+  const postState = pub?.request?.want_post ? { pending: "на проверке", queued: "отправляется", sending: "отправляется", done: "опубликован", failed: "не отправился", rejected: "отклонён", skipped: "без публикации" }[pub.request.post_status] : "";
   const dots = pipe.length ? `<span class="rd-fs-dots">${pipe.map(s => `<i class="${s.done || s.submitted_at ? "on" : ""}" title="${esc((s.user_name || "") + " · " + (s.role || ""))}"></i>`).join("")}</span>` : "";
   const voiceBody = `<div class="rd-fs-lines">
       <span class="${hasSubs ? "ok" : ""}"${!ownSubs && rawSubs ? ` title="Файл субтитров лежит в «Равках и субтитрах», сборка возьмёт его оттуда"` : ""}>Субтитры ${hasSubs ? `${(ownSubs ? subs : rawSubs) > 1 ? ` ${ownSubs ? subs : rawSubs}` : ""} ✓${ownSubs ? "" : " из равок"}` : "—"}</span>
@@ -903,7 +904,7 @@ export function productionHtml(detail, fileList, pipeInner = "", rawSubs = 0, no
     { title: "Субтитры и звук", state: voiceState, label: voiceState === "opt" ? "необязательно" : voiceState === "done" && hasSubs ? "всё сдано" : "", body: voiceState === "done" && hasSubs ? "" : voiceBody, f: pipe.length ? pipeDone / pipe.length : hasSubs || hasAudio ? 1 : 0 },
     { title: "Видео", state: hasVideo ? "done" : pipeLeft ? "wait" : "todo", label: hasFinal ? "финал есть" : hasVideo ? (video > 1 ? `прикреплено ${video}` : "прикреплено") : pipeLeft ? "после озвучки" : "нужно добавить", body: sendBtn + nyaa, f: hasVideo ? 1 : 0 },
     { title: "Сборка", state: hasFinal ? "done" : hasVideo && !pipeLeft ? "todo" : "wait", label: hasFinal ? "финал собран" : missing.length ? `ждёт ${missing.join(" и ")}` : "можно собирать", body: assemble, dup: now?.act?.click === "#report-assemble", f: hasFinal ? 1 : 0 },
-    { title: "Пост", state: released ? "done" : hasFinal ? "todo" : "wait", label: released ? "серия выпущена" : now?.rejected ? (now.tone === "go" ? "нужна новая заявка" : "заявка отклонена") : hasFinal ? "можно готовить" : "после сборки", body: post, dup: now?.act?.click === "#report-post", f: released ? 1 : 0 },
+    { title: "Пост", state: released ? "done" : hasFinal ? "todo" : "wait", label: postState ? postState : released ? "серия выпущена" : now?.rejected ? (now.tone === "go" ? "нужна новая заявка" : "заявка отклонена") : hasFinal ? "можно готовить" : "после сборки", body: post, dup: now?.act?.click === "#report-post", f: released ? 1 : 0 },
   ];
   const cur = released ? -1 : steps.findIndex(x => x.state === "todo");
   const doneCount = steps.filter(x => x.state === "done").length;

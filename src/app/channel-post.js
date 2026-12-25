@@ -1,5 +1,5 @@
 
-import { API_BASE, apiGet, apiPost, openSheet, toast, dialogSkeletonHtml, mediaUrl, ensureMediaToken, askConfirm, clientHeaders } from "./api.js";
+import { API_BASE, apiGet, apiPost, openSheet, dismissSheet, toast, dialogSkeletonHtml, mediaUrl, ensureMediaToken, askConfirm, clientHeaders } from "./api.js";
 import { esc } from "./utils.js";
 import { enhanceSelects } from "./fancy-select.js";
 
@@ -38,7 +38,7 @@ function linkRows(d, links) {
   return rows;
 }
 
-function sanitize(html) {
+export function sanitize(html) {
   const doc = new window.DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
   const walk = node => {
     [...node.childNodes].forEach(ch => {
@@ -61,12 +61,40 @@ function sanitize(html) {
   return root.innerHTML.replace(/\n/g, "<br>");
 }
 
-export async function openChannelPostSheet(openId = null) {
+const namesOf = line => line.slice(line.indexOf(":") + 1).replace(/\.\s*$/, "").split(",").map(x => x.trim()).filter(Boolean);
+export function postChanges(list) {
+  return (list || []).map(({ was, now }) => {
+    const num = s => (s.match(/сери[яю]\s*[#№]?\s*(\d+)/i) || [])[1];
+    if (was && now && num(was) && num(now) && was.replace(num(was), "") === now.replace(num(now), "")) return `Серия ${num(was)} → ${num(now)}`;
+    const head = now.slice(0, now.indexOf(":"));
+    if (head && was.startsWith(`${head}:`)) {
+      const a = namesOf(was), b = namesOf(now);
+      const diff = [...b.filter(x => !a.includes(x)).map(x => `+ ${x}`), ...a.filter(x => !b.includes(x)).map(x => `− ${x}`)];
+      return diff.length ? `${head}: ${diff.join(", ")}` : "";
+    }
+    return now ? `Новая строка: ${now}` : `Убрана строка: ${was}`;
+  }).filter(Boolean);
+}
+export function postChecksHtml(check) {
+  if (!check) return "";
+  const diff = postChanges(check.changes);
+  return `
+    ${check.checks.map(c => `<div class="cp-ck is-${c.level === "bad" ? "bad" : "warn"}"><i></i><span>${esc(c.text)}${c.link ? ` <a href="${esc(c.link)}" target="_blank" rel="noopener">открыть</a>` : ""}</span></div>`).join("")
+      || `<div class="cp-ck is-ok"><i></i><span>Замечаний нет</span></div>`}
+    ${check.prev ? `<div class="cp-diff"><b>${diff.length ? `Что поменялось после серии ${esc(check.prev.episode)}` : `Текст как в серии ${esc(check.prev.episode)}`}</b>${diff.map(t => `<span>${esc(t)}</span>`).join("")}</div>`
+      : `<div class="cp-diff"><b>Прошлых серий в канале не нашёл</b><span>Текст собран по обычной форме постов, проверьте название и хештег.</span></div>`}`;
+}
+
+export async function openChannelPostSheet(openId = null, { publicId = "", reviewing = false, onClose = null } = {}) {
   const overlay = openSheet(`<div class="ta-loading"><h2>Пост в канал</h2>${dialogSkeletonHtml(6)}</div>`, "wide");
   overlay.classList.add("ta-overlay");
   const sheet = overlay.querySelector(".sheet");
   sheet.classList.add("ta-sheet", "cp-sheet");
+  if (publicId) sheet.classList.add("cp-report");
+  if (onClose) overlay.addEventListener("sheet-dismissed", onClose, { once: true });
+  const close = () => dismissSheet(overlay);
 
+  let check = null;
   let meta;
   let people = [];
   let post = null;
@@ -75,10 +103,14 @@ export async function openChannelPostSheet(openId = null) {
   let saving = Promise.resolve();
 
   try {
+    if (publicId) {
+      check = await apiPost(`/report/${publicId}/post-draft`, {});
+      openId = check.post_id;
+    }
     [meta, { people }] = await Promise.all([apiGet("/posts"), apiGet("/posts/people"), ensureMediaToken()]);
   } catch (e) {
     sheet.innerHTML = `<h2>Пост в канал</h2><div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
-    sheet.querySelector("[data-close]").addEventListener("click", () => overlay.remove());
+    sheet.querySelector("[data-close]").addEventListener("click", close);
     return;
   }
 
@@ -99,6 +131,7 @@ export async function openChannelPostSheet(openId = null) {
         const r = await apiPost(`/posts/${id}`, body);
         if (post && post.id === id) {
           post = { ...r, data: mergeClean(post.data, r.data) };
+          await recheck();
           renderPreview();
         }
         setSaveState("Сохранено");
@@ -108,6 +141,11 @@ export async function openChannelPostSheet(openId = null) {
       }
     });
     return saving;
+  }
+  const ofReport = () => !!check && !!post && post.id === check.post_id;
+  async function recheck() {
+    if (!ofReport()) return;
+    try { check = await apiGet(`/report/${publicId}/post-draft`); } catch (_) { }
   }
   function mergeClean(local, server) {
     local.media = server.media;
@@ -136,6 +174,7 @@ export async function openChannelPostSheet(openId = null) {
       <div class="cp-layout">
         <div class="cp-editor" id="cp-editor"></div>
         <div class="cp-side">
+          <div class="cp-checks" id="cp-checks"></div>
           <div class="cp-side-title">Так увидят в канале</div>
           <div class="cp-views" role="tablist" aria-label="Устройство"><button type="button" data-cp-view="pc">Компьютер</button><button type="button" data-cp-view="phone">Телефон</button></div>
           <div class="cp-preview" id="cp-preview"></div>
@@ -144,9 +183,10 @@ export async function openChannelPostSheet(openId = null) {
           <div class="cp-publish" id="cp-publish"></div>
         </div>
       </div>`;
-    enhanceSelects(sheet, "#cp-drafts");
-    sheet.querySelector("[data-close]").addEventListener("click", async () => { await flush(); overlay.remove(); });
-    sheet.querySelector("#cp-new").addEventListener("click", async () => {
+    if (publicId) sheet.querySelectorAll("#cp-drafts, #cp-new").forEach(el => el.remove());
+    else enhanceSelects(sheet, "#cp-drafts");
+    sheet.querySelector("[data-close]").addEventListener("click", async () => { await flush(); close(); });
+    sheet.querySelector("#cp-new")?.addEventListener("click", async () => {
       await flush();
       try {
         post = await apiPost("/posts", {});
@@ -155,7 +195,7 @@ export async function openChannelPostSheet(openId = null) {
         renderAll();
       } catch (e) { toast(`Не удалось создать: ${e.message}`, "error"); }
     });
-    sheet.querySelector("#cp-drafts").addEventListener("change", async e => {
+    sheet.querySelector("#cp-drafts")?.addEventListener("change", async e => {
       await flush();
       await openPost(Number(e.target.value));
     });
@@ -207,8 +247,9 @@ export async function openChannelPostSheet(openId = null) {
     const linkPresets = meta.presets.links.filter(t => !d.links.some(l => l.text === t));
     return `
       <section class="cp-sec">
-        <label class="cp-label" for="cp-title">Заголовок</label>
+        <label class="cp-label" for="cp-title">${ofReport() ? "Текст поста" : "Заголовок"}</label>
         <textarea id="cp-title" rows="2" placeholder="Например: Фрирен 2 — 7 серия в озвучке Project">${esc(d.title)}</textarea>
+        ${ofReport() && !post.published_at ? `<div class="cp-hint">Собран по прошлой серии и отчёту. <button type="button" class="cp-link" id="cp-fresh">Собрать заново</button></div>` : ""}
         <div class="cp-hint">Обычным текстом (жирным — галочка «Заголовок жирным» ниже). Внутри можно &lt;i&gt;, &lt;u&gt;, &lt;tg-spoiler&gt;, &lt;a href="…"&gt;.</div>
       </section>
 
@@ -319,6 +360,14 @@ export async function openChannelPostSheet(openId = null) {
 
   function wireEditor(ed) {
     const d = data();
+    ed.querySelector("#cp-fresh")?.addEventListener("click", async () => {
+      if (!await askConfirm("Собрать текст заново? Ваши правки в тексте пропадут, видео и превью останутся.")) return;
+      await flush();
+      try {
+        check = await apiPost(`/report/${publicId}/post-draft`, { fresh: true });
+        await openPost(check.post_id);
+      } catch (e) { toast(e.message, "error"); }
+    });
     ed.querySelector("#cp-title").addEventListener("input", e => { d.title = e.target.value; scheduleSave(); });
     ed.querySelectorAll("[data-cp-head]").forEach(inp => inp.addEventListener("input", () => { d.blocks[+inp.dataset.cpHead].head = inp.value; scheduleSave(); }));
     ed.querySelectorAll("[data-cp-line]").forEach(inp => inp.addEventListener("input", () => {
@@ -403,6 +452,28 @@ export async function openChannelPostSheet(openId = null) {
     renderPreview();
   }
 
+  async function suggestCover() {
+    if (!ofReport() || post.published_at || check.video == null) return;
+    const pid = post.id, index = check.video, item = data().media[index];
+    const key = `cp-cover-auto:${item?.file_id}`;
+    if (!item || item.cover) return;
+    try { if (localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch (_) { return; }
+    try {
+      const { frames } = await apiGet(`/posts/${pid}/media/${index}/frames`);
+      const middle = frames.filter(f => f.n >= 2 && f.n <= 9);
+      const sizes = await Promise.all(middle.map(f => fetch(mediaUrl(`/posts/${pid}/media/${index}/frame/${f.n}`)).then(r => r.blob()).then(b => b.size, () => 0)));
+      const best = middle[sizes.indexOf(Math.max(...sizes))];
+      if (!best || !overlay.isConnected || post?.id !== pid || data().media[index]?.cover) return;
+      const r = await apiPost(`/posts/${pid}/media/${index}/cover`, { n: best.n });
+      if (post?.id !== pid) return;
+      post = { ...r, data: mergeClean(post.data, r.data) };
+      await recheck();
+      renderEditor();
+      renderPreview();
+      toast("Превью выбрано из кадров серии. Сменить можно кнопкой «Обложка» под видео.");
+    } catch (_) { }
+  }
+
   async function openCoverPicker(index) {
     await flush();
     const pid = post.id;
@@ -437,6 +508,7 @@ export async function openChannelPostSheet(openId = null) {
           const r = await apiPost(`/posts/${pid}/media/${index}/cover`, { n: Number(b.dataset.cpFrame) });
           if (post && post.id === pid) {
             post = { ...r, data: mergeClean(post.data, r.data) };
+            await recheck();
             renderEditor();
             renderPreview();
           }
@@ -481,12 +553,64 @@ export async function openChannelPostSheet(openId = null) {
       <span>${post.plain_length} симв.</span>
       ${d.media.length && !post.caption_fits ? `<span class="warn">Длиннее ${meta.limits.caption}, текст уйдёт отдельным сообщением под медиа</span>` : ""}
       ${post.too_long ? `<span class="danger">Длиннее ${meta.limits.message}, Telegram не примет</span>` : ""}`;
+    sheet.querySelector("#cp-checks").innerHTML = ofReport() ? postChecksHtml(check) : "";
     renderPublish();
+  }
+
+  function renderReportPublish(el) {
+    const blocked = check.blocked.length > 0, direct = meta.is_owner && !reviewing;
+    if (post.published_at) { el.innerHTML = `<div class="cp-hint">Пост уже вышел в канал.</div>`; return; }
+    if (reviewing) {
+      el.innerHTML = `<button type="button" class="btn primary cp-publish-btn" id="cp-done">Готово, вернуться к проверке</button>`;
+      el.querySelector("#cp-done").addEventListener("click", async () => { await flush(); close(); });
+      return;
+    }
+    el.innerHTML = `
+      <button type="button" class="btn primary cp-publish-btn" id="cp-send"${blocked ? " disabled" : ""}>${I.send}Отправить на проверку</button>
+      ${direct ? `<button type="button" class="btn" id="cp-go"${meta.channel && !blocked ? "" : " disabled"}>Опубликовать сразу${meta.channel ? ` в ${esc(meta.channel)}` : ""}</button>` : ""}
+      <div class="cp-hint">${blocked ? "Сначала исправьте красные замечания." : "Пост выйдет в канал, когда его одобрят."}</div>`;
+    el.querySelector("#cp-send").addEventListener("click", async e => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      await flush();
+      try {
+        await apiPost(`/report/${publicId}/publish-request`, { post: true });
+        toast("Пост отправлен на проверку.", "success");
+        document.dispatchEvent(new CustomEvent("publish-requests:changed"));
+        close();
+      } catch (err) {
+        toast(err.message, "error");
+        await recheck();
+        renderPreview();
+      }
+    });
+    el.querySelector("#cp-go")?.addEventListener("click", publishNow);
+  }
+
+  async function publishNow(e) {
+    const btn = e.currentTarget;
+    const twin = ofReport() && check.dup ? "Эта серия уже есть в канале, выйдет второй пост. " : "";
+    if (!await askConfirm(`${twin}Опубликовать пост в ${meta.channel}? Его сразу увидят подписчики.`)) return;
+    btn.disabled = true;
+    await flush();
+    try {
+      const r = await apiPost(`/posts/${post.id}/publish`, {});
+      post = { ...r, data: mergeClean(post.data, r.data) };
+      toast(`Опубликовано в ${meta.channel}${r.emoji_fallback ? " (premium-эмодзи заменены обычными)" : ""}.`);
+      meta = await apiGet("/posts");
+      const drafts = sheet.querySelector("#cp-drafts");
+      if (drafts) drafts.innerHTML = draftOptions();
+      renderPreview();
+    } catch (err) {
+      toast(err.message, "error");
+      renderPublish();
+    }
   }
 
   function renderPublish() {
     const el = sheet.querySelector("#cp-publish");
     if (!el || !post) return;
+    if (ofReport()) { renderReportPublish(el); return; }
     if (!meta.is_owner) {
       el.innerHTML = `<div class="cp-hint">Публикует владелец. Черновик готов, позовите его. Черновик виден и в боте.</div>`;
       return;
@@ -494,23 +618,7 @@ export async function openChannelPostSheet(openId = null) {
     el.innerHTML = `
       <button type="button" class="btn primary cp-publish-btn" id="cp-go"${meta.channel && post.html ? "" : " disabled"}>${I.send}${post.published_at ? "Опубликовать ещё раз" : "Опубликовать"}${meta.channel ? ` в ${esc(meta.channel)}` : ""}</button>
       <button type="button" class="btn danger" id="cp-del">Удалить черновик</button>`;
-    el.querySelector("#cp-go").addEventListener("click", async e => {
-      const btn = e.currentTarget;
-      if (!await askConfirm(`Опубликовать пост в ${meta.channel}? Его сразу увидят подписчики.`)) return;
-      btn.disabled = true;
-      await flush();
-      try {
-        const r = await apiPost(`/posts/${post.id}/publish`, {});
-        post = { ...r, data: mergeClean(post.data, r.data) };
-        toast(`Опубликовано в ${meta.channel}${r.emoji_fallback ? " (premium-эмодзи заменены обычными)" : ""}.`);
-        meta = await apiGet("/posts");
-        sheet.querySelector("#cp-drafts").innerHTML = draftOptions();
-        renderPreview();
-      } catch (err) {
-        toast(err.message, "error");
-        renderPublish();
-      }
-    });
+    el.querySelector("#cp-go").addEventListener("click", publishNow);
     el.querySelector("#cp-del").addEventListener("click", async () => {
       if (!await askConfirm("Удалить черновик? В канале уже опубликованное не тронется.")) return;
       window.clearTimeout(saveTimer);
@@ -529,6 +637,7 @@ export async function openChannelPostSheet(openId = null) {
     sheet.querySelector("#cp-preview").innerHTML = "";
     sheet.querySelector("#cp-stats").innerHTML = "";
     sheet.querySelector("#cp-publish").innerHTML = "";
+    sheet.querySelector("#cp-checks").innerHTML = "";
   }
 
   function renderAll() {
@@ -545,7 +654,10 @@ export async function openChannelPostSheet(openId = null) {
     } catch (e) { toast(`Не удалось открыть: ${e.message}`, "error"); }
   }
 
-  if (openId) await openPost(openId);
+  if (openId) {
+    await openPost(openId);
+    suggestCover();
+  }
   else if (meta.posts.length) await openPost(meta.posts[0].id);
   else { shell(); renderEmpty(); }
 }

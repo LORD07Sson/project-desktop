@@ -5,6 +5,7 @@ import { avatarHtml, loadAvatars } from "./profile.js";
 import { checkFacts } from "./a365-core.js";
 import { downloadAttachment } from "./attachments.js";
 import { openReportDetail } from "./report-detail.js";
+import { openChannelPostSheet, postChecksHtml, sanitize } from "./channel-post.js";
 
 const IC = {
   upload: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
@@ -47,6 +48,10 @@ const notifyChanged = () => document.dispatchEvent(new CustomEvent("publish-requ
 
 function platformPills(req) {
   const out = [];
+  if (req.want_post) {
+    const tone = { done: "is-ok", queued: "is-ok", sending: "is-ok", rejected: "is-bad", failed: "is-bad", skipped: "is-dim" }[req.post_status] || "is-warn";
+    out.push(`<span class="pub-plat ${tone}">Telegram</span>`);
+  }
   if (req.want_kodik) {
     const tone = req.kodik_status === "started" ? "is-ok" : req.kodik_status === "rejected" ? "is-bad" : req.kodik_status === "skipped" ? "is-dim" : "is-warn";
     out.push(`<span class="pub-plat ${tone}">Kodik</span>`);
@@ -66,6 +71,11 @@ function statusPill(req) {
 
 function liveLine(req) {
   const parts = [];
+  if (req.want_post) {
+    if (req.post_status === "done") parts.push("Telegram: опубликован");
+    else if (req.post_status === "failed") parts.push(`Telegram: ошибка (${req.post_error || "сбой"})`);
+    else if (req.post_status === "queued" || req.post_status === "sending") parts.push("Telegram: отправляется");
+  }
   if (req.kodik_live?.stage) {
     const st = req.kodik_live;
     if (st.stage === "done") parts.push("Kodik: отправлено");
@@ -235,7 +245,7 @@ export async function openPublishRequestsSheet(focusId = null) {
           <span class="ta-head-ic">${IC.upload}</span>
           <div class="ta-head-txt">
             <h2>Заявки на заливку</h2>
-            <p>Kodik и Anime 365 после локального рендера звукарей</p>
+            <p>Пост в Telegram, Kodik и Anime 365</p>
           </div>
         </div>
         <div class="pub-tabs" role="tablist">
@@ -255,7 +265,7 @@ export async function openPublishRequestsSheet(focusId = null) {
         </div>
       </div>
       <div class="ta-foot">
-        <span class="ta-foot-hint">Видео не уходит на Kodik и Anime 365, пока админ или владелец не одобрит заявку</span>
+        <span class="ta-foot-hint">Ничего не публикуется, пока админ или владелец не одобрит заявку</span>
         <button type="button" class="btn" data-close>Закрыть</button>
       </div>`;
     loadAvatars(sheet);
@@ -322,6 +332,29 @@ export async function openPublishRequestsSheet(focusId = null) {
     const kkFields = kk?.fields || {};
     const kkInput = ([k, label]) => `<label class="pub-f-${k}"><span>${esc(label)}</span><input class="field-input" name="${k}" value="${esc(String(kkFields[k] ?? ""))}" autocomplete="off"></label>`;
     const videoPath = data.file_db_id && PLAYABLE.test(r.filename || "") ? `/report/${r.public_id}/files/${data.file_db_id}/download` : "";
+
+    let post = data.post;
+    const postReady = () => !!(r.want_post && post && !post.published && !post.blocked.length && post.channel);
+    const postInner = () => `
+        <div class="pub-sec-h">
+          <label class="pub-toggle">
+            <input type="checkbox" id="pub-do-post"${postReady() && !post.dup ? " checked" : ""}${postReady() ? "" : " disabled"}>
+            <b>Пост в Telegram</b>
+          </label>
+          <span class="pub-st ${postReady() ? (post.checks.length ? "is-warn" : "is-ok") : "is-bad"}">${!post ? "Черновик не найден" : post.published ? "Уже опубликован" : !post.channel ? "Канал не задан" : post.blocked.length ? "Нужно исправить" : post.checks.length ? "Есть замечания" : "Проверка пройдена"}</span>
+        </div>
+        ${post ? `<div class="pub-post">
+          <div class="cp-pv-post">
+            ${post.video == null ? "" : `<div class="cp-pv-media n1"><img src="${esc(mediaUrl(`/posts/${post.post_id}/media/${post.video}`, { v: post.rev }))}" alt=""></div>`}
+            <div class="cp-pv-text">${sanitize(post.html)}</div>
+          </div>
+          <div class="pub-post-side">
+            <div class="cp-checks">${postChecksHtml(post)}</div>
+            ${post.dup && postReady() ? `<label class="pub-again"><input type="checkbox" id="pub-post-again"> Опубликовать повторно (замена)</label>` : ""}
+            ${can("posts.manage") && !post.published ? `<button type="button" class="btn ghost sm" id="pub-post-edit">Изменить пост</button>` : ""}
+          </div>
+        </div>` : ""}`;
+    const postBlock = r.want_post ? `<section class="pub-sec" id="pub-post-sec">${postInner()}</section>` : "";
 
     const a3Block = r.want_a365 ? `
       <section class="pub-sec">
@@ -394,6 +427,7 @@ export async function openPublishRequestsSheet(focusId = null) {
           </div>
         </div>
         ${!data.has_final ? `<div class="bc-warn">Готовый файл финала не найден в отчёте. Попросите звукаря пересобрать серию.</div>` : ""}
+        ${postBlock}
         ${a3Block}
         ${kkBlock}
         <div class="pub-comment">
@@ -406,7 +440,7 @@ export async function openPublishRequestsSheet(focusId = null) {
         <div class="pub-foot-acts">
           <span class="pub-foot-need" role="status"></span>
           <button type="button" class="btn danger" id="pub-rev-reject">Отклонить</button>
-          <button type="button" class="btn primary" id="pub-rev-approve"${!data.has_final || (!a3Can && !kkCan) ? " disabled" : ""}>Одобрить и отправить</button>
+          <button type="button" class="btn primary" id="pub-rev-approve"${!data.has_final || (!a3Can && !kkCan && !postReady()) ? " disabled" : ""}>Одобрить и отправить</button>
         </div>
       </div>`;
 
@@ -423,6 +457,8 @@ export async function openPublishRequestsSheet(focusId = null) {
     const syncApprove = () => {
       const wantA3 = !!sheet.querySelector("#pub-do-a365")?.checked;
       const wantKk = !!sheet.querySelector("#pub-do-kodik")?.checked;
+      const wantPost = !!sheet.querySelector("#pub-do-post")?.checked;
+      const needAgain = wantPost && post?.dup && !sheet.querySelector("#pub-post-again")?.checked;
       const bad = [];
       if (kkForm) for (const [k, [ok, text]] of Object.entries(KODIK_RULES)) {
         const input = kkForm.elements[k];
@@ -432,9 +468,23 @@ export async function openPublishRequestsSheet(focusId = null) {
         if (fail) bad.push(text);
         if (fail && input.closest("details")) input.closest("details").open = true;
       }
-      need.textContent = bad.length ? `Проверьте для Kodik: ${bad.join(", ")}` : "";
-      approveBtn.disabled = !data.has_final || (!wantA3 && !wantKk) || bad.length > 0;
+      need.textContent = bad.length ? `Проверьте для Kodik: ${bad.join(", ")}` : needAgain ? "Серия уже есть в канале: отметьте повторную публикацию" : "";
+      approveBtn.disabled = !data.has_final || (!wantA3 && !wantKk && !wantPost) || bad.length > 0 || needAgain;
     };
+    const wirePost = () => {
+      sheet.querySelectorAll("#pub-do-post, #pub-post-again").forEach(x => x.addEventListener("change", syncApprove));
+      sheet.querySelector("#pub-post-edit")?.addEventListener("click", () => openChannelPostSheet(null, {
+        publicId: r.public_id, reviewing: true, onClose: async () => {
+          const box = sheet.querySelector("#pub-post-sec");
+          if (!box) return;
+          try { post = await apiGet(`/report/${r.public_id}/post-draft`); } catch (err) { toast(err.message, "error"); return; }
+          box.innerHTML = postInner();
+          wirePost();
+          syncApprove();
+        },
+      }));
+    };
+    wirePost();
     kkForm?.addEventListener("input", syncApprove);
     kkForm?.addEventListener("submit", ev => ev.preventDefault());
     syncApprove();
@@ -473,7 +523,8 @@ export async function openPublishRequestsSheet(focusId = null) {
     approveBtn.addEventListener("click", async () => {
       const doA3 = !!sheet.querySelector("#pub-do-a365")?.checked;
       const doKk = !!sheet.querySelector("#pub-do-kodik")?.checked;
-      if (!doA3 && !doKk) return;
+      const doPost = !!sheet.querySelector("#pub-do-post")?.checked;
+      if (!doA3 && !doKk && !doPost) return;
       let fields = null;
       if (doKk) {
         const form = sheet.querySelector("#pub-kk-form");
@@ -486,10 +537,13 @@ export async function openPublishRequestsSheet(focusId = null) {
           a365: doA3,
           kodik: doKk,
           fields,
+          post: doPost,
+          post_rev: post?.rev || "",
+          post_again: !!sheet.querySelector("#pub-post-again")?.checked,
           again: !!sheet.querySelector("#pub-kk-again")?.checked,
           comment: sheet.querySelector("#pub-rev-comment")?.value.trim() || "",
         });
-        toast(`Заявка одобрена: ${[doKk ? "Kodik" : "", doA3 ? "Anime 365" : ""].filter(Boolean).join(" и ")} запущены.`, "success");
+        toast(`Заявка одобрена: ${[doPost ? "Telegram" : "", doKk ? "Kodik" : "", doA3 ? "Anime 365" : ""].filter(Boolean).join(", ")}.`, "success");
         notifyChanged();
         await loadList();
       } catch (err) {
@@ -519,6 +573,7 @@ export async function openSubmitPublishSheet(publicId, label = "") {
       <div class="ta-body">
         <p class="pub-hint">Выберите площадки, куда нужно выложить собранный финал. Заявка уйдёт админам и владельцу на проверку, без их одобрения видео не опубликуется. Пока заявка ждёт, финал можно пересобрать или залить заново: на проверку пойдёт тот файл, что лежит в финале.</p>
         <div class="pub-pick-grid">
+          ${can("posts.manage") ? `<label class="pub-pick-card"><input type="checkbox" id="ps-post" disabled><span><b>Пост в Telegram</b><small id="ps-post-note">Собираю по прошлой серии…</small></span></label>` : ""}
           <label class="pub-pick-card"><input type="checkbox" id="ps-kodik" checked><span><b>Kodik</b><small>Отправка через конвертер</small></span></label>
           <label class="pub-pick-card"><input type="checkbox" id="ps-a365" checked><span><b>Anime 365</b><small>Заливка нашей озвучки</small></span></label>
         </div>
@@ -540,7 +595,25 @@ export async function openSubmitPublishSheet(publicId, label = "") {
     const kk = overlay.querySelector("#ps-kodik");
     const a3 = overlay.querySelector("#ps-a365");
     const send = overlay.querySelector("#ps-send");
-    const sync = () => { send.disabled = !kk.checked && !a3.checked; };
+    const tg = overlay.querySelector("#ps-post");
+    const sync = () => { send.disabled = !kk.checked && !a3.checked && !tg?.checked; };
+    const loadPost = async () => {
+      const note = overlay.querySelector("#ps-post-note");
+      try {
+        const p = await apiPost(`/report/${publicId}/post-draft`, {});
+        tg.disabled = p.published || p.blocked.length > 0;
+        tg.checked = !tg.disabled && !p.dup;
+        note.innerHTML = `${p.published ? "Уже вышел в канал" : p.checks.length ? `${p.checks.length} ${plural(p.checks.length, "замечание", "замечания", "замечаний")}` : "Готов, замечаний нет"} · <button type="button" class="cp-link">посмотреть</button>`;
+        note.querySelector("button").addEventListener("click", ev => {
+          ev.preventDefault();
+          openChannelPostSheet(null, { publicId, reviewing: true, onClose: loadPost });
+        });
+      } catch (err) {
+        note.textContent = err.message;
+      }
+      sync();
+    };
+    if (tg) { tg.addEventListener("change", sync); loadPost(); }
     kk.addEventListener("change", sync);
     a3.addEventListener("change", sync);
 
@@ -551,6 +624,7 @@ export async function openSubmitPublishSheet(publicId, label = "") {
         await apiPost(`/report/${publicId}/publish-request`, {
           kodik: kk.checked,
           a365: a3.checked,
+          post: !!tg?.checked,
           note: overlay.querySelector("#ps-note").value.trim(),
         });
         toast("Заявка отправлена админам и владельцу на проверку.", "success");
@@ -587,7 +661,7 @@ export async function renderReportPublishStrip(slot, publicId, label = "", { dat
       <div class="rd-pub-strip">
         <div class="rd-pub-left">
           <span class="rd-pub-ic">${IC.upload}</span>
-          <div><b>Заливка на Kodik / Anime 365</b><small>Финал готов. Кнопка ничего не публикует: заявка уйдёт админу, до его проверки финал можно заменить</small></div>
+          <div><b>Пост, Kodik и Anime 365</b><small>Финал готов. Кнопка ничего не публикует: заявка уйдёт админу, до его проверки финал можно заменить</small></div>
         </div>
         <button type="button" class="btn ghost sm" data-rd-pub-new>Отправить на проверку</button>
       </div>`;

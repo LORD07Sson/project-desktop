@@ -9758,6 +9758,26 @@ button.tt-genre.on {
 .pub-hint { margin: 0; font-size: var(--fs-xs); color: var(--ink-dim); line-height: 1.45; }
 .pub-again { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--amber); cursor: pointer; }
 .pub-again input { accent-color: var(--amber); }
+.cp-report #cp-title { max-height: 460px; }
+.cp-checks { display: flex; flex-direction: column; gap: 6px; }
+.cp-checks:empty { display: none; }
+.cp-ck { display: grid; grid-template-columns: 6px minmax(0, 1fr); gap: 9px; font-size: var(--fs-sm); line-height: 1.4; color: var(--ink-soft); }
+.cp-ck i { width: 6px; height: 6px; margin-top: .5em; border-radius: 50%; background: var(--amber); }
+.cp-ck.is-bad { color: var(--ink); }
+.cp-ck.is-bad i { background: var(--s-stop); }
+.cp-ck.is-ok i { background: var(--s-done); }
+.cp-ck a { color: var(--fire); }
+.cp-diff { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: var(--fs-sm); line-height: 1.4; color: var(--ink-dim); }
+.cp-diff b { font-weight: 600; color: var(--ink-soft); }
+.cp-diff span { overflow-wrap: anywhere; }
+.pub-post { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pub-post .cp-pv-text { padding-bottom: 10px; }
+.pub-post-side { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.pub-pick-card .cp-link { font-size: inherit; }
+.pub-pick-grid > :first-child:nth-last-child(3) { grid-column: 1 / -1; }
+.cp-side .cp-checks:not(:empty) { padding-bottom: 12px; border-bottom: 1px solid var(--line-soft); }
+.cp-report .cp-publish { position: sticky; bottom: -16px; margin-inline: -16px; padding: 12px 16px 16px; border-top: 1px solid var(--line-soft); background: var(--surface); }
+@media (max-width: 760px) { .pub-post { grid-template-columns: minmax(0, 1fr); } }
 .pub-foot-acts { display: flex; align-items: center; gap: 8px; }
 .pub-pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .pub-pick-card {

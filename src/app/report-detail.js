@@ -167,11 +167,11 @@ function startAssemblyWatch(publicId, overlay, waitForStart, botName = "", openP
         const doneKey = `${st.started || ""}|${st.post_id || ""}|${st.message || ""}`;
         if (assemblyDoneNotified.get(publicId) !== doneKey) {
           assemblyDoneNotified.set(publicId, doneKey);
-          toast(postWanted.has(publicId) && st.post_id ? "Финал собран, открываю редактор поста. Публикуете вы сами." : "Финал собран и прикреплён к отчёту.", "success");
+          toast(postWanted.has(publicId) && st.post_id ? "Финал собран, открываю пост. В канал он сам не уйдёт." : "Финал собран и прикреплён к отчёту.", "success");
           if (postWanted.has(publicId) && st.post_id && !postOpened) {
             postWanted.delete(publicId);
             postOpened = true;
-            openChannelPostSheet(st.post_id);
+            openChannelPostSheet(null, { publicId });
           }
           document.dispatchEvent(new CustomEvent("report-file-uploaded", { detail: { publicId } }));
         }
@@ -456,7 +456,7 @@ export async function openReportDetail(publicId) {
               </div>` : ""}
     `;
     const now = reportNow(detail, files.files, pub);
-    const prodHtml = productionHtml(detail, files.files, pipeInner, rawSubs, now);
+    const prodHtml = productionHtml(detail, files.files, pipeInner, rawSubs, now, pub);
     const assigneeNames = new Map((detail.assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
     const submittedRole = new Map((detail.pipeline || []).filter(s => s.telegram_id && (s.submitted_at || s.done)).map(s => [String(s.telegram_id), s.role]));
     const kpis = overviewKpis({
@@ -947,7 +947,7 @@ export async function openReportDetail(publicId) {
       else toast(`Добавлено файлов: ${uploaded}.`, "success");
     });
     sheet.querySelector("#report-post")?.addEventListener("click", () => {
-      openChannelPostSheet();
+      openChannelPostSheet(null, { publicId, onClose: () => { if (overlay.isConnected) render(); } });
     });
     sheet.querySelector("#report-watermark")?.addEventListener("click", () => (detail.title_id
       ? openTitleAdminDetail(detail.title_id, undefined, "watermark")
