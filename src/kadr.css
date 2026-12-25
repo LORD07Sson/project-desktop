@@ -9758,7 +9758,28 @@ button.tt-genre.on {
 .pub-hint { margin: 0; font-size: var(--fs-xs); color: var(--ink-dim); line-height: 1.45; }
 .pub-again { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--amber); cursor: pointer; }
 .pub-again input { accent-color: var(--amber); }
-.cp-report #cp-title { max-height: 460px; }
+.cp-report #cp-title { max-height: 460px; padding: 0; border: none; border-radius: 0; background: none; line-height: 1.55; }
+.cp-report .cp-editor { gap: 14px; }
+.cp-report .cp-pv-note { display: none; }
+.cp-report .cp-link { font-weight: 500; }
+.cp-pv-media.n1 .cp-pv-video { aspect-ratio: 16 / 9; }
+.cp-pv-video svg { width: 44px; height: 44px; padding: 11px; box-sizing: border-box; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff; }
+.cp-pv-video img { filter: none; }
+.cp-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.cp-strip .cp-frame { transition: border-color .15s, opacity .15s; }
+.cp-strip .cp-frame span { right: 4px; bottom: 4px; padding: 0 5px; font-size: var(--fs-2xs); opacity: 0; transition: opacity .15s; }
+.cp-strip .cp-frame:hover span, .cp-strip .cp-frame.on span, .cp-strip .cp-frame:focus-visible span { opacity: 1; }
+.cp-strip.is-busy .cp-frame:not(.on) { opacity: .55; }
+.cp-strip.is-wait i { aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: var(--surface-2); }
+.cp-more { border: 1px solid var(--line-soft); border-radius: var(--radius-lg); background: rgba(255, 255, 255, .02); }
+.cp-more > summary { display: flex; align-items: baseline; gap: 10px; padding: 13px 16px; cursor: pointer; list-style: none; font-size: var(--fs-sm); font-weight: 650; color: var(--ink-soft); }
+.cp-more > summary::-webkit-details-marker { display: none; }
+.cp-more > summary::after { content: "▾"; margin-left: auto; color: var(--ink-dim); transition: transform .15s; }
+.cp-more[open] > summary::after { transform: rotate(180deg); }
+.cp-more > summary:hover { color: var(--ink); }
+.cp-more > summary span { font-weight: 400; color: var(--ink-dim); }
+.cp-sheet .cp-more .cp-sec { border: none; border-top: 1px solid var(--line-soft); border-radius: 0; background: none; }
+@media (max-width: 760px) { .cp-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .cp-checks { display: flex; flex-direction: column; gap: 6px; }
 .cp-checks:empty { display: none; }
 .cp-ck { display: grid; grid-template-columns: 6px minmax(0, 1fr); gap: 9px; font-size: var(--fs-sm); line-height: 1.4; color: var(--ink-soft); }

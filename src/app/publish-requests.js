@@ -346,7 +346,7 @@ export async function openPublishRequestsSheet(focusId = null) {
         ${post ? `<div class="pub-post">
           <div class="cp-pv-post">
             ${post.video == null ? "" : `<div class="cp-pv-media n1"><img src="${esc(mediaUrl(`/posts/${post.post_id}/media/${post.video}`, { v: post.rev }))}" alt=""></div>`}
-            <div class="cp-pv-text">${sanitize(post.html)}</div>
+            <div class="cp-pv-text" data-keep-emoji>${sanitize(post.html)}</div>
           </div>
           <div class="pub-post-side">
             <div class="cp-checks">${postChecksHtml(post)}</div>
