@@ -1,5 +1,6 @@
 const BANDS = [[45, 130], [130, 350], [350, 1000], [1000, 3000], [3000, 9000]];
 const PILL_ORDER = [3, 1, 0, 2, 4];
+const MIRROR = [4, 3, 2, 1, 0];
 const MIN_H = 3;
 const MAX_H = 14;
 const FRAME_MS = 15;
@@ -20,9 +21,11 @@ const canRun = () => !!analyser && !document.hidden && root.dataset.paused !== "
   && root.dataset.motion !== "off" && !reducedQuery?.matches;
 
 function groups() {
+  const [left, right] = document.querySelectorAll("#lofi-panel:not([hidden]) .lr-eq");
   return [
     [document.querySelector("#lofi-btn .li-wave"), PILL_ORDER],
-    [document.querySelector("#lofi-panel:not([hidden]) .lr-eq"), null],
+    [left, null],
+    [right, MIRROR],
   ].filter(([el]) => el);
 }
 
