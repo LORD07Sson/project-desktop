@@ -2,12 +2,17 @@
 import { API_BASE, apiGet, apiPost, openSheet, dismissSheet, toast, dialogSkeletonHtml, mediaUrl, ensureMediaToken, askConfirm, clientHeaders } from "./api.js";
 import { esc } from "./utils.js";
 import { enhanceSelects } from "./fancy-select.js";
+import { posterSrc } from "./reports.js";
+import { titleArt } from "./title-page.js";
+import { seriesParts } from "./reports.js";
 
 document.addEventListener("error", e => {
   if (e.target.tagName === "IMG" && e.target.closest(".cp-pv-video")) e.target.remove();
 }, true);
 
 const SAVE_DELAY_MS = 700;
+const BLANK_POST = "📌  — Серия .\n\n🎙 Роли озвучивали: .\n\n🎧 Тайминг и работа со звуком: .\n\n✏️ Роспись субтитров: .\n\nВсем приятного просмотра!\n#\n#DreamyVoice";
+const EMPTY_LINE = /^(?:📌\s*—|.*Серия\s*\.|[^:\n]+:\s*\.\s*$|#\s*$)/mu;
 const ALLOWED = new Set(["B", "STRONG", "I", "EM", "U", "INS", "S", "STRIKE", "DEL", "CODE", "PRE", "BLOCKQUOTE", "SPAN", "TG-SPOILER", "TG-EMOJI", "A", "BR"]);
 const I = {
   x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -43,7 +48,19 @@ export function sanitize(html) {
   const doc = new window.DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
   const walk = node => {
     [...node.childNodes].forEach(ch => {
-      if (ch.nodeType === 3) return;
+      if (ch.nodeType === 3) {
+        ch.nodeValue = ch.nodeValue.replace(/(?![©®™])\p{Extended_Pictographic}(?![\uFE0E\uFE0F\u200D\u{1F3FB}-\u{1F3FF}])/gu, "$&\uFE0F");
+        if (node.closest("a, code, pre")) return;
+        const parts = ch.nodeValue.split(/((?<![\p{L}\p{N}_])#[\p{L}\p{N}_]+)/u);
+        if (parts.length > 1) ch.replaceWith(...parts.map((x, i) => {
+          if (i % 2 === 0) return x;
+          const tag = document.createElement("span");
+          tag.className = "cp-tag";
+          tag.textContent = x;
+          return tag;
+        }));
+        return;
+      }
       if (ch.nodeType !== 1 || !ALLOWED.has(ch.tagName)) {
         ch.replaceWith(document.createTextNode(ch.textContent || ""));
         return;
@@ -112,9 +129,23 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
     }
     [meta, { people }] = await Promise.all([apiGet("/posts"), apiGet("/posts/people"), ensureMediaToken()]);
   } catch (e) {
+    failed(e);
+    return;
+  }
+
+  function failed(e) {
+    sheet.classList.remove("cp-sheet", "ta-sheet", "cp-report");
     sheet.innerHTML = `<h2>Пост в канал</h2><div class="no-assignee">Не удалось загрузить: ${esc(e.message)}</div><div class="sheet-actions"><button class="btn" data-close>Закрыть</button></div>`;
     sheet.querySelector("[data-close]").addEventListener("click", close);
-    return;
+  }
+
+  let head = null;
+  if (publicId) {
+    const d = await apiGet(`/report/${publicId}`).catch(() => null);
+    if (d) {
+      const t = seriesParts(d);
+      head = { name: t.name, ep: t.ep, poster: posterSrc(d.poster_url), banner: titleArt(d.title_id, "banner", 1080) };
+    }
   }
 
   const data = () => post.data;
@@ -165,7 +196,18 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
 
   function shell() {
     sheet.innerHTML = `
-      <div class="ta-head cp-head">
+      ${head ? `<div class="rd-hero cp-hero${head.banner ? "" : " no-ban"}">
+        <div class="rd-hero-bg"${head.poster ? ` style="background-image:url('${esc(head.poster)}')"` : ""}></div>
+        ${head.banner ? `<img class="rd-ban" src="${esc(head.banner)}" alt="">` : ""}
+        <div class="rd-hero-in">
+          <span class="rd-poster"${head.poster ? ` style="background-image:url('${esc(head.poster)}')"` : ""}></span>
+          <div class="rd-titles">
+            <h2><span class="rd-tn" title="${esc(head.name)}">${esc(head.name)}</span></h2>
+            <div class="cp-hero-sub"><b>Пост в канал</b>${head.ep ? `<span>${esc(head.ep)}</span>` : ""}<span class="cp-channel" id="cp-channel"></span><span class="cp-save" id="cp-save"></span></div>
+          </div>
+          <div class="detail-head-actions"><button type="button" class="icon-btn" data-close title="Закрыть" aria-label="Закрыть">${I.x}</button></div>
+        </div>
+      </div>` : `<div class="ta-head cp-head">
         <span class="ta-head-ic cp-head-ic">${I.send}</span>
         <h2>Пост в канал</h2>
         <select id="cp-drafts" class="field-input" aria-label="Черновик"${meta.posts.length ? "" : " disabled"}>${meta.posts.length ? draftOptions() : `<option>черновиков нет</option>`}</select>
@@ -173,7 +215,7 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
         <span class="cp-channel" id="cp-channel"></span>
         <span class="cp-save" id="cp-save"></span>
         <button type="button" class="ta-close" data-close aria-label="Закрыть">${I.x}</button>
-      </div>
+      </div>`}
       <div class="cp-layout">
         <div class="cp-editor" id="cp-editor"></div>
         <div class="cp-side">
@@ -186,13 +228,16 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
           <div class="cp-publish" id="cp-publish"></div>
         </div>
       </div>`;
+    sheet.querySelector(".rd-ban")?.addEventListener("error", e => e.currentTarget.closest(".rd-hero").classList.add("no-ban"));
     if (publicId) sheet.querySelectorAll("#cp-drafts, #cp-new").forEach(el => el.remove());
     else enhanceSelects(sheet, "#cp-drafts");
     sheet.querySelector("[data-close]").addEventListener("click", async () => { await flush(); close(); });
     sheet.querySelector("#cp-new")?.addEventListener("click", async () => {
       await flush();
       try {
-        post = await apiPost("/posts", {});
+        const made = await apiPost("/posts", {});
+        post = await apiPost(`/posts/${made.id}`, { data: { ...made.data, title: BLANK_POST, title_style: "plain", bold: false } });
+        moreOpen = null;
         meta = await apiGet("/posts");
         shell();
         renderAll();
@@ -247,23 +292,35 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
   function editorHtml() {
     const d = data();
     const report = ofReport();
-    const tagHint = `<div class="cp-hint">Обычным текстом, вид заголовка меняется ниже. Внутри можно &lt;i&gt;, &lt;u&gt;, &lt;tg-spoiler&gt;, &lt;a href="…"&gt;.</div>`;
+    const tagHint = `<div class="cp-hint">В тексте поста можно &lt;i&gt;, &lt;u&gt;, &lt;tg-spoiler&gt;, &lt;a href="…"&gt;.</div>`;
     const presetsLeft = meta.presets.blocks.filter(h => !d.blocks.some(b => b.head === h));
     const linkPresets = meta.presets.links.filter(t => !d.links.some(l => l.text === t));
+    const mediaSec = `<section class="cp-sec">
+        <div class="cp-label">Фото и видео <span>${d.media.length} / ${meta.limits.media}</span></div>
+        <div class="cp-media">
+          ${d.media.map((m, i) => {
+            const src = mediaUrl(`/posts/${post.id}/media/${i}`, { v: m.cover_n ?? "" });
+            const video = m.kind === "video";
+            return `<div class="cp-thumb">${src ? `<img src="${src}" alt="" ${video ? `data-cp-poster="1"` : ""}>` : ""}${video ? `<span class="cp-thumb-video${src ? " over" : ""}">${I.play}<span>${esc(m.name || "видео")}</span></span>` : ""}
+              ${video && !(report && i === check.video) ? `<button type="button" class="cp-thumb-cover" data-cp-cover="${i}" title="Выбрать обложку из кадров видео">🖼 Обложка${m.cover ? " ✓" : ""}</button>` : ""}
+              <button type="button" class="cp-thumb-del" data-cp-mdel="${i}" aria-label="Убрать">${I.x}</button></div>`;
+          }).join("")}
+          ${d.media.length < meta.limits.media ? `<label class="cp-thumb cp-thumb-add">${I.plus}<span>Добавить</span><input type="file" id="cp-file" accept="image/*,video/*" multiple hidden></label>` : ""}
+        </div>
+      </section>`;
     return `
       <section class="cp-sec">
-        <div class="cp-label"><label for="cp-title">${report ? "Текст поста" : "Заголовок"}</label>${report && !post.published_at ? `<button type="button" class="cp-link" id="cp-fresh">Собрать заново</button>` : ""}</div>
-        <textarea id="cp-title" rows="2" placeholder="Например: Фрирен 2 — 7 серия в озвучке Project">${esc(d.title)}</textarea>
-        ${report ? "" : tagHint}
+        <div class="cp-label"><label for="cp-title">Текст поста</label>${report && !post.published_at ? `<button type="button" class="cp-link" id="cp-fresh">Собрать заново</button>` : ""}</div>
+        <textarea id="cp-title" rows="2" placeholder="📌 Название / Romaji — Серия 1.">${esc(d.title)}</textarea>
       </section>
 
-      ${report ? `
-      ${check.video == null || post.published_at ? "" : `<section class="cp-sec">
+      ${report ? (check.video == null || post.published_at ? "" : `<section class="cp-sec">
         <div class="cp-label">Превью видео <button type="button" class="cp-link" id="cp-cover-off" hidden>Пусть выберет Telegram</button></div>
         <div id="cp-strip"></div>
-      </section>`}
-      <details class="cp-more"${moreOpen ?? (d.blocks.length || d.links.length || d.media.length > 1) ? " open" : ""}>
-        <summary>Дополнительно <span>фото, блоки, кнопки, оформление, тихая публикация</span></summary>` : ""}
+      </section>`) : mediaSec}
+      <details class="cp-more"${moreOpen ?? (d.blocks.length || d.links.length || (report && d.media.length > 1)) ? " open" : ""}>
+        <summary>Дополнительно <span>${report ? "фото, " : ""}блоки, кнопки, оформление, тихая публикация</span></summary>
+      ${report ? mediaSec : ""}
       <section class="cp-sec">
         <div class="cp-label">Блоки</div>
         ${d.blocks.map((b, bi) => `
@@ -294,20 +351,6 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
       </section>
 
       <section class="cp-sec">
-        <div class="cp-label">Фото и видео <span>${d.media.length} / ${meta.limits.media}</span></div>
-        <div class="cp-media">
-          ${d.media.map((m, i) => {
-            const src = mediaUrl(`/posts/${post.id}/media/${i}`, { v: m.cover_n ?? "" });
-            const video = m.kind === "video";
-            return `<div class="cp-thumb">${src ? `<img src="${src}" alt="" ${video ? `data-cp-poster="1"` : ""}>` : ""}${video ? `<span class="cp-thumb-video${src ? " over" : ""}">${I.play}<span>${esc(m.name || "видео")}</span></span>` : ""}
-              ${video && !(report && i === check.video) ? `<button type="button" class="cp-thumb-cover" data-cp-cover="${i}" title="Выбрать обложку из кадров видео">🖼 Обложка${m.cover ? " ✓" : ""}</button>` : ""}
-              <button type="button" class="cp-thumb-del" data-cp-mdel="${i}" aria-label="Убрать">${I.x}</button></div>`;
-          }).join("")}
-          ${d.media.length < meta.limits.media ? `<label class="cp-thumb cp-thumb-add">${I.plus}<span>Добавить</span><input type="file" id="cp-file" accept="image/*,video/*" multiple hidden></label>` : ""}
-        </div>
-      </section>
-
-      <section class="cp-sec">
         <div class="cp-label">Вид и подпись</div>
         <label class="cp-check"><input type="checkbox" id="cp-inline"${d.inline ? " checked" : ""}><span>Люди в строку, как в постах канала: «🎙 Роли озвучивали: Имя, Имя»</span></label>
         <label class="cp-label cp-sub" for="cp-footer">Подпись под блоками</label>
@@ -318,9 +361,9 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
 
       <section class="cp-sec">
         <div class="cp-label">Оформление текста</div>
-        ${report ? tagHint : ""}
+        ${tagHint}
         <div class="cp-style-grid">
-          ${styleSelect("title_style", "Заголовок", [["plain", "Обычный"], ["bold", "Жирный"], ["italic", "Курсив"], ["underline", "Подчёркнутый"], ["quote", "Цитата"], ["equote", "Цитата, сворачиваемая"]], d.title_style || (d.bold ? "bold" : "plain"))}
+          ${styleSelect("title_style", "Текст поста", [["plain", "Обычный"], ["bold", "Жирный"], ["italic", "Курсив"], ["underline", "Подчёркнутый"], ["quote", "Цитата"], ["equote", "Цитата, сворачиваемая"]], d.title_style || (d.bold ? "bold" : "plain"))}
           ${styleSelect("head_style", "Названия блоков (🎙 Роли озвучивали:)", [["plain", "Обычные"], ["bold", "Жирные"], ["italic", "Курсив"], ["underline", "Подчёркнутые"]], d.head_style || "plain")}
           ${styleSelect("block_style", "Каждый блок", [["plain", "Без оформления"], ["quote", "В цитате"], ["equote", "В сворачиваемой цитате"]], d.block_style || "plain")}
           ${styleSelect("footer_style", "Подпись под блоками", [["plain", "Обычная"], ["italic", "Курсив"], ["quote", "Цитата"], ["equote", "Цитата, сворачиваемая"]], d.footer_style || "plain")}
@@ -351,7 +394,7 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
           ${linkPresets.map(t => `<button type="button" class="qchip" data-cp-addlink="${esc(t)}">+ ${esc(t)}</button>`).join("")}
           <button type="button" class="qchip" data-cp-addlink="">+ своя кнопка</button>
         </div>` : ""}
-      </section>${report ? "</details>" : ""}`;
+      </section></details>`;
   }
 
   function renderEditor() {
@@ -590,7 +633,7 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
     const media = d.media.map((m, i) => m.kind === "photo"
       ? `<img src="${mediaUrl(`/posts/${post.id}/media/${i}`, { v: m.cover_n ?? "" })}" alt="">`
       : `<span class="cp-pv-video"><img src="${mediaUrl(`/posts/${post.id}/media/${i}`, { v: m.cover_n ?? "" })}" alt="">${I.play}</span>`).join("");
-    const text = post.html ? sanitize(post.html) : `<span class="cp-pv-empty">Пустой пост. Начните с заголовка</span>`;
+    const text = post.html ? sanitize(post.html) : `<span class="cp-pv-empty">Пустой пост. Напишите текст</span>`;
     const links = d.links.filter(l => l.text);
     pv.innerHTML = `
       <div class="cp-pv-post">
@@ -612,6 +655,7 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
     const st = sheet.querySelector("#cp-stats");
     st.innerHTML = `
       <span>${post.plain_length} симв.</span>
+      ${EMPTY_LINE.test(d.title) ? `<span class="warn">В шаблоне остались пустые места</span>` : ""}
       ${d.media.length && !post.caption_fits ? `<span class="warn">Длиннее ${meta.limits.caption}, текст уйдёт отдельным сообщением под медиа</span>` : ""}
       ${post.too_long ? `<span class="danger">Длиннее ${meta.limits.message}, Telegram не примет</span>` : ""}`;
     sheet.querySelector("#cp-checks").innerHTML = ofReport() ? postChecksHtml(check) : "";
@@ -678,7 +722,7 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
     }
     el.innerHTML = `
       <button type="button" class="btn primary cp-publish-btn" id="cp-go"${meta.channel && post.html ? "" : " disabled"}>${I.send}${post.published_at ? "Опубликовать ещё раз" : "Опубликовать"}${meta.channel ? ` в ${esc(meta.channel)}` : ""}</button>
-      <button type="button" class="btn danger" id="cp-del">Удалить черновик</button>`;
+      <button type="button" class="btn ghost" id="cp-del">Удалить черновик</button>`;
     el.querySelector("#cp-go").addEventListener("click", publishNow);
     el.querySelector("#cp-del").addEventListener("click", async () => {
       if (!await askConfirm("Удалить черновик? В канале уже опубликованное не тронется.")) return;
@@ -710,14 +754,18 @@ export async function openChannelPostSheet(openId = null, { publicId = "", revie
   async function openPost(id) {
     try {
       post = await apiGet(`/posts/${id}`);
+      moreOpen = null;
       shell();
       renderAll();
-    } catch (e) { toast(`Не удалось открыть: ${e.message}`, "error"); }
+    } catch (e) {
+      if (post) toast(`Не удалось открыть: ${e.message}`, "error");
+      else failed(e);
+    }
   }
 
   if (openId) {
     await openPost(openId);
-    loadStrip();
+    if (post) loadStrip();
   }
   else if (meta.posts.length) await openPost(meta.posts[0].id);
   else { shell(); renderEmpty(); }
