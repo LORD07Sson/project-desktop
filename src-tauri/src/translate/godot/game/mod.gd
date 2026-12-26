@@ -7,6 +7,7 @@ const INFO := Color(0.8, 0.82, 0.86)
 const MUTED := Color(0.62, 0.64, 0.68)
 const GOLD := Color(0.93, 0.78, 0.45)
 const HOT := ["money", "cash", "gold", "coin", "coins", "credit", "credits", "gem", "gems", "love", "affection", "heat", "lust", "arousal", "trust", "health", "hp", "stamina", "energy", "vigor", "focus", "mana", "obedience", "patience", "points", "skillpoints", "level", "xp", "exp", "experience", "strength", "charisma", "luck", "karma", "corruption", "notoriety", "reputation", "happiness", "relationship", "friendship"]
+const GATHER := ["json", "remap", "translation", "scn", "res", "tscn", "tres", "gdc", "dtl"]
 const CODES := ["ru", "es", "de", "fr", "it", "ja", "jp", "ko", "pl", "pt", "tr", "uk", "zh", "ar", "hi", "id", "sv", "nl", "cs", "hu", "ro", "th", "vi", "fi", "da", "no", "el", "bg", "he"]
 
 var dir := ""
@@ -85,6 +86,7 @@ func _ready() -> void:
 		_setup_translation.call_deferred()
 	get_tree().node_added.connect(_on_node_added)
 	_collect(get_tree().root)
+	_gather.call_deferred(3000)
 	var total := 0
 	for t in trees:
 		total += trees[t].size()
@@ -113,6 +115,7 @@ func _save_opts() -> void:
 
 func _dump() -> void:
 	await get_tree().create_timer(2.0).timeout
+	await _gather(200000)
 	var out := {}
 	for loc in TranslationServer.get_loaded_locales():
 		if not String(loc).begins_with("en"):
@@ -127,6 +130,61 @@ func _dump() -> void:
 			out[String(t.get_message(k))] = true
 	_write(dir + "/dump.json", out.keys())
 	get_tree().quit()
+
+
+func _gather(budget: int) -> void:
+	if not FileAccess.file_exists(dir + "/gather"):
+		return
+	var part := dir + "/texts.part"
+	var out = FileAccess.open(part, FileAccess.WRITE)
+	if out == null:
+		return
+	out.store_buffer("GDPC".to_ascii_buffer())
+	for n in [3, Engine.get_version_info().major, Engine.get_version_info().minor, 0, 0]:
+		out.store_32(n)
+	out.store_64(112)
+	out.store_64(0)
+	while out.get_position() < 112:
+		out.store_8(0)
+	var rows := []
+	var folders := ["res://"]
+	var until := Time.get_ticks_usec() + budget
+	while not folders.is_empty():
+		var folder: String = folders.pop_back()
+		var d = DirAccess.open(folder)
+		if d == null:
+			continue
+		d.include_hidden = true
+		for sub in d.get_directories():
+			folders.append(folder.path_join(sub))
+		for name in d.get_files():
+			if not GATHER.has(name.get_extension().to_lower()):
+				continue
+			var path := folder.path_join(name)
+			var f = FileAccess.open(path, FileAccess.READ)
+			if f == null or f.get_length() > 25165824:
+				continue
+			rows.append([path.to_utf8_buffer(), out.get_position() - 112, f.get_length()])
+			out.store_buffer(f.get_buffer(f.get_length()))
+			if Time.get_ticks_usec() > until:
+				await get_tree().process_frame
+				until = Time.get_ticks_usec() + budget
+	var start: int = out.get_position()
+	out.store_32(rows.size())
+	for r in rows:
+		out.store_32(r[0].size())
+		out.store_buffer(r[0])
+		out.store_64(r[1])
+		out.store_64(r[2])
+		for i in 5:
+			out.store_32(0)
+	out.seek(32)
+	out.store_64(start)
+	out.close()
+	if rows.is_empty():
+		return
+	DirAccess.rename_absolute(part, dir + "/texts.pck")
+	DirAccess.remove_absolute(dir + "/gather")
 
 
 func _process(delta: float) -> void:

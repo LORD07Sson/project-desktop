@@ -14404,9 +14404,12 @@ type GodotItems = (Vec<ExtractedItem>, Vec<crate::translate::renpy::script::Scri
 
 fn godot_prepare(root: &Path, pack: &Path, version: (u32, u32), force: bool) -> Result<GodotItems, String> {
     use crate::translate::godot;
-    let texts = godot::extract(pack)?;
-    godot::write_data(root, &texts)?;
     godot::set_translation(root, pack, version, true)?;
+    if let Err(e) = godot::gather(root, pack) {
+        log::warn!("godot gather: {e}");
+    }
+    let texts = godot::load(root, pack)?;
+    godot::write_data(root, &texts)?;
     if texts.needs_dump {
         if let Err(e) = godot::dump_translations(root, pack) {
             log::warn!("godot dump: {e}");

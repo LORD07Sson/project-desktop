@@ -15,6 +15,10 @@ const WORK_DIR: &str = "pd_godot";
 const OVERRIDE: &str = "override.cfg";
 const MARK_BEGIN: &str = "; pd_godot begin";
 const MARK_END: &str = "; pd_godot end";
+const GATHERED: &str = "texts.pck";
+const GATHER_MARK: &str = "gather";
+const GATHER_EXT: &[&str] = &["json", "remap", "translation", "scn", "res", "tscn", "tres", "gdc", "dtl"];
+const LOCKED: &str = "Архив игры зашифрован, поэтому тексты собирает мод внутри игры. Запустите игру один раз, подождите минуту в меню и повторите";
 const MAX_FILE: u64 = 24 * 1024 * 1024;
 
 const LOCALES: &[&str] = &[
@@ -141,7 +145,7 @@ impl Pack {
             }
         }
         if flags & 1 != 0 {
-            return Err("Архив игры зашифрован разработчиком, прочитать тексты нельзя".into());
+            return Err(LOCKED.into());
         }
         if dir >= len {
             return Err(bad());
@@ -811,20 +815,64 @@ pub fn sync(root: &Path) -> Result<(), String> {
     write_override(root, Some(&autoload(root)))
 }
 
+fn modified(p: &Path) -> Option<std::time::SystemTime> {
+    fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+fn is_locked(pack: &Path) -> bool {
+    match Pack::open(pack) {
+        Ok(pk) => pk.entries.iter().any(|e| e.locked && GATHER_EXT.iter().any(|x| e.path.to_ascii_lowercase().ends_with(&format!(".{x}")))),
+        Err(e) => e == LOCKED,
+    }
+}
+
+fn gathered(root: &Path, pack: &Path) -> Option<PathBuf> {
+    let p = work_dir(root).join(GATHERED);
+    (modified(&p)? >= modified(pack)?).then_some(p)
+}
+
+pub fn waits_for_game(root: &Path, pack: &Path) -> bool {
+    gathered(root, pack).is_none() && is_locked(pack)
+}
+
+pub fn gather(root: &Path, pack: &Path) -> Result<(), String> {
+    if !waits_for_game(root, pack) {
+        return Ok(());
+    }
+    let w = work_dir(root);
+    let _ = fs::remove_file(w.join("dump.json"));
+    fs::write(w.join(GATHER_MARK), "").map_err(|e| e.to_string())?;
+    dump_translations(root, pack)
+}
+
+pub fn load(root: &Path, pack: &Path) -> Result<GodotTexts, String> {
+    extract(&gathered(root, pack).unwrap_or_else(|| pack.to_path_buf()))
+}
+
 pub fn refresh(root: &Path, pack: &Path) -> Result<(), String> {
     if config(root) == GodotConfig::default() {
         return Ok(());
     }
-    let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    if time(&work_dir(root).join("hints.json")) < time(pack) {
-        write_data(root, &extract(pack)?)?;
+    sync(root)?;
+    let source = gathered(root, pack).unwrap_or_else(|| pack.to_path_buf());
+    if modified(&work_dir(root).join("hints.json")) < modified(&source) {
+        match extract(&source) {
+            Ok(texts) => write_data(root, &texts)?,
+            Err(e) if e == LOCKED => {}
+            Err(e) => return Err(e),
+        }
     }
-    sync(root)
+    Ok(())
 }
 
 pub fn set_hints(root: &Path, pack: &Path, version: (u32, u32), on: bool) -> Result<(), String> {
     let cfg = GodotConfig { hints: on, ..config(root) };
     configure(root, version, cfg)?;
+    if on {
+        if let Err(e) = gather(root, pack) {
+            log::warn!("godot gather: {e}");
+        }
+    }
     refresh(root, pack)
 }
 
@@ -846,7 +894,7 @@ pub fn configure(root: &Path, version: (u32, u32), cfg: GodotConfig) -> Result<(
     }
     write_override(root, None)?;
     if w.is_dir() {
-        for f in ["mod.gd", "tr.gd", "config.json", "status.json", "hints.json"] {
+        for f in ["mod.gd", "tr.gd", "config.json", "status.json", "hints.json", "keys.json", "dump.json", GATHERED, "texts.part", GATHER_MARK] {
             let _ = fs::remove_file(w.join(f));
         }
         let _ = fs::remove_dir(&w);
@@ -873,7 +921,11 @@ pub fn write_data(root: &Path, texts: &GodotTexts) -> Result<(), String> {
     fs::create_dir_all(&w).map_err(|e| e.to_string())?;
     let put = |n: &str, v: Value| fs::write(w.join(n), v.to_string()).map_err(|e| e.to_string());
     put("keys.json", serde_json::json!(texts.keys))?;
-    put("hints.json", hints::build(texts))
+    let hints = std::thread::scope(|sc| {
+        let job = std::thread::Builder::new().stack_size(64 * 1024 * 1024).spawn_scoped(sc, || hints::build(texts)).map_err(|e| e.to_string())?;
+        job.join().map_err(|_| "Не удалось разобрать выборы игры".to_string())
+    })?;
+    put("hints.json", hints)
 }
 
 #[derive(Default, Deserialize)]
@@ -920,7 +972,9 @@ pub fn dump_translations(root: &Path, pack: &Path) -> Result<(), String> {
         return Ok(());
     }
     let exe = game_exe(root, pack).ok_or("Не найден exe игры")?;
+    let limit = if work_dir(root).join(GATHER_MARK).is_file() { 90 } else { 45 };
     let own_dir = "[application]\n\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name=\"pd_godot_dump\"";
+    let own_path = std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("pd_godot_dump"));
     write_override(root, Some(&format!("{own_dir}\n{}", autoload(root))))?;
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("--headless").current_dir(root).env("PD_GODOT_DUMP", "1");
@@ -931,12 +985,15 @@ pub fn dump_translations(root: &Path, pack: &Path) -> Result<(), String> {
     }
     let res = cmd.spawn().map_err(|e| e.to_string()).map(|mut child| {
         let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(45) && matches!(child.try_wait(), Ok(None)) && !out.is_file() {
+        while start.elapsed() < Duration::from_secs(limit) && matches!(child.try_wait(), Ok(None)) && !out.is_file() {
             std::thread::sleep(Duration::from_millis(200));
         }
         std::thread::sleep(Duration::from_millis(500));
         let _ = child.kill();
         let _ = child.wait();
+        if let Some(d) = &own_path {
+            let _ = fs::remove_dir_all(d);
+        }
     });
     write_override(root, Some(&autoload(root)))?;
     res

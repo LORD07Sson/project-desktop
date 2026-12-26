@@ -413,6 +413,7 @@ export async function renderRenpyHints(sec, appId) {
         <p class="lt-muted lt-hint-note">Сейвы не меняются. Выключение полностью убирает мод из игры.</p>
         <div class="lt-mcard-status">${compat}</div>
         <div class="lt-mcard-status">${status}</div>
+        ${st.enabled && st.locked ? `<div class="lt-mcard-status lt-warn">Архив игры зашифрован. Читы уже работают, а тексты мод соберёт сам: запустите игру и подождите минуту в меню. Подсказки появятся со следующего запуска</div>` : ""}
         ${found}
       </div>
       <div class="lt-row-gap">

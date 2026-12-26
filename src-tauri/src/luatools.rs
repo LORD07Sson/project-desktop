@@ -901,6 +901,7 @@ fn mtime(p: &std::path::Path) -> Option<std::time::SystemTime> {
 pub struct RenpyHintsState {
     pub renpy: bool,
     pub engine: String,
+    pub locked: bool,
     pub enabled: bool,
     /// Engine version like "7.6.3", if detected.
     pub version: Option<String>,
@@ -1012,7 +1013,7 @@ pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsSta
         if let Some((root, pack, version)) = lt_game_install_path(app_id).path.and_then(|p| godot_game(Path::new(&p))) {
             return godot_hints_state(&root, &pack, version);
         }
-        return RenpyHintsState { renpy: false, engine: String::new(), enabled: false, version: None, supported: false, status: "off".into(), menus: None, choices: None, places: None };
+        return RenpyHintsState { renpy: false, engine: String::new(), locked: false, enabled: false, version: None, supported: false, status: "off".into(), menus: None, choices: None, places: None };
     };
     let root = game.parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let ver = renpy_engine_version(&root);
@@ -1056,6 +1057,7 @@ pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsSta
     RenpyHintsState {
         renpy: true,
         engine: "renpy".into(),
+        locked: false,
         enabled,
         version: ver.map(|(a, b, c)| format!("{a}.{b}.{c}")),
         supported,
@@ -1088,6 +1090,7 @@ fn godot_hints_state(root: &Path, pack: &Path, version: (u32, u32)) -> RenpyHint
     RenpyHintsState {
         renpy: true,
         engine: "godot".into(),
+        locked: godot::waits_for_game(root, pack),
         enabled,
         version: Some(format!("{}.{}", version.0, version.1)),
         supported: version.0 == 4,
