@@ -36,6 +36,7 @@ reqwest = { version = "0.12", default-features = false, features = ["multipart",
 futures-util = "0.3"
 tokio = { version = "1", features = ["net", "io-util", "time", "sync"] }
 tauri-plugin-opener = "2.5.5"
+zstd = "0.13"
 zip = { version = "8", default-features = false, features = ["deflate"] }
 flate2 = "1"
 lz4_flex = "0.12"

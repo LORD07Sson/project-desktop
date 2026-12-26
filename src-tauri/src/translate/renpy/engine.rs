@@ -28,6 +28,8 @@ pub(crate) use crate::translate::renpy::mood::{
 const RENPY_TL_MOD: &str = include_str!("game/translate.rpy");
 const RENPY_TL_FILE: &str = "zz_pd_translate.rpy";
 const RENPY_TL_PREFIX: &str = "zz_pd_translate.";
+const GODOT_TL_KEEP: &str = "zz_pd_translate.keep.json";
+const GODOT_TL_MINE: &str = "zz_pd_translate.mine.json";
 const RENPY_TL_STRINGS: &str = "zz_pd_translate.strings.json";
 pub(crate) const RENPY_TL_GENDERS: &str = "zz_pd_translate.genders.json";
 pub(crate) const RENPY_TL_TERMS: &str = "zz_pd_translate.terms.json";
@@ -10219,11 +10221,14 @@ fn resolve_engine(
         return Err("Не указана игра".into());
     };
     let eng = crate::translate::detect_engine(&root)
-        .ok_or("Движок не поддерживается (нужен Ren'Py, Unity или Unreal Engine)")?;
+        .ok_or("Движок не поддерживается (нужен Ren'Py, Unity, Unreal Engine или Godot)")?;
     Ok((root, eng))
 }
 
 fn resolve_game_dirs(app: &AppHandle, app_id: Option<u64>, path: Option<String>) -> Result<Vec<PathBuf>, String> {
+    if let Ok((_, crate::translate::GameEngine::Godot { root, .. })) = resolve_engine(app, app_id, path.clone()) {
+        return Ok(vec![crate::translate::godot::work_dir(&root)]);
+    }
     if let Some(id) = app_id {
         let dirs = crate::luatools::renpy_game_dirs(id);
         if dirs.is_empty() {
@@ -11408,6 +11413,21 @@ pub fn lt_renpy_tl_state(app: AppHandle, app_id: Option<u64>, path: Option<Strin
                 engine_label,
             })
         }
+        crate::translate::GameEngine::Godot { root, pack, .. } => {
+            let enabled = crate::translate::godot::config(&root).tl;
+            if let Ok(map) = jobs_map().lock() {
+                if let Some(tracker) = map.get(&job_key(&root)) {
+                    if tracker.running.load(Ordering::Relaxed) || tracker.error.lock().ok().and_then(|e| e.clone()).is_some() {
+                        return Ok(tracker.snapshot(enabled));
+                    }
+                }
+            }
+            if let Err(e) = crate::translate::godot::refresh(&root, &pack) {
+                log::warn!("godot refresh: {e}");
+            }
+            let st = state_from_disk(&crate::translate::godot::work_dir(&root));
+            Ok(RenpyTlState { enabled, engine: engine_kind, engine_label, ..st })
+        }
         crate::translate::GameEngine::Unreal { root, paks_dir, .. } => {
             let key = job_key(&root);
             let (enabled, translated, total) = crate::translate::unreal::unreal_state(&paks_dir);
@@ -11463,6 +11483,9 @@ pub fn lt_renpy_tl_set(app: AppHandle, app_id: Option<u64>, path: Option<String>
         crate::translate::GameEngine::Unreal { paks_dir, .. } => {
             crate::translate::unreal::unreal_set(&paks_dir, enable)
         }
+        crate::translate::GameEngine::Godot { root, pack, version } => {
+            crate::translate::godot::set_translation(&root, &pack, version, enable)
+        }
     }
 }
 
@@ -11506,6 +11529,15 @@ pub fn lt_renpy_tl_clear(app: AppHandle, app_id: Option<u64>, path: Option<Strin
             }
             crate::translate::unreal::unreal_clear(&paks_dir)
         }
+        crate::translate::GameEngine::Godot { root, version, .. } => {
+            let key = job_key(&root);
+            if let Ok(mut map) = jobs_map().lock() {
+                if let Some(tracker) = map.remove(&key) {
+                    tracker.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+            crate::translate::godot::clear_translation(&root, version)
+        }
     }
 }
 
@@ -11532,6 +11564,7 @@ pub fn lt_renpy_tl_cancel(app: AppHandle, app_id: Option<u64>, path: Option<Stri
         crate::translate::GameEngine::RenPy { game_dirs } => job_key(&game_dirs[0]),
         crate::translate::GameEngine::Unity { root, .. } => job_key(&root),
         crate::translate::GameEngine::Unreal { root, .. } => job_key(&root),
+        crate::translate::GameEngine::Godot { root, .. } => job_key(&root),
     };
     if let Ok(map) = jobs_map().lock() {
         if let Some(tracker) = map.get(&key) {
@@ -11870,6 +11903,14 @@ pub async fn lt_renpy_tl_auto_glossary(
     app_id: Option<u64>,
     path: Option<String>,
 ) -> Result<AutoGlossaryResult, String> {
+    if let Ok((_, crate::translate::GameEngine::Godot { root, .. })) = resolve_engine(&app, app_id, path.clone()) {
+        let strings = load_extracted_strings(&crate::translate::godot::work_dir(&root));
+        if strings.is_empty() {
+            return Err("Сначала запустите перевод игры".into());
+        }
+        let client = reqwest::Client::builder().timeout(Duration::from_secs(25)).build().unwrap_or_else(|_| reqwest::Client::new());
+        return auto_learn_glossary(&app, &client, &load_config(&app), &strings, &Arc::new(AtomicBool::new(false))).await;
+    }
     let dirs = resolve_game_dirs(&app, app_id, path)?;
     for g in &dirs {
         ensure_mod_installed(g)?;
@@ -11972,6 +12013,13 @@ pub fn lt_renpy_tl_search(
                 }
             }
         }
+        crate::translate::GameEngine::Godot { root, .. } => {
+            for (k, v) in read_json_map(&crate::translate::godot::work_dir(&root).join(RENPY_TL_RU)) {
+                if push_if(k, v) {
+                    break;
+                }
+            }
+        }
         crate::translate::GameEngine::Unity { root, .. } => {
             for (k, v) in crate::translate::unity::unity_read_translations(&root) {
                 if push_if(k, v) {
@@ -12034,6 +12082,14 @@ pub fn lt_renpy_tl_edit(
                     &g.join(crate::translate::renpy::edits::RENPY_TL_AT),
                     &orig,
                 );
+            }
+        }
+        crate::translate::GameEngine::Godot { root, .. } => {
+            for name in [RENPY_TL_RU, GODOT_TL_MINE] {
+                let rp = crate::translate::godot::work_dir(&root).join(name);
+                let mut map = read_json_map_for_update(&rp)?;
+                map.insert(orig.clone(), trimmed_new.clone());
+                write_json_atomic(&rp, &map)?;
             }
         }
         crate::translate::GameEngine::Unity { root, .. } => {
@@ -13584,6 +13640,14 @@ fn shield_angle_tags(text: &str, tokens: &mut Vec<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < chars.len() {
+        if chars[i] == '<' && chars.get(i + 1) == Some(&'<') {
+            if let Some(len) = chars[i..].windows(2).take(120).position(|w| w == ['>', '>']) {
+                out.push_str(&format!("⟦{}⟧", tokens.len()));
+                tokens.push(chars[i..i + len + 2].iter().collect());
+                i += len + 2;
+                continue;
+            }
+        }
         if chars[i] == '<' {
             let start = i + usize::from(chars.get(i + 1) == Some(&'/'));
             if chars.get(start + 1).is_some_and(|c| c.is_ascii_alphabetic()) {
@@ -13941,6 +14005,8 @@ async fn translate_items_pipeline(
         let game_glossary = build_titled_surname_glossary(&items, &glossary);
         let mut todo: Vec<TodoItem> = Vec::new();
         let mut cached_count = 0usize;
+        let ready_ru = read_json_map(&game_bg.join(GODOT_TL_KEEP));
+        let mut keep: Vec<(String, String)> = Vec::new();
         {
             let tm_guard = shared_tm.lock().unwrap();
             for (item_idx, item) in items.iter().enumerate() {
@@ -13966,6 +14032,10 @@ async fn translate_items_pipeline(
                     cached_count += 1;
                 } else if let Some(ed_hit) = edit_index.lookup_any(s) {
                     ru_map.insert(s.clone(), ed_hit.to_string());
+                    cached_count += 1;
+                } else if let Some(own) = ready_ru.get(s) {
+                    keep.push((s.clone(), own.clone()));
+                    ru_map.insert(s.clone(), own.clone());
                     cached_count += 1;
                 } else if let Some(gl_hit) = glossary_exact_match(s, &game_glossary) {
                     ru_map.insert(s.clone(), gl_hit.to_string());
@@ -14104,6 +14174,7 @@ async fn translate_items_pipeline(
                     &sp_c,
                     col_c,
                 );
+                ru_map.extend(keep);
                 let _ = write_json_atomic(&ru_path, &ru_map);
                 let _ = write_json_atomic(&at_path, &at_map);
             })
@@ -14304,6 +14375,7 @@ async fn translate_items_pipeline(
                     }
                 }
             }
+            final_ru.extend(keep);
             let _ = write_json_atomic(&ru_path, &final_ru);
             let _ = write_json_atomic(&at_path, &at_map);
         })
@@ -14326,6 +14398,53 @@ async fn translate_items_pipeline(
         return Err("Не удалось перевести строки (ошибка сети или лимит Google)".into());
     }
     Ok(())
+}
+
+type GodotItems = (Vec<ExtractedItem>, Vec<crate::translate::renpy::script::ScriptEntry>);
+
+fn godot_prepare(root: &Path, pack: &Path, version: (u32, u32), force: bool) -> Result<GodotItems, String> {
+    use crate::translate::godot;
+    let texts = godot::extract(pack)?;
+    godot::write_data(root, &texts)?;
+    godot::set_translation(root, pack, version, true)?;
+    if texts.needs_dump {
+        if let Err(e) = godot::dump_translations(root, pack) {
+            log::warn!("godot dump: {e}");
+        }
+    }
+    let mut items: Vec<ExtractedItem> = Vec::new();
+    let mut have = HashSet::new();
+    let mut script = Vec::new();
+    for l in &texts.lines {
+        if !is_translatable_line(&l.text) || !have.insert(l.text.clone()) {
+            continue;
+        }
+        items.push(ExtractedItem { t: l.text.clone(), w: l.who.clone(), k: l.kind.into(), e: String::new(), c: l.file.clone() });
+        if l.kind != "ui" {
+            let k = if l.kind == "say" && l.who.is_empty() { "narr" } else { l.kind };
+            script.extend(serde_json::from_value(serde_json::json!({ "t": l.text, "w": l.who, "v": l.who, "k": k, "f": l.file })).ok());
+        }
+    }
+    for t in godot::seen_strings(root) {
+        if is_translatable_line(&t) && have.insert(t.clone()) {
+            items.push(ExtractedItem { k: plain_line_kind(&t).into(), t, w: String::new(), e: String::new(), c: String::new() });
+        }
+    }
+    if items.is_empty() {
+        return Err("В файлах игры не найдено английских строк".into());
+    }
+    let work = godot::work_dir(root);
+    let ru_path = work.join(RENPY_TL_RU);
+    let mut ru = if force { HashMap::new() } else { read_json_map_for_update(&ru_path)? };
+    let mut keep: HashMap<String, String> = texts.native.iter().map(|(en, native)| (en.clone(), native.clone())).collect();
+    keep.extend(read_json_map_for_update(&work.join(GODOT_TL_MINE))?);
+    ru.extend(keep.clone());
+    write_json_atomic(&work.join(GODOT_TL_KEEP), &keep)?;
+    write_json_atomic(&ru_path, &ru)?;
+    let strings: Vec<String> = items.iter().map(|i| i.t.clone()).collect();
+    let data = ExtractedStringsFile { version: 9, total: strings.len(), strings, items: items.clone(), script: script.clone() };
+    write_json_atomic(&work.join(RENPY_TL_STRINGS), &data)?;
+    Ok((items, script))
 }
 
 fn finish_job(app: &AppHandle, key: &str, tracker: &Arc<JobTracker>, res: Result<(), String>) {
@@ -14469,6 +14588,46 @@ pub async fn lt_renpy_tl_start(
                 }
             });
             return Ok(initial);
+        }
+        crate::translate::GameEngine::Godot { root, pack, version } => {
+            if version.0 != 4 {
+                return Err(format!("Игра на Godot {}.{}, а перевод работает только с Godot 4", version.0, version.1));
+            }
+            let key = job_key(&root);
+            let tracker = {
+                let mut map = jobs_map().lock().map_err(|_| "lock poisoned")?;
+                if let Some(existing) = map.get(&key) {
+                    if existing.running.load(Ordering::Relaxed) {
+                        return Ok(existing.snapshot(true));
+                    }
+                }
+                let t = Arc::new(JobTracker::new(&engine_kind, &engine_label));
+                t.running.store(true, Ordering::Relaxed);
+                *t.phase.lock().unwrap_or_else(|e| e.into_inner()) = "extracting".into();
+                map.insert(key.clone(), t.clone());
+                t
+            };
+            let initial = tracker.snapshot(true);
+            emit_progress(&app, &key, &initial);
+            let cfg = load_config(&app);
+            let force = reextract.unwrap_or(false);
+            tauri::async_runtime::spawn(async move {
+                let extracted = tauri::async_runtime::spawn_blocking({
+                    let root = root.clone();
+                    move || godot_prepare(&root, &pack, version, force)
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+                let res = match extracted {
+                    Ok((items, script)) => {
+                        let work = crate::translate::godot::work_dir(&root);
+                        translate_items_pipeline(app.clone(), key.clone(), tracker.clone(), cfg, vec![(work, items, script)], false).await
+                    }
+                    Err(e) => Err(e),
+                };
+                finish_job(&app, &key, &tracker, res);
+            });
+            Ok(initial)
         }
         crate::translate::GameEngine::Unreal { root, paks_dir, game_dir } => {
             let key = job_key(&root);

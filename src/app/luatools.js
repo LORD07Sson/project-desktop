@@ -2253,12 +2253,12 @@ async function renderLibrary(el) {
     try { manual = await invoke("lt_renpy_manual_list"); await loadManualTl(); } catch { }
     if (currentPage === "library") draw();
   };
-  const addFolderBtn = cls => `<button class="lt-btn ${cls}" id="lt-manual-add" title="Выберите папку игры на Ren'Py, Unity или Unreal Engine">${HOME_ICONS.folder} Добавить папку…</button>`;
+  const addFolderBtn = cls => `<button class="lt-btn ${cls}" id="lt-manual-add" title="Выберите папку игры на Ren'Py, Unity, Unreal Engine или Godot">${HOME_ICONS.folder} Добавить папку…</button>`;
   const manualHtml = () => `<section class="lt-gd-sec" id="lt-lib-manual">
       <div class="lt-head">
         <div>
           <h3 class="lt-strip-title">Игры вне Steam</h3>
-          <p class="lt-page-sub">Автоперевод EN → RU для Ren'Py, Unity и Unreal Engine. Для Ren'Py есть и подсказки к выборам.</p>
+          <p class="lt-page-sub">Автоперевод EN → RU для Ren'Py, Unity, Unreal Engine и Godot. Для Ren'Py и Godot есть и помощник: подсказки к выборам и читы.</p>
         </div>
         <div class="lt-head-actions">
           <button class="lt-btn lt-btn-ghost" id="lt-manual-tm-clear" title="Удалить общую память переводов: следующие переводы пойдут с нуля">${UI_ICONS.trash} Очистить кэш RU</button>
@@ -2269,6 +2269,7 @@ async function renderLibrary(el) {
         const tl = manualTl.get(m.path);
         const isRenpy = !m.engine || m.engine === "renpy";
         const isUnity = m.engine === "unity";
+        const hasHints = isRenpy || m.engine === "godot";
         const pct = tl?.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
         const tlLabel = tl?.running
           ? (tl.phase === "extracting" ? (isUnity ? "установка…" : "извлечение…") : tl.phase === "glossary" ? "имена и термины…" : `перевод ${tl.translated}/${tl.total} (${pct}%)`)
@@ -2281,7 +2282,7 @@ async function renderLibrary(el) {
                 : "";
         const tlCls = tl?.running ? "lt-warn" : tl?.error ? "lt-err" : (tl?.enabled && (isUnity || tl.translated > 0)) ? "lt-ok" : "";
         const engText = isRenpy ? (m.version ? `Ren'Py ${m.version}` : "Ren'Py") : (m.engine_label || m.engine || "");
-        const hintsText = isRenpy ? ` · ${m.enabled ? '<span class="lt-ok">подсказки вкл</span>' : "подсказки выкл"}` : "";
+        const hintsText = hasHints ? ` · ${m.enabled ? '<span class="lt-ok">подсказки вкл</span>' : "подсказки выкл"}` : "";
         const startText = isUnity
           ? (tl?.enabled ? "Обновить RU" : "Установить RU")
           : (tl?.total && tl.translated < tl.total ? "Продолжить RU" : tl?.total ? "Обновить RU" : "Перевести RU");
@@ -2298,7 +2299,7 @@ async function renderLibrary(el) {
             <div class="lt-manual-menu">
               ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button type="button" class="lt-manual-mi" data-manual="tl-toggle" data-i="${i}">${tl.enabled ? "Выключить RU" : "Включить RU"}</button>` : ""}
               ${m.exists && (tl?.total || (isUnity && tl?.enabled)) && !tl.running ? `<button type="button" class="lt-manual-mi" data-manual="tl-clear" data-i="${i}">Сбросить RU</button>` : ""}
-              ${m.exists && isRenpy ? `<button type="button" class="lt-manual-mi" data-manual="toggle" data-i="${i}">${m.enabled ? "Выключить подсказки" : "Включить подсказки"}</button>` : ""}
+              ${m.exists && hasHints ? `<button type="button" class="lt-manual-mi" data-manual="toggle" data-i="${i}">${m.enabled ? "Выключить подсказки" : "Включить подсказки"}</button>` : ""}
               <button type="button" class="lt-manual-mi is-danger" data-manual="remove" data-i="${i}">Убрать из списка</button>
             </div>
           </details>
@@ -2313,6 +2314,8 @@ async function renderLibrary(el) {
         if (added) {
           const msg = added.engine === "renpy"
             ? `Добавлена игра «${added.name}» (Ren'Py), подсказки включены`
+            : added.engine === "godot" && added.enabled
+              ? `Добавлена игра «${added.name}» (${added.engine_label}), помощник включён`
             : `Добавлена игра «${added.name}» (${added.engine_label || added.engine}), можно запускать Translate`;
           toast(msg, "ok");
           await reloadManual();

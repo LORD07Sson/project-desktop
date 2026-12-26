@@ -1,6 +1,7 @@
 //! Перевод игр. У каждого движка своя папка: `renpy`, `unity`, `unreal` (Unreal Engine 4 и 5).
 //! Здесь только общее: узнать по папке игры, на каком она движке.
 
+pub mod godot;
 pub mod renpy;
 pub mod unity;
 pub mod unreal;
@@ -8,6 +9,7 @@ pub mod unreal;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use godot::detect_godot_dir;
 use unity::detect_unity_dir;
 use unreal::detect_unreal_dir;
 
@@ -16,6 +18,7 @@ pub enum GameEngine {
     RenPy { game_dirs: Vec<PathBuf> },
     Unity { root: PathBuf, il2cpp: bool, x64: bool },
     Unreal { root: PathBuf, paks_dir: PathBuf, game_dir: PathBuf },
+    Godot { root: PathBuf, pack: PathBuf, version: (u32, u32) },
 }
 
 impl GameEngine {
@@ -24,6 +27,7 @@ impl GameEngine {
             GameEngine::RenPy { .. } => "renpy",
             GameEngine::Unity { .. } => "unity",
             GameEngine::Unreal { .. } => "unreal",
+            GameEngine::Godot { .. } => "godot",
         }
     }
 
@@ -36,6 +40,7 @@ impl GameEngine {
                 if *x64 { "x64" } else { "x86" }
             ),
             GameEngine::Unreal { .. } => "Unreal Engine".into(),
+            GameEngine::Godot { version, .. } => format!("Godot {}.{}", version.0, version.1),
         }
     }
 }
@@ -51,6 +56,9 @@ pub fn detect_engine(root: &Path) -> Option<GameEngine> {
     if let Some((ue_root, paks_dir, game_dir)) = detect_unreal_dir(root) {
         return Some(GameEngine::Unreal { root: ue_root, paks_dir, game_dir });
     }
+    if let Some((pack, version)) = detect_godot_dir(root) {
+        return Some(GameEngine::Godot { root: root.to_path_buf(), pack, version });
+    }
     if let Ok(rd) = fs::read_dir(root) {
         for e in rd.flatten() {
             let sub = e.path();
@@ -63,6 +71,9 @@ pub fn detect_engine(root: &Path) -> Option<GameEngine> {
             if let Some((ue_root, paks_dir, game_dir)) = detect_unreal_dir(&sub) {
                 return Some(GameEngine::Unreal { root: ue_root, paks_dir, game_dir });
             }
+            if let Some((pack, version)) = detect_godot_dir(&sub) {
+                return Some(GameEngine::Godot { root: sub, pack, version });
+            }
             if let Ok(rd2) = fs::read_dir(&sub) {
                 for e2 in rd2.flatten() {
                     let sub2 = e2.path();
@@ -74,6 +85,9 @@ pub fn detect_engine(root: &Path) -> Option<GameEngine> {
                     }
                     if let Some((ue_root, paks_dir, game_dir)) = detect_unreal_dir(&sub2) {
                         return Some(GameEngine::Unreal { root: ue_root, paks_dir, game_dir });
+                    }
+                    if let Some((pack, version)) = detect_godot_dir(&sub2) {
+                        return Some(GameEngine::Godot { root: sub2, pack, version });
                     }
                 }
             }

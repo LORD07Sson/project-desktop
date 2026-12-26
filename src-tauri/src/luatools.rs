@@ -900,6 +900,7 @@ fn mtime(p: &std::path::Path) -> Option<std::time::SystemTime> {
 #[derive(Serialize)]
 pub struct RenpyHintsState {
     pub renpy: bool,
+    pub engine: String,
     pub enabled: bool,
     /// Engine version like "7.6.3", if detected.
     pub version: Option<String>,
@@ -1005,10 +1006,13 @@ fn renpy_enable(app: &tauri::AppHandle, game: &Path, enable: bool) -> Result<(),
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsState {
     let Some(game) = renpy_game_dir(app_id) else {
-        return RenpyHintsState { renpy: false, enabled: false, version: None, supported: false, status: "off".into(), menus: None, choices: None, places: None };
+        if let Some((root, pack, version)) = lt_game_install_path(app_id).path.and_then(|p| godot_game(Path::new(&p))) {
+            return godot_hints_state(&root, &pack, version);
+        }
+        return RenpyHintsState { renpy: false, engine: String::new(), enabled: false, version: None, supported: false, status: "off".into(), menus: None, choices: None, places: None };
     };
     let root = game.parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let ver = renpy_engine_version(&root);
@@ -1051,6 +1055,7 @@ pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsSta
     }
     RenpyHintsState {
         renpy: true,
+        engine: "renpy".into(),
         enabled,
         version: ver.map(|(a, b, c)| format!("{a}.{b}.{c}")),
         supported,
@@ -1061,8 +1066,43 @@ pub fn lt_renpy_hints_state(app: tauri::AppHandle, app_id: u64) -> RenpyHintsSta
     }
 }
 
-#[tauri::command]
+fn godot_game(root: &Path) -> Option<(PathBuf, PathBuf, (u32, u32))> {
+    match crate::translate::detect_engine(root)? {
+        crate::translate::GameEngine::Godot { root, pack, version } => Some((root, pack, version)),
+        _ => None,
+    }
+}
+
+fn godot_hints_state(root: &Path, pack: &Path, version: (u32, u32)) -> RenpyHintsState {
+    use crate::translate::godot;
+    if let Err(e) = godot::refresh(root, pack) {
+        log::warn!("godot refresh: {e}");
+    }
+    let enabled = godot::config(root).hints;
+    let st = godot::status(root).filter(|s| s.ok);
+    let status = match (enabled, &st) {
+        (false, _) => "off",
+        (true, Some(_)) => "working",
+        (true, None) => "pending",
+    };
+    RenpyHintsState {
+        renpy: true,
+        engine: "godot".into(),
+        enabled,
+        version: Some(format!("{}.{}", version.0, version.1)),
+        supported: version.0 == 4,
+        status: status.into(),
+        menus: st.as_ref().map(|s| s.trees),
+        choices: st.as_ref().map(|s| s.choices),
+        places: None,
+    }
+}
+
+#[tauri::command(async)]
 pub fn lt_renpy_hints_set(app: tauri::AppHandle, app_id: u64, enable: bool) -> Result<(), String> {
+    if let Some((root, pack, version)) = lt_game_install_path(app_id).path.and_then(|p| godot_game(Path::new(&p))) {
+        return crate::translate::godot::set_hints(&root, &pack, version, enable);
+    }
     let dirs = renpy_game_dirs(app_id);
     if dirs.is_empty() {
         return Err("Это не Ren'Py-игра или она не установлена".into());
@@ -1118,7 +1158,11 @@ fn renpy_manual_entry(app: &tauri::AppHandle, path: &str) -> RenpyManualGame {
     let root = PathBuf::from(path);
     let eng = crate::translate::detect_engine(&root);
     let game = renpy_root_game(&root);
-    let enabled = game.as_ref().map(|g| g.join(RENPY_HINTS_FILE).exists()).unwrap_or(false);
+    let godot = match &eng {
+        Some(crate::translate::GameEngine::Godot { root, .. }) => crate::translate::godot::config(root).hints,
+        _ => false,
+    };
+    let enabled = godot || game.as_ref().map(|g| g.join(RENPY_HINTS_FILE).exists()).unwrap_or(false);
     if let (Some(g), true) = (&game, enabled) {
         renpy_sync(app, g);
     }
@@ -1149,11 +1193,14 @@ pub fn lt_renpy_manual_add(app: tauri::AppHandle) -> Result<Option<RenpyManualGa
         return Ok(None);
     };
     let (root, eng) = crate::translate::find_supported_game_root(&picked)
-        .ok_or("В этой папке не найдена игра на Ren'Py, Unity или Unreal Engine")?;
+        .ok_or("В этой папке не найдена игра на Ren'Py, Unity, Unreal Engine или Godot")?;
     if matches!(eng, crate::translate::GameEngine::RenPy { .. }) {
         if let Some(game) = renpy_root_game(&root) {
             renpy_enable(&app, &game, true)?;
         }
+    }
+    if let crate::translate::GameEngine::Godot { root, pack, version: version @ (4, _) } = &eng {
+        crate::translate::godot::set_hints(root, pack, *version, true)?;
     }
     let path = root.to_string_lossy().into_owned();
     let mut list = renpy_manual_load(&app);
@@ -1172,9 +1219,12 @@ pub(crate) fn renpy_manual_known(app: &tauri::AppHandle, path: &str) -> Result<P
         .ok_or_else(|| "Этой папки нет в списке".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lt_renpy_manual_set(app: tauri::AppHandle, path: String, enable: bool) -> Result<(), String> {
     let root = renpy_manual_known(&app, &path)?;
+    if let Some((root, pack, version)) = godot_game(&root) {
+        return crate::translate::godot::set_hints(&root, &pack, version, enable);
+    }
     let game = renpy_root_game(&root).ok_or("Папка игры не найдена — возможно, её переместили или удалили")?;
     renpy_enable(&app, &game, enable)
 }
@@ -1186,6 +1236,9 @@ pub fn lt_renpy_manual_remove(app: tauri::AppHandle, path: String) -> Result<(),
     let _ = crate::translate::renpy::engine::lt_renpy_tl_clear(app.clone(), None, Some(path.clone()));
     if let Some(game) = renpy_root_game(&root) {
         renpy_enable(&app, &game, false)?;
+    }
+    if let Some((root, pack, version)) = godot_game(&root) {
+        crate::translate::godot::set_hints(&root, &pack, version, false)?;
     }
     let list: Vec<String> = renpy_manual_load(&app).into_iter().filter(|p| !p.eq_ignore_ascii_case(&path)).collect();
     renpy_manual_save(&app, &list)

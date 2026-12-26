@@ -83,10 +83,11 @@ export async function renderRenpyTlCard(box, appId, sec = null, gameTitle = "") 
     const eng = tl.engine || "renpy";
     const isUnity = eng === "unity";
     const isUnreal = eng === "unreal";
+    const isGodot = eng === "godot";
     const pct = tl.total ? Math.min(100, Math.round((tl.translated / tl.total) * 100)) : 0;
     const statusLine = tl.running
       ? (tl.phase === "extracting"
-        ? `<span class="lt-warn">${isUnity ? "Устанавливаю BepInEx + XUnity.AutoTranslator…" : isUnreal ? "Ищу тексты игры в архивах Unreal…" : "Читаю английские скрипты игры…"}</span>`
+        ? `<span class="lt-warn">${isUnity ? "Устанавливаю BepInEx + XUnity.AutoTranslator…" : isUnreal ? "Ищу тексты игры в архивах Unreal…" : isGodot ? "Читаю тексты игры из архива Godot…" : "Читаю английские скрипты игры…"}</span>`
         : tl.phase === "glossary"
           ? `<span class="lt-warn">Ищу имена и термины в текстах игры…</span>`
           : tl.phase === "finalizing"
@@ -114,11 +115,15 @@ export async function renderRenpyTlCard(box, appId, sec = null, gameTitle = "") 
         (/IL2CPP/.test(tl.engine_label || "") ? " Игра на IL2CPP: наш плагин сюда не ставится, поэтому перевод идёт только через XUnity, без учёта того, кто говорит, и без подгонки длинных надписей под рамки." : "")
       : isUnreal
         ? "Берёт строки из <code>.locres</code> и собирает патч-пак <code>zzz_pd_translate_P.pak</code>. Если локализации у игры нет, переводит реплики прямо в блюпринтах, таблицах строк и виджетах внутри <code>.utoc/.ucas</code>; оригинал оглавления хранится рядом, и удаление перевода возвращает файлы игры как были."
+        : isGodot
+          ? "Берёт диалоги, выборы и интерфейс из архива <code>.pck</code> и переводит тем же переводчиком, что и Ren'Py. Если в игре уже есть русский, готовые строки остаются, переводится только то, чего не хватает. Сам архив не меняется."
         : "Читает диалоги, выборы и интерфейс из игры, сохраняет теги <code>{...}</code> и переменные <code>[...]</code>, переводит батчами с общей памятью переводов между играми.";
     const hintHtml = isUnity
       ? `<span><kbd>Alt+0</kbd> панель XUnity · <kbd>Alt+T</kbd> переключить перевод в игре</span>`
       : isUnreal
         ? `<span>Патч-пак подхватывается движком автоматически при запуске игры</span>`
+        : isGodot
+          ? `<span><kbd>F9</kbd> переключить перевод · правки подхватываются в игре сами</span>`
         : `<span><kbd>F9</kbd> переключить перевод · <kbd>Shift+F9</kbd> обновить словарь</span>`;
     const isActive = tl.enabled && (isUnity || tl.translated > 0);
     const canToggle = !tl.running && (tl.total > 0 || tl.translated > 0 || (isUnity && tl.enabled));
@@ -278,7 +283,7 @@ export async function renderRenpyTlCard(box, appId, sec = null, gameTitle = "") 
         try {
           await invoke("lt_renpy_tl_edit", { appId, orig: hit.orig, newTr: val });
           hit.tr = val;
-          toast(eng === "renpy" ? "Сохранено, в игре подхватится на лету (или Shift+F9)" : "Сохранено в переводе игры", "ok");
+          toast(isGodot ? "Сохранено, в игре подхватится за пару секунд" : eng === "renpy" ? "Сохранено, в игре подхватится на лету (или Shift+F9)" : "Сохранено в переводе игры", "ok");
         } catch (err) { toast(errMsg(err), "error"); }
       });
     };
@@ -380,9 +385,10 @@ export async function renderRenpyHints(sec, appId) {
   try { st = await invoke("lt_renpy_hints_state", { appId }); } catch { return; }
   if (!st?.renpy || !sec.isConnected) return;
   sec.hidden = false;
-  const engine = st.version ? `Ren'Py ${st.version}` : "Ren'Py (версия не определена)";
+  const isGodot = st.engine === "godot";
+  const engine = isGodot ? `Godot ${st.version}` : st.version ? `Ren'Py ${st.version}` : "Ren'Py (версия не определена)";
   const compat = !st.supported
-    ? `<span class="lt-err">${engine}: движок слишком старый, нужен 6.99 или новее</span>`
+    ? `<span class="lt-err">${engine}: ${isGodot ? "мод работает только с Godot 4" : "движок слишком старый, нужен 6.99 или новее"}</span>`
     : st.version ? `<span class="lt-ok">${engine}: совместимо</span>` : `${engine}: должно работать, проверится при запуске`;
   const status = {
     off: "Выключено",
@@ -391,16 +397,18 @@ export async function renderRenpyHints(sec, appId) {
     error: '<span class="lt-err">Игра упала на моде. Выключите подсказки и сообщите разработчику</span>',
   }[st.status] || "Выключено";
   const found = st.status === "working" && st.choices
-    ? `<div class="lt-mcard-status lt-muted">Разобрал сюжет: ${st.choices} ${plural(st.choices, "вариант", "варианта", "вариантов")} ответа в ${st.menus} ${plural(st.menus, "выборе", "выборах", "выборах")}${st.places ? `, карта: ${st.places} ${plural(st.places, "локация", "локации", "локаций")}` : ""}</div>`
+    ? `<div class="lt-mcard-status lt-muted">Разобрал сюжет: ${st.choices} ${plural(st.choices, "вариант", "варианта", "вариантов")} ответа в ${st.menus} ${isGodot ? plural(st.menus, "сцене", "сценах", "сценах") : plural(st.menus, "выборе", "выборах", "выборах")}${st.places ? `, карта: ${st.places} ${plural(st.places, "локация", "локации", "локаций")}` : ""}</div>`
     : "";
   sec.querySelector("#lt-renpy-card").innerHTML = `<div class="lt-mcard">
       <div class="lt-mcard-main">
-        <p class="lt-mcard-desc">Рядом с вариантами ответа видно, к чему они ведут:
+        <p class="lt-mcard-desc">${isGodot ? `Рядом с вариантами ответа видно, к чему они ведут:
+          <span class="lt-ok">+15 любовь</span>, <span class="lt-err">−10 терпение</span>, деньги, предметы, задания, переходы и сложность проверок.
+          Подсказки к выборам работают, если диалоги игры лежат в JSON или Dialogic. Читы работают в любой игре на Godot 4.` : `Рядом с вариантами ответа видно, к чему они ведут:
           <span class="lt-ok">+1 персонаж</span>, <span class="lt-err">−1 мораль</span>, деньги, предметы, квесты, бои, достижения, сцены и концовки.
           Если выбор доводит параметр до значения, которое проверяет сюжет, рядом стоит <span class="lt-ok">порог</span>.
-          Закрытые варианты показываются серым с причиной: чего не хватает и сколько есть сейчас, какой предмет нужен, «уже было» или «позже по сюжету»; прошедшие шаги квестов скрыты. Варианты, которые ведут к новым сценам, помечены «новое», а те, что вы уже брали в прошлых прохождениях, помечены «выбирали».</p>
+          Закрытые варианты показываются серым с причиной: чего не хватает и сколько есть сейчас, какой предмет нужен, «уже было» или «позже по сюжету»; прошедшие шаги квестов скрыты. Варианты, которые ведут к новым сценам, помечены «новое», а те, что вы уже брали в прошлых прохождениях, помечены «выбирали».`}</p>
         <div class="lt-hint-keys">
-          <span><kbd>F8</kbd> помощник: куда идти, параметры и пороги, журнал выборов, читы с отменой, настройки</span>
+          <span><kbd>F8</kbd> помощник: ${isGodot ? "закрытые варианты с причиной" : "куда идти, параметры и пороги"}, журнал выборов, читы с отменой, настройки</span>
         </div>
         <p class="lt-muted lt-hint-note">Сейвы не меняются. Выключение полностью убирает мод из игры.</p>
         <div class="lt-mcard-status">${compat}</div>
