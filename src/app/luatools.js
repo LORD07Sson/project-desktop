@@ -1274,12 +1274,19 @@ async function renderTools(el) {
       <div class="lt-tl-list" id="lt-tl-list"></div>
       <div class="lt-tl-pager" id="lt-tl-pager"></div>
       <div class="lt-tl-foot">
-        <button class="lt-btn lt-btn-sm" id="lt-bulk-fetch-tools" title="Проверить все установленные lua и догрузить недостающие манифесты">${UI_ICONS.download} Догрузить все манифесты</button>
-        <button class="lt-btn lt-btn-sm" id="lt-pair-add-tools" title="Ввести depot_id и manifest_gid вручную">${UI_ICONS.plus} Depot + GID</button>
-        <button class="lt-btn lt-btn-sm" id="lt-orphan-clean" title="Найти и удалить манифесты, не привязанные ни к одному lua">${UI_ICONS.trash} Чистка depotcache</button>
-        <button class="lt-btn lt-btn-sm" id="lt-smokeapi-open" title="Установить SmokeAPI и настроить config.json">${UI_ICONS.puzzle} SmokeAPI анлокер</button>
-        <button class="lt-btn lt-btn-sm" id="lt-dlc-gen-open" title="Собрать lua со всеми DLC из магазина Steam">${UI_ICONS.tag} Генератор DLC</button>
-        <button class="lt-btn lt-btn-sm" id="lt-onlinefix-open" title="Поиск Online-Fix и применение zip к игре">${UI_ICONS.wrench} Online-Fix</button>
+        <div class="lt-tl-group">
+          <div class="lt-tl-group-h">Манифесты</div>
+          <button class="lt-btn lt-btn-sm" id="lt-bulk-fetch-tools" title="Проверить все установленные lua и догрузить недостающие манифесты">${UI_ICONS.download} Догрузить все манифесты</button>
+          <button class="lt-btn lt-btn-sm" id="lt-pins-check" title="Проверить, не отстают ли закреплённые манифесты от актуальных в Steam">${UI_ICONS.ok} Проверить закрепления</button>
+          <button class="lt-btn lt-btn-sm" id="lt-pair-add-tools" title="Ввести depot_id и manifest_gid вручную">${UI_ICONS.plus} Depot + GID</button>
+          <button class="lt-btn lt-btn-sm" id="lt-orphan-clean" title="Найти и удалить манифесты, не привязанные ни к одному lua">${UI_ICONS.trash} Чистка depotcache</button>
+        </div>
+        <div class="lt-tl-group">
+          <div class="lt-tl-group-h">DLC и защиты</div>
+          <button class="lt-btn lt-btn-sm" id="lt-smokeapi-open" title="Установить SmokeAPI и настроить config.json">${UI_ICONS.puzzle} SmokeAPI анлокер</button>
+          <button class="lt-btn lt-btn-sm" id="lt-dlc-gen-open" title="Собрать lua со всеми DLC из магазина Steam">${UI_ICONS.tag} Генератор DLC</button>
+          <button class="lt-btn lt-btn-sm" id="lt-onlinefix-open" title="Поиск Online-Fix и применение zip к игре">${UI_ICONS.wrench} Online-Fix</button>
+        </div>
       </div>
     </aside>
     <section class="lt-tr" id="lt-tr"></section>
@@ -1290,6 +1297,7 @@ async function renderTools(el) {
   el.querySelector("#lt-smokeapi-open")?.addEventListener("click", () => openSmokeApiDialog(toolsState.appId));
   el.querySelector("#lt-dlc-gen-open")?.addEventListener("click", () => openDlcGeneratorDialog(toolsState.appId));
   el.querySelector("#lt-onlinefix-open")?.addEventListener("click", () => openOnlineFixDialog(toolsState.appId));
+  el.querySelector("#lt-pins-check")?.addEventListener("click", e => withBusy(e.currentTarget, openPinsCheckDialog));
 
   const drawList = () => {
     const q = toolsState.q.toLowerCase();
@@ -3158,6 +3166,93 @@ async function doDownload(appId, source, gameName) {
     queueDone(item, false, errMsg(e));
     toast(`Ошибка: ${errMsg(e)}`, "error");
   } finally { inflight.delete(key); }
+}
+
+async function openPinsCheckDialog() {
+  let withLua = [];
+  try { withLua = await invoke("lt_list_installed"); } catch (err) { toast(errMsg(err), "error"); return; }
+  withLua = withLua.map(g => ({ app_id: g.app_id, name: gameName(g.app_id) }));
+  if (!withLua.length) { toast("Установленных lua нет", "info"); return; }
+  const wrap = document.createElement("div");
+  wrap.className = "lt-confirm-overlay";
+  wrap.innerHTML = `<div class="lt-confirm-box lt-diff-modal">
+    <h3>Проверка закреплений</h3>
+    <p class="lt-muted">Ищу депо, у которых в lua прибит манифест старше того, что сейчас раздаёт Steam. Такие игры не получат обновлений, пока закрепление не снять.</p>
+    <div class="lt-pc-progress"><div class="lt-tl-bar"><div class="lt-tl-fill" id="lt-pc-fill" style="width:0%"></div></div><div class="lt-muted u-mt8" id="lt-pc-note">Готовлю…</div></div>
+    <div id="lt-pc-body" hidden></div>
+    <div class="lt-confirm-actions u-mt12">
+      <button class="lt-btn" id="lt-pc-cancel">Закрыть</button>
+      <button class="lt-btn lt-btn-primary" id="lt-pc-update-all" hidden disabled>Открепить всё отстающее</button>
+    </div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const closeBtn = wrap.querySelector("#lt-pc-cancel");
+  let cancelled = false;
+  const finish = () => { cancelled = true; wrap.remove(); };
+  closeBtn.addEventListener("click", finish);
+  wrap.addEventListener("click", e => { if (e.target === wrap) finish(); });
+  const fill = wrap.querySelector("#lt-pc-fill");
+  const note = wrap.querySelector("#lt-pc-note");
+  const stale = [];
+  const noInfo = [];
+  for (let i = 0; i < withLua.length; i++) {
+    if (cancelled) return;
+    const g = withLua[i];
+    fill.style.width = `${Math.round(((i + 1) / withLua.length) * 100)}%`;
+    note.textContent = `${i + 1} из ${withLua.length}: ${g.name || g.app_id}`;
+    const text = await invoke("lt_read_lua", { appId: g.app_id }).catch(() => null);
+    if (!text) continue;
+    const lua = parseLua(text, g.app_id);
+    const pins = Object.entries(lua.activePins || {});
+    if (!pins.length) continue;
+    const info = await ltDepotInfo(g.app_id).catch(() => null);
+    if (!info) { noInfo.push(g); continue; }
+    const behind = pins.map(([depot, gid]) => {
+      const d = info.depots[depot];
+      return d && d.gid && d.gid !== gid ? { depot, pinned: gid, latest: d.gid, name: d.name } : null;
+    }).filter(Boolean);
+    if (behind.length) stale.push({ game: g, behind });
+  }
+  if (cancelled) return;
+  wrap.querySelector(".lt-pc-progress").hidden = true;
+  const body = wrap.querySelector("#lt-pc-body");
+  body.hidden = false;
+  if (!stale.length) {
+    body.innerHTML = `<div class="lt-ok u-mt8">Все закреплённые манифесты актуальные.${noInfo.length ? ` Пропущено ${noInfo.length}: Steam-депо не отвечает.` : ""}</div>`;
+    closeBtn.textContent = "Готово";
+    return;
+  }
+  const rows = stale.map((s, i) => `<tr>
+    <td><input type="checkbox" class="lt-pc-pick" data-i="${i}" checked></td>
+    <td><div><strong>${esc(s.game.name)}</strong></div><div class="lt-muted">App ID ${s.game.app_id}</div></td>
+    <td>${s.behind.map(b => `<div>depot ${b.depot}${b.name ? ` · ${esc(b.name)}` : ""}</div><div class="lt-muted">${esc(b.pinned)} → ${esc(b.latest)}</div>`).join("")}</td>
+  </tr>`).join("");
+  body.innerHTML = `<p class="lt-muted">Нашёл ${stale.length} ${stale.length === 1 ? "игру" : stale.length < 5 ? "игры" : "игр"} с отстающим закреплением${noInfo.length ? `, ещё ${noInfo.length} пропущено` : ""}. Открепите, чтобы Steam взял актуальный манифест.</p>
+    <div class="lt-pc-table"><table><thead><tr><th></th><th>Игра</th><th>Депо (закреплён → актуален)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const goBtn = wrap.querySelector("#lt-pc-update-all");
+  goBtn.hidden = false;
+  const refreshGo = () => {
+    const n = body.querySelectorAll(".lt-pc-pick:checked").length;
+    goBtn.disabled = !n;
+    goBtn.textContent = n ? `Открепить всё отстающее (${n})` : "Открепить всё отстающее";
+  };
+  body.querySelectorAll(".lt-pc-pick").forEach(cb => cb.addEventListener("change", refreshGo));
+  refreshGo();
+  goBtn.addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    const picks = [...body.querySelectorAll(".lt-pc-pick:checked")].map(cb => stale[parseInt(cb.dataset.i, 10)]);
+    let done = 0;
+    for (const s of picks) {
+      try {
+        let txt = await invoke("lt_read_lua", { appId: s.game.app_id });
+        for (const b of s.behind) txt = setDepotLocked(txt, parseInt(b.depot, 10), false);
+        await invoke("lt_write_lua", { appId: s.game.app_id, content: txt });
+        done++;
+      } catch (err) { console.warn("[pins-check]", s.game.app_id, err); }
+    }
+    toast(`Откреплено в ${done} ${done === 1 ? "игре" : done < 5 ? "играх" : "играх"}`, "ok");
+    finish();
+    if (currentPage === "manage") renderPage("manage");
+  }));
 }
 
 async function bulkFetchAllManifests() {
