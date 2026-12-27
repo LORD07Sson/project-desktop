@@ -1652,10 +1652,10 @@ async function renderTools(el) {
           </select>
         </label>
         <div class="lt-preset-actions">
-          <button class="lt-btn lt-btn-ghost" id="lt-pr-apply" ${!sel || sel === activeVariant ? "disabled" : ""}>${UI_ICONS.check} Применить</button>
-          <button class="lt-btn lt-btn-ghost" id="lt-pr-rename" ${sel ? "" : "disabled"}>${UI_ICONS.rename} Переименовать</button>
+          ${sel && sel !== activeVariant ? `<button class="lt-btn lt-btn-ghost" id="lt-pr-apply">${UI_ICONS.check} Применить</button>` : ""}
+          ${sel ? `<button class="lt-btn lt-btn-ghost" id="lt-pr-rename">${UI_ICONS.rename} Переименовать</button>` : ""}
           <button class="lt-btn lt-btn-ghost" id="lt-pr-save">${UI_ICONS.edit} ${sel ? "Перезаписать" : "Сохранить как пресет"}</button>
-          <button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-pr-del" ${sel ? "" : "disabled"}>${UI_ICONS.trash} Удалить</button>
+          ${sel ? `<button class="lt-btn lt-btn-ghost lt-btn-dangertext" id="lt-pr-del">${UI_ICONS.trash} Удалить</button>` : ""}
         </div>
       </div>
       <div class="lt-ddm-bar" id="lt-ddm-bar">
@@ -1669,11 +1669,11 @@ async function renderTools(el) {
 
 
     body.querySelector("#lt-preset-select").addEventListener("change", e => { toolsState.preset = e.target.value; drawRight(); });
-    body.querySelector("#lt-pr-apply").addEventListener("click", e => withBusy(e.currentTarget, async () => {
+    body.querySelector("#lt-pr-apply")?.addEventListener("click", e => withBusy(e.currentTarget, async () => {
       try { await invoke("lt_load_variant", { appId, name: sel.name }); toast(`Пресет «${sel.name}» применён`, "ok"); drawRight(); }
       catch (err) { toast(errMsg(err), "error"); }
     }));
-    body.querySelector("#lt-pr-rename").addEventListener("click", async () => {
+    body.querySelector("#lt-pr-rename")?.addEventListener("click", async () => {
       const to = await promptName("Новое имя пресета", sel.name);
       if (!to) return;
       try { await invoke("lt_rename_variant", { appId, from: sel.name, to }); toolsState.preset = to.replace(/[^\p{L}\p{N}_-]/gu, "_"); drawRight(); }
@@ -1686,7 +1686,7 @@ async function renderTools(el) {
       try { await invoke("lt_save_variant", { appId, name }); toolsState.preset = name.replace(/[^\p{L}\p{N}_-]/gu, "_"); toast("Пресет сохранён", "ok"); drawRight(); }
       catch (err) { toast(errMsg(err), "error"); }
     });
-    body.querySelector("#lt-pr-del").addEventListener("click", async () => {
+    body.querySelector("#lt-pr-del")?.addEventListener("click", async () => {
       if (!await confirmAction(`Удалить пресет «${sel.name}»? Текущий lua-файл не изменится.`)) return;
       try { await invoke("lt_delete_variant", { appId, name: sel.name }); toolsState.preset = ""; drawRight(); }
       catch (err) { toast(errMsg(err), "error"); }
@@ -1708,7 +1708,12 @@ async function renderTools(el) {
     const syncDdmBar = () => {
       const n = [...ddmSelected].filter(id => all.some(e => e.id === id && e.hasKey)).length;
       const infoEl = body.querySelector("#lt-ddm-sel-info");
-      if (infoEl) infoEl.textContent = n ? `Выбрано депо: ${n}` : "Выберите депо для прямой скачки (DDM)";
+      if (infoEl) {
+        infoEl.textContent = !n && !ddmDestDir ? "Прямая скачка (DDM): отметьте депо и выберите папку"
+          : !n ? "Отметьте депо для прямой скачки"
+          : !ddmDestDir ? `Выбрано депо: ${n} · осталось выбрать папку`
+          : `Готово к скачиванию: ${n} ${n === 1 ? "депо" : n < 5 ? "депо" : "депо"}`;
+      }
       const goBtn = body.querySelector("#lt-ddm-go");
       if (goBtn) goBtn.disabled = !n || !ddmDestDir;
       if (ddmDestDir) {
@@ -1766,7 +1771,7 @@ async function renderTools(el) {
               : ""}</div>` : ""}
           </div>
           ${e.manifestId && e.latestGid && e.manifestId !== e.latestGid && !e.disabled ? `<button class="lt-btn lt-btn-sm" data-dp-update="${e.id}" title="Закрепить на актуальном манифесте и скачать его">${UI_ICONS.refresh} Обновить</button>` : ""}
-          ${mf && !e.disabled ? `<label class="lt-dp-lock"><input type="checkbox" data-dp-lock="${e.id}" ${e.manifestId ? "checked" : ""}> Закрепить</label>` : ""}
+          ${mf && !e.disabled ? `<button class="lt-btn lt-btn-sm lt-btn-ghost lt-dp-pin ${e.manifestId ? "is-on" : ""}" data-dp-lock="${e.id}" title="${e.manifestId ? "Открепить — Steam возьмёт актуальный манифест" : "Закрепить манифест — Steam не будет его обновлять"}" aria-pressed="${e.manifestId ? "true" : "false"}">${UI_ICONS.pin} ${e.manifestId ? "Закреплён" : "Закрепить"}</button>` : ""}
         </div>`;
       }).join("");
       body.querySelectorAll("[data-dp-pick]").forEach(cb => cb.addEventListener("change", () => {
@@ -1798,11 +1803,12 @@ async function renderTools(el) {
       })));
       body.querySelectorAll("[data-dp-lock]").forEach(c => c.addEventListener("change", async () => {
         const id = parseInt(c.dataset.dpLock, 10);
+        const want = c.getAttribute("aria-pressed") !== "true";
         try {
           const t = await invoke("lt_read_lua", { appId });
-          await invoke("lt_write_lua", { appId, content: setDepotLocked(t, id, c.checked) });
+          await invoke("lt_write_lua", { appId, content: setDepotLocked(t, id, want) });
           drawRight();
-        } catch (err) { c.checked = !c.checked; toast(errMsg(err), "error"); }
+        } catch (err) { toast(errMsg(err), "error"); }
       }));
     };
     drawDepots();

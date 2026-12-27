@@ -604,8 +604,8 @@
 .lt-preset-main .lt-muted { font-size: .68rem; }
 .lt-preset-select { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .lt-badge-ok { background: rgba(52, 211, 153, .15); color: var(--s-done); font-size: .625rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
-.lt-preset-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
-.lt-preset-actions .lt-btn-ghost { justify-content: center; }
+.lt-preset-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; justify-content: flex-end; }
+.lt-preset-actions .lt-btn-ghost { justify-content: center; min-width: 170px; }
 
 .lt-dp-group { font-size: .8rem; font-weight: 600; margin: 4px 0 6px; }
 .lt-dp { display: flex; align-items: center; gap: 12px; padding: 8px 2px; }
@@ -619,8 +619,8 @@
 .lt-chip-dlc { background: rgba(var(--lt-accent-rgb), .18); color: var(--lt-ember); }
 .lt-chip-depot { background: rgba(var(--amber-rgb, 255, 180, 68), .16); color: var(--amber); }
 .lt-chip-game { background: rgba(110, 231, 168, .15); color: #6ee7a8; }
-.lt-dp-lock { display: flex; align-items: center; gap: 6px; font-size: .74rem; white-space: nowrap; cursor: pointer; }
-.lt-dp-lock input { accent-color: var(--fire); width: 15px; height: 15px; }
+.lt-dp-pin { white-space: nowrap; }
+.lt-dp-pin.is-on { color: var(--fire); border-color: color-mix(in srgb, var(--fire) 60%, transparent); }
 .lt-switch {
   flex: none; width: 36px; height: 20px; border-radius: var(--radius-pill); border: 0; padding: 0;
   background: rgba(255, 255, 255, .18); position: relative; cursor: pointer; transition: background .15s;
@@ -670,7 +670,7 @@
 @media (max-width: 900px) {
   .lt-tools { grid-template-columns: 1fr; }
   .lt-tl { position: static; max-height: 320px; }
-  .lt-preset-actions { grid-template-columns: repeat(2, 1fr); }
+  .lt-preset-actions .lt-btn-ghost { min-width: 0; flex: 1 1 140px; }
   .lt-pg { flex-direction: column; gap: 10px; }
   .lt-pg-size { position: static; }
 }
