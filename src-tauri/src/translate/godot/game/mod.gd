@@ -16,6 +16,9 @@ var opts := {"hints": true, "tl": true}
 
 var ru := {}
 var ru_low := {}
+var native := {}
+var swap := {}
+var edited := {}
 var ru_stamp := 0
 var templates := []
 var cache := {}
@@ -220,6 +223,7 @@ func _input(event: InputEvent) -> void:
 func _setup_translation() -> void:
 	for k in _read(dir + "/keys.json", []):
 		keys[String(k)] = true
+	native = _read(dir + "/native.json", {})
 	var locales := {"en": true, TranslationServer.get_locale(): true}
 	for loc in TranslationServer.get_loaded_locales():
 		locales[String(loc)] = true
@@ -278,6 +282,22 @@ func _reload_ru() -> void:
 			if t:
 				templates.append(t)
 	_unpatch()
+	swap = {}
+	edited = {}
+	var shared := {}
+	for kind in ["good", "bad"]:
+		var own: Dictionary = native.get(kind, {})
+		for en in own:
+			var fresh: bool = ru.has(en) and not own[en].has(ru[en])
+			for old in own[en]:
+				var to: String = ru[en] if fresh else old
+				if swap.get(old, to) != to:
+					shared[old] = true
+				swap[old] = to
+				if fresh:
+					edited[en + "|" + old] = to
+	for old in shared:
+		swap.erase(old)
 	if opts.tl:
 		_patch_start()
 	_refresh_texts()
@@ -379,7 +399,9 @@ func translate(src: String, loc: String) -> String:
 	if own != "":
 		text = own
 	var res := own
-	if opts.tl and re_latin.search(text) and not re_cyr.search(text):
+	if opts.tl and swap.has(text):
+		res = swap[text]
+	elif opts.tl and re_latin.search(text) and not re_cyr.search(text):
 		var hit := _lookup(text)
 		if hit != "":
 			res = hit
@@ -443,7 +465,7 @@ func _patch_start() -> void:
 			if int(p.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE and p.type in [TYPE_DICTIONARY, TYPE_NIL, TYPE_ARRAY]:
 				var v = n.get(p.name)
 				if typeof(v) == TYPE_DICTIONARY or typeof(v) == TYPE_ARRAY:
-					patch_queue.append([v, false, 0])
+					patch_queue.append([v, false, 0, null])
 
 
 func _patch_step() -> void:
@@ -452,33 +474,41 @@ func _patch_step() -> void:
 		var job = patch_queue.pop_back()
 		var box = job[0]
 		var depth: int = job[2]
+		var twin = job[3]
 		if depth > 12 or box.is_read_only():
 			continue
 		if typeof(box) == TYPE_ARRAY:
 			if box.is_typed():
 				continue
 			for i in box.size():
-				_patch_value(box, i, box[i], job[1], depth)
+				_patch_value(box, i, box[i], job[1], depth, twin[i] if typeof(twin) == TYPE_ARRAY and i < twin.size() else null)
 			continue
 		var english: bool = job[1]
 		var has_en: bool = box.has("en")
+		if has_en and typeof(box.en) == TYPE_DICTIONARY and typeof(box.get("ru")) == TYPE_DICTIONARY:
+			patch_queue.append([box.en, true, depth + 1, null])
+			patch_queue.append([box.ru, true, depth + 1, box.en])
+			continue
 		for k in box.keys():
 			if has_en and typeof(k) == TYPE_STRING and CODES.has(k.get_slice("_", 0)):
 				continue
-			_patch_value(box, k, box[k], english or (has_en and str(k).get_slice("_", 0) in ["en", "ru"]), depth)
+			_patch_value(box, k, box[k], english or (has_en and str(k).get_slice("_", 0) in ["en", "ru"]), depth, twin.get(k) if typeof(twin) == TYPE_DICTIONARY else null)
 
 
-func _patch_value(box, k, v, english: bool, depth: int) -> void:
+func _patch_value(box, k, v, english: bool, depth: int, twin) -> void:
 	match typeof(v):
 		TYPE_DICTIONARY, TYPE_ARRAY:
 			if not v.is_empty():
-				patch_queue.append([v, english, depth + 1])
+				patch_queue.append([v, english, depth + 1, twin])
 		TYPE_STRING:
-			if not ru.has(v) or ru[v] == v:
+			var to = ru.get(v, swap.get(v, v))
+			if typeof(twin) == TYPE_STRING and not ru.has(v) and (ru.has(twin) or native.get("good", {}).has(twin)):
+				to = edited.get(twin + "|" + v, v)
+			if to == v:
 				return
 			if english or (typeof(box) == TYPE_ARRAY and v.contains(" ")) or (keys.has(str(k)) and (v.contains(" ") or str(k).to_lower() != "name")):
 				patched.append([box, k, v])
-				box[k] = ru[v]
+				box[k] = to
 
 
 func _unpatch() -> void:

@@ -14441,6 +14441,7 @@ fn godot_prepare(root: &Path, pack: &Path, version: (u32, u32), force: bool) -> 
     let mut ru = if force { HashMap::new() } else { read_json_map_for_update(&ru_path)? };
     let mut keep: HashMap<String, String> = texts.native.iter().map(|(en, native)| (en.clone(), native.clone())).collect();
     keep.extend(read_json_map_for_update(&work.join(GODOT_TL_MINE))?);
+    ru.retain(|en, tr| !texts.spoiled.get(en).is_some_and(|bad| bad.contains(tr)));
     ru.extend(keep.clone());
     write_json_atomic(&work.join(GODOT_TL_KEEP), &keep)?;
     write_json_atomic(&ru_path, &ru)?;

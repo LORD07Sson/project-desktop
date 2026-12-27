@@ -471,6 +471,8 @@ pub struct Line {
 pub struct GodotTexts {
     pub lines: Vec<Line>,
     pub native: HashMap<String, String>,
+    pub spoiled: BTreeMap<String, BTreeSet<String>>,
+    variants: BTreeMap<String, BTreeSet<String>>,
     pub needs_dump: bool,
     keys: BTreeSet<String>,
     seen: HashSet<String>,
@@ -483,6 +485,12 @@ pub struct GodotTexts {
 
 fn cyrillic(s: &str) -> bool {
     s.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё'))
+}
+
+fn is_spoiled(en: &str, ru: &str) -> bool {
+    let foreign = |s: &str| s.chars().any(|c| matches!(c, '\u{3041}'..='\u{30fa}' | '\u{4e00}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}'));
+    let remark = |s: &str| ["\nNote:", "\nTranslation:", "\nExplanation:"].iter().any(|m| s.contains(m));
+    foreign(ru) && !foreign(en) || remark(ru) && !remark(en)
 }
 
 fn wordy(s: &str) -> bool {
@@ -548,7 +556,12 @@ impl GodotTexts {
     fn pair(&mut self, en: &Value, ru: &Value) {
         match (en, ru) {
             (Value::String(a), Value::String(b)) if wordy(a) && cyrillic(b) => {
-                self.native.entry(a.clone()).or_insert_with(|| b.clone());
+                if is_spoiled(a, b) {
+                    self.spoiled.entry(a.clone()).or_default().insert(b.clone());
+                } else {
+                    self.variants.entry(a.clone()).or_default().insert(b.clone());
+                    self.native.entry(a.clone()).or_insert_with(|| b.clone());
+                }
             }
             (Value::Object(a), Value::Object(b)) => {
                 for (k, x) in a {
@@ -809,8 +822,9 @@ pub fn sync(root: &Path) -> Result<(), String> {
         let p = w.join(name);
         if fs::read_to_string(&p).map(|c| c != body).unwrap_or(true) {
             fs::write(&p, body).map_err(|e| e.to_string())?;
-            let _ = fs::remove_file(w.join("status.json"));
-            let _ = fs::remove_file(w.join("seen.json"));
+            for old in ["status.json", "seen.json", "hints.json"] {
+                let _ = fs::remove_file(w.join(old));
+            }
         }
     }
     write_override(root, Some(&autoload(root)))
@@ -895,7 +909,7 @@ pub fn configure(root: &Path, version: (u32, u32), cfg: GodotConfig) -> Result<(
     }
     write_override(root, None)?;
     if w.is_dir() {
-        for f in ["mod.gd", "tr.gd", "config.json", "status.json", "hints.json", "keys.json", "dump.json", GATHERED, "texts.part", GATHER_MARK] {
+        for f in ["mod.gd", "tr.gd", "config.json", "status.json", "hints.json", "keys.json", "native.json", "dump.json", GATHERED, "texts.part", GATHER_MARK] {
             let _ = fs::remove_file(w.join(f));
         }
         let _ = fs::remove_dir(&w);
@@ -922,6 +936,7 @@ pub fn write_data(root: &Path, texts: &GodotTexts) -> Result<(), String> {
     fs::create_dir_all(&w).map_err(|e| e.to_string())?;
     let put = |n: &str, v: Value| fs::write(w.join(n), v.to_string()).map_err(|e| e.to_string());
     put("keys.json", serde_json::json!(texts.keys))?;
+    put("native.json", serde_json::json!({ "good": texts.variants, "bad": texts.spoiled }))?;
     let hints = std::thread::scope(|sc| {
         let job = std::thread::Builder::new().stack_size(64 * 1024 * 1024).spawn_scoped(sc, || hints::build(texts)).map_err(|e| e.to_string())?;
         job.join().map_err(|_| "Не удалось разобрать выборы игры".to_string())
