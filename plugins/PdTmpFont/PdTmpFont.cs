@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace PdTmpFont
 {
-    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.12")]
+    [BepInPlugin("pd.tmpfont", "PD TMP Font", "1.4.13")]
     public class Plugin : BaseUnityPlugin
     {
         const string Probe = "АБВЖЯабвжщыя";
@@ -136,7 +136,7 @@ namespace PdTmpFont
                 if (scans > 60) failed = true;
                 return;
             }
-            if (ours == null && !LoadOurs()) return;
+            if (ours == null && (Resources.FindObjectsOfTypeAll(fontType).Length == 0 || !LoadOurs())) return;
 
             var changed = false;
             foreach (var f in Resources.FindObjectsOfTypeAll(fontType))
@@ -466,6 +466,60 @@ namespace PdTmpFont
                 }
             }
             Logger.LogInfo("Script capture hooks: " + targets.Count);
+            Hook(harmony, "UnityEngine.UIElements.TextElement", "SetValueWithoutNotify", "ElementPrefix", null);
+            Hook(harmony, "UnityEngine.Localization.Tables.StringTableEntry", "GetLocalizedString", null, "LocalePostfix");
+        }
+
+        void Hook(Harmony harmony, string typeName, string method, string prefix, string postfix)
+        {
+            var type = FindType(typeName);
+            if (type == null) return;
+            var count = 0;
+            foreach (var m in type.GetMethods(All | BindingFlags.DeclaredOnly))
+            {
+                if (m.Name != method && !m.Name.EndsWith("." + method, StringComparison.Ordinal)) continue;
+                try
+                {
+                    harmony.Patch(m, prefix: Own(prefix), postfix: Own(postfix));
+                    count++;
+                }
+                catch (Exception e)
+                {
+                    Logger.LogWarning("Cannot hook " + typeName + "." + method + ": " + e.Message);
+                }
+            }
+            Logger.LogInfo("Hooks on " + type.Name + "." + method + ": " + count);
+        }
+
+        static HarmonyMethod Own(string name)
+        {
+            return name == null ? null : new HarmonyMethod(typeof(Plugin).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic));
+        }
+
+        static string Translate(string text)
+        {
+            if (string.IsNullOrEmpty(text) || HasCyrillic(text)) return text;
+            var tr = Lookup(text);
+            if (tr == null) NoteUnknown(text);
+            return tr ?? text;
+        }
+
+        static void LocalePostfix(ref string __result)
+        {
+            try { __result = Translate(__result); } catch { }
+        }
+
+        static void ElementPrefix(object __instance, ref string __0)
+        {
+            try
+            {
+                var parent = Member(__instance, "parent");
+                if (parent != null && parent.GetType().Name.EndsWith("Input", StringComparison.Ordinal)) return;
+                __0 = Translate(__0);
+            }
+            catch
+            {
+            }
         }
 
         static bool HasCyrillic(string s)

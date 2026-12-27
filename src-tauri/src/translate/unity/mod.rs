@@ -26,6 +26,10 @@ fn is_doorstop(path: &Path) -> bool {
 }
 
 fn unity_major(root: &Path) -> Option<u32> {
+    unity_version(root).map(|v| v.0)
+}
+
+fn unity_version(root: &Path) -> Option<(u32, u32)> {
     let data = fs::read_dir(root)
         .ok()?
         .flatten()
@@ -35,14 +39,14 @@ fn unity_major(root: &Path) -> Option<u32> {
         let Ok(mut f) = fs::File::open(data.join(name)) else { continue };
         let mut buf = vec![0u8; 4096];
         let Ok(n) = f.read(&mut buf) else { continue };
-        if let Some(v) = parse_unity_major(&buf[..n]) {
+        if let Some(v) = parse_unity_version(&buf[..n]) {
             return Some(v);
         }
     }
     None
 }
 
-fn parse_unity_major(b: &[u8]) -> Option<u32> {
+fn parse_unity_version(b: &[u8]) -> Option<(u32, u32)> {
     let mut i = 0;
     while i < b.len() {
         if b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()) {
@@ -56,7 +60,8 @@ fn parse_unity_major(b: &[u8]) -> Option<u32> {
                 && rest.get(1).is_some_and(u8::is_ascii_digit)
                 && rest.iter().skip(1).take(6).any(|c| *c == b'.');
             if ok && major.len() <= 4 {
-                return std::str::from_utf8(major).ok()?.parse().ok();
+                let minor: String = rest[1..].iter().take_while(|c| c.is_ascii_digit()).map(|c| *c as char).collect();
+                return Some((std::str::from_utf8(major).ok()?.parse().ok()?, minor.parse().ok()?));
             }
         } else {
             i += 1;
@@ -71,6 +76,30 @@ fn wanted_proxy(root: &Path) -> &'static str {
     } else {
         "winhttp.dll"
     }
+}
+
+const LATE_ENTRY_FROM: (u32, u32) = (6000, 7);
+
+// С Unity 6000.7 движок падает, если компоненты плагинов создаются из Application..cctor.
+fn set_late_entrypoint(root: &Path) -> Result<(), String> {
+    const SECTION: &str = "[Preloader.Entrypoint]";
+    if unity_version(root).is_none_or(|v| v < LATE_ENTRY_FROM) {
+        return Ok(());
+    }
+    let path = root.join("BepInEx").join("config").join("BepInEx.cfg");
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let start = lines.iter().position(|l| l.trim() == SECTION).unwrap_or_else(|| {
+        lines.push(SECTION.into());
+        lines.len() - 1
+    });
+    let end = lines[start + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| start + 1 + i);
+    let line = "Type = SceneManager".to_string();
+    match lines[start + 1..end].iter().position(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == "Type")) {
+        Some(i) => lines[start + 1 + i] = line,
+        None => lines.insert(start + 1, line),
+    }
+    fs::write(&path, lines.join("\r\n") + "\r\n").map_err(|e| e.to_string())
 }
 
 const TMP_FONT_URL: &str = concat!(env!("SERVER_ORIGIN"), "/updates/tmp-fonts");
@@ -752,6 +781,9 @@ pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Pat
         let _ = fs::write(root.join("BepInEx").join(UNITY_MARKER), if il2cpp { "1" } else { BEP5_VERSION });
     }
     write_xunity_config(root)?;
+    if !il2cpp {
+        set_late_entrypoint(root)?;
+    }
     if let Err(e) = install_tmp_font(client, &cache, root, il2cpp).await {
         if !il2cpp {
             install_tmp_font_plugin(root, "")?;
