@@ -41,6 +41,9 @@ var taken := {}
 
 var layer: CanvasLayer
 var tags := {}
+var tag_rows := 4
+var tag_titles := false
+var tag_room := 0.0
 var window: Window
 var tabs: TabContainer
 var now_box: VBoxContainer
@@ -679,6 +682,8 @@ func _scan_choices() -> void:
 		changed = changed or next[i][0] != current[i][0] or next[i][1] != current[i][1]
 	current = next
 	if changed:
+		tag_rows = 4
+		tag_titles = false
 		_draw_tags()
 		if window and window.visible:
 			_fill_now()
@@ -712,7 +717,7 @@ func _draw_tags() -> void:
 		return
 	for pair in current:
 		var c = pair[1]
-		var rows: Array = c.h.slice(0, 4)
+		var rows: Array = c.h.slice(0, tag_rows)
 		var was: bool = taken.has(c.tree + ":" + c.id)
 		if rows.is_empty() and not was:
 			continue
@@ -731,32 +736,92 @@ func _draw_tags() -> void:
 		list.add_theme_constant_override("separation", 0)
 		list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(list)
+		if tag_titles:
+			var title := _shown(c.t)
+			list.add_child(_text(title if title.length() < 42 else title.left(40) + "…", GOLD, 13))
 		for r in rows:
 			list.add_child(_text(r[1], _color(r[0]), 13))
-		if c.h.size() > 4:
-			list.add_child(_text("ещё %d, F8" % (c.h.size() - 4), MUTED, 12))
+		if c.h.size() > tag_rows:
+			list.add_child(_text("ещё %d, F8" % (c.h.size() - tag_rows), MUTED, 12))
 		if was:
 			list.add_child(_text("выбирали", MUTED, 12))
 		layer.add_child(box)
 		tags[pair[0]] = box
+		if tag_room >= 160.0:
+			for l in list.get_children():
+				l.text = _fold(l, tag_room - 16.0)
+
+
+func _fold(l: Label, width: float) -> String:
+	var font := l.get_theme_font("font")
+	var size := l.get_theme_font_size("font_size")
+	var out := ""
+	var line := ""
+	for word in l.text.split(" "):
+		var longer := word if line == "" else line + " " + word
+		if line != "" and font.get_string_size(longer, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
+			out += line + "\n"
+			line = "   " + word
+		else:
+			line = longer
+	return out + line
 
 
 func _place_tags() -> void:
 	var screen := get_viewport().get_visible_rect().size
+	var room := INF
+	for b in tags:
+		if is_instance_valid(b) and b.is_inside_tree() and b.is_visible_in_tree():
+			var at: Rect2 = b.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, b.size)
+			room = minf(room, maxf(screen.x - at.end.x, at.position.x) - 12)
+	if room != INF and absf(room - tag_room) > 2:
+		tag_room = room
+		_draw_tags()
+	var spots := []
 	for b in tags:
 		var box = tags[b]
 		if not is_instance_valid(b) or not b.is_inside_tree() or not b.is_visible_in_tree():
 			box.visible = false
 			continue
 		var r: Rect2 = b.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, b.size)
-		var s: Vector2 = box.size
+		var s: Vector2 = box.get_combined_minimum_size()
 		var x := r.end.x + 8
 		if x + s.x > screen.x:
 			x = r.position.x - s.x - 8
 		if x < 0:
 			x = maxf(0.0, minf(r.end.x, screen.x) - s.x - 6)
-		box.position = Vector2(x, clampf(r.get_center().y - s.y / 2, 0, maxf(0, screen.y - s.y)))
-		box.visible = true
+		spots.append([box, Rect2(Vector2(x, maxf(0.0, r.get_center().y - s.y / 2)), s), r.get_center().y])
+	spots.sort_custom(func(a, b): return a[2] < b[2])
+	var crowded := false
+	for i in spots.size():
+		for j in i:
+			if _beside(spots[i][1], spots[j][1]) and spots[i][1].position.y < spots[j][1].end.y + 4:
+				spots[i][1].position.y = spots[j][1].end.y + 4
+				crowded = true
+	for i in range(spots.size() - 1, -1, -1):
+		var low := screen.y
+		for j in range(i + 1, spots.size()):
+			if _beside(spots[i][1], spots[j][1]):
+				low = minf(low, spots[j][1].position.y - 4)
+		spots[i][1].position.y = minf(spots[i][1].position.y, low - spots[i][1].size.y)
+	if crowded and not tag_titles:
+		tag_titles = true
+		_draw_tags()
+		_place_tags()
+		return
+	if tag_rows > 1 and spots.any(func(x): return x[1].position.y < 0):
+		tag_rows -= 1
+		_draw_tags()
+		_place_tags()
+		return
+	for x in spots:
+		x[0].position = x[1].position
+		x[0].size = x[1].size
+		x[0].visible = x[1].position.y >= 0
+
+
+func _beside(a: Rect2, b: Rect2) -> bool:
+	return a.position.x < b.end.x and b.position.x < a.end.x
 
 
 func _own(n: Node) -> void:
