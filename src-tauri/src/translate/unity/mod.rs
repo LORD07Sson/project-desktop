@@ -102,6 +102,16 @@ fn set_late_entrypoint(root: &Path) -> Result<(), String> {
     fs::write(&path, lines.join("\r\n") + "\r\n").map_err(|e| e.to_string())
 }
 
+const SERVICE_NAMES: [&str; 25] = [
+    "Discord", "Patreon", "X", "Twitter", "Steam", "YouTube", "Telegram", "Instagram", "Facebook", "TikTok", "Reddit", "Twitch",
+    "Boosty", "SubscribeStar", "itch.io", "Ko-fi", "Fanbox", "Pixiv", "Fantia", "GitHub", "Bluesky", "DLsite", "Gumroad", "OnlyFans",
+    "VK",
+];
+
+pub fn is_service_name(text: &str) -> bool {
+    SERVICE_NAMES.iter().any(|n| n.eq_ignore_ascii_case(text.trim()))
+}
+
 const TMP_FONT_URL: &str = concat!(env!("SERVER_ORIGIN"), "/updates/tmp-fonts");
 const TMP_FONT_PREFIX: &str = "arialuni_sdf";
 const TMP_FONT_PLUGIN: &[u8] = include_bytes!("game/PdTmpFont.dll");
@@ -929,12 +939,12 @@ pub fn unity_write_plugin_map(root: &Path, ru: &HashMap<String, String>, seed_pa
     let esc = |s: &str| s.replace('\\', "\\\\").replace('\r', "").replace('\n', "\\n").replace('\t', "\\t");
     let mut all: HashMap<&str, &str> = HashMap::new();
     for (k, v) in ru {
-        if !v.trim().is_empty() && v.trim() != k.trim() {
+        if !v.trim().is_empty() && v.trim() != k.trim() && !is_service_name(k) {
             all.insert(k, v);
         }
     }
     for (k, v) in seed_pairs {
-        if !k.is_empty() && !v.is_empty() {
+        if !k.is_empty() && !v.is_empty() && !is_service_name(k) {
             all.insert(k, v);
         }
     }
@@ -974,7 +984,7 @@ pub fn unity_write_translations(root: &Path, ru: &HashMap<String, String>, seed_
                 out.push(line.to_string());
                 continue;
             };
-            if !seen.insert(k.clone()) {
+            if is_service_name(&k) || !seen.insert(k.clone()) {
                 continue;
             }
             let value = ru.get(&unity_tl_key(&k)).map(|r| escape(r)).filter(|r| !r.trim().is_empty()).unwrap_or(v);
@@ -984,7 +994,15 @@ pub fn unity_write_translations(root: &Path, ru: &HashMap<String, String>, seed_
             out.push(tl_line(&k, &value));
         }
     }
-    let mut extra: Vec<(&String, &String)> = ru.iter().filter(|(k, v)| !v.trim().is_empty() && v.trim() != k.trim()).collect();
+    // Пара «имя=имя» не даёт XUnity отправить название в Google.
+    for name in SERVICE_NAMES {
+        for key in [name.to_string(), name.to_uppercase(), name.to_lowercase()] {
+            if seen.insert(key.clone()) {
+                out.push(tl_line(&key, &key));
+            }
+        }
+    }
+    let mut extra: Vec<(&String, &String)> = ru.iter().filter(|(k, v)| !v.trim().is_empty() && v.trim() != k.trim() && !is_service_name(k)).collect();
     extra.sort();
     for (k, v) in extra {
         let key = escape(k);
@@ -995,7 +1013,7 @@ pub fn unity_write_translations(root: &Path, ru: &HashMap<String, String>, seed_
     }
     for (k, v) in seed_pairs {
         let key = escape(k);
-        if !k.is_empty() && !v.is_empty() && seen.insert(key.clone()) {
+        if !k.is_empty() && !v.is_empty() && !is_service_name(k) && seen.insert(key.clone()) {
             out.push(tl_line(&key, &escape(v)));
             count += 1;
         }

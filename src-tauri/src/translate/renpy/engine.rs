@@ -10351,7 +10351,7 @@ fn run_game_init_extract(game: &Path) -> Result<(), String> {
 
 fn is_translatable_line(s: &str) -> bool {
     let st = s.trim();
-    if st.is_empty() || st.len() > 4000 {
+    if st.is_empty() || st.len() > 4000 || crate::translate::unity::is_service_name(st) {
         return false;
     }
     let clean = crate::translate::renpy::terms::latin_lookalikes(st);
