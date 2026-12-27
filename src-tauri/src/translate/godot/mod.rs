@@ -810,6 +810,7 @@ pub fn sync(root: &Path) -> Result<(), String> {
         if fs::read_to_string(&p).map(|c| c != body).unwrap_or(true) {
             fs::write(&p, body).map_err(|e| e.to_string())?;
             let _ = fs::remove_file(w.join("status.json"));
+            let _ = fs::remove_file(w.join("seen.json"));
         }
     }
     write_override(root, Some(&autoload(root)))

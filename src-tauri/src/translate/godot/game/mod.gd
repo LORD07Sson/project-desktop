@@ -8,7 +8,7 @@ const MUTED := Color(0.62, 0.64, 0.68)
 const GOLD := Color(0.93, 0.78, 0.45)
 const HOT := ["money", "cash", "gold", "coin", "coins", "credit", "credits", "gem", "gems", "love", "affection", "heat", "lust", "arousal", "trust", "health", "hp", "stamina", "energy", "vigor", "focus", "mana", "obedience", "patience", "points", "skillpoints", "level", "xp", "exp", "experience", "strength", "charisma", "luck", "karma", "corruption", "notoriety", "reputation", "happiness", "relationship", "friendship"]
 const GATHER := ["json", "remap", "translation", "scn", "res", "tscn", "tres", "gdc", "dtl"]
-const CODES := ["ru", "es", "de", "fr", "it", "ja", "jp", "ko", "pl", "pt", "tr", "uk", "zh", "ar", "hi", "id", "sv", "nl", "cs", "hu", "ro", "th", "vi", "fi", "da", "no", "el", "bg", "he"]
+const CODES := ["es", "de", "fr", "it", "ja", "jp", "ko", "pl", "pt", "tr", "uk", "zh", "ar", "hi", "id", "sv", "nl", "cs", "hu", "ro", "th", "vi", "fi", "da", "no", "el", "bg", "he"]
 
 var dir := ""
 var cfg := {}
@@ -465,7 +465,7 @@ func _patch_step() -> void:
 		for k in box.keys():
 			if has_en and typeof(k) == TYPE_STRING and CODES.has(k.get_slice("_", 0)):
 				continue
-			_patch_value(box, k, box[k], english or (has_en and str(k) == "en"), depth)
+			_patch_value(box, k, box[k], english or (has_en and str(k).get_slice("_", 0) in ["en", "ru"]), depth)
 
 
 func _patch_value(box, k, v, english: bool, depth: int) -> void:
@@ -729,8 +729,14 @@ func _place_tags() -> void:
 		box.visible = true
 
 
+func _own(n: Node) -> void:
+	if "auto_translate_mode" in n:
+		n.auto_translate_mode = 2
+
+
 func _text(s: String, color := INFO, size := 14) -> Label:
 	var l := Label.new()
+	_own(l)
 	l.text = s
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_font_size_override("font_size", size)
@@ -747,6 +753,7 @@ func _wrapped(s: String, color := INFO, size := 14) -> Label:
 
 func _button(s: String, action: Callable) -> Button:
 	var b := Button.new()
+	_own(b)
 	b.text = s
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(action)
@@ -780,8 +787,7 @@ func _build_window() -> void:
 	window.theme.default_font_size = 14
 	window.close_requested.connect(_toggle_window)
 	window.window_input.connect(_on_window_input)
-	if "auto_translate_mode" in window:
-		window.auto_translate_mode = 2
+	_own(window)
 	add_child(window)
 	var back := Panel.new()
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
