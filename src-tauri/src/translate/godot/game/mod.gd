@@ -718,8 +718,8 @@ func _draw_tags() -> void:
 	for pair in current:
 		var c = pair[1]
 		var rows: Array = c.h.slice(0, tag_rows)
-		var was: bool = taken.has(c.tree + ":" + c.id)
-		if rows.is_empty() and not was:
+		var was: bool = taken.has(c.tree + ":" + c.id) and c.h.any(func(x): return x[0] != "info")
+		if rows.is_empty():
 			continue
 		var box := PanelContainer.new()
 		var style := StyleBoxFlat.new()
