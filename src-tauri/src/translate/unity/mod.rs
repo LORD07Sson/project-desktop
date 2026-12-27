@@ -116,6 +116,8 @@ const TMP_FONT_URL: &str = concat!(env!("SERVER_ORIGIN"), "/updates/tmp-fonts");
 const TMP_FONT_PREFIX: &str = "arialuni_sdf";
 const TMP_FONT_PLUGIN: &[u8] = include_bytes!("game/PdTmpFont.dll");
 const TMP_FONT_PLUGIN_DIR: &str = "PdTmpFont";
+const HELPER_PLUGIN: &[u8] = include_bytes!("game/PdHelper.dll");
+const HELPER_PLUGIN_DIR: &str = "PdHelper";
 
 fn tmp_font_bundle(root: &Path, il2cpp: bool) -> Option<&'static str> {
     Some(match unity_major(root)? {
@@ -171,6 +173,16 @@ fn install_tmp_font_plugin(root: &Path, bundle: &str) -> Result<(), String> {
         fs::write(&dll, TMP_FONT_PLUGIN).map_err(|e| e.to_string())?;
     }
     fs::write(dir.join("PdTmpFont.txt"), bundle).map_err(|e| e.to_string())
+}
+
+fn install_helper_plugin(root: &Path) -> Result<(), String> {
+    let dir = root.join("BepInEx").join("plugins").join(HELPER_PLUGIN_DIR);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dll = dir.join("PdHelper.dll");
+    if fs::read(&dll).ok().as_deref() != Some(HELPER_PLUGIN) {
+        fs::write(&dll, HELPER_PLUGIN).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 async fn install_tmp_font(client: &reqwest::Client, cache: &Path, root: &Path, il2cpp: bool) -> Result<(), String> {
@@ -399,7 +411,7 @@ pub fn unity_set(root: &Path, enable: bool) -> Result<(), String> {
 }
 
 fn has_foreign_plugins(bep: &Path) -> bool {
-    let ours = ["xunity.autotranslator", "xunity.resourceredirector", &TMP_FONT_PLUGIN_DIR.to_ascii_lowercase()];
+    let ours = ["xunity.autotranslator", "xunity.resourceredirector", &TMP_FONT_PLUGIN_DIR.to_ascii_lowercase(), &HELPER_PLUGIN_DIR.to_ascii_lowercase()];
     let foreign_in = |dir: PathBuf, plugins: bool| {
         fs::read_dir(dir).ok().is_some_and(|rd| {
             rd.flatten().any(|e| {
@@ -437,6 +449,7 @@ pub fn unity_clear(root: &Path) -> Result<(), String> {
     } else {
         remove_tmp_fonts(root);
         let _ = fs::remove_dir_all(bep.join("plugins").join(TMP_FONT_PLUGIN_DIR));
+        let _ = fs::remove_dir_all(bep.join("plugins").join(HELPER_PLUGIN_DIR));
         let _ = fs::remove_file(bep.join("plugins").join("README (AutoTranslator).md"));
         let _ = fs::remove_dir_all(bep.join("plugins").join("XUnity.AutoTranslator"));
         let _ = fs::remove_file(bep.join("config").join("AutoTranslatorConfig.ini"));
@@ -793,6 +806,9 @@ pub async fn unity_install(app: &AppHandle, client: &reqwest::Client, root: &Pat
     write_xunity_config(root)?;
     if !il2cpp {
         set_late_entrypoint(root)?;
+        if let Err(e) = install_helper_plugin(root) {
+            log::warn!("unity helper: {e}");
+        }
     }
     if let Err(e) = install_tmp_font(client, &cache, root, il2cpp).await {
         if !il2cpp {

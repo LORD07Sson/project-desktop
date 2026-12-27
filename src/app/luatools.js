@@ -2272,7 +2272,7 @@ async function renderLibrary(el) {
       <div class="lt-head">
         <div>
           <h3 class="lt-strip-title">Игры вне Steam</h3>
-          <p class="lt-page-sub">Автоперевод EN → RU для Ren'Py, Unity, Unreal Engine и Godot. Для Ren'Py и Godot есть и помощник: подсказки к выборам и читы.</p>
+          <p class="lt-page-sub">Автоперевод EN → RU для Ren'Py, Unity, Unreal Engine и Godot. Для Ren'Py и Godot есть и помощник: подсказки к выборам и читы. В Unity-играх на Mono читы открываются по F8.</p>
         </div>
         <div class="lt-head-actions">
           <button class="lt-btn lt-btn-ghost" id="lt-manual-tm-clear" title="Удалить общую память переводов: следующие переводы пойдут с нуля">${UI_ICONS.trash} Очистить кэш RU</button>
