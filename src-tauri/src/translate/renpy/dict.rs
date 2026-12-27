@@ -872,6 +872,8 @@ pub(crate) fn builtin_ui_lookup(s: &str) -> Option<&'static str> {
 pub(crate) fn game_ui_lookup(s: &str) -> Option<&'static str> {
     match s.trim() {
         "Stock" => Some("Запас"),
+        "Guts" | "GUTS" => Some("Смелость"),
+        "Train Guts" => Some("Тренировать смелость"),
         "Cheats" => Some("Читы"),
         "Restock" => Some("Пополнить"),
         "Rent" => Some("Аренда"),
