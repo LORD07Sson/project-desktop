@@ -39,7 +39,7 @@ tauri-plugin-opener = "2.5.5"
 zstd = "0.13"
 zip = { version = "8", default-features = false, features = ["deflate"] }
 flate2 = "1"
-lz4_flex = "0.12"
+lz4_flex = "1.0"
 lzma-rs = "0.3"
 sha1 = "0.10"
 filetime = "0.2"
