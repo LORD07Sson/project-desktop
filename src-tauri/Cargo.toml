@@ -69,7 +69,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Memory",
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
-tauri-winrt-notification = "0.8"
+tauri-winrt-notification = "0.9"
 webview2-com = "0.39.1"
 
 [profile.release]
