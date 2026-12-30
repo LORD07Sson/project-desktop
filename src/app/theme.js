@@ -16,6 +16,7 @@ const GLASS_AT = [
   ".titlebar-team", "#open-cmdk", ".tb-actions .icon-btn", "#tools-btn", "#open-watch", ".window-controls", ".li-pill", ".li-sat", ".fan-btn", ".kd-strip", ".kd-pg", ".kd-acts .btn:not(.primary)",
   ".tb-menu", ".context-menu", ".fsel-pop", ".li-panel", ".ib-panel", ".lr-panel", ".ny-menu", ".nt-fan", ".lt-manual-menu", ".avatar-popover", ".ref-peek", ".ms-react-pop", ".ms-find", ".sb-box",
   "#toast-root > .toast",
+  ".tl-season-bar .qchip", ".tl-sum-item", ".tl-sum-cta", "#titles-body .seg-toggle", "#titles-admin-btn",
 ].join(",");
 const GLASS_KEEP = 48;
 const lenses = new Map();
