@@ -7216,24 +7216,6 @@ tr.ls-closed .ls-g b { font-size: var(--fs-xs); font-weight: 750; letter-spacing
   border: 0;
   font-size: var(--fs-base);
 }
-.dl-pair {
-  position: relative;
-  width: 42px;
-  height: 42px;
-}
-.dl-pair .avatar-bubble {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 28px;
-  height: 28px;
-  margin: 0;
-  border: 0;
-  font-size: var(--fs-xs);
-}
-.dl-pair .avatar-bubble + .avatar-bubble {
-  inset: auto 0 0 auto;
-  box-shadow: 0 0 0 2px var(--surface);
-}
 .dl-row-t {
   display: grid;
   gap: 2px;

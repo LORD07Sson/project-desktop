@@ -1106,7 +1106,9 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   const max = Math.max(1, ...r.people.map(p => p.lines));
   const share = n => { const v = counted ? n / counted * 100 : 0; return v > 0 && v < 1 ? "<1%" : `${Math.round(v)}%`; };
   const team = new Set((users || []).map(u => String(u.telegram_id)));
-  const totalDur = r.people.reduce((a, p) => a + (p.dur || 0), 0) + r.groups.reduce((a, g) => a + (g.dur || 0), 0);
+  const totalDur = r.dur;
+  const partners = p => r.groups.filter(g => g.members.some(m => m.telegram_id === p.telegram_id))
+    .map(g => `с ${g.members.filter(m => m.telegram_id !== p.telegram_id).map(m => m.name || "?").join(", ")}: ${g.lines}`);
   const roleArt = c => (c && c.image_url && !c.image_url.includes("/missing") ? imgProxy(c.image_url) : "");
   const face = (c, k) => `<i class="dl-face" style="--k:${k};background-image:url('${esc(roleArt(c))}')" title="${esc(c.name)}"></i>`;
   const rowHtml = (key, e, { who, title, sub, faces = "", chips = "" }) => {
@@ -1129,23 +1131,15 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
     return rowHtml(`p:${idx}`, p, {
       who: dlAvatar(p.telegram_id, p.name),
       title: p.name || "без имени",
-      sub: p.characters.length ? `${named}${p.characters.length > 3 ? ` и ещё ${p.characters.length - 3}` : ""}` : "без роли",
+      sub: p.characters.length ? `${named}${p.characters.length > 3 ? ` и ещё ${p.characters.length - 3}` : ""}` : p.joint ? "только вместе с другими" : "без роли",
       faces: arts.slice(0, 4).map(face).join("") + (arts.length > 4 ? `<i class="dl-face more" style="--k:4">+${arts.length - 4}</i>` : ""),
       chips: (team.has(p.telegram_id) ? "" : `<span class="dl-chip dim" title="В Actor указан человек, которого нет в команде">не в команде</span>`)
-        + (p.joint ? `<span class="dl-chip" title="Ещё ${p.joint} ${plural(p.joint, "реплика", "реплики", "реплик")} вместе с другими">+${p.joint} вместе</span>` : ""),
+        + (p.joint ? `<span class="dl-chip" title="${esc(`Уже в счёте, вместе ${partners(p).join(" · ")}`)}">из них ${p.joint} вместе</span>` : ""),
     });
   };
-  const groupRow = (g, idx) => rowHtml(`g:${idx}`, g, {
-    who: `<span class="dl-pair">${g.members.slice(0, 2).map(m => dlAvatar(m.telegram_id, m.name)).join("")}</span>`,
-    title: g.members.map(m => m.name || "?").join(", "),
-    sub: "говорят вместе",
-  });
   const unknownLines = r.unknown.reduce((a, u) => a + u.lines, 0);
   const noteName = n => String(n || "").replace(/[,;/&+\-–—]/g, " ").replace(/\s+/g, " ").trim();
-  const note = [
-    ...r.people.map(p => `${noteName(p.name)} - ${p.lines}`),
-    ...r.groups.map(g => `${g.members.map(m => noteName(m.name)).join(" и ")} вместе - ${g.lines}`),
-  ].join(", ");
+  const note = r.people.map(p => `${noteName(p.name)} - ${p.lines}`).join(", ");
   const emptyText = !r.total
     ? "В файле нет ни одной строки с репликами (Dialogue). Похоже, это не субтитры или файл пустой."
     : !counted && (r.signs || /надпис|sign/i.test(file.name))
@@ -1153,14 +1147,14 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
       : !counted
         ? `У всех ${r.empty} ${plural(r.empty, "строки", "строк", "строк")} пустое поле Actor (Name), неизвестно, кто их озвучивает. Распишите роли в Aegisub: в поле Actor укажите «Даббер - Персонаж».`
         : `Не узнали, кто озвучивает: ${unknownLines} ${plural(unknownLines, "реплика", "реплики", "реплик")} без знакомых имён. В поле Actor пишут «Даббер - Персонаж», «Персонаж (Даббер)» или только персонажа, если в тайтле ему назначен даббер. Ники, которых нет в команде, можно привязать к людям в заметке с подсчётом.`;
-  const any = r.people.length || r.groups.length;
+  const any = r.people.length;
   const stylesTip = (r.styles || []).map(s => `${s.name}: ${s.lines}`).join(" · ");
   const stats = any || unknownLines ? `<div class="dl-stats">
       <span class="dl-stat"><b>${voiced}</b> ${plural(voiced, "реплика", "реплики", "реплик")}</span>
       <span class="dl-stat"><b>${r.people.length}</b> ${plural(r.people.length, "даббер", "даббера", "дабберов")}</span>
       ${totalDur > 0 ? `<span class="dl-stat dim" title="Суммарная длительность реплик по таймингам">${fmtSpeechDur(totalDur)}</span>` : ""}
       ${r.styles && r.styles.length ? `<span class="dl-stat dim" title="${esc(stylesTip)}"><b>${r.styles.length}</b> ${plural(r.styles.length, "стиль", "стиля", "стилей")}</span>` : ""}
-      ${r.joint ? `<span class="dl-stat"><b>${r.joint}</b> вместе</span>` : ""}
+      ${r.joint ? `<span class="dl-stat" title="Общие реплики посчитаны каждому, кто их говорит"><b>${r.joint}</b> вместе</span>` : ""}
       ${r.signs ? `<span class="dl-stat dim"><b>${r.signs}</b> ${plural(r.signs, "надпись", "надписи", "надписей")}</span>` : ""}
       ${r.nonSpeech ? `<span class="dl-stat dim" title="Рисунки (\\p1), FX/караоке и пустые строки без текста"><b>${r.nonSpeech}</b> служебн.</span>` : ""}
       ${r.empty ? `<span class="dl-stat warn"><b>${r.empty}</b> без Actor</span>` : ""}
@@ -1193,7 +1187,7 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
       <div class="dl-main">
         ${stats}
         ${okHtml}${firstOnlyHtml}
-        ${any ? `<div class="dl-rows">${r.people.map(personRow).join("")}${r.groups.map(groupRow).join("")}</div>` : `<div class="no-assignee">${emptyText}</div>`}
+        ${any ? `<div class="dl-rows">${r.people.map(personRow).join("")}</div>` : `<div class="no-assignee">${emptyText}</div>`}
       </div>
       <aside class="dl-side" id="dl-side"${defaultSide ? "" : " hidden"}>${defaultSide}</aside>
     </div>
@@ -1222,10 +1216,10 @@ export function showDubberLines(characters, users, file, post = null, aliases = 
   });
 
   const fill = (key, body) => {
-    const [kind, i] = key.split(":"), entry = kind === "p" ? r.people[Number(i)] : r.groups[Number(i)];
+    const entry = r.people[Number(key.split(":")[1])], shared = new Set(entry.jointActors);
     const roleOf = new Map((entry.characters || []).flatMap((c, k) => (c.actors || []).map(a => [a, k])));
     const own = new Set(entry.actors || []), lines = timed.filter(l => own.has(l.actor)), roles = entry.characters || [];
-    const mark = l => (clash.has(l.lineNo) ? `<i class="dl-tag">${clash.get(l.lineNo).same ? "накладка" : "два дубля"}</i>` : "") + (quick.has(l.lineNo) ? `<i class="dl-tag soft">быстро</i>` : "");
+    const mark = l => (clash.has(l.lineNo) ? `<i class="dl-tag">${clash.get(l.lineNo).same ? "накладка" : "два дубля"}</i>` : "") + (quick.has(l.lineNo) ? `<i class="dl-tag soft">быстро</i>` : "") + (shared.has(l.actor) ? `<i class="dl-tag soft" title="${esc(l.actor)}">вместе</i>` : "");
     const pill = (c, k) => {
       const art = roleArt(c), cast = castFor.get(c.id);
       return `<button type="button" class="dl-role${art ? "" : " bare"}" data-dl-role="${k}"${cast ? ` title="По составу тайтла роль за ${esc(cast)}"` : ""}>${art ? `<i style="background-image:url('${esc(art)}')"></i>` : ""}<span>${esc(c.name)}${cast ? `<small>вместо ${esc(cast)}</small>` : ""}</span><b>${c.lines}</b></button>`;
@@ -1364,7 +1358,7 @@ function tallyCheckHtml(c, tally, timed) {
       <span><small>по файлу</small><b>${c.fileSum}</b></span>
       ${delta ? `<span class="dl-delta">${dlSigned(delta)}</span>` : ""}
     </div>
-    ${c.perMember ? `<div class="dl-sec-hint">В заметке совместные реплики посчитаны каждому участнику, сравниваю так же.</div>` : ""}
+    ${c.apart ? `<div class="dl-sec-hint">В заметке общие реплики записаны отдельной строкой «вместе», сравниваю так же.</div>` : ""}
     ${c.lost ? `<div class="dl-sec-hint">Заметка потеряла первую строку файла: ${esc(c.lost.name)}, ${esc(c.lost.line.start)}, «${esc(c.lost.line.text)}». Ниже то, что ещё не сходится.</div>` : ""}
     ${c.diffs.map(person).join("")}
     ${c.groupDiffs.map(g => row(`${g.name} вместе`, `в заметке ${g.was} → по файлу ${g.now}`)).join("")}

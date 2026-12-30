@@ -331,8 +331,8 @@ export function applyDubbers(text, characters, mode = "both") {
  * Dialogue lines per dubber, from the Actor field.
  * Actor may be "Даббер - Персонаж", "Персонаж (Даббер)", just "Персонаж" (dubber from the title's casting) or just "Даббер".
  * users: [{telegram_id, name, username}].
- * Returns { total, empty, signs, joint, people: [{telegram_id, name, lines, joint, nicks, actors, characters: [{id, name, image_url, lines}]}],
- * groups: [{members, lines, actors}], unknown: [{actor, lines, reason: "unknown" | "unvoiced" | "nodub"}], partial: [{actor, of, lines}] },
+ * Returns { total, empty, signs, joint, dur, people: [{telegram_id, name, lines, joint, nicks, actors, jointActors, characters: [{id, name, image_url, lines}]}],
+ * groups: [{members, lines, actors}] (a joint line is already in lines of every member), unknown: [{actor, lines, reason: "unknown" | "unvoiced" | "nodub"}], partial: [{actor, of, lines}] },
  * people and their characters sorted by lines, most first.
  */
 // Actor values that mark on-screen text, not a voiced line.
@@ -516,10 +516,10 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     return ch ? cast(ch) : single(actor);
   };
   const people = new Map(), groups = new Map(), unknown = [], partial = [], everyone = [];
-  let signs = preSigns, joint = 0;
+  let signs = preSigns, joint = 0, dur = 0;
   const credit = ({ user, nick }, character, roleName, stat, actor) => {
     const id = String(user.telegram_id);
-    const p = people.get(id) || { telegram_id: id, name: user.name || user.username || "", lines: 0, dur: 0, words: 0, joint: 0, chars: new Map(), actors: new Set(), nicks: new Set() };
+    const p = people.get(id) || { telegram_id: id, name: user.name || user.username || "", lines: 0, dur: 0, words: 0, joint: 0, chars: new Map(), actors: new Set(), jointActors: new Set(), nicks: new Set() };
     p.lines += stat.lines;
     p.dur += stat.dur || 0;
     p.words += stat.words || 0;
@@ -539,11 +539,18 @@ export function countDubberLines(text, characters, users, aliases = {}) {
       p.chars.set(rk, c);
     }
     people.set(id, p);
+    return p;
   };
   const together = (members, stat, actor) => {
     const list = [...new Map(members.map(m => [String(m.user.telegram_id), m])).values()];
+    dur += stat.dur || 0;
     if (list.length < 2) { credit(list[0], null, "", stat, actor); return; }
     joint += stat.lines;
+    for (const m of list) {
+      const p = credit(m, null, "", stat, actor);
+      p.joint += stat.lines;
+      p.jointActors.add(actor);
+    }
     const id = list.map(m => String(m.user.telegram_id)).sort().join(",");
     const g = groups.get(id) || { members: list.map(m => ({ telegram_id: String(m.user.telegram_id), name: m.user.name || m.user.username || "", nick: m.nick || "" })), lines: 0, dur: 0, actors: new Set() };
     g.lines += stat.lines;
@@ -564,8 +571,7 @@ export function countDubberLines(text, characters, users, aliases = {}) {
       continue;
     }
     const ids = new Set(r.crew.map(m => String(m.user.telegram_id)));
-    if (ids.size === 1) credit(r.crew[0], r.character, r.roleName || "", row, actor);
-    else together(r.crew, row, actor);
+    if (ids.size === 1) { dur += row.dur || 0; credit(r.crew[0], r.character, r.roleName || "", row, actor); } else together(r.crew, row, actor);
     for (const part of r.partial || []) partial.push({ actor: part, of: actor, lines });
   }
   for (const row of everyone) {
@@ -573,8 +579,7 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     together([...people.values()].map(p => ({ user: p, nick: "" })), row, row.actor);
   }
   const groupList = [...groups.values()].map(g => ({ ...g, actors: [...g.actors] })).sort((a, b) => b.lines - a.lines);
-  for (const g of groupList) for (const m of g.members) { const p = people.get(m.telegram_id); if (p) p.joint += g.lines; }
-  const list = [...people.values()].map(({ chars, actors, nicks, ...p }) => ({ ...p, actors: [...actors], nicks: [...nicks], characters: [...chars.values()].sort((a, b) => b.lines - a.lines) }));
+  const list = [...people.values()].map(({ chars, actors, jointActors, nicks, ...p }) => ({ ...p, actors: [...actors], jointActors: [...jointActors], nicks: [...nicks], characters: [...chars.values()].sort((a, b) => b.lines - a.lines) }));
   const typos = [];
   for (const p of list) {
     const uses = nick => actors.filter(x => p.actors.includes(x.actor) && [splitActor(x.actor).left, splitActor(x.actor).right].some(v => key(v) === key(nick))).reduce((a, x) => a + x.lines, 0);
@@ -587,12 +592,12 @@ export function countDubberLines(text, characters, users, aliases = {}) {
       if (near && !known(x.nick)) typos.push({ nick: x.nick, right: shown || near, lines: x.lines, person: p.name });
     }
   }
-  return { total, empty, signs, nonSpeech, styles, joint, people: list.sort((a, b) => b.lines - a.lines), groups: groupList, unknown, partial, typos };
+  return { total, empty, signs, nonSpeech, styles, joint, dur, people: list.sort((a, b) => b.lines - a.lines), groups: groupList, unknown, partial, typos };
 }
 
 export function rollIssues(r, timed, characters = []) {
   const owner = new Map(), role = new Map();
-  for (const p of r.people) for (const a of p.actors) owner.set(a, p);
+  for (const p of r.people) for (const a of p.actors) if (!p.jointActors.includes(a)) owner.set(a, p);
   for (const p of r.people) for (const c of p.characters) for (const a of c.actors || []) role.set(a, c);
   const lines = timed.filter(l => !l.isSign && l.t0 != null && l.t1 != null).slice().sort((a, b) => a.t0 - b.t0);
   const overlaps = [], fast = [];
@@ -783,7 +788,13 @@ function withoutLine(r, actor) {
 
 const sameIds = (a, b) => a.length === b.length && a.every(id => b.includes(id));
 
-export function compareTally(r, tally, timed) {
+const soloOnly = r => ({
+  ...r,
+  people: r.people.map(p => ({ ...p, lines: p.lines - p.joint, actors: p.actors.filter(a => !p.jointActors.includes(a)) })),
+});
+
+export function compareTally(count, tally, timed) {
+  const r = soloOnly(count);
   const base = matchTally(r, tally, timed);
   const first = timed && timed[0];
   if (!base || base.same || !first || first.isSign || !first.actor) return base;
@@ -863,7 +874,7 @@ function matchTally(r, tally, timed) {
   const perMember = !groupRows.length && r.groups.length > 0 && better(fit(true), fit(false));
   const expected = p => p.lines + (perMember ? p.joint : 0);
   const diffs = matched.filter(p => p.noted !== expected(p)).map(p => ({ p, was: p.noted, now: expected(p), d: expected(p) - p.noted }));
-  const extra = people.filter(p => p.noted == null).map(p => ({ p, now: expected(p) }));
+  const extra = people.filter(p => p.noted == null && expected(p)).map(p => ({ p, now: expected(p) }));
   const fileGroups = new Map(r.groups.map(g => [gkey(g.members.map(m => m.telegram_id)), g]));
   const groupDiffs = [];
   if (!perMember) {
@@ -919,5 +930,5 @@ function matchTally(r, tally, timed) {
   const explained = new Set(diffs.filter(x => x.hint && x.d < 0).map(x => x.p.telegram_id));
   const groups = groupDiffs.filter(g => !(g.was === 0 && g.ids.some(id => explained.has(id))));
   const same = !diffs.length && !groups.length && !absent.length && !extra.length;
-  return { same, perMember, noteSum, fileSum, diffs, groupDiffs: groups, absent, extra, unmatched };
+  return { same, perMember, apart: groupRows.length > 0, noteSum, fileSum, diffs, groupDiffs: groups, absent, extra, unmatched };
 }
