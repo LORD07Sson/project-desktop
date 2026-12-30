@@ -5,7 +5,7 @@ import { $, esc, plural, whenText } from "./utils.js";
 import { devModeActive, appendTitleDevPanel } from "./devmode.js";
 import { openSeasonsAdminSheet } from "./titles-admin.js";
 import { imgProxy, hdPosterAttrs, titleArt, titlePageHtml, wireTitlePage, approvalTile } from "./title-page.js";
-import { votersHtml, lastSaidHtml, opinionsHtml, myComment, openVoteNote, closeVoteNote } from "./title-votes.js";
+import { LIKE_ICON, DISLIKE_ICON, votersHtml, lastSaidHtml, opinionsHtml, myComment, openVoteNote, closeVoteNote } from "./title-votes.js";
 import { loadPeopleNames } from "./people-names.js";
 import { loadAvatars, openUserProfile } from "./profile.js";
 import { openTakeWork } from "./take-work.js";
@@ -84,8 +84,6 @@ function cardMetaText(det) {
   return [det.genres?.[0] || det.kind_label, eps, det.studio].filter(Boolean).join(" · ");
 }
 
-const LIKE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2.2 2.6L12.6 10H19a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.8 20H7"/></svg>';
-const DISLIKE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 13V4h3v9zM17 13l-4 7c-1.5 0-2.5-1-2.2-2.6l.6-3.4H5a2 2 0 0 1-2-2.3l1.2-6A2 2 0 0 1 6.2 4H17"/></svg>';
 
 function roleVoteScore(t) {
   const v = t.votes_by_role;

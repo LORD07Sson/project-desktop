@@ -4,7 +4,7 @@ import { voiceSlotHtml, hydrateVoice, openVoicePicker, canCast } from "./voice-s
 import { state } from "./state.js";
 import { esc, plural, whenText } from "./utils.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
-import { votersHtml, votesText, opinionsHtml } from "./title-votes.js";
+import { LIKE_ICON, DISLIKE_ICON, votersHtml, votesText, opinionsHtml } from "./title-votes.js";
 import { personName } from "./people-names.js";
 import { daysTo, dueText } from "./reports.js";
 
@@ -206,8 +206,8 @@ export function titlePageHtml(d) {
             </div>
             <div class="td-vote-cta tpg-actions">
               ${d.shiki_id ? `<button class="tpg-watch" data-tpg-watch><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Смотреть</button>` : ""}
-              <button class="${d.my_vote === 1 ? "on-like" : ""}" data-vote-title="${d.id}" data-vote-choice="1">👍 Нравится</button>
-              <button class="${d.my_vote === -1 ? "on-dislike" : ""}" data-vote-title="${d.id}" data-vote-choice="-1">👎 Не нравится</button>
+              <button class="${d.my_vote === 1 ? "on-like" : ""}" data-vote-title="${d.id}" data-vote-choice="1">${LIKE_ICON}Нравится <span>${d.likes}</span></button>
+              <button class="${d.my_vote === -1 ? "on-dislike" : ""}" data-vote-title="${d.id}" data-vote-choice="-1">${DISLIKE_ICON}Не нравится <span>${d.dislikes}</span></button>
               <button class="tpg-upscale" data-tpg-upscale title="Увеличить обложку или баннер ×4 нейросетью">✨ Апскейл</button>
             </div>
           </div>

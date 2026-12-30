@@ -109,6 +109,9 @@
 .tpg-tiles { border: 0; border-radius: 20px; background: rgba(0, 0, 0, .22); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08), inset 0 1px 0 rgba(255, 255, 255, .14); backdrop-filter: none; }
 .tpg-poster { border-radius: 18px; }
 .tpg-actions button { display: inline-flex; align-items: center; gap: 7px; border: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), inset 0 1px 0 rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .09); transition: background .2s; }
+.tpg-actions [data-vote-title] svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.tpg-actions [data-vote-title]:is(.on-like, .on-dislike) svg { fill: currentColor; fill-opacity: .28; }
+.tpg-actions [data-vote-title] span { font-variant-numeric: tabular-nums; opacity: .72; }
 .tpg-actions button:hover { background: rgba(255, 255, 255, .17); }
 .tpg-actions button.on-like { color: #0b2417; background: #7ce7ad; }
 .tpg-actions button.on-dislike { color: #330c08; background: #ff9f94; }
