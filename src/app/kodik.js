@@ -1,9 +1,10 @@
 import { $, esc } from "./utils.js";
 import { apiGet, apiPost, openSheet, dismissSheet, toast, mediaUrl } from "./api.js";
-import { can } from "./state.js";
+import { can, state } from "./state.js";
 import { openExternal, pickOutputFile } from "./tauri.js";
 import { downloadFile } from "./transfer.js";
 import { loadA365 } from "./a365.js";
+import { loadPostCheck, countPostCheck } from "./post-check.js";
 import { mountPublishBanner, KODIK_MAIN, KODIK_MORE, KODIK_RULES } from "./publish-requests.js";
 import { pressDone } from "./motion.js";
 import { iconHtml } from "./icons.js";
@@ -84,6 +85,8 @@ export async function loadUploads() {
   let part = store.get(PART_KEY, "a365");
   if (part === "a365" && !canA365 && canKodik) part = "kodik";
   if (part === "kodik" && !canKodik && canA365) part = "a365";
+  const canCheck = state.isAdmin;
+  if (part === "check" && !canCheck) part = canA365 ? "a365" : "kodik";
   const sw = $("#uploads-switch");
   if (sw && !sw.dataset.wired) {
     sw.dataset.wired = "1";
@@ -95,7 +98,7 @@ export async function loadUploads() {
     });
   }
   sw?.querySelectorAll("[data-part]").forEach(b => {
-    const allowed = b.dataset.part === "a365" ? canA365 : canKodik;
+    const allowed = b.dataset.part === "a365" ? canA365 : b.dataset.part === "check" ? canCheck : canKodik;
     b.hidden = !allowed;
     const on = b.dataset.part === part;
     b.classList.toggle("on", on);
@@ -103,6 +106,9 @@ export async function loadUploads() {
   });
   $("#a365-body").hidden = part !== "a365" || !canA365;
   $("#kodik-body").hidden = part !== "kodik" || !canKodik;
+  $("#post-check-body").hidden = part !== "check" || !canCheck;
+  if (part === "check" && canCheck) return loadPostCheck();
+  if (canCheck) countPostCheck();
   if (part === "kodik" && canKodik) return loadKodik();
   if (canA365) return loadA365();
   return false;

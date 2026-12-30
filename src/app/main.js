@@ -91,6 +91,17 @@ setTimeout(() => {
   import("./local-render.js").then(m => m.prepareLocalRender()).catch(() => { });
 }, 8000);
 
+const offerRerender = tries => setTimeout(async () => {
+  if (document.querySelector("#app-screen").hidden) { if (tries) offerRerender(tries - 1); return; }
+  const [check, tabs, { state }] = await Promise.all([import("./post-check.js"), import("./tabs.js"), import("./state.js")]);
+  if (!state.isAdmin) return;
+  check.offerPostCheck(() => {
+    try { localStorage.setItem("project-uploads-part", "check"); } catch (_) { }
+    tabs.switchTab("a365");
+  });
+}, 20000);
+offerRerender(30);
+
 for (const type of ["pointerdown", "focusin"]) {
   document.addEventListener(type, e => {
     const el = e.target.closest?.("input, textarea");

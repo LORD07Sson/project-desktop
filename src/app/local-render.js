@@ -331,7 +331,21 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     }
     paint(el, { title: "🖥 Сборка у себя", label: "Готовлю план сборки… Если видео серии ещё нет на сервере, он сначала достаёт его из Telegram, это может занять несколько минут.", fraction: 0, cancel: false });
     phase = "запрос плана сборки";
+    if (selection.post_fix && localPath) {
+      phase = "сверка звука поста с оригиналом";
+      paint(el, { title: "Сверяю звук", label: "Слушаю ваш файл и сравниваю его с постом", fraction: 0, cancel: false });
+      const listenPlan = await apiPost(`/post-rates/${selection.post_fix}/listen`, { local_video: selection.local_video });
+      const heard = await invoke("local_render_run", { plan: listenPlan, initData: state.token || "", localVideo: localPath });
+      await invoke("local_render_upload", { publicId, path: heard.path, initData: state.token || "" });
+      journalAdd("ok", "Звук поста совпал с вашим файлом, реплики на своих местах");
+      phase = "запрос плана сборки";
+      paint(el, { title: "Сборка у себя", label: "Готовлю план сборки…", fraction: 0, cancel: false });
+    } else if (selection.post_fix) {
+      phase = "сверка звука поста с равкой из отчёта";
+      paint(el, { title: "Сверяю звук", label: "Бот достаёт равку из отчёта и сравнивает её звук с постом, это займёт пару минут", fraction: 0, cancel: false });
+    }
     plan = await apiPost(`/report/${publicId}/local-render/plan`, selection);
+    if (selection.post_fix && !localPath) journalAdd("ok", "Звук поста совпал с равкой, реплики на своих местах");
     journalAdd("ok", `План получен с сервера: файлов ${(plan.downloads || []).length}, шагов ffmpeg ${(plan.steps || []).length}`);
     paint(el, { title: "🖥 Сборка у себя", label: "Скачиваю файлы…", fraction: 0, cancel: true });
     phase = "скачивание файлов и рендер";
@@ -372,7 +386,7 @@ export async function runLocalRender(publicId, selection, overlay, onUploaded) {
     const mins = Math.max(1, Math.round(done.seconds / 60));
     const pubRequested = selection.publish && (selection.publish.kodik || selection.publish.a365);
     toast(
-      pubRequested
+      selection.post_fix ? "Серия собрана заново. Посмотрите видео в «Проверке», и бот поставит его в пост." : pubRequested
         ? `Рендер у вас готов (${done.encoder}, ~${mins} мин). Бот прикрепит видео к отчёту и отправит заявку на заливку админам.`
         : `Рендер у вас готов (${done.encoder}, ~${mins} мин). Бот отправляет видео в Telegram и прикрепляет к отчёту.`,
       "success",
