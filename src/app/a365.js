@@ -60,10 +60,10 @@ function detailHtml(it) {
   if (it.stage === "done") {
     return `<div class="a3-doneline">${link(it.url)}${it.done_at ? `<span>залито ${esc(relTime(it.done_at))}</span>` : ""}</div>`
       + (it.newer ? `<div class="a3-note warn">На 365 лежит прежняя версия: видео изменилось (${esc(it.newer.file || "новый файл")}${it.newer.size ? ` · ${fmtSize(it.newer.size)}` : ""}). Перезалейте новую.</div>` : "")
-      + (it.replaced_url ? `<div class="a3-note warn">Это перезаливка, прежний перевод удалите на сайте 365: ${link(it.replaced_url)}</div>` : "")
+      + (it.replaced_url ? `<div class="a3-note">Это перезаливка, прежнюю версию сайт заменил этой.</div>` : "")
       + (it.reupload_error ? `<div class="a3-note bad">Перезалить не вышло: ${esc(it.reupload_error)}</div>` : "");
   }
-  const replacing = it.replaces ? `<div class="a3-note warn">Перезаливка, прежний перевод потом удалите на сайте: ${link(it.replaces)}</div>` : "";
+  const replacing = it.replaces ? `<div class="a3-note">Перезаливка, новая версия заменит прежнюю: ${link(it.replaces)}</div>` : "";
   if (it.stage === "uploading") {
     const pct = Math.max(0, Math.min(100, it.progress || 0));
     return `<div class="a3-bar"><i style="width:${pct}%"></i></div><div class="a3-note">${esc(it.text || "")}</div>${replacing}`;
@@ -85,9 +85,9 @@ function actionsHtml(it) {
   if (it.stage === "done") {
     if (!canUpload()) return "";
     return it.newer
-      ? `<button type="button" class="btn primary sm" data-a3-reupload="${esc(it.newer.key)}" data-a3-replaces="${key}" data-a3-url="${esc(it.url || "")}" data-a3-label="${label}">Перезалить новую версию</button>`
+      ? `<button type="button" class="btn primary sm" data-a3-reupload="${esc(it.newer.key)}" data-a3-replaces="${key}" data-a3-label="${label}">Перезалить новую версию</button>`
         + (it.newer.mark ? `<button type="button" class="btn ghost sm" data-a3-dismiss="${key}" data-a3-mark="${esc(it.newer.mark)}" title="Оставить на 365 залитое и убрать метку">Закрыть</button>` : "")
-      : `<button type="button" class="btn ghost sm" data-a3-reupload="${key}" data-a3-replaces="${key}" data-a3-url="${esc(it.url || "")}" data-a3-label="${label}" title="Залито не то видео или перевод удалили на 365">Перезалить</button>`;
+      : `<button type="button" class="btn ghost sm" data-a3-reupload="${key}" data-a3-replaces="${key}" data-a3-label="${label}" title="Залито не то видео или перевод удалили на 365">Перезалить</button>`;
   }
   if (it.stage === "uploading") return canUpload() ? `<button type="button" class="btn ghost sm danger" data-a3-cancel="${key}" data-a3-stop="1">Остановить</button>` : "";
   if (it.stage === "queued") return canUpload() ? `<button type="button" class="btn ghost sm" data-a3-cancel="${key}">Отменить</button>` : "";
@@ -898,8 +898,7 @@ function bind(root) {
         const sameFile = b.dataset.a3Reupload === b.dataset.a3Replaces;
         const ok = await askConfirm(`Перезалить ${b.dataset.a3Label || "серию"} на Anime 365?\n\n`
           + (sameFile ? "Уйдёт текущий файл серии. " : "Уйдёт новая версия видео. ")
-          + "Новый перевод встанет рядом с прежним: API 365 не умеет удалять, поэтому прежний перевод удалите на сайте сами"
-          + (b.dataset.a3Url ? ` (${b.dataset.a3Url})` : "") + ".\n\nПроверки сезона пройдут снова; до старта можно отменить.", { yes: "Перезалить" });
+          + "Новая версия сама встанет на сайте вместо прежней.\n\nПроверки сезона пройдут снова; до старта можно отменить.", { yes: "Перезалить" });
         if (!ok) return;
         busy("Проверяю…");
         await apiPost("/a365/reupload", { key: b.dataset.a3Reupload, replaces: b.dataset.a3Replaces });
