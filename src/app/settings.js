@@ -1297,9 +1297,22 @@ function autoCheckIfDue() {
 
 setInterval(() => { if (document.visibilityState === "visible") autoCheckIfDue(); }, 30 * 60 * 1000);
 
-export async function checkForUpdates(silent) {
+const SIGNAL_KEY = "project_update_signal";
+const versionKey = v => (/^(\d+)\.(\d+)\.(\d+)/.exec(v || "") || []).slice(1).map(Number);
+let signalTries = 0;
+
+export async function onUpdateSignal(version) {
+  const next = versionKey(version), own = versionKey(APP_VERSION);
+  const step = next.map((n, i) => n - own[i]).find(Boolean);
+  if (!own.length || !(step > 0) || localStorage.getItem(SIGNAL_KEY) === version || signalTries >= 3) return;
+  if (document.visibilityState !== "visible" || updateInstalling || document.querySelector(".overlay")) return;
+  signalTries += 1;
+  if (await checkForUpdates(true, true) === "declined") localStorage.setItem(SIGNAL_KEY, version);
+}
+
+export async function checkForUpdates(silent, force = !silent) {
   try {
-    const update = await invoke("check_for_update", { force: !silent });
+    const update = await invoke("check_for_update", { force });
     if (!update) {
       if (!silent) toast("У вас уже последняя версия.");
       return "none";
