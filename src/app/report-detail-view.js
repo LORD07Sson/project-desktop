@@ -445,6 +445,63 @@ export function pipelineTimelineHtml(pipeline, parallel = false, canManage = fal
 
 const rowKey = r => `${r.querySelector(".rd-tl-p")?.textContent}|${r.querySelector(".rd-tl-t")?.textContent}`;
 
+const FLY_ROWS = ".rd-tl-ent, .rd-files .file-item, .raw-list .raw-row";
+const FLY_PARTS = ":scope > .avatar-bubble, .rd-tl-p, .rd-tl-t, .rd-tl-ok, .rd-tl-acts > *, .fi-name, .file-by, .raw-ic, .raw-name, .fi-act";
+const flyKey = r => r.classList.contains("rd-tl-ent")
+  ? `${rowKey(r)}|${r.classList.contains("sub")}`
+  : [...(r.querySelector("[data-download-file], [data-raw-dl], [data-source-dl]")?.attributes || [])].filter(a => a.name.startsWith("data-")).map(a => a.value).join("|");
+
+export function flyRows(sheet, seen) {
+  if (still()) return;
+  const waiting = new Map();
+  for (const row of sheet.querySelectorAll(FLY_ROWS)) {
+    const key = flyKey(row);
+    if (seen.has(key)) continue;
+    const moves = [row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, fill: "backwards" })];
+    row.querySelectorAll(FLY_PARTS).forEach((part, i) => moves.push(part.animate([
+      { opacity: 0, transform: "perspective(600px) translate3d(-34px, 0, -170px) rotateY(58deg)", easing: "cubic-bezier(.2, .7, .3, 1)" },
+      { opacity: 1, transform: "perspective(600px) translate3d(2px, 0, 34px) rotateY(-7deg)", offset: .62, easing: "ease-in-out" },
+      { opacity: 1, transform: "perspective(600px) translate3d(0, 0, 0) rotateY(0deg)" },
+    ], { duration: 460, delay: 40 + i * 55, fill: "backwards" })));
+    moves.forEach(m => m.pause());
+    waiting.set(row, { key, moves });
+  }
+  const io = new window.IntersectionObserver(list => {
+    list.filter(e => e.isIntersecting).forEach((e, n) => {
+      const { key, moves } = waiting.get(e.target);
+      io.unobserve(e.target);
+      seen.add(key);
+      moves.forEach(m => { m.effect.updateTiming({ delay: m.effect.getTiming().delay + n * 60 }); m.play(); });
+    });
+  });
+  waiting.forEach((_, row) => io.observe(row));
+}
+
+export function wireSteps(box, from) {
+  const keys = [...box.querySelectorAll(".rd-step, .rd-step-side")];
+  const now = box.querySelector(".rd-step.cur, .rd-step-side.on");
+  if (still()) return;
+  if (from == null) keys.forEach((k, i) => k.animate([
+    { opacity: 0, transform: "perspective(420px) translate3d(-18px, 12px, -140px) rotateX(-70deg)", easing: "cubic-bezier(.2, .7, .3, 1)" },
+    { opacity: 1, transform: "perspective(420px) translate3d(0, -4px, 30px) rotateX(9deg)", offset: .62, easing: "ease-in-out" },
+    { opacity: 1, transform: "perspective(420px) translate3d(0, 0, 0) rotateX(0deg)" },
+  ], { duration: 520, delay: 60 + i * 65, fill: "backwards" }));
+  else if (from) now?.animate([
+    { transform: "perspective(420px) translate3d(0, 3px, 0) rotateX(0deg)", easing: "cubic-bezier(.2, .7, .3, 1)" },
+    { transform: "perspective(420px) translate3d(0, -9px, 70px) rotateX(16deg)", offset: .45, easing: "cubic-bezier(.5, 0, .7, .6)" },
+    { transform: "perspective(420px) translate3d(0, 2px, 0) rotateX(-4deg)", offset: .8, easing: "ease-out" },
+    { transform: "perspective(420px) translate3d(0, 0, 0) rotateX(0deg)" },
+  ], { duration: 620 });
+  for (const k of keys) {
+    k.addEventListener("pointermove", e => {
+      const r = k.getBoundingClientRect();
+      k.style.setProperty("--ry", `${(((e.clientX - r.left) / r.width - .5) * 18).toFixed(1)}deg`);
+      k.style.setProperty("--rx", `${((.5 - (e.clientY - r.top) / r.height) * 16).toFixed(1)}deg`);
+    });
+    k.addEventListener("pointerleave", () => { k.style.removeProperty("--rx"); k.style.removeProperty("--ry"); });
+  }
+}
+
 export function wirePipeline(line, seen) {
   if (!line) return seen;
   const steps = [...line.children].map(el => ({

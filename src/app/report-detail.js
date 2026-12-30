@@ -31,7 +31,7 @@ import { openStudioWatermark } from "./watermark-editor.js";
 import { openNyaaForReport } from "./nyaa.js";
 
 const QC_FINDING_LABELS_RU = { clip: "Клиппинг", noise: "Шум", silence_long: "Долгая тишина", no_speech: "Речь не найдена" };
-import { RAW_SUBS_RE, STATUS_PATH, rosterPeople, titleCastArt, reportNow, wayHtml, teamHtml, recentHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, wirePipeline, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
+import { RAW_SUBS_RE, STATUS_PATH, rosterPeople, titleCastArt, reportNow, wayHtml, teamHtml, recentHtml, rollArt, rollCount, tallyFit, latestTally, findTallyRepeat, tallyHtml, bindChoices, rosterPartsDialog, rosterBindDialog, noteHtml, pipelineAdvanceHtml, personalDeadlineDialog, pipelineTimelineHtml, wirePipeline, flyRows, wireSteps, fillLogPanel, productionHtml, rawKindsHtml, fileHtml } from "./report-detail-view.js";
 export { personalDeadlineDialog };
 
 const assemblyWatchers = new Set();
@@ -298,7 +298,8 @@ export async function openReportDetail(publicId) {
   let notesByTime = false;
   let player = null;
   let heroObs = null;
-  let pipeSeen = null;
+  let pipeSeen = null, stepSeen = null;
+  const flown = new Set();
 
   const goTo = targetId => {
     if (!targetId) return;
@@ -640,6 +641,9 @@ export async function openReportDetail(publicId) {
     sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
     loadAvatars(sheet);
     pipeSeen = wirePipeline(sheet.querySelector(".rd-timeline"), pipeSeen);
+    flyRows(sheet, flown);
+    wireSteps(sheet.querySelector(".rd-steps"), stepSeen && (stepSeen !== detail.status));
+    stepSeen = detail.status;
     hydrateVoice(sheet);
     sheet.querySelectorAll("[data-roster-bind]").forEach(el => {
       const open = () => el.dataset.rosterParts

@@ -9933,6 +9933,25 @@ label.tm-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0
   backdrop-filter: blur(var(--glass-blur, 26px)) saturate(1.4); box-shadow: var(--g-rim-soft), 0 24px 46px -30px rgba(0, 0, 0, .9);
 }
 :root[data-glass]:not(#_):not(#_) #pff-activity .pf-act > i { box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16), inset 0 1px 1px -.5px rgba(255, 255, 255, .55); }
+.rd-steps { gap: 8px; }
+.rd-steps :is(.rd-step, .rd-step-side) {
+  --d: 4px; --side: color-mix(in srgb, var(--c) 16%, #1a1622);
+  height: 34px; padding: 0 15px; border: 0; border-radius: 11px; font-weight: 700;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .02) 60%), var(--g-ctl, rgba(255, 255, 255, .03));
+  box-shadow: var(--g-rim-soft, inset 0 0 0 .5px rgba(255, 255, 255, .12), inset 0 1.5px 1px -1px rgba(255, 255, 255, .34)), 0 var(--d) 0 var(--side), 0 calc(var(--d) + 9px) 16px -8px rgba(0, 0, 0, .75);
+  transform: perspective(420px) translateY(var(--y, 0)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform .16s ease-out, box-shadow .16s ease-out, background .2s, color .2s;
+}
+.rd-steps :is(.rd-step, .rd-step-side):hover { --y: -2px; --d: 6px; color: var(--ink); background: linear-gradient(180deg, rgba(255, 255, 255, .17), rgba(255, 255, 255, .05) 60%), var(--g-ctl, rgba(255, 255, 255, .03)); }
+.rd-steps :is(.rd-step.cur, .rd-step-side.on) {
+  --side: color-mix(in srgb, var(--c) 46%, #14101c); color: #fff;
+  background: radial-gradient(90% 130% at 50% 125%, color-mix(in srgb, var(--c) 46%, transparent), transparent), linear-gradient(180deg, color-mix(in srgb, var(--c) 30%, rgba(255, 255, 255, .12)), color-mix(in srgb, var(--c) 20%, transparent) 60%), var(--g-ctl, transparent);
+  box-shadow: var(--g-rim, inset 0 0 0 .5px rgba(255, 255, 255, .2), inset 0 1.5px 1px -1px rgba(255, 255, 255, .6)), 0 var(--d) 0 var(--side), 0 calc(var(--d) + 10px) 20px -8px color-mix(in srgb, var(--c) 48%, rgba(0, 0, 0, .7));
+}
+.rd-steps :is(.rd-step, .rd-step-side):active { --y: 4px; --d: 0px; transition-duration: .06s; }
+:root[data-glass] .rd-steps :is(.rd-step, .rd-step-side) { backdrop-filter: var(--g-ctl-fx) var(--lens, brightness(1)); }
+:root[data-motion="off"] .rd-steps :is(.rd-step, .rd-step-side) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .rd-steps :is(.rd-step, .rd-step-side) { transition: none; } }
 .st-glass-prev { display: grid; place-items: center; height: 92px; background: linear-gradient(120deg, #3b2a63, #7b3b5e 55%, #2b5a6b) 50% 30% / auto 250%; }
 .glass-demo { display: grid; place-items: center; width: 62%; height: 42px; border-radius: 999px; background: var(--g-ctl); backdrop-filter: var(--g-ctl-fx) var(--lens, brightness(1)); box-shadow: var(--g-rim), var(--g-drop); color: #fff; font-size: var(--fs-sm); font-weight: 650; text-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
 .glass-demo[data-kind="matte"] { background: rgba(13, 14, 22, .6); backdrop-filter: blur(16px) saturate(1.5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
