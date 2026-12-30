@@ -9902,6 +9902,7 @@ label.tm-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0
 }
 :root[data-glass]:not(#_):not(#_) :is(.titlebar-team, #open-cmdk, .tb-actions .icon-btn, #tools-btn, .li-pill, .li-sat, .btn.watch-cta):is(:hover, [aria-expanded="true"]) { background: var(--g-ctl-hot); }
 :root[data-glass]:not(#_):not(#_) .btn.watch-cta { background: linear-gradient(180deg, rgba(var(--gold-rgb), .26), rgba(var(--gold-rgb), .12)), var(--g-ctl); }
+:root[data-glass]:not(#_):not(#_) .window-controls { border: 0; padding: 0 6px; }
 :root[data-glass]:not(#_):not(#_) .titlebar { backdrop-filter: none; background: rgba(9, 10, 17, .5); }
 :root[data-glass]:not(#_):not(#_) :is(.kd-strip, .kd-pg, .kd-acts .btn:not(.primary)) { border-color: transparent; background: var(--g-art); backdrop-filter: var(--g-ctl-fx) brightness(.76) var(--lens, brightness(1)); box-shadow: var(--g-rim), var(--g-drop); }
 :root[data-glass]:not(#_):not(#_) .kd-slide.dead .kd-strip { background: linear-gradient(180deg, rgba(120, 8, 6, .3), rgba(50, 0, 0, .42)); }

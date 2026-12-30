@@ -391,100 +391,71 @@
 }
 .win-btn {
   position: relative;
-  width: 22px;
-  height: 22px;
-  min-width: 22px;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
   padding: 0;
   border-radius: 50%;
   border: 0;
   background: transparent;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background .18s ease, transform .18s cubic-bezier(.22, 1, .36, 1);
+  display: inline-grid;
+  place-items: center;
 }
+#win-minimize { --c: #ffc15a; --deep: #5f3c06; }
+#win-maximize { --c: #4fdb93; --deep: #0a4a2a; }
+#win-close { --c: #ff7a80; --deep: #641018; }
 .win-btn::before {
   content: "";
   position: absolute;
-  width: 13px;
-  height: 13px;
+  inset: 5px;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, .26);
-  transition: transform .2s cubic-bezier(.22, 1.28, .36, 1), box-shadow .2s ease, background .2s ease, filter .18s ease, border-color .2s ease;
+  background:
+    radial-gradient(58% 40% at 42% 20%, rgba(255, 255, 255, .82), transparent),
+    radial-gradient(82% 70% at 52% 100%, color-mix(in srgb, var(--c) 72%, #fff), transparent),
+    color-mix(in srgb, var(--c) 66%, var(--deep));
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 40%, rgba(255, 255, 255, .7)), inset 0 -1px 2px color-mix(in srgb, var(--deep) 45%, transparent), 0 1px 3px rgba(0, 0, 0, .5);
+  transition: transform .24s cubic-bezier(.3, 1.5, .5, 1), box-shadow .2s ease, filter .2s ease, opacity .2s ease;
 }
-#win-minimize::before {
-  background: radial-gradient(circle at 34% 28%, #ffe78f, #ffbe2e 58%, #d68d08);
-  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, .62), inset 0 -1.5px 2px rgba(120, 62, 0, .35), 0 0 8px -2px rgba(255, 190, 46, .48);
-}
-#win-maximize::before {
-  background: radial-gradient(circle at 34% 28%, #7af78f, #28d14c 58%, #13962e);
-  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, .58), inset 0 -1.5px 2px rgba(6, 78, 22, .35), 0 0 8px -2px rgba(40, 209, 76, .48);
-}
-#win-close::before {
-  background: radial-gradient(circle at 34% 28%, #ff9991, #ff5353 58%, #d42934);
-  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, .58), inset 0 -1.5px 2px rgba(110, 12, 18, .35), 0 0 8px -2px rgba(255, 83, 83, .52);
-}
-.window-controls:hover .win-btn::before {
-  transform: scale(1.1);
-}
+.window-controls:hover .win-btn:not(:hover)::before { opacity: .5; filter: saturate(.75); }
 .win-btn:hover,
-.win-btn.win-close:hover {
-  background: transparent;
-}
-#win-minimize:hover { background: rgba(255, 190, 46, .14); }
-#win-maximize:hover { background: rgba(40, 209, 76, .14); }
-#win-close:hover { background: rgba(255, 83, 83, .16); }
-#win-minimize:hover::before {
-  transform: scale(1.2);
-  filter: brightness(1.06);
-  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, .72), 0 0 13px 0 rgba(255, 190, 46, .72);
-}
-#win-maximize:hover::before {
-  transform: scale(1.2);
-  filter: brightness(1.06);
-  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, .68), 0 0 13px 0 rgba(40, 209, 76, .72);
-}
-#win-close:hover::before {
-  transform: scale(1.2);
-  filter: brightness(1.06);
-  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, .68), 0 0 14px 0 rgba(255, 83, 83, .78);
-}
+.win-btn.win-close:hover,
 .win-btn:active,
 .win-btn.win-close:active {
   background: transparent;
 }
+.win-btn:hover::before {
+  transform: scale(1.36);
+  filter: brightness(1.08);
+  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .7), inset 0 -1px 2px color-mix(in srgb, var(--deep) 35%, transparent), 0 0 16px -1px color-mix(in srgb, var(--c) 75%, transparent);
+}
 .win-btn:active::before {
-  transform: scale(.94);
-  filter: brightness(.92);
+  transform: scale(1.12);
+  filter: brightness(.9);
 }
 .win-btn svg {
   position: relative;
   z-index: 1;
-  width: 8.5px;
-  height: 8.5px;
-  stroke-width: 1.9px;
+  width: 11px;
+  height: 11px;
+  stroke: var(--deep);
+  stroke-width: 1.7px;
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0;
-  transform: scale(.72);
-  transition: opacity .15s ease, transform .18s cubic-bezier(.22, 1.2, .36, 1);
+  transform: scale(.5);
+  transition: opacity .15s ease, transform .24s cubic-bezier(.3, 1.5, .5, 1);
 }
-#win-minimize svg { stroke: rgba(74, 42, 0, .92); }
-#win-maximize svg { stroke: rgba(4, 56, 20, .92); }
-#win-close svg { stroke: rgba(78, 8, 12, .94); }
-.window-controls:hover .win-btn svg,
-.win-btn:focus-visible svg {
+.win-btn:is(:hover, :focus-visible) svg {
   opacity: 1;
-  transform: scale(1);
+  transform: none;
 }
 .win-btn:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, .32);
 }
 :root[data-paused="1"] .window-controls:not(:hover) .win-btn::before {
-  background: radial-gradient(circle at 35% 28%, rgba(255, 255, 255, .32), rgba(255, 255, 255, .14) 70%);
-  border-color: rgba(255, 255, 255, .14);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .25);
+  background: radial-gradient(58% 40% at 42% 20%, rgba(255, 255, 255, .5), transparent), rgba(255, 255, 255, .16);
+  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .3);
 }
 
 @media (max-width: 1300px) {
