@@ -110,6 +110,7 @@ export function createToys(a) {
   const panel = {
     id: "panel", name: "Ручки телевизора", tip: "Крути ручку мышью по кругу или колёсиком. Настройка общая для всех каналов",
     step: 0, wait: 0,
+    ready: () => !!panel.tv(),
     tv: () => a.tvs()[a.cur()],
     next: () => { const l = a.tvs(), n = l.length; return l[((a.cur() + panel.step) % n + n) % n]; },
     view() { const v = panel.tv(), W = v.W; return v.side ? { c: world(v.g, v.sx + v.sW / 2 + W * .05, W * .05, W * .33), w: W * .98, h: W * .5, yaw: 0, pitch: .02 } : { c: world(v.g, W * .2, -W * .25, W * .33), w: W * .92, h: W * .44, yaw: 0, pitch: .05 }; },

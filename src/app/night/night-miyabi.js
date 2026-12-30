@@ -96,8 +96,8 @@ export function miyabi(ctx, parent) {
     watch(one, T, dt, o) {
       const list = o.screens;
       if (!list.length) return null;
-      if (o.pick >= 0) { show.i = o.pick; show.next = 3; }
-      else if ((show.next -= dt) < 0 || show.i >= list.length) { show.next = 6 + Math.random() * 8; const order = list.map((s, i) => ({ i, k: (s.live ? 1 : .2) * (s.x > 0 ? 1 : .25) * Math.random() })).sort((x, y) => y.k - x.k); show.i = order[0].i; }
+      if (o.pick >= 0 && o.pick < list.length) { show.i = o.pick; show.next = 3; }
+      else if ((show.next -= dt) < 0 || !list[show.i]) { show.next = 6 + Math.random() * 8; const order = list.map((s, i) => ({ i, k: (s.live ? 1 : .2) * (s.x > 0 ? 1 : .25) * Math.random() })).sort((x, y) => y.k - x.k); show.i = order[0].i; }
       const s = list[show.i];
       show.tint.lerp(s.tint, 1 - Math.exp(-dt * 4));
       return show.seen.set(s.x, s.y, s.z);

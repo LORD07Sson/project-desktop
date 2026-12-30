@@ -318,6 +318,7 @@ export async function mountNight(host, o) {
   }
 
   function go(i) {
+    if (i >= 0 && (swap || !tvs.length)) return;
     if (tele) closeText();
     if (i >= 0) i = (i + tvs.length) % tvs.length;
     if (toys.on) {
@@ -373,6 +374,7 @@ export async function mountNight(host, o) {
     else { zoomAt = window.performance.now() / 1000; drawFocus(); }
   }
   function near(kind, at) {
+    if (swap) return;
     if (tele) closeText();
     if (!toys.can(kind)) return;
     setHover(null);
@@ -407,7 +409,7 @@ export async function mountNight(host, o) {
   const luck = () => { setTimeout(() => { if (cur < 0 && root.isConnected) go(Math.floor(Math.random() * tvs.length)); }, still ? 0 : 520); };
   const toys = createToys({
     root, hud, cam, scene, room, still: () => still, sfx: o.sfx, radio: o.radio, tvs: () => tvs, cur: () => cur, titles: () => titles, night: () => night, setNight, openTitle, pickRandom: luck, touch,
-    close: leaveToy, channel: d => { go(cur + d); near("panel"); }, flash: () => { if (!still) glitch = .5; },
+    close: leaveToy, channel: d => { go(((cur + d) % tvs.length + tvs.length) % tvs.length); near("panel"); }, flash: () => { if (!still) glitch = .5; },
   });
   size();
   const ro = new ResizeObserver(size);
@@ -535,12 +537,20 @@ export async function mountNight(host, o) {
 
   async function turnWall(n) {
     if (swap) return;
+    if (toys.on) leaveToy();
+    if (cur >= 0) go(-1);
     swap = true;
     tvs.forEach(v => { v.leave = true; });
     if (!still) glitch = 1;
     await new Promise(r => setTimeout(r, still ? 0 : 420));
     const next = await Promise.all(titles.slice(n * PER_WALL, (n + 1) * PER_WALL).map((t, k) => buildTV(ctx, t, n * PER_WALL + k, k)));
-    if (!root.isConnected) return;
+    if (!root.isConnected) {
+      next.forEach(dropTV);
+      tvs.forEach(v => { v.leave = false; });
+      swap = null;
+      return;
+    }
+    setHover(null);
     tvs.forEach(v => { scene.remove(v.g); dropTV(v); });
     tvs = next.map((v, k) => { v.g.traverse(x => { if (x.userData.pick?.kind === "tv") x.userData.pick = { kind: "tv", i: k }; }); scene.add(v.g); return v; });
     room.dress(tvs);
