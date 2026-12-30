@@ -8,6 +8,8 @@ import { markFeedSeen, getFeedLastSeen } from "./feed-badge.js";
 import { loadAvatars } from "./profile.js";
 import { enhanceSelects } from "./fancy-select.js";
 import { buildStories, countKinds, eventMs, plainText } from "./feed-core.js";
+import { flip, slideOn } from "./motion.js";
+import { glide, roll } from "../pulse/motion.js";
 
 const FEED_PAGE_SIZE = 60;
 const AUTO_REFRESH_MS = 25_000;
@@ -259,6 +261,27 @@ function applyFilters(root) {
   if (empty) empty.hidden = !!root.querySelector(".fd-row:not([hidden])");
 }
 
+const lastToday = [];
+function rollToday(root) {
+  root.querySelectorAll(".fd-num").forEach((el, i) => {
+    const n = Number(el.dataset.n) || 0;
+    roll(el, lastToday[i] || 0);
+    lastToday[i] = n;
+    roll(el, n);
+  });
+}
+
+const rowKey = el => el.dataset.k;
+function stampRows(list) {
+  const seen = new Map();
+  for (const el of [...list.querySelectorAll(".fd-row")].reverse()) {
+    const own = `${el.dataset.fdTid || "bot"}|${el.dataset.open || el.dataset.fdKinds}|${el.closest(".fd-day").dataset.day}`;
+    const n = seen.get(own) || 0;
+    seen.set(own, n + 1);
+    el.dataset.k = `${own}|${n}`;
+  }
+}
+
 function weekPeople(events) {
   if (week.length) return week;
   const since = Date.now() - 7 * 86400000;
@@ -290,18 +313,18 @@ function summaryHtml(events, hasMore) {
       <div class="bcell fd-side-card">
         <div class="fd-side-h">Сегодня</div>
         <div class="fd-today">
-          ${tiles.map(([v, w, k]) => `<button type="button" class="${v ? "" : "zero"}${activeFilter === k ? " on" : ""}" data-fd-tile="${k}"><b>${v}${v ? plus : ""}</b><span>${plural(v, ...w)}</span></button>`).join("")}
+          ${tiles.map(([v, w, k]) => `<button type="button" class="${v ? "" : "zero"}${activeFilter === k ? " on" : ""}" data-fd-tile="${k}"><b><span class="fd-num" data-n="${v}">${v}</span>${v ? plus : ""}</b><span>${plural(v, ...w)}</span><i style="--c:${COLORS[k]}">${icon(k)}</i></button>`).join("")}
         </div>
       </div>
       <div class="bcell fd-side-card">
         <div class="fd-side-h">Кто активен <span>за неделю</span></div>
-        ${active.length ? active.map(p => `
+        ${active.length ? `<div class="fd-people">${active.map(p => `
           <button type="button" class="fd-active${person === p.name ? " on" : ""}" data-fd-person="${esc(p.name)}" title="Показать только ${esc(p.name)}">
             <span class="avatar-bubble" data-avatar-for="${p.telegram_id || ""}">${esc(p.name.charAt(0).toUpperCase())}</span>
             <span class="fd-active-n">${esc(p.name)}</span>
             <span class="fd-active-bar"><i style="width:${Math.round((p.n / top) * 100)}%"></i></span>
             <em>${p.n}</em>
-          </button>`).join("") : `<div class="fd-dim">за неделю тихо</div>`}
+          </button>`).join("")}</div>` : `<div class="fd-dim">за неделю тихо</div>`}
       </div>
     </aside>`;
 }
@@ -405,6 +428,8 @@ export async function loadFeed() {
   const wirePeople = () => {
     sel.innerHTML = personOptions(sideEvents());
     syncPersonUi();
+    rollToday(root);
+    glide(root.querySelector(".fd-people"), ".fd-active");
     root.querySelectorAll("[data-fd-person]").forEach(b => b.addEventListener("click", () => {
       setPerson(person === b.dataset.fdPerson ? "" : b.dataset.fdPerson);
     }));
@@ -416,21 +441,26 @@ export async function loadFeed() {
     syncPersonUi();
     loadFeed();
   };
+  const refilter = () => flip(root.querySelector("#fd-list"), ".fd-row", rowKey, () => applyFilters(root));
   const setFilter = next => {
     activeFilter = next;
-    root.querySelectorAll("[data-fd-filter]").forEach(x => x.classList.toggle("on", x.dataset.fdFilter === next));
+    slideOn(root.querySelector(".fd-filters"), ".qchip.on", () => root.querySelectorAll("[data-fd-filter]").forEach(x => x.classList.toggle("on", x.dataset.fdFilter === next)));
     root.querySelectorAll("[data-fd-tile]").forEach(x => x.classList.toggle("on", x.dataset.fdTile === next));
-    applyFilters(root);
+    refilter();
   };
   const redraw = () => {
     const list = root.querySelector("#fd-list");
     list.classList.add("is-still");
-    list.innerHTML = listHtml(all, lastSeen);
+    flip(list, ".fd-row", rowKey, () => {
+      list.innerHTML = listHtml(all, lastSeen);
+      stampRows(list);
+      applyFilters(root);
+    });
     root.querySelector("#fd-side-slot").innerHTML = summaryHtml(sideEvents(), hasMore);
     wirePeople();
     wire(root);
-    applyFilters(root);
   };
+  stampRows(root.querySelector("#fd-list"));
   wirePeople();
   personChipBtn?.addEventListener("click", () => setPerson(""));
   sel.addEventListener("change", () => setPerson(sel.value));
@@ -438,7 +468,7 @@ export async function loadFeed() {
   applyFilters(root);
 
   root.querySelectorAll("[data-fd-filter]").forEach(b => b.addEventListener("click", () => setFilter(b.dataset.fdFilter)));
-  root.querySelector("#fd-q").addEventListener("input", e => { query = e.target.value; applyFilters(root); });
+  root.querySelector("#fd-q").addEventListener("input", e => { query = e.target.value; refilter(); });
 
   let refreshing = false;
   const silentRefresh = async () => {

@@ -243,6 +243,9 @@ export async function loadListCovers() {
   } finally { coverQueueOn = false; }
 }
 
+const seedLevel = n => (n >= 200 ? 4 : n >= 40 ? 3 : n >= 8 ? 2 : n > 0 ? 1 : 0);
+const signal = n => `<i class="ny-sig" data-l="${seedLevel(n)}" aria-hidden="true"><u></u><u></u><u></u><u></u></i>`;
+
 function rowHtml(it, maxSeed, now) {
   const { group, tags } = splitTitle(it.title);
   const kind = categoryKind(it.categoryId);
@@ -258,7 +261,7 @@ function rowHtml(it, maxSeed, now) {
       <div class="ny-meta"><b>${esc(it.size)}</b><span title="${esc(fmtDate(it.date))}">${esc(relTime(it.date, now))}</span></div>
       <div class="ny-health" title="раздают · качают · скачали">
         <div class="ny-bar-bg"><u style="width:${health}%"></u></div>
-        <div class="ny-nums"><span class="se">${it.quiet ? "—" : `↑ ${it.seeders}`}</span><span class="le">${it.quiet ? "—" : `↓ ${it.leechers}`}</span><span class="dl">${it.quiet ? "—" : `✓ ${it.downloads}`}</span></div>
+        <div class="ny-nums"><span class="se">${it.quiet ? "—" : `${signal(it.seeders)}${it.seeders}`}</span><span class="le">${it.quiet ? "—" : `↓ ${it.leechers}`}</span><span class="dl">${it.quiet ? "—" : `✓ ${it.downloads}`}</span></div>
       </div>
       <div class="ny-act">
         <button type="button" class="ny-ib" data-a="send" title="Отправить в торрент-клиент" aria-label="Отправить в торрент-клиент">${ICONS.send}</button>

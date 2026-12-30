@@ -141,6 +141,35 @@ export function pressDone(btn, text, ms = 1000) {
   return new Promise(done => { setTimeout(done, still() ? 500 : ms); });
 }
 
+export function slideOn(box, sel, change) {
+  const old = !box || still() ? null : box.querySelector(sel);
+  const a = old?.getBoundingClientRect();
+  change();
+  const now = a?.width ? box.querySelector(sel) : null;
+  const b = now?.getBoundingClientRect();
+  if (!b?.width || (Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1)) return;
+  box.querySelectorAll(":scope > .on-slide").forEach(x => x.remove());
+  box.querySelectorAll(".on-wait").forEach(x => x.classList.remove("on-wait"));
+  now.style.transition = "none";
+  const css = getComputedStyle(now), at = box.getBoundingClientRect(), pill = document.createElement("i");
+  pill.className = "on-slide";
+  Object.assign(pill.style, { background: css.background, boxShadow: css.boxShadow, border: css.border, borderRadius: css.borderRadius });
+  now.style.transition = "";
+  box.prepend(pill);
+  box.classList.add("sliding");
+  now.classList.add("on-wait");
+  const place = r => ({ left: `${r.left - at.left - box.clientLeft + box.scrollLeft}px`, top: `${r.top - at.top - box.clientTop + box.scrollTop}px`, width: `${r.width}px`, height: `${r.height}px` });
+  pill.animate([place(a), place(b)], { duration: 320, easing: "cubic-bezier(.25, 1.1, .4, 1)", fill: "both" }).finished.catch(() => {}).finally(() => {
+    if (!pill.isConnected) return;
+    now.style.transition = "none";
+    now.classList.remove("on-wait");
+    pill.remove();
+    box.classList.remove("sliding");
+    now.getBoundingClientRect();
+    now.style.transition = "";
+  });
+}
+
 export function flip(root, sel, key, change) {
   const box = el => el.getBoundingClientRect();
   const was = still() ? null : new Map([...root.querySelectorAll(sel)].map(el => [key(el), box(el)]));
@@ -148,10 +177,12 @@ export function flip(root, sel, key, change) {
   if (!was) return;
   root.classList.add("flipping");
   setTimeout(() => root.classList.remove("flipping"), 600);
+  const far = window.innerHeight + 200;
   root.querySelectorAll(sel).forEach(el => {
     const from = was.get(key(el));
     const to = box(el);
-    if (!from) { el.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" }); return; }
+    if (!to.width || (to.top > far && (!from?.width || from.top > far))) return;
+    if (!from?.width) { el.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" }); return; }
     const dx = from.left - to.left;
     const dy = from.top - to.top;
     if (Math.abs(dx) + Math.abs(dy) < 2) return;

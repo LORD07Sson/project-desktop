@@ -45,22 +45,22 @@
 .nh-g { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 
 .ny .ny-list { container: nylist / inline-size; }
-.ny .ny-head, .ny .ny-list .ny-row:not(.sk) { grid-template-columns: 24px 40px minmax(0, 1fr) 74px 88px 54px 48px 66px 56px; gap: 0 9px; transition: grid-template-columns .34s cubic-bezier(.3, .8, .3, 1), box-shadow .2s; }
+.ny .ny-head, .ny .ny-list .ny-row:not(.sk) { grid-template-columns: 24px 0 minmax(0, 1fr) 74px 92px 68px 52px 66px 56px; gap: 0 9px; transition: grid-template-columns .34s cubic-bezier(.3, .8, .3, 1), box-shadow .2s; }
 .ny .ny-head > *, .ny .ny-meta > *, .ny .ny-nums > * { min-width: 0; overflow: hidden; transition: opacity .22s; }
 .ny .ny-tags .ny-f { display: none; }
 .ny .ny-tags .nh-tag { padding: 1px 7px; border: 1px dashed color-mix(in srgb, var(--ny-neon, var(--fire)) 50%, transparent); border-radius: 7px; color: var(--ny-neon, var(--fire)); }
 @keyframes nh-fold { from { opacity: 0; transform: translateX(14px); } }
 @container nylist (max-width: 900px) {
-  .ny .ny-head, .ny .ny-list .ny-row:not(.sk) { grid-template-columns: 24px 40px minmax(0, 1fr) 74px 88px 54px 0 0 56px; }
+  .ny .ny-head, .ny .ny-list .ny-row:not(.sk) { grid-template-columns: 24px 0 minmax(0, 1fr) 74px 92px 68px 0 0 56px; }
   .ny .ny-head > :is(:nth-child(7), :nth-child(8)), .ny .ny-nums :is(.le, .dl) { opacity: 0; }
 }
 @container nylist (max-width: 760px) {
-  .ny .ny-head, .ny .ny-list .ny-row:not(.sk) { grid-template-columns: 24px 40px minmax(0, 1fr) 74px 0 54px 0 0 56px; }
+  .ny .ny-head, .ny .ny-list .ny-row:not(.sk) { grid-template-columns: 24px 0 minmax(0, 1fr) 74px 0 68px 0 0 56px; }
   .ny .ny-head > :nth-child(5), .ny .ny-meta > span { opacity: 0; }
   .ny .ny-tags .f2 { display: inline-flex; animation: nh-fold .3s ease-out; }
 }
 @container nylist (max-width: 620px) {
-  .ny .ny-head, .ny .ny-list .ny-row:not(.sk) { grid-template-columns: 24px 24px minmax(0, 1fr) 0 0 0 0 0 56px; gap: 0 5px; }
+  .ny .ny-head, .ny .ny-list .ny-row:not(.sk) { grid-template-columns: 24px 0 minmax(0, 1fr) 0 0 0 0 0 56px; gap: 0 5px; }
   .ny .ny-head > :is(:nth-child(4), :nth-child(6)), .ny .ny-meta > b, .ny .ny-nums .se { opacity: 0; }
   .ny .ny-tags :is(.f1, .f3) { display: inline-flex; animation: nh-fold .3s ease-out; }
   .ny .ny-list .ny-title { -webkit-line-clamp: 2; }

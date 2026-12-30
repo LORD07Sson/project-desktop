@@ -13,7 +13,8 @@ import {
 } from "./mirror-health.js";
 import { $, esc, plural } from "./utils.js";
 import { applyBanner, cascadeRows, countUp } from "./nyaa-atmos.js";
-import { glyph, liquidShow } from "./motion.js";
+import { flip, glyph, liquidShow, slideOn } from "./motion.js";
+import { glide } from "../pulse/motion.js";
 import { CATEGORIES, FILTERS, parseNyaaRss, magnetLink, sortItems, fmtDate, categoryKind, summarize, fmtBytes, torrentFileName, parseView, classifyCheck, normalizeMirror, hostOf, NYAA_MIRRORS, applyFilters, activeFilterCount, normalizeFilters, DEFAULT_FILTERS, splitWords, mergePages, rangeIds, CLIENT_NAMES, isHash40, sourceUrls, parseSeadex, parseAnimetosho, parseNekoSearch, parseNekoTorrent, parseTsukihime, cleanTitleForSearch, parseSimilar, SIMILAR_QUERY, groupReleases, episodeKey, makeRule, coverKey, seadexListUrls, parseSeadexList, titleLinks, DETAIL_TABS, normalizeTabs, libraryKeys } from "./nyaa-core.js";
 import { barHtml, coverData, coverUrls, descHtml, headCover, listHtml, loadListCovers, seg, shellHtml, thumbData, thumbUrls } from "./nyaa-covers.js";
 import { openInSystemClient, openPanel, paintClient, paintClientLabel, readClientForm, sendToClient } from "./nyaa-torrent.js";
@@ -434,12 +435,15 @@ function paintFilterBadge() {
   $("#ny-flt-btn")?.classList.toggle("on", n > 0 || filtersOpen);
 }
 
-export function paintList() {
+const moveRows = change => flip($("#ny-list"), ".ny-row[data-id]", el => el.dataset.id, change);
+const pickSide = paint => slideOn($("#ny-cats"), ".ny-cat.on", () => slideOn($("#ny-filter"), "button.on", paint));
+
+export function paintList(quiet = false) {
   paintFilterBadge();
   paintStatus();
   const list = view();
   $("#ny-list").innerHTML = listHtml();
-  cascadeRows($("#ny-list"));
+  cascadeRows($("#ny-list"), quiet === true);
   $("#ny-stats").innerHTML = statsHtml(list);
   countUp($("#ny-stats"));
   const bar = $("#ny-bar");
@@ -1447,7 +1451,7 @@ function wire(root) {
     const cpy = t.closest("[data-copy]");
     if (cpy) { copy(cpy.dataset.copy, "Скопировано."); return; }
     const tg = t.closest("[data-toggle]");
-    if (tg) { prefs[tg.dataset.toggle] = !prefs[tg.dataset.toggle]; savePrefs(); paintStatic(); paintList(); return; }
+    if (tg) { prefs[tg.dataset.toggle] = !prefs[tg.dataset.toggle]; savePrefs(); paintStatic(); moveRows(() => paintList(true)); return; }
     const gt = t.closest("[data-grp-toggle]");
     if (gt && !t.closest("[data-grp-send]")) { const k = gt.dataset.grpToggle; if (openGroups.has(k)) openGroups.delete(k); else openGroups.add(k); paintList(); return; }
     const gs = t.closest("[data-grp-send]");
@@ -1587,11 +1591,11 @@ function wire(root) {
       savePrefs(); paintSources(); runChecks([m]); return;
     }
     const cat = t.closest("[data-cat]");
-    if (cat) { prefs.cat = cat.dataset.cat; savePrefs(); paintStatic(); load(); return; }
+    if (cat) { prefs.cat = cat.dataset.cat; savePrefs(); pickSide(paintStatic); load(); return; }
     const f = t.closest("[data-filter]");
-    if (f) { prefs.filter = f.dataset.filter; savePrefs(); paintStatic(); load(); return; }
+    if (f) { prefs.filter = f.dataset.filter; savePrefs(); pickSide(paintStatic); load(); return; }
     const s = t.closest("[data-sort]");
-    if (s) { prefs.sort = s.dataset.sort; savePrefs(); paintStatic(); paintList(); return; }
+    if (s) { prefs.sort = s.dataset.sort; savePrefs(); paintStatic(); moveRows(() => paintList(true)); return; }
     const sv = t.closest("[data-saved]");
     if (sv) { const x = prefs.saved[Number(sv.dataset.saved)]; if (x) { prefs.q = x.q; prefs.cat = x.cat; q.value = x.q; savePrefs(); paintStatic(); load(); } return; }
     const sd = t.closest("[data-saved-del]");
@@ -1716,6 +1720,9 @@ export async function loadNyaa() {
     applyBanner(body.querySelector(".ny"));
     paintStatic();
     wire(body.querySelector(".ny"));
+    glide($("#ny-cats"), ".ny-cat");
+    glide($("#ny-filter"), "button");
+    glide(body.querySelector(".ny-side-g:last-child"), ".ny-side-btn");
     paintMonitorBadge();
   }
   paintReportBar();

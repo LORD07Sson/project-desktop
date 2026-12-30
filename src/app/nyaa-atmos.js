@@ -437,11 +437,12 @@ export async function applyBanner(root) {
 }
 
 let lastSig = "";
-export function cascadeRows(list) {
+export function cascadeRows(list, quiet = false) {
   if (!list || reduced()) return;
   const sig = [...list.querySelectorAll(".ny-row[data-id]")].slice(0, 12).map(r => r.dataset.id).join(",");
   if (!sig || sig === lastSig) return;
   lastSig = sig;
+  if (quiet) return;
   const els = [...list.querySelectorAll(".ny-row[data-id], .ny-day")].slice(0, 29);
   els.forEach((el, n) => { el.style.setProperty("--ny-i", String(n)); el.classList.remove("ny-in"); });
   void list.offsetWidth;

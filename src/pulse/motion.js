@@ -1,8 +1,8 @@
 const root = document.documentElement;
-const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 export const SPRING = "cubic-bezier(.3, 1.35, .4, 1)";
 export const SOFT = "cubic-bezier(.2, .8, .2, 1)";
-export const still = () => root.dataset.motion === "off" || calm.matches;
+export const still = () => root.dataset.motion === "off" || !!calm?.matches;
 
 export function roll(el, value) {
   const text = value.toLocaleString("ru-RU");
@@ -71,6 +71,7 @@ export function glide(box, selector) {
   box.addEventListener("mouseover", e => {
     const item = e.target.closest(selector);
     if (!item || !box.contains(item)) return;
+    if (spot.parentNode !== box) { spot.classList.remove("on"); box.prepend(spot); }
     const first = !spot.classList.contains("on");
     if (first) spot.style.transition = "opacity .15s";
     spot.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;

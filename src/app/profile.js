@@ -1,4 +1,6 @@
 
+import { flip, slideOn } from "./motion.js";
+import { glide } from "../pulse/motion.js";
 import { seriesParts } from "./reports.js";
 import { voiceSlotHtml, hydrateVoice } from "./voice-sample.js";
 import { state } from "./state.js";
@@ -1057,9 +1059,10 @@ export async function openTeamSheet() {
     u.paused_until ? `<span class="crew-pause">на паузе до ${esc(fmtDay(u.paused_until))}</span>` : "",
     !u.online && u.seen_at ? `<span>в сети ${esc(relTime(new Date(u.seen_at * 1000).toISOString()))}</span>` : "",
   ].join("");
+  const most = Math.max(1, ...users.map(u => u.waiting || 0));
   const statOf = u => (u.waiting
-    ? `<b>ждём ${u.waiting}</b>${u.waiting_overdue ? `<span class="crew-late">просрочено ${u.waiting_overdue}</span>` : ""}`
-    : u.waiting === 0 && u.assigned ? `<span class="crew-ok">всё сдано</span>` : "");
+    ? `<b>ждём ${u.waiting}</b>${u.waiting_overdue ? `<span class="crew-late">просрочено ${u.waiting_overdue}</span>` : ""}<i class="crew-load" style="--w:${Math.max(4, Math.round(u.waiting / most * 100))}%;--l:${Math.round((u.waiting_overdue || 0) / u.waiting * 100)}%"></i>`
+    : u.waiting === 0 && u.assigned ? `<span class="crew-ok">всё сдано</span>` : `<span>нет серий</span>`);
   const tipOf = u => (u.waiting ? `Серий, которые сейчас стоят на этом человеке: ${u.waiting}` : "") + (u.assigned ? `${u.waiting ? "\n" : ""}Всего назначено открытых: ${u.assigned}, закрыто: ${u.completed_total}` : "");
   const rowOf = u => `
     <div class="team-row crew-row" role="button" tabindex="0" data-open-user="${u.telegram_id}" data-username="${esc(u.username || "")}" data-role-list="${esc(u.roles.join("|"))}">
@@ -1072,6 +1075,7 @@ export async function openTeamSheet() {
   overlay.querySelector(".sheet").classList.add("crew-sheet");
   overlay.querySelector(".sheet").innerHTML = `
     <h2>Команда <span class="as-id">${online} из ${users.length} в сети</span></h2>
+    <div class="tm-segs crew-segs" aria-hidden="true">${users.map((_, i) => `<i class="${i < online ? "up" : ""}" style="--k:${i}"></i>`).join("")}</div>
     <div class="as-sub">${late ? `Просрочка сейчас у ${late} ${plural(late, "человека", "человек", "человек")}` : ""}</div>
     <input type="search" class="field-input" id="crew-q" placeholder="Имя или роль…" aria-label="Найти человека">
     <div class="as-roles" id="crew-roles">${roles.length > 1 ? ["", ...roles].map(r => `<button type="button" class="qchip${r ? "" : " on"}" data-role="${esc(r)}">${esc(r || "Все")}</button>`).join("") : ""}</div>
@@ -1099,14 +1103,17 @@ export async function openTeamSheet() {
     });
     sheet.querySelector("#crew-none").hidden = !users.length || !!sheet.querySelector(".crew-row:not([hidden])");
   };
-  search.addEventListener("input", filterCrew);
+  const crew = sheet.querySelector("#crew-list");
+  const refilter = () => flip(crew, ".crew-row", el => el.dataset.openUser, filterCrew);
+  glide(crew, ".crew-row");
+  search.addEventListener("input", refilter);
   search.focus();
   rolesEl.addEventListener("click", e => {
     const chip = e.target.closest("[data-role]");
     if (!chip) return;
     role = role === chip.dataset.role ? "" : chip.dataset.role;
-    rolesEl.querySelectorAll("[data-role]").forEach(x => x.classList.toggle("on", x.dataset.role === role));
-    filterCrew();
+    slideOn(rolesEl, ".qchip.on", () => rolesEl.querySelectorAll("[data-role]").forEach(x => x.classList.toggle("on", x.dataset.role === role)));
+    refilter();
   });
   sheet.querySelectorAll("[data-open-user]").forEach(row => {
     const telegramId = parseInt(row.dataset.openUser, 10);

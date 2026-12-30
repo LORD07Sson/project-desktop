@@ -39,3 +39,66 @@
 @media (prefers-reduced-motion: reduce) { .context-menu { animation: none; } #tabstrip.fan-open .fan-glow.on, .mi-glide, .ck-text > span, .ck-n .v { transition: none; } }
 :root[data-motion="off"] .context-menu { animation: none; }
 :root[data-motion="off"] :is(#tabstrip.fan-open .fan-glow.on, .mi-glide, .ck-text > span, .ck-n .v) { transition: none; }
+
+.sliding { position: relative; isolation: isolate; }
+.on-slide { position: absolute; z-index: -1; box-sizing: border-box; pointer-events: none; }
+.sliding .on-wait:not(#_):not(#_) { background: none; border-color: transparent; box-shadow: none; transition: color .2s; }
+.tm-glide { position: absolute; left: 0; top: 0; z-index: -1; border-radius: var(--radius-sm); background: rgba(255, 255, 255, .06); opacity: 0; pointer-events: none; transition: transform .24s cubic-bezier(.2, .8, .2, 1), width .24s cubic-bezier(.2, .8, .2, 1), height .24s cubic-bezier(.2, .8, .2, 1), opacity .18s; }
+.tm-glide.on { opacity: 1; }
+.tm-d { display: inline-block; height: 1em; overflow: hidden; vertical-align: top; }
+.tm-d i { display: block; font-style: normal; transform: translateY(calc(var(--d) * -1em)); transition: transform .6s cubic-bezier(.3, 1.2, .4, 1); transition-delay: calc(var(--at) * 35ms); }
+.tm-d b { display: block; height: 1em; font: inherit; line-height: 1; }
+.tm-segs { display: flex; gap: 3px; height: 5px; }
+.tm-segs i { flex: 1; min-width: 0; border-radius: 3px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.tm-segs i.up { background: var(--s-done); animation: tm-seg .4s cubic-bezier(.3, 1.35, .4, 1) both; animation-delay: calc(var(--k) * 26ms + 80ms); }
+@keyframes tm-seg { from { opacity: 0; transform: scaleY(.2); } }
+
+.crew-segs { margin-top: 12px; }
+.crew-sheet > .as-list { position: relative; isolation: isolate; padding-bottom: 20px; -webkit-mask: linear-gradient(#000 calc(100% - 30px), transparent); mask: linear-gradient(#000 calc(100% - 30px), transparent); }
+.crew-row.team-row, .crew-row.team-row:hover { background: none; }
+.crew-stat { display: grid; grid-template-columns: auto auto; justify-content: end; justify-items: end; gap: 6px 8px; }
+.crew-stat > :is(:only-child, b:has(+ .crew-load)) { grid-column: 1 / -1; }
+.crew-load { grid-column: 1 / -1; width: 132px; height: 4px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.crew-load::before { content: ""; display: block; width: var(--w); height: 100%; border-radius: 3px; background: linear-gradient(90deg, #ff7a7a var(--l), color-mix(in srgb, var(--ink) 42%, transparent) 0); transform-origin: left; animation: crew-fill .7s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes crew-fill { from { transform: scaleX(0); } }
+
+#feed-body .fd-ln-ic { position: relative; }
+#feed-body .fd-ln:has(+ .fd-ln:not([hidden])) .fd-ln-ic::after { content: ""; position: absolute; left: 50%; top: calc(100% + 1px); width: 1px; height: 8px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+#feed-body .fd-row.linkable { transition: background .2s; }
+#feed-body .fd-poster { transition: transform .3s cubic-bezier(.3, 1.35, .4, 1), box-shadow .3s; }
+#feed-body .fd-row.linkable:is(:hover, :focus-visible) .fd-poster { transform: scale(1.12); box-shadow: 0 8px 18px -6px rgba(0, 0, 0, .8); }
+#feed-body .fd-today > button { position: relative; transition: background .2s, transform .2s cubic-bezier(.3, 1.35, .4, 1); }
+#feed-body .fd-today > button:active { transform: scale(.97); }
+#feed-body .fd-today > button > i { position: absolute; right: 9px; top: 9px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); }
+#feed-body .fd-today svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#feed-body .fd-today > button > b { line-height: 1.25; }
+#feed-body .fd-num { display: inline-block; line-height: 1; }
+#feed-body .fd-today .fd-num, #feed-body .fd-num span { font-size: inherit; color: inherit; }
+#feed-body .fd-people { position: relative; isolation: isolate; }
+#feed-body .fd-active:not(.on) { background: none; }
+#feed-body .fd-active-bar i { transform-origin: left; animation: crew-fill .7s cubic-bezier(.2, .8, .2, 1) both; }
+#feed-body .fd-active em { font-variant-numeric: tabular-nums; }
+
+.ny .ny-stats { gap: 8px; }
+.ny .ny-stats .ny-stat { padding: 5px 12px; border-radius: var(--radius-pill); white-space: nowrap; }
+.ny .ny-search input:focus-visible { outline: none; }
+.ny #ny-view button { display: inline-flex; align-items: center; height: 30px; padding: 0 13px; line-height: 1; }
+.ny :is(#ny-cats, #ny-filter) { position: relative; isolation: isolate; }
+.ny .ny-side-g:last-child { isolation: isolate; }
+.ny .ny-side :is(.ny-cat:not(.on), .ny-seg button:not(.on), .ny-side-btn):hover { background: none; }
+.ny .tm-glide { background: color-mix(in srgb, var(--ny-neon) 11%, transparent); }
+.ny-list .ny-row:not(.sk) > .ny-kind:not(.has-cover) { visibility: hidden; width: 0; }
+.ny-sig { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+.ny-sig u { width: 2.5px; border-radius: 1px; background: currentColor; opacity: .22; }
+.ny-sig u:nth-child(1) { height: 4px; }
+.ny-sig u:nth-child(2) { height: 6px; }
+.ny-sig u:nth-child(3) { height: 8px; }
+.ny-sig u:nth-child(4) { height: 10px; }
+.ny-sig:is([data-l="1"], [data-l="2"], [data-l="3"], [data-l="4"]) u:nth-child(1), .ny-sig:is([data-l="2"], [data-l="3"], [data-l="4"]) u:nth-child(2), .ny-sig:is([data-l="3"], [data-l="4"]) u:nth-child(3), .ny-sig[data-l="4"] u:nth-child(4) { opacity: 1; }
+.ny-sig:is([data-l="0"], [data-l="1"]) { color: var(--amber); }
+
+@media (prefers-reduced-motion: reduce) { .tm-glide, .tm-d i { transition: none; } .crew-load::before, .tm-segs i.up, #feed-body .fd-active-bar i { animation: none; } }
+:root[data-motion="off"] :is(.tm-glide, .tm-d i, .fd-poster) { transition: none !important; }
+:root[data-motion="off"] .crew-load::before { animation: none !important; }
+:root[data-motion="off"] :is(.tm-segs i.up, #feed-body .fd-active-bar i) { animation: none !important; }
+.ny .ny-head { padding-inline: 18px; }
