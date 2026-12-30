@@ -58,6 +58,7 @@ function splitDialogue(line, count) {
   return { prefix, parts };
 }
 
+const HIDDEN_RE = /[\u00ad\u200b-\u200f\u2060\ufeff]/g;
 const DRAWING_RE = /\{[^}]*\\p[1-9][^}]*\}/;
 const FX_EFFECT_RE = /^(?:fx|karaoke|template\b|code\b)/i;
 const STRICT_SIGN_STYLE_RE = /^(?:signs?|sign[\s_-].*|надпис[ьи].*|титр[ы]?.*|credits?.*|karaoke.*|romaji.*|примечан.*|notes?.*|logo.*|watermark.*|screen.*)$/i;
@@ -86,7 +87,7 @@ function parseDialogueRows(text) {
     const yi = l.fields.indexOf("style");
     const fi = l.fields.indexOf("effect");
     const rawText = d.parts[l.fields.length - 1];
-    const actor = d.parts[l.actor].trim();
+    const actor = d.parts[l.actor].replace(HIDDEN_RE, "").trim();
     const style = yi >= 0 ? d.parts[yi].trim() : "";
     const effect = fi >= 0 ? d.parts[fi].trim() : "";
     const cleanText = cleanAssText(rawText);
@@ -145,10 +146,12 @@ export function assActors(text) {
   };
 }
 
-/** "Персонаж (Даббер)", "Персонаж - Даббер", "Персонаж | Даббер", "Персонаж / Даббер" or just one name. */
+/** "Персонаж (Даббер)", "[Даббер] Персонаж", "Персонаж - Даббер", "Даббер: Персонаж", "Персонаж | Даббер", "Персонаж / Даббер" or just one name. */
 const ACTOR_FORMS = [
+  ["lead", /^[([]\s*([^)\]]+?)\s*[)\]]\s*[-–—:]?\s*(.+)$/],
   ["dash", /^(.+?)(?:\s+[-–—]\s*|\s*[-–—]\s+)(.+)$/],
   ["bar", /^(.+?)\s*[|/]\s*(.+)$/],
+  ["colon", /^(.+?)\s*:\s*(.+)$/],
   ["paren", /^(.+?)\s*[([]\s*([^)\]]+?)\s*[)\]]\s*$/],
 ];
 const balanced = s => (s.match(/[([]/g) || []).length === (s.match(/[)\]]/g) || []).length;
@@ -156,7 +159,7 @@ export function splitActor(actor) {
   const s = String(actor || "").trim();
   for (const [form, re] of ACTOR_FORMS) {
     const m = re.exec(s);
-    if (m && balanced(m[1])) return { left: m[1].trim(), right: m[2].trim(), form };
+    if (m && balanced(m[1]) && !(form === "lead" && REMARKS.has(normName(m[1])))) return { left: m[1].trim(), right: m[2].trim(), form };
   }
   return { left: s, right: "", form: "" };
 }
@@ -188,12 +191,17 @@ function characterIndex(characters) {
   const byWord = n => { const hits = list.filter(x => x.words[0] === n && !(isCommon(n) && x.words.length > 1)); return hits.length ? hits[0].c : null; };
   return { exact, list, named: n => exact.get(n) || (n.includes(" ") ? null : byWord(n)) };
 }
-function editDistance(a, b) {
+const isSwap = (a, b) => a.length === b.length && [...a].sort().join("") === [...b].sort().join("");
+function editDistance(a, b, swaps = true) {
   if (Math.abs(a.length - b.length) > 2) return 9;
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i), older = prev;
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
-    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (swaps && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], older[j - 2] + 1);
+    }
+    older = prev;
     prev = cur;
   }
   return prev[b.length];
@@ -212,7 +220,7 @@ const closeWord = (a, b) => {
   if (min < 3 || isCommon(a) || isCommon(b)) return false;
   if (min <= 5 && a[0] !== b[0] && !a.endsWith(b) && !b.endsWith(a)) return false;
   if (min <= 4 && a[0] === b[0] && consonants(a) !== consonants(b)) return false;
-  return editDistance(a, b) <= (min >= 8 ? 2 : 1);
+  return editDistance(a, b, false) <= (min >= 8 ? 2 : 1);
 };
 function findCharacter(idx, name) {
   const n = normName(name);
@@ -248,7 +256,7 @@ function findCharacter(idx, name) {
   const w = loose[0], crowd = CROWD_ROLE_RE.test(words[0]);
   if (w.length < 3 || crowd) return null;
   const starts = words.length === 1 && words[0].length >= 4 ? idx.list.filter(x => x.words[0].startsWith(words[0])) : [];
-  const near = idx.list.map(x => ({ c: x.c, d: Math.min(closeWord(w, x.loose[0]) ? editDistance(w, x.loose[0]) : 9, closeWord(words[0], x.words[0]) ? editDistance(words[0], x.words[0]) : 9) })).filter(x => x.d < 9);
+  const near = idx.list.map(x => ({ c: x.c, d: Math.min(closeWord(w, x.loose[0]) ? editDistance(w, x.loose[0], false) : 9, closeWord(words[0], x.words[0]) ? editDistance(words[0], x.words[0], false) : 9) })).filter(x => x.d < 9);
   if (near.length) { const best = Math.min(...near.map(x => x.d)); return only([...near.filter(x => x.d === best), ...starts].map(x => x.c)); }
   if (starts.length) return only(starts.map(x => x.c));
   if (words.length > 1 || w.length < 4) return null;
@@ -311,7 +319,7 @@ export function applyDubbers(text, characters, mode = "both") {
     if (!l) return line;
     const d = splitDialogue(line, l.fields.length);
     if (!d) return line;
-    const actor = d.parts[l.actor].trim();
+    const actor = d.parts[l.actor].replace(HIDDEN_RE, "").trim();
     if (!actor) { noActor++; return line; }
     const { left, right } = splitActor(actor);
     const character = findCharacter(idx, left) || (right ? findCharacter(idx, right) : null);
@@ -344,6 +352,7 @@ const EVERYONE_WORDS = new Set(["все", "всё", "вместе", "хором"
 const isEveryone = n => { const w = n.replace(/[^a-zа-я0-9 ]+/gi, " ").split(" ").filter(Boolean); return w.length > 0 && w.every(x => EVERYONE_WORDS.has(x)); };
 const FILLERS = ["вместе", "хором", "together", "толпа", "массовка", "все", "всё"];
 const REMARKS = new Set(["голос", "за кадром", "закадр", "мысли", "мысль", "шепот", "шепотом", "крик", "эхо", "флешбек", "флэшбек", "в прошлом", "в детстве", "по телефону", "по рации", "off", "voice", "vo", "thoughts", "flashback"]);
+const AGE_RE = /(?<=\S)\s*[([]?(?:в (?:детстве|прошлом|молодости|юности)|мл\.?|ребенок|ребёнок|\d+|\?+)[)\]]?\s*$/i;
 const fillerWord = w => {
   const x = normName(w).replace(/[^a-zа-я]/g, "");
   return !!x && FILLERS.some(f => x === f || (f.length >= 5 && x.length >= 5 && editDistance(x, f) <= 1));
@@ -404,14 +413,16 @@ export function countDubberLines(text, characters, users, aliases = {}) {
   const labels = new Map([...voices.values()].map(u => [u, userLabels(u).map(l => l.replace(/^@/, ""))]));
   const alias = new Map(Object.entries(aliases || {}).map(([k, v]) => [normName(k), String(v)]));
   const key = s => normName(s).replace(/^@/, "");
+  const one = test => { const hit = [...labels].filter(([, ls]) => ls.some(test)); return hit.length === 1 ? hit[0][0] : null; };
+  const used = new Map(), partners = new Map(), present = [];
+  const apart = (n, user) => (user && partners.get(n)?.size >= 3 && present.some(x => x.nick !== n && String(x.user.telegram_id) === String(user.telegram_id)) ? null : user);
   const person = name => {
     const n = key(name);
     if (!n) return null;
     const tid = alias.get(n);
     if (tid) return voices.get(tid) || { telegram_id: tid, name: String(name).trim() };
-    const one = test => { const hit = [...labels].filter(([, ls]) => ls.some(test)); return hit.length === 1 ? hit[0][0] : null; };
     const loose = n.length >= 4 && !idx.named(n);
-    const typo = l => l.length >= 4 && (n.length >= 5 || l[0] === n[0]) && editDistance(l, n) <= (n.length >= 9 ? 2 : 1);
+    const typo = l => l.length >= 4 && (n.length >= 5 || l[0] === n[0] || isSwap(l, n)) && editDistance(l, n) <= (n.length >= 9 ? 2 : 1);
     const nearAlias = () => {
       const hit = [...new Set([...alias].filter(([k]) => typo(k)).map(([, id]) => id))];
       return hit.length === 1 ? voices.get(hit[0]) || { telegram_id: hit[0], name: [...alias].find(([k, id]) => id === hit[0] && typo(k))[0] } : null;
@@ -419,7 +430,7 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     return one(l => l === n)
       || one(l => l.split(/[_\s.-]+/)[0] === n)
       || (n.length >= 3 ? one(l => l.startsWith(n)) : null)
-      || (loose ? one(typo) || nearAlias() : null);
+      || (loose ? apart(n, one(typo) || nearAlias()) : null);
   };
   const guests = new Map();
   const knownGuest = name => {
@@ -429,17 +440,40 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     const near = [...guests].filter(([g]) => g.length >= 5 && editDistance(g, k) <= 1);
     return near.length === 1 ? near[0][1] : null;
   };
-  const guestable = name => {
+  const serial = name => [...(partners.get(key(name)) || [])].filter(x => !person(x)).length >= 3;
+  const guestable = (name, trusted = false) => {
     const k = key(name);
-    return k.length >= 2 && /[a-zа-я]/i.test(k) && !REMARKS.has(k) && !isEveryone(k) && !SIGN_ACTOR_RE.test(k) && !findCharacter(idx, name);
+    return k.length >= 2 && /[a-zа-я]/i.test(k) && !REMARKS.has(k) && !isEveryone(k) && !SIGN_ACTOR_RE.test(k)
+      && (trusted || !findCharacter(idx, name) || serial(name));
   };
-  const who = name => person(name) || knownGuest(name);
+  let paired = false;
+  for (const { actor } of actors) {
+    const { left, right } = splitActor(actor);
+    const names = new Set([left, right].flatMap(side => side.split(JOIN_ACTOR_RE)).flatMap(x => { const { name } = stripFiller(x); return [name, ...name.split(/\s+/)]; }).map(key).filter(Boolean));
+    for (const n of names) used.set(n, (used.get(n) || 0) + 1);
+    if (right) for (const [n, other] of [[key(left), key(right)], [key(right), key(left)]]) partners.set(n, (partners.get(n) || new Set()).add(other));
+  }
+  for (const n of used.keys()) {
+    const hit = alias.has(n) || [...labels.values()].some(ls => ls.includes(n) || ls.some(l => l.split(/[_\s.-]+/)[0] === n || (n.length >= 3 && l.startsWith(n)))) ? person(n) : null;
+    if (hit && !present.some(x => x.nick === n)) present.push({ nick: n, user: hit });
+  }
+  const sameSound = (a, b) => /[a-z]/.test(a) !== /[a-z]/.test(b) && soundKey(a) === soundKey(b);
+  const nearPresent = name => {
+    const n = key(name);
+    if (!paired || n.length < 3 || REMARKS.has(n) || idx.list.some(x => x.words.includes(n)) || CROWD_ROLE_RE.test(n)) return null;
+    const pick = test => { const hit = present.filter(x => (used.get(n) || 0) <= used.get(x.nick) && test(x.nick)); return new Set(hit.map(x => String(x.user.telegram_id))).size === 1 ? hit[0].user : null; };
+    return one(l => sameSound(l, n)) || pick(l => sameSound(l, n)) || apart(n, pick(l => l.length >= 3 && editDistance(l, n) <= (Math.min(l.length, n.length) >= 6 ? 2 : 1)));
+  };
+  const who = name => person(name) || nearPresent(name) || knownGuest(name);
   const expand = name => {
     const u = who(name);
     if (u) return [{ user: u, nick: name }];
     const words = name.split(/\s+/).filter(Boolean);
     if (words.length < 2) return null;
+    const alone = paired;
+    paired = paired || words.some(person);
     const hit = words.map(who);
+    paired = alone;
     if (hit.every(Boolean)) return hit.map((user, i) => ({ user, nick: words[i] }));
     if (hit[0] && !hit.slice(1).some(Boolean) && !findCharacter(idx, name)) return [{ user: hit[0], nick: words[0] }];
     return null;
@@ -448,12 +482,15 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     let together = false;
     const names = side.split(JOIN_ACTOR_RE).map(x => { const f = stripFiller(x); together = together || f.together; return f.name; }).filter(Boolean);
     if (!names.length) return null;
+    const alone = paired;
+    paired = paired || names.length > 1 || together;
     const got = names.map(expand);
-    const loose = open || together || got.some(Boolean);
+    paired = alone;
+    const loose = open || together || got.some(Boolean), trusted = got.filter(Boolean).length >= 2;
     const out = [], fresh = [];
     for (let i = 0; i < names.length; i++) {
       if (got[i]) { out.push(...got[i]); continue; }
-      if (!loose || !guestable(names[i]) || (!open && /\s/.test(names[i]))) return null;
+      if (!loose || !guestable(names[i], trusted) || (!open && /\s/.test(names[i]))) return null;
       fresh.push(names[i]);
       out.push({ guest: names[i], nick: names[i] });
     }
@@ -490,17 +527,25 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     const near = findCharacter(idx, actor);
     return near ? cast(near) : null;
   };
+  const hero = role => (role && (idx.exact.get(normName(role)) || idx.exact.get(normName(role.replace(AGE_RE, ""))))) || findCharacter(idx, role) || (role && AGE_RE.test(role) ? findCharacter(idx, role.replace(AGE_RE, "")) : null);
   const resolve = actor => {
     const { left, right, form } = splitActor(actor);
+    paired = !!right;
     if (!right) return single(actor);
     const order = dubRight > dubLeft ? [[right, left], [left, right]] : [[left, right], [right, left]];
     if (form === "bar") {
       const a = crew(left), b = a && crew(right);
       if (a && b && !findCharacter(idx, left) && !findCharacter(idx, right)) return { crew: [...a, ...b], character: null };
     }
-    for (const [dub, role] of order) {
+    const sure = order.filter(([dub]) => dub.split(JOIN_ACTOR_RE).map(x => stripFiller(x).name).filter(Boolean).some(expand));
+    for (const [dub, role] of sure.length === 1 ? [...sure, ...order.filter(x => x !== sure[0])] : order) {
       const team = crew(dub);
-      if (team) return { crew: team, character: findCharacter(idx, role), roleName: role ? role.trim() : "" };
+      if (team) return { crew: team, character: hero(role), roleName: role ? role.trim() : "" };
+    }
+    const many = order.filter(([dub]) => serial(dub));
+    if (many.length === 1) {
+      const team = crew(many[0][0], true);
+      if (team) return { crew: team, character: hero(many[0][1]), roleName: many[0][1].trim() };
     }
     const lc = findCharacter(idx, left), rc = findCharacter(idx, right);
     let dub = null, role = null;
@@ -510,7 +555,7 @@ export function countDubberLines(text, characters, users, aliases = {}) {
     const nick = dub && !REMARKS.has(key(dub)) && (form !== "paren" || /^[A-ZА-ЯЁ@]/.test(dub.trim()));
     if (nick) {
       const team = crew(dub, true);
-      if (team) return { crew: team, character: findCharacter(idx, role), roleName: role ? role.trim() : "" };
+      if (team) return { crew: team, character: hero(role), roleName: role ? role.trim() : "" };
     }
     const ch = lc || rc;
     return ch ? cast(ch) : single(actor);
