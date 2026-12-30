@@ -21,7 +21,7 @@ const THEME_VARS = ["--bg", "--bg-2", "--bg-glow-1", "--bg-glow-2", "--surface",
 function currentTheme() {
   const cs = getComputedStyle(document.documentElement), vars = {};
   for (const name of THEME_VARS) { const v = cs.getPropertyValue(name).trim(); if (v) vars[name] = v; }
-  return { vars, light: document.documentElement.dataset.theme === "light" };
+  return { vars, light: document.documentElement.dataset.theme === "light", still: document.documentElement.dataset.motion === "off" };
 }
 
 function deliver() {
