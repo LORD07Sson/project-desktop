@@ -22,7 +22,7 @@ const ACTIONS = [
   { group: "Разделы", tab: "feed", label: "Лента", icon: "🕘", sub: "журнал изменений", kw: "feed журнал" },
   { group: "Разделы", tab: "nyaa", label: "Nyaa", icon: "🧲", sub: "раздачи и торренты", kw: "nyaa torrent торрент" },
   { group: "Разделы", tab: "a365", label: "Заливка", icon: "☁", sub: "Anime 365 · Kodik", kw: "a365 kodik кодик заливка" },
-  { group: "Разделы", tab: "analytics", label: "Аналитика", icon: "📈", sub: "пульс команды", kw: "analytics pulse пульс" },
+  { group: "Разделы", tab: "analytics", label: "Аналитика", icon: "📈", sub: "кого ждут серии, активность, голоса", kw: "analytics команда долги активность" },
   { group: "Разделы", tab: "team", label: "Команда", icon: "👥", kw: "team люди участники" },
   { group: "Разделы", tab: "services", label: "Сервисы", icon: "🛰", sub: "статус и сервер", kw: "services сервер" },
   { group: "Разделы", tab: "parser", label: "Парсер", icon: "⬇", sub: "загрузки и ссылки", kw: "parser парсер" },

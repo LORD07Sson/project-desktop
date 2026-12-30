@@ -22,7 +22,7 @@ function countUp(root) {
     requestAnimationFrame(step);
   });
 }
-export function showTeam(wrap, data, { onMap = null, send = () => { } } = {}) {
+export function showTeam(wrap, data, { send = () => { } } = {}) {
   const team = data.team || { people: [] };
   const people = team.people || [];
   const byName = Object.fromEntries(people.map(p => [p.name, p]));
@@ -136,7 +136,6 @@ export function showTeam(wrap, data, { onMap = null, send = () => { } } = {}) {
   wrap.innerHTML = `<div class="tm">
     <header class="tm-head">
       <div><h1>Команда</h1><p>${[`${online} из ${people.length} в сети`, hasWork ? (debtors.length ? `${debtors.length} ${words(debtors.length, "человек", "человека", "человек")} с долгами по сериям` : "долгов по сериям нет") : "", verNote].filter(Boolean).join(" · ")}</p></div>
-      ${onMap ? `<button type="button" class="calm tm-tomap" data-tomap><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Карта студии</button>` : ""}
     </header>
     ${oldPeople.length || unknownVer.length ? `<div class="tm-verline"><span>Пора обновить программу${latestVer ? `, свежая ${esc(shortVer(latestVer))}` : ""}</span>${oldPeople.map(p => `<button type="button" class="tm-chip" data-p="${esc(p.name)}">${av(p.name, "xs")}${esc(p.name)} ${verHtml(p)}</button>`).join("")}${unknownVer.map(p => `<button type="button" class="tm-chip" data-p="${esc(p.name)}" title="Старые версии номер не сообщают">${av(p.name, "xs")}${esc(p.name)} ${p.desktop ? verHtml(p) : `<span class="tm-ver unk">версия неизвестна</span>`}</button>`).join("")}</div>` : ""}
     <div class="tm-bento">
@@ -191,7 +190,6 @@ export function showTeam(wrap, data, { onMap = null, send = () => { } } = {}) {
   </div>`;
 
   countUp(wrap);
-  wrap.querySelector("[data-tomap]")?.addEventListener("click", onMap);
   const act = wrap.querySelector(".tm-act");
   if (act) {
     const num = act.querySelector(".tm-big b"), sub = act.querySelector(".tm-big-sub");
