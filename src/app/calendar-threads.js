@@ -230,3 +230,32 @@ export function slideWeek(gantt, dir) {
     b.animate([{ transform: `translateX(${dir * 70}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, delay: 40 + Math.min(i, 12) * 14, easing: "cubic-bezier(.2,.8,.25,1)", fill: "backwards" });
   });
 }
+
+export function turnPage(card, was, dir) {
+  if (!was || still()) return Promise.resolve();
+  const now = card.querySelector(".kcal-page");
+  const next = now.innerHTML;
+  card.insertAdjacentHTML("beforeend", `<div class="kcal-turn" inert aria-hidden="true">${dir < 0 ? `<div class="kcal-leaf">${was}</div>` : ""}<div class="kcal-shade"></div><div class="kcal-leaf">${dir < 0 ? next : was}</div><i class="kcal-roll"></i></div>`);
+  const box = card.lastElementChild, leaf = [...box.querySelectorAll(".kcal-leaf")].at(-1), roll = box.querySelector(".kcal-roll"), shade = box.querySelector(".kcal-shade");
+  const w = card.clientWidth, h = card.clientHeight, ms = 720;
+  return new Promise(done => {
+    const t0 = window.performance.now();
+    const frame = t => {
+      const k = Math.min(1, Math.max(0, (t - t0) / ms));
+      if (!box.isConnected) { done(); return; }
+      const e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      const p = dir < 0 ? 1 - e : e;
+      const thick = 8 + h * .4 * Math.sin(Math.min(1, p * 1.25) * Math.PI / 2);
+      const edge = h - p * (h + thick * .72), lean = Math.sin(p * Math.PI) * w * .045;
+      leaf.style.clipPath = `polygon(-2% -2%, 102% -2%, 102% ${(edge - lean).toFixed(1)}px, -2% ${(edge + lean).toFixed(1)}px)`;
+      roll.style.height = `${thick.toFixed(1)}px`;
+      roll.style.transform = `translateY(${(edge - thick * .28).toFixed(1)}px) rotate(${(-Math.atan2(lean * 2, w) * 57.3).toFixed(2)}deg)`;
+      roll.style.opacity = Math.min(1, p * 9, (1 - p) * 5).toFixed(3);
+      shade.style.opacity = ((1 - p) * .55).toFixed(3);
+      if (k < 1) { requestAnimationFrame(frame); return; }
+      box.remove();
+      done();
+    };
+    frame(t0);
+  });
+}

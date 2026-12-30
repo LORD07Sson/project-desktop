@@ -403,6 +403,8 @@ export function pipelineEntryActs(s, i, canManage) {
   return extra || canManage ? `<div class="rd-tl-acts">${extra}${canManage ? `<button type="button" class="pf-link rd-tl-mark" data-pipe-submit="${i}">отметить сдачу</button>` : ""}</div>` : "";
 }
 
+const seaHtml = level => `<i class="rd-sea" style="--lv:${level.toFixed(3)}" aria-hidden="true"><svg viewBox="0 0 56 40" preserveAspectRatio="none"><path d="M0 5Q7 0 14 5T28 5T42 5T56 5V40H0Z"/></svg></i>`;
+
 export function pipelineTimelineHtml(pipeline, parallel = false, canManage = false, assignees = []) {
   const shown = new Map((assignees || []).map(a => [String(a.telegram_id), a.first_name || a.username || ""]));
   const who = s => {
@@ -437,7 +439,7 @@ export function pipelineTimelineHtml(pipeline, parallel = false, canManage = fal
       </div>` : "";
     return `
     <div class="rd-tl${done ? " done" : ""}${cur ? " cur" : ""}">
-      <span class="rd-tl-dot">${done ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>` : gi + 1}</span>
+      <span class="rd-tl-dot">${done ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>` : `${marked ? seaHtml(marked / g.length) : ""}<b>${gi + 1}</b>`}</span>
       <div class="rd-tl-ents${g.length > 1 ? " many" : ""}">${parHead}${g.map(i => `<div class="rd-tl-ent${pipeline[i].submitted_at ? " sub" : ""}">${avatar(pipeline[i])}<div class="rd-tl-p">${who(pipeline[i])}</div><div class="rd-tl-t">${esc(pipeline[i].role)}</div>${pipelineEntryActs(pipeline[i], i, canManage)}</div>`).join("")}</div>
     </div>`;
   }).join("")}</div>`;
@@ -511,8 +513,18 @@ export function wirePipeline(line, seen) {
   const handed = new Set(steps.flatMap(s => s.rows.filter(r => r.sub || s.done).map(r => r.key)));
   if (steps.length < 2 && (steps[0]?.rows.length || 0) < 2) return handed;
   const news = new Set(seen ? [...handed].filter(k => !seen.has(k)) : []);
-  line.insertAdjacentHTML("afterbegin", `<svg class="rd-wires" aria-hidden="true"></svg><i class="rd-spark" aria-hidden="true"></i>`);
-  const svgEl = line.querySelector(".rd-wires"), spark = line.querySelector(".rd-spark");
+  if (!still()) for (const s of steps) {
+    const all = s.rows.length, now = s.rows.filter(r => r.sub || s.done).length;
+    const was = seen ? s.rows.filter(r => seen.has(r.key)).length : s.done ? now : 0;
+    if (!all || was === now) continue;
+    s.to = now / all;
+    if (!s.dot.querySelector(".rd-sea")) s.dot.insertAdjacentHTML("afterbegin", seaHtml(0));
+    s.sea = s.dot.querySelector(".rd-sea");
+    s.sea.style.setProperty("--lv", was / all);
+    s.dot.classList.toggle("filling", s.done);
+  }
+  line.insertAdjacentHTML("afterbegin", `<svg class="rd-wires" aria-hidden="true"></svg>`);
+  const svgEl = line.querySelector(".rd-wires");
   let fresh = !seen, shown = false;
 
   const layout = () => {
@@ -528,6 +540,7 @@ export function wirePipeline(line, seen) {
       s.rows.forEach((r, n) => {
         const b = at(r.row), y = +(b.t + b.h / 2).toFixed(1), edge = (b.l - 3).toFixed(1);
         r.way = "";
+        r.pour = many ? `M${edge} ${y}H${x + 9}Q${x} ${y} ${x} ${Math.max(from - 4, y - 9)}V${from - 8}` : `M${edge} ${y}H${(d.l + d.w - 3).toFixed(1)}`;
         if (!many) { if (next) r.way = `M${x} ${from}V${to}`; return; }
         const arm = next ? `M${edge} ${y}H${x + 9}Q${x} ${y} ${x} ${y + 9}` : `M${x} ${y - 9}Q${x} ${y} ${x + 9} ${y}H${edge}`;
         r.way = next ? `${arm}V${to}` : `M${x} ${from}V${y - 9}Q${x} ${y} ${x + 9} ${y}H${edge}`;
@@ -535,6 +548,7 @@ export function wirePipeline(line, seen) {
       });
       const end = next ? to : many ? at(s.rows.at(-1).row).t + at(s.rows.at(-1).row).h / 2 - 9 : 0;
       if (end > from) html = `<path class="stem${s.done ? " ok" : ""}" pathLength="1" d="M${x} ${from}V${end}"/>${html}`;
+      s.down = next ? `M${x} ${from - 8}V${to + 10}` : "";
       s.tip = next ? `M${x - 4} ${to - 4.5}L${x} ${to}L${x + 4} ${to - 4.5}` : "";
       if (s.tip) html += `<path class="tip${s.done ? " ok" : ""}" d="${s.tip}"/>`;
     });
@@ -542,17 +556,60 @@ export function wirePipeline(line, seen) {
     return true;
   };
 
-  const run = way => {
-    if (!way || still()) return;
-    spark.style.offsetPath = `path("${way}")`;
-    spark.animate([{ offsetDistance: "0%", opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .85 }, { offsetDistance: "100%", opacity: 0 }], { duration: 1100, delay: 300, easing: "cubic-bezier(.5,.1,.3,1)" });
+  const drip = (way, delay, done) => {
+    const size = [5.4, 4.2, 3.1, 2.1];
+    line.insertAdjacentHTML("beforeend", `<svg class="rd-wires rd-drip" aria-hidden="true"><defs><filter id="rd-goo" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.4"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8"/></filter></defs><path d="${way}"/><g filter="url(#rd-goo)">${`<circle r="0"/>`.repeat(size.length + 1)}</g></svg>`);
+    const box = line.lastElementChild, path = box.querySelector("path"), drops = [...box.querySelectorAll("circle")], root = drops.pop();
+    const long = path.getTotalLength(), b = path.getBBox(), ms = Math.min(1150, 560 + long * 2.2), birth = 240;
+    for (const [k, v] of Object.entries({ x: b.x - 18, y: b.y - 18, width: b.width + 36, height: b.height + 36 })) box.querySelector("filter").setAttribute(k, v);
+    const start = path.getPointAtLength(0);
+    root.setAttribute("cx", start.x); root.setAttribute("cy", start.y);
+    const t0 = window.performance.now() + delay;
+    const frame = t => {
+      if (!box.isConnected) return;
+      const at = t - t0;
+      if (at >= 0) {
+        const go = Math.max(0, at - birth) / ms;
+        root.setAttribute("r", Math.max(0, 6.4 * Math.min(1, at / birth) * (1 - go * 3.2)).toFixed(2));
+        drops.forEach((c, i) => {
+          const f = Math.min(1, Math.max(0, go - i * .045)), e = f < .5 ? 4 * f * f * f : 1 - (-2 * f + 2) ** 3 / 2;
+          const p = path.getPointAtLength(e * long);
+          c.setAttribute("cx", p.x); c.setAttribute("cy", p.y);
+          c.setAttribute("r", (size[i] * Math.min(1, at / birth) * (f >= 1 ? 0 : 1)).toFixed(2));
+        });
+        if (go >= 1 && done) { done(); done = null; }
+        if (go >= 1.2) { box.remove(); return; }
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  };
+  const splash = s => {
+    s.sea.style.setProperty("--lv", s.to);
+    s.sea.firstElementChild.animate([{ transform: "translateX(0) scaleY(1.9)" }, { transform: "translateX(-50%) scaleY(1)" }], { duration: 1500, easing: "cubic-bezier(.2, .7, .3, 1)" });
+    s.dot.animate([{ scale: 1 }, { scale: 1.16 }, { scale: 1 }], { duration: 420, easing: "cubic-bezier(.3, 1.6, .5, 1)" });
+    if (s.to < 1 || !s.dot.classList.contains("filling")) return;
+    setTimeout(() => {
+      s.dot.classList.remove("filling");
+      s.dot.animate([{ scale: .8 }, { scale: 1.22 }, { scale: 1 }], { duration: 460, easing: "cubic-bezier(.3, 1.5, .5, 1)" });
+      s.dot.querySelector("svg:not(.rd-sea svg) path")?.animate([{ strokeDasharray: "24", strokeDashoffset: 24 }, { strokeDasharray: "24", strokeDashoffset: 0 }], { duration: 380, easing: "ease-out" });
+      s.sea.remove();
+      const next = steps[steps.indexOf(s) + 1];
+      if (s.down && next) drip(s.down, 80, () => next.dot.animate([{ scale: 1 }, { scale: 1.2 }, { scale: 1 }], { duration: 420, easing: "cubic-bezier(.3, 1.6, .5, 1)" }));
+    }, 760);
   };
   const enter = () => {
     if (!shown || !svgEl.childElementCount) return;
     if (fresh && !still()) { svgEl.classList.add("draw"); setTimeout(() => svgEl.classList.remove("draw"), 1400); }
     fresh = false;
     svgEl.classList.remove("hold");
-    for (const s of steps) for (const r of s.rows) if (news.delete(r.key)) run(r.way);
+    for (const s of steps.filter(x => x.sea && !x.ran)) {
+      s.ran = true;
+      const pour = s.rows.filter(r => news.delete(r.key));
+      if (!pour.length) { setTimeout(() => splash(s), 500); continue; }
+      const base = Number(s.sea.style.getPropertyValue("--lv")), end = s.to;
+      pour.forEach((r, i) => drip(r.pour, 420 + i * 260, () => { s.to = i === pour.length - 1 ? end : base + (end - base) * (i + 1) / pour.length; splash(s); }));
+    }
   };
 
   const light = target => {

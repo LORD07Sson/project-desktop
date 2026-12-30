@@ -8,7 +8,7 @@ import { openReportDetail } from "./report-detail.js";
 import { seriesParts } from "./reports.js";
 import { switchTab } from "./tabs.js";
 import { openBirthdaysSheet } from "./birthdays.js";
-import { clashOf, loadOf, slideWeek, wireDrag, wireThreads } from "./calendar-threads.js";
+import { clashOf, loadOf, slideWeek, turnPage, wireDrag, wireThreads } from "./calendar-threads.js";
 
 const DAY_MS = 86400000;
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -336,7 +336,7 @@ function monthHtml(data) {
 }
 
 function bodyHtml(data) {
-  return `${ganttHtml(data)}<aside class="kcal-side"><section class="kd-gl kcal-ag" id="kcal-ag">${agendaHtml(data)}</section><section class="kd-gl kcal-mm" id="kcal-mm">${monthHtml(data)}</section></aside>`;
+  return `${ganttHtml(data)}<aside class="kcal-side"><section class="kd-gl kcal-ag" id="kcal-ag">${agendaHtml(data)}</section><section class="kd-gl kcal-mm" id="kcal-mm"><div class="kcal-page">${monthHtml(data)}</div></section></aside>`;
 }
 
 function placeNowLine(root) {
@@ -361,7 +361,7 @@ function wireBody(body) {
     const tid = Number(b.dataset.calTitle);
     if (tid) openTitleDetail(tid);
   }));
-  body.querySelectorAll("[data-day]").forEach(b => b.addEventListener("click", () => pickDay(parseDay(b.dataset.day))));
+  wireDays(body);
   body.querySelector("[data-cal-show]")?.addEventListener("click", () => document.querySelector('[data-cal-layer="deadlines"]')?.click());
   body.querySelector("[data-cal-more]")?.addEventListener("click", () => { showAllRows = !showAllRows; renderWeek(); });
   body.querySelector("[data-cal-overdue]")?.addEventListener("click", () => { showOverdue = !showOverdue; renderWeek(); });
@@ -371,10 +371,29 @@ function wireBody(body) {
       if (showOverdue) document.querySelector("#kcal-od")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
   });
-  body.querySelectorAll("[data-mm-nav]").forEach(b => b.addEventListener("click", () => {
-    monthCursor = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + Number(b.dataset.mmNav), 1);
-    renderWeek();
-  }));
+}
+
+function wireDays(box) {
+  box.querySelectorAll("[data-day]").forEach(b => b.addEventListener("click", () => pickDay(parseDay(b.dataset.day))));
+  box.querySelectorAll("[data-mm-nav]").forEach(b => b.addEventListener("click", () => turnMonth(Number(b.dataset.mmNav))));
+}
+
+async function turnMonth(dir) {
+  const mm = document.querySelector("#kcal-mm");
+  const was = mm.querySelector(".kcal-page").innerHTML;
+  monthCursor = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + dir, 1);
+  const draw = () => {
+    mm.innerHTML = `<div class="kcal-page">${monthHtml(cache)}</div>`;
+    wireDays(mm);
+  };
+  draw();
+  mm.closest("#cal-body").dataset.month = monthCursor.getTime();
+  mm.querySelector(`[data-mm-nav="${dir}"]`).focus({ preventScroll: true });
+  const [fresh] = await Promise.all([loadRange(), turnPage(mm, was, dir)]);
+  if (!fresh || !mm.isConnected) return;
+  const held = mm.contains(document.activeElement);
+  draw();
+  if (held) mm.querySelector(`[data-mm-nav="${dir}"]`).focus({ preventScroll: true });
 }
 
 function pickDay(d) {
@@ -385,9 +404,7 @@ function pickDay(d) {
   renderWeek();
 }
 
-async function renderWeek() {
-  const root = $("#calendar-body");
-  const body = root.querySelector("#cal-body");
+async function loadRange() {
   const seq = ++requestSeq;
   const monthEnd = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 0);
   const fromD = monthCursor < weekStart ? startOfWeek(monthCursor) : weekStart;
@@ -404,9 +421,18 @@ async function renderWeek() {
     Object.assign(cache, cur, { deadlines: [...cur.deadlines, ...past.deadlines.filter(r => !seen.has(r.public_id))] });
     cache.from = from; cache.to = to;
   }
-  if (seq !== requestSeq || !body.isConnected) return;
+  return seq === requestSeq;
+}
+
+async function renderWeek() {
+  const root = $("#calendar-body");
+  const body = root.querySelector("#cal-body");
+  if (!await loadRange() || !body.isConnected) return;
+  const page = body.querySelector("#kcal-mm > .kcal-page"), was = page?.innerHTML, wasMonth = Number(body.dataset.month);
   body.innerHTML = bodyHtml(cache);
   wireBody(body);
+  body.dataset.month = monthCursor.getTime();
+  if (page && wasMonth && wasMonth !== monthCursor.getTime()) turnPage(body.querySelector("#kcal-mm"), was, monthCursor.getTime() > wasMonth ? 1 : -1);
   const gantt = body.querySelector(".kcal-gt");
   const show = wireThreads(gantt, body.querySelector("#kcal-ag"));
   if (can("reports.manage")) {

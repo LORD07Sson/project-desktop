@@ -14,7 +14,7 @@ import { cyclePill } from "./motion.js";
 import { checklistHtml, wireChecklist } from "./checklist.js";
 import { esc, initials, PRIORITY_LABELS, PRIORITY_ICONS, STATUS_COLOR_VAR, isOverdue, parseNoteTime, secondsFromTimeInput, noteTimePrefix, formatRange, formatWhen } from "./utils.js";
 import { runQcAnalysis, QC_EXTENSIONS } from "./qc.js";
-import { changeStatusDialog, deadlineDialog, loadReports, listNeighbors, seriesParts, posterSrc } from "./reports.js";
+import { changeStatusDialog, deadlineMenu, loadReports, listNeighbors, seriesParts, posterSrc } from "./reports.js";
 import { assignDialog } from "./assign.js";
 import { loadRoles, loadAssignable, userOptionsHtml, openTitleAdminDetail, markAssWithDubbers, showDubberLines } from "./titles-admin.js";
 import { decodeSubs } from "./subs-core.js";
@@ -704,7 +704,7 @@ export async function openReportDetail(publicId) {
           loadReports();
         },
       });
-      sheet.querySelector("#chip-deadline").addEventListener("click", () => deadlineDialog(publicId, detail.deadline, render));
+      sheet.querySelector("#chip-deadline").addEventListener("click", e => deadlineMenu(e.currentTarget, publicId, detail.deadline, render));
     }
     import("./local-render.js").then(m => m.attachLocalRenderCard(publicId, overlay)).catch(() => { });
 

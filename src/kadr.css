@@ -10041,3 +10041,19 @@ label.tm-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0
 .rd-tl-dot { transition: border-color .18s, color .18s; }
 .rd-tl-dot.lit { border-color: var(--fire); color: var(--ink); }
 .rd-tl-ent.holds, .rd-tl-ents.many .rd-tl-ent.holds { border-color: color-mix(in srgb, var(--fire) 55%, transparent); }
+.rd-tl-dot { position: relative; }
+.rd-tl-dot > b { position: relative; font-weight: inherit; }
+.rd-sea { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+.rd-tl-dot .rd-sea svg { translate: 0 calc((1 - var(--lv)) * 85% - 9%); transform-origin: 0 100%; transition: translate .9s cubic-bezier(.3, 1.4, .5, 1); }
+.rd-tl-dot .rd-sea svg { position: absolute; left: 0; top: 0; width: 200%; height: 118%; fill: color-mix(in srgb, var(--s-done) 78%, #06140c); stroke: none; }
+.rd-tl-dot:has(.rd-sea) > b { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .65); }
+.rd-tl.done .rd-tl-dot.filling { background: #1b1420; border-color: var(--s-done); }
+.rd-tl-dot.filling > svg { opacity: 0; }
+.rd-drip { z-index: 0; }
+.rd-drip path { stroke: none; }
+.rd-drip circle { fill: var(--s-done); }
+.kcal-page { position: relative; }
+.kcal-turn { position: absolute; inset: 0; z-index: 3; padding: inherit; }
+.kcal-leaf { position: absolute; inset: 0; padding: inherit; background: var(--surface-2); }
+.kcal-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .5), rgba(0, 0, 0, .15)); }
+.kcal-roll { position: absolute; left: -1.5%; top: 0; width: 103%; border-radius: 3px; background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 20%, var(--surface-2)) 0%, color-mix(in srgb, var(--ink) 34%, var(--surface-2)) 22%, color-mix(in srgb, var(--ink) 16%, var(--surface-2)) 62%, color-mix(in srgb, #000 40%, var(--surface-2)) 100%); box-shadow: 0 20px 26px -8px rgba(0, 0, 0, .7), 0 -6px 14px -6px rgba(0, 0, 0, .45); }

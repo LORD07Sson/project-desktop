@@ -10,6 +10,9 @@
 .context-menu-item .ei { flex: none; margin: 0; color: var(--ink-soft); transition: color .16s; }
 .context-menu-item:is(:hover, :focus) .ei { color: var(--fire); }
 .context-menu-item.danger .ei { color: inherit; }
+.context-menu-item small { margin-left: auto; padding-left: 26px; font-size: var(--fs-sm); color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.context-menu-item.on { color: var(--gold); font-weight: 700; }
+.context-menu-item.on small { color: inherit; opacity: .8; }
 
 #tabstrip .fan-glow { position: absolute; right: 0; bottom: 6px; height: 36px; border-radius: var(--radius-lg); pointer-events: none; opacity: 0;
   transform-origin: calc(100% - 24px) 50%; transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(var(--fan-s, 1));

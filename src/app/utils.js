@@ -170,7 +170,7 @@ export function showContextMenu(x, y, items) {
   menuEl.className = "context-menu";
   menuEl.setAttribute("role", "menu");
   menuEl.innerHTML = items.map((it, i) =>
-    `<button type="button" role="menuitem" class="context-menu-item${it.danger ? " danger" : ""}" data-i="${i}">${it.icon ? iconHtml(it.icon) : ""}<span>${esc(it.label)}</span></button>`
+    `<button type="button" role="menuitem" class="context-menu-item${it.danger ? " danger" : ""}${it.on ? " on" : ""}" data-i="${i}">${it.icon ? iconHtml(it.icon) : ""}<span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ""}</button>`
   ).join("");
   document.body.appendChild(menuEl);
 

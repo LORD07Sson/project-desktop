@@ -1171,6 +1171,34 @@ export function priorityDialog(publicId, onDone, current) {
   });
 }
 
+export function deadlineMenu(anchor, publicId, current, onDone) {
+  const [, day = "", time = ""] = String(current || "").trim().match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/) || [];
+  const today = new Date(`${new Date().toLocaleDateString("sv", { timeZone: "Europe/Moscow" })}T12:00:00Z`);
+  const shift = n => new Date(today.getTime() + n * 864e5);
+  const until = wd => { const n = (wd - today.getUTCDay() + 7) % 7; return n < 2 ? n + 7 : n; };
+  const key = d => d.toISOString().slice(0, 10);
+  const hint = d => d.toLocaleDateString("ru", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "");
+  const save = async (deadline, text, back) => {
+    try {
+      await apiPost(`/report/${publicId}/details`, deadline ? { deadline } : { clear_deadline: true });
+      toast(text, "success", back ? { label: "Вернуть", onClick: () => save(...back) } : null);
+      await loadReports();
+      if (onDone) await onDone();
+    } catch (e) { toast(`Не удалось изменить срок: ${e.message}`, "error"); }
+  };
+  const back = [day ? `${day}${time ? ` ${time}` : ""}` : "", day ? "Прежний срок вернулся." : "Срок снова не стоит."];
+  const picks = new Map();
+  for (const [n, label] of [[0, "Сегодня"], [1, "Завтра"], [until(5), "В пятницу"], [until(1), "В понедельник"], [7, "Через неделю"]]) if (!picks.has(n)) picks.set(n, label);
+  const items = [...picks].sort((a, b) => a[0] - b[0]).map(([n, label]) => {
+    const d = shift(n);
+    return { label, hint: hint(d), on: key(d) === day, action: () => { if (key(d) !== day) save(`${key(d)}${time ? ` ${time}` : ""}`, `Срок: ${label.toLowerCase()}, ${hint(d)}${time ? `, ${time} МСК` : ""}.`, back); } };
+  });
+  items.push({ label: "Своя дата…", hint: time ? `${time} МСК` : "", action: () => deadlineDialog(publicId, current, onDone) });
+  if (day) items.push({ label: "Убрать срок", danger: true, action: () => save("", "Срок убран.", back) });
+  const r = anchor.getBoundingClientRect();
+  showContextMenu(r.left, r.bottom + 8, items);
+}
+
 export function deadlineDialog(publicId, current, onDone) {
   const match = String(current || "").trim().match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/);
   const currentDate = match?.[1] || "";
