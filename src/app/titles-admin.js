@@ -58,6 +58,21 @@ function imgProxy(url) {
   return url ? mediaUrl("/img_proxy", { url }) : "";
 }
 
+function shelfHtml(titles) {
+  const list = (titles || []).filter(t => t.poster_url).slice(0, 14);
+  return list.length ? `<div class="ta-shelf" aria-hidden="true">${list.map(t => `<span><img ${hdPosterAttrs(t.id, t.poster_url, 110)} alt="" decoding="async"><img ${hdPosterAttrs(t.id, t.poster_url, 110)} alt="" decoding="async"></span>`).join("")}</div>` : "";
+}
+
+const SEASON_NAMES = ["Зима", "Весна", "Лето", "Осень"];
+function nextSeasons(seasons) {
+  const have = new Set(seasons.map(s => String(s.name).trim().toLowerCase())), now = new Date(), out = [];
+  for (let i = Math.floor(now.getMonth() / 3), year = now.getFullYear(), k = 0; k < 6 && out.length < 2; k++, i++) {
+    const name = `${SEASON_NAMES[i % 4]} ${year + Math.floor(i / 4)}`;
+    if (!have.has(name.toLowerCase())) out.push(name);
+  }
+  return out;
+}
+
 let META_ROLES_CACHE = null;
 export async function loadRoles() {
   if (META_ROLES_CACHE) return META_ROLES_CACHE;
@@ -120,22 +135,23 @@ export async function openSeasonsAdminSheet(onClose) {
       return;
     }
     const seasons = d.seasons || [];
+    const covers = await Promise.all(seasons.slice(0, 6).map(s => apiGet(`/public/seasons/${s.id}/titles`).then(r => r.titles || []).catch(() => [])));
     const totalTitles = seasons.reduce((a, s) => a + (Number(s.titles_count) || 0), 0);
     const subText = seasons.length
       ? `${seasons.length} ${plural(seasons.length, "сезон", "сезона", "сезонов")} · ${totalTitles} ${plural(totalTitles, "тайтл", "тайтла", "тайтлов")}`
       : "Создайте первый эфир-сезон, чтобы добавить тайтлы";
-    const rows = seasons.map(s => {
+    const rows = seasons.map((s, i) => {
       const badge = seasonBadge(s.name);
       const count = Number(s.titles_count) || 0;
-      const created = fmtShortDate(s.created_at);
+      const faces = (covers[i] || []).filter(t => t.poster_url).slice(0, 4);
       return `
         <div class="ta-season-card" data-open-season="${s.id}" role="button" tabindex="0">
           <span class="ta-season-ic ${badge.cls}">${badge.ic}</span>
           <div class="ta-season-info">
             <div class="ta-season-name">${esc(s.name)}</div>
-            <div class="ta-season-meta">${created ? `Создан ${esc(created)}` : "Открыть список тайтлов"}</div>
+            <div class="ta-season-meta">${count ? `${count} ${plural(count, "тайтл", "тайтла", "тайтлов")}: состав, серии, интро` : "Пусто. Откройте и добавьте тайтлы"}</div>
           </div>
-          <span class="ta-count-pill"><b>${count}</b> ${plural(count, "тайтл", "тайтла", "тайтлов")}</span>
+          ${faces.length ? `<span class="ta-mini" aria-hidden="true">${faces.map(t => `<img ${hdPosterAttrs(t.id, t.poster_url, 40)} alt="" loading="lazy">`).join("")}</span>` : ""}
           <div class="ta-row-acts">
             <button type="button" class="ta-act-btn" data-rename-season="${s.id}" data-season-name="${esc(s.name)}" title="Переименовать" aria-label="Переименовать">${TA_IC.edit}</button>
             <button type="button" class="ta-act-btn is-danger" data-delete-season="${s.id}" title="Удалить сезон" aria-label="Удалить сезон">${TA_IC.trash}</button>
@@ -144,35 +160,33 @@ export async function openSeasonsAdminSheet(onClose) {
         </div>`;
     }).join("");
     sheet.innerHTML = `
-      <div class="ta-head">
-        <div class="ta-head-main">
-          <span class="ta-head-ic">${TA_IC.layers}</span>
-          <div class="ta-head-txt">
-            <h2>Управление тайтлами</h2>
-            <p>${esc(subText)}</p>
-          </div>
-        </div>
+      <div class="ta-banner">
+        ${shelfHtml(covers.find(c => c.length))}
         <button type="button" class="ta-close" data-close aria-label="Закрыть">${TA_IC.close}</button>
+        <div class="ta-banner-txt">
+          <h2>Управление тайтлами</h2>
+          <p>${esc(subText)}</p>
+        </div>
       </div>
       <div class="ta-body">
-        <div class="ta-sec-head">
-          <h3>Эфир-сезоны</h3>
-          ${seasons.length ? `<span class="ta-sec-n">${seasons.length}</span>` : ""}
-        </div>
+        <p class="ta-lead">Сезон это список аниме, за которые голосует команда. Откройте сезон, чтобы добавить тайтл, назначить состав или завести серии.</p>
         <div class="ta-seasons-list">${rows || `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.layers}</span><b>Сезонов пока нет</b><p>Добавьте новый сезон ниже, и он сразу появится у команды.</p></div>`}</div>
         <div class="ta-dock">
-          <label class="ta-dock-lbl" for="season-new">Новый эфир-сезон</label>
+          <label class="ta-dock-lbl" for="season-new">Новый сезон</label>
+          <div class="ta-fast">${nextSeasons(seasons).map(n => `<button type="button" data-season-fast="${esc(n)}">${esc(n)}</button>`).join("")}<span>нажмите, чтобы подставить название</span></div>
           <div class="ta-dock-row">
-            <input id="season-new" class="ta-input" placeholder="Например, «Зима 2027»…" autocomplete="off">
-            <button type="button" class="btn primary ta-btn-ic" id="season-add">${TA_IC.plus}<span>Создать</span></button>
+            <input id="season-new" class="ta-input" placeholder="Название сезона" autocomplete="off">
+            <button type="button" class="btn primary ta-btn-ic" id="season-add">${TA_IC.plus}<span>Создать сезон</span></button>
           </div>
         </div>
       </div>
-      <div class="ta-foot">
-        <span class="ta-foot-hint">Выберите сезон, чтобы управлять тайтлами и составом</span>
-        <button type="button" class="btn" data-close>Закрыть</button>
-      </div>`;
+`;
     sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
+    sheet.querySelectorAll("[data-season-fast]").forEach(b => b.addEventListener("click", () => {
+      const input = sheet.querySelector("#season-new");
+      input.value = b.dataset.seasonFast;
+      input.focus();
+    }));
     const openRow = row => openSeasonDetailAdmin(parseInt(row.dataset.openSeason, 10), () => render());
     sheet.querySelectorAll("[data-open-season]").forEach(row => {
       row.addEventListener("click", ev => {
@@ -306,7 +320,8 @@ async function openSeasonDetailAdmin(seasonId, onChanged) {
     };
 
     sheet.innerHTML = `
-      <div class="ta-head ta-head-season">
+      <div class="ta-head ta-head-season ta-banner">
+        ${shelfHtml(titles)}
         <div class="ta-head-top">
           <button type="button" class="ta-back-btn" data-close>${TA_IC.back}<span>Сезоны</span></button>
           <div class="ta-head-acts">
@@ -329,6 +344,14 @@ async function openSeasonDetailAdmin(seasonId, onChanged) {
         </div>
       </div>
       <div class="ta-body">
+        <form class="ta-addone" id="ta-add">
+          <label for="title-add-in">Добавить тайтл</label>
+          <div class="ta-dock-row">
+            <input id="title-add-in" class="ta-input" placeholder="Ссылка на страницу Shikimori или просто название" autocomplete="off" spellcheck="false">
+            <button type="submit" class="btn primary" data-add-go disabled>Добавить</button>
+          </div>
+          <p data-add-hint></p>
+        </form>
         ${titles.length >= 2 ? `
           <div class="ta-toolbar">
             <div class="ta-search-wrap">
@@ -340,25 +363,9 @@ async function openSeasonDetailAdmin(seasonId, onChanged) {
             </div>
           </div>` : ""}
         <div class="ta-titles-grid" id="ta-titles-grid">
-          ${titles.length ? titles.map(cardHtml).join("") : `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.film}</span><b>Тайтлов пока нет</b><p>Добавьте тайтл по ссылке Shikimori или создайте вручную ниже.</p></div>`}
+          ${titles.length ? titles.map(cardHtml).join("") : `<div class="ta-empty"><span class="ta-empty-ic">${TA_IC.film}</span><b>Тайтлов пока нет</b><p>Вставьте ссылку Shikimori или название в поле выше.</p></div>`}
         </div>
         <div class="ta-empty" id="ta-titles-no-match" hidden><b>Ничего не нашлось</b><p>Попробуйте сбросить фильтр или изменить запрос.</p></div>
-        <div class="ta-dock ta-dock-dual">
-          <div class="ta-dock-col">
-            <label class="ta-dock-lbl" for="title-shiki">${TA_IC.link}<span>Быстро по ссылке Shikimori</span></label>
-            <div class="ta-dock-row">
-              <input id="title-shiki" class="ta-input" placeholder="shikimori.one/animes/59193… или ID" autocomplete="off">
-              <button type="button" class="btn primary" id="title-shiki-add">Добавить</button>
-            </div>
-          </div>
-          <div class="ta-dock-col">
-            <label class="ta-dock-lbl" for="title-new">${TA_IC.plus}<span>Или создать вручную</span></label>
-            <div class="ta-dock-row">
-              <input id="title-new" class="ta-input" placeholder="Название тайтла…" autocomplete="off">
-              <button type="button" class="btn" id="title-add">Создать</button>
-            </div>
-          </div>
-        </div>
       </div>
       <div class="ta-foot">
         <span class="ta-foot-hint">Клик по карточке открывает состав, персонажей, серии и водяной знак</span>
@@ -412,54 +419,48 @@ async function openSeasonDetailAdmin(seasonId, onChanged) {
         if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openTitle(card); }
       });
     });
-    const addManual = async () => {
-      const input = sheet.querySelector("#title-new");
-      const name = input.value.trim();
-      if (!name) return;
-      const btn = sheet.querySelector("#title-add");
-      btn.disabled = true;
-      try {
-        await apiPost(`/seasons/${seasonId}/titles`, { name });
-        input.value = "";
-        dirty = true;
-        toast("Тайтл создан.");
-        await render();
-      } catch (e) {
-        toast(`Не удалось создать: ${e.message}`, "error");
-        btn.disabled = false;
-      }
+    const add = sheet.querySelector("#ta-add"), field = add.querySelector("input"), go = add.querySelector("[data-add-go]"), hint = add.querySelector("[data-add-hint]");
+    let byName = false;
+    const readAdd = () => {
+      const raw = field.value.trim(), id = byName ? null : parseShikimoriId(raw), foreign = !id && !byName && /^https?:\/\/|^www\.|shikimori\./i.test(raw);
+      go.disabled = !raw || foreign;
+      go.textContent = !raw || foreign ? "Добавить" : id ? "Добавить с Shikimori" : "Создать пустой";
+      hint.innerHTML = !raw ? "По ссылке постер, описание, расписание и персонажи заполнятся сами. По названию создастся пустая карточка, данные добавите позже."
+        : foreign ? `<em>Это не страница аниме на Shikimori. Нужен адрес вида shikimori.one/animes/59193</em>`
+          : id ? `Возьму аниме № ${id}: постер, описание, расписание и персонажи заполнятся сами.${/^\d+$/.test(raw) ? ` <button type="button" data-add-name>«${esc(raw)}» это название</button>` : ""}`
+            : `Создам пустую карточку «${esc(raw)}» без постера и персонажей. Их можно подтянуть потом внутри тайтла.`;
+      return { raw, id, foreign };
     };
-    sheet.querySelector("#title-add").addEventListener("click", addManual);
-    sheet.querySelector("#title-new").addEventListener("keydown", ev => {
-      if (ev.key === "Enter") { ev.preventDefault(); addManual(); }
+    readAdd();
+    field.addEventListener("input", () => { byName = false; readAdd(); });
+    hint.addEventListener("click", ev => {
+      if (!ev.target.closest("[data-add-name]")) return;
+      byName = true;
+      readAdd();
+      field.focus();
     });
-    const addShiki = async () => {
-      const input = sheet.querySelector("#title-shiki");
-      const raw = input.value.trim();
-      if (!raw) return;
-      const shikiId = parseShikimoriId(raw);
-      if (!shikiId) {
-        toast("Не похоже на ссылку Shikimori. Вставьте адрес страницы тайтла (…/animes/59193-…) или его номер.", "error");
-        return;
-      }
-      const btn = sheet.querySelector("#title-shiki-add");
-      btn.disabled = true;
-      btn.textContent = "Добавляю…";
+    add.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const { raw, id, foreign } = readAdd();
+      if (!raw || foreign || add.dataset.busy) return;
+      add.dataset.busy = "1";
+      go.disabled = true;
+      go.textContent = "Добавляю…";
       try {
-        const res = await apiPost(`/seasons/${seasonId}/titles/from-shikimori`, { url: String(shikiId) });
-        input.value = "";
+        if (id) {
+          const res = await apiPost(`/seasons/${seasonId}/titles/from-shikimori`, { url: String(id) });
+          toast(`Тайтл добавлен: ${res.name}${res.characters_count ? ` · ${res.characters_count} ${plural(res.characters_count, "персонаж", "персонажа", "персонажей")}` : ""}`);
+        } else {
+          await apiPost(`/seasons/${seasonId}/titles`, { name: raw });
+          toast(`Тайтл «${raw}» создан.`);
+        }
         dirty = true;
-        toast(`Тайтл создан: ${res.name}${res.characters_count ? ` · ${res.characters_count} персонажей` : ""}`);
         await render();
       } catch (e) {
-        toast(`Не удалось добавить по ссылке: ${e.message}`, "error");
-        btn.disabled = false;
-        btn.textContent = "Добавить";
+        toast(`Не удалось добавить: ${e.message}`, "error");
+        delete add.dataset.busy;
+        readAdd();
       }
-    };
-    sheet.querySelector("#title-shiki-add").addEventListener("click", addShiki);
-    sheet.querySelector("#title-shiki").addEventListener("keydown", ev => {
-      if (ev.key === "Enter") { ev.preventDefault(); addShiki(); }
     });
   }
 
@@ -592,9 +593,10 @@ export async function openTitleAdminDetail(titleId, onClose, section) {
             </div>
             <div class="ta-meta-bar">
               <span class="ta-meta-ic">${TA_IC.search}</span>
-              <input id="meta-search-q" class="ta-meta-input" placeholder="Поиск постера и персонажей на Shikimori / AniList…" value="${esc(d.name)}" autocomplete="off">
-              <button type="button" class="btn primary sm" id="meta-search-btn">Найти</button>
+              <input id="meta-search-q" class="ta-meta-input" aria-label="Название для поиска на Shikimori и AniList" value="${esc(d.name)}" autocomplete="off">
+              <button type="button" class="btn primary sm" id="meta-search-btn">${chars.length ? "Обновить данные" : "Подтянуть данные"}</button>
             </div>
+            <p class="ta-meta-hint">Найдёт это название на Shikimori и AniList и предложит заменить постер, описание и персонажей.</p>
           </div>
         </div>
         <div id="meta-candidates" class="ta-cands"></div>

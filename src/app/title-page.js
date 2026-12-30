@@ -4,6 +4,7 @@ import { voiceSlotHtml, hydrateVoice, openVoicePicker, canCast } from "./voice-s
 import { state } from "./state.js";
 import { esc, plural, whenText } from "./utils.js";
 import { avatarHtml, loadAvatars } from "./profile.js";
+import { votersHtml, votesText, opinionsHtml } from "./title-votes.js";
 import { personName } from "./people-names.js";
 import { daysTo, dueText } from "./reports.js";
 
@@ -77,65 +78,15 @@ function scoreTile(score) {
     </div>`;
 }
 
-function findVoterUser(name) {
-  const key = String(name || "").trim().toLowerCase();
-  if (!key) return null;
-  return (state.users || []).find(u =>
-    String(u.name || "").trim().toLowerCase() === key
-    || String(u.first_name || "").trim().toLowerCase() === key
-    || String(u.username || "").trim().replace(/^@/, "").toLowerCase() === key.replace(/^@/, "")
-  ) || null;
-}
-
-function voterInitial(name) {
-  return String(name || "?").trim().slice(0, 1).toUpperCase() || "?";
-}
-
-const VOTE_ROLES = [
-  ["dub", "Даб", "Даббер"],
-  ["sound", "Звук", "Звукарь"],
-  ["subs", "Саб", "Саббер"],
-  ["other", "Без роли", "Без роли"],
-];
-
-function rolePillsHtml(vr) {
-  const parts = VOTE_ROLES.filter(([k]) => Number(vr?.[k])).map(([k, short, full]) => {
-    const list = Array.isArray(vr[`${k}_names`]) ? vr[`${k}_names`] : [];
-    return `<span class="vr-pill vr-${k}"${list.length ? ` data-vr-tip="${esc(`${full}: ${list.join(", ")}`)}"` : ""}>${short} <b>${Number(vr[k])}</b></span>`;
-  }).join("");
-  return parts ? `<div class="vr-row">${parts}</div>` : "";
-}
-
-function voteStackHtml(vr) {
-  if (!vr) return "";
-  const people = [];
-  for (const [k, , roleLabel] of VOTE_ROLES) {
-    const list = Array.isArray(vr[`${k}_names`]) ? vr[`${k}_names`] : [];
-    for (const nm of list) {
-      const u = findVoterUser(nm);
-      people.push({ name: nm, role: roleLabel, kind: k, id: u && u.telegram_id ? String(u.telegram_id) : "" });
-    }
-  }
-  const bubble = p => `<span class="avatar-bubble"${p.id ? ` data-avatar-for="${esc(p.id)}"` : ""}>${esc(voterInitial(p.name))}</span>`;
-  const shown = people.length > 3 ? people.slice(0, 2) : people;
-  const more = people.length > 3 ? `<span class="avatar-bubble nt-more">+${people.length - 2}</span>` : "";
-  const fan = people.length ? `<div class="nt-fan vr-fan" style="--n:${people.length}">${people.map((p, i) => `
-    <div class="nt-fan-row" style="--i:${i}">
-      ${bubble(p)}
-      <span class="nt-fan-txt"><b>${esc(p.name)}</b><small class="vr-role-${p.kind}">${esc(p.role)}</small></span>
-    </div>`).join("")}</div>` : "";
-  return people.length ? `<div class="vr-stack"><span class="nt-avs">${shown.map(bubble).join("")}${more}</span>${fan}</div>` : "";
-}
-
 export function approvalTile(d) {
   const total = d.likes + d.dislikes;
   const pct = total ? Math.round((d.likes / total) * 100) : null;
   return `
     <div class="tpg-tile tpg-card">
       <span class="tpg-tile-label">Одобрение команды</span>
-      <span class="tpg-tile-value"><b>${pct == null ? "—" : `${pct}%`}</b><span class="tpg-tile-sub">${total ? `${d.likes} за${d.dislikes ? `, ${d.dislikes} против` : ""}` : "голосов пока нет"}</span>${voteStackHtml(d.votes_by_role)}</span>
+      <span class="tpg-tile-value"><b>${pct == null ? "—" : `${pct}%`}</b><span class="tpg-tile-sub">${votesText(d.likes, d.dislikes)}</span></span>
       <span class="tpg-approval"><i style="width:${pct ?? 0}%"></i></span>
-      ${rolePillsHtml(d.votes_by_role) || (total ? "" : `<span class="tpg-tile-sub">Проголосуйте первым</span>`)}
+      ${total ? votersHtml(d, 8) : `<span class="tpg-tile-sub">Проголосуйте первым</span>`}
     </div>`;
 }
 
@@ -270,6 +221,7 @@ export function titlePageHtml(d) {
             <p class="tpg-desc clamped" data-tpg-desc>${esc(det.description.replace(/([а-яё][.!?…])([А-ЯЁ])/g, "$1\n$2"))}</p>
             <button class="tpg-more" data-tpg-more hidden>Показать полностью</button>
           </section>` : ""}
+          ${opinionsHtml(d)}
           ${progressHtml(d)}
           ${charactersHtml(d.characters)}
         </div>

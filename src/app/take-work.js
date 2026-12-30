@@ -5,6 +5,7 @@ import { pickFiles, sizeText } from "./attachments.js";
 import { esc, plural } from "./utils.js";
 import { imgProxy } from "./title-page.js";
 import { loadUsers } from "./tabs.js";
+import { avatarHtml, loadAvatars } from "./profile.js";
 
 const DEADLINES = [
   [15, "15 мин"], [30, "30 мин"], [45, "45 мин"],
@@ -43,9 +44,15 @@ function userOptions(selected, role) {
   return head + `<optgroup label="С ролью «${esc(role)}»">${fit.map(opt).join("")}</optgroup><optgroup label="Остальные">${rest.map(opt).join("")}</optgroup>`;
 }
 
+function faceOf(telegramId) {
+  const user = (state.users || []).find(u => String(u.telegram_id) === String(telegramId || ""));
+  return `<span class="tw-face${user ? "" : " none"}">${avatarHtml(user?.telegram_id, user ? user.name : "+", "sm")}</span>`;
+}
+
 function crewRowHtml(role, telegramId) {
   return `
     <div class="tw-crew-row" data-crew-row>
+      ${faceOf(telegramId)}
       <input class="tw-role" value="${esc(role)}" placeholder="Роль" maxlength="40" list="tw-roles" autocomplete="off">
       <select class="tw-user">${userOptions(telegramId, role)}</select>
       <button type="button" class="icon-btn tw-del" title="Убрать роль" data-crew-del>✕</button>
@@ -93,6 +100,7 @@ export async function openTakeWork(titleId, onDone) {
   const deadlineMinutes = work
     ? Number(work.deadline_minutes || (work.deadline_hours * 60))
     : Number(plan.deadline_minutes_default || (plan.deadline_hours_default * 60));
+  const steps = DEADLINES.some(([m]) => m === deadlineMinutes) ? DEADLINES : [...DEADLINES, [deadlineMinutes, deadlineMinutes % 1440 ? `${Math.round(deadlineMinutes / 6) / 10} ч` : `${deadlineMinutes / 1440} дн.`]].sort((a, b) => a[0] - b[0]);
   const priority = work ? work.priority : "high";
   const poster = plan.poster_url ? imgProxy(plan.poster_url) : null;
   const votes = plan.likes + plan.dislikes;
@@ -100,6 +108,7 @@ export async function openTakeWork(titleId, onDone) {
 
   sheet.innerHTML = `
     <div class="tw-head">
+      ${poster ? `<div class="tw-head-bg" style="--art:url('${poster}')"></div>` : ""}
       ${poster ? `<img class="tw-poster" src="${poster}" alt="">` : `<span class="tw-poster tt-poster-ph"></span>`}
       <div class="tw-head-text">
         <span class="tw-over${work ? " on" : ""}">${work ? "Уже в работе" : `Взять в работу${votes ? ` · ${plan.likes} за, ${plan.dislikes} против` : ""}`}</span>
@@ -115,11 +124,15 @@ export async function openTakeWork(titleId, onDone) {
       </div>
       <div class="tw-field">
         <label>Срок на серию от её выхода</label>
-        <div class="tw-seg" data-seg="deadline">${DEADLINES.map(([minutes, label]) => `<button type="button" data-v="${minutes}" class="${minutes === deadlineMinutes ? "on" : ""}">${label}</button>`).join("")}</div>
+        <div class="tw-time">
+          <output data-time-now></output>
+          <input type="range" min="0" max="${steps.length - 1}" step="1" value="${steps.findIndex(([m]) => m === deadlineMinutes)}" data-time aria-label="Срок на серию">
+          <div>${[15, 60, 360, 2880, 10080].map(m => `<button type="button" data-time-to="${m}" style="--x:${steps.findIndex(([x]) => x === m) / (steps.length - 1) * 100}%">${DEADLINES.find(d => d[0] === m)[1]}</button>`).join("")}</div>
+        </div>
       </div>
       <div class="tw-field">
         <label>Приоритет задач</label>
-        <div class="tw-seg" data-seg="priority">${PRIORITIES.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === priority ? "on" : ""}">${l}</button>`).join("")}</div>
+        <div class="tw-seg" data-seg="priority" style="--at:${Math.max(0, PRIORITIES.findIndex(([v]) => v === priority))}">${PRIORITIES.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === priority ? "on" : ""}">${l}</button>`).join("")}</div>
       </div>
       <div class="tw-field tw-full">
         <label>Состав<small>каждая роль получит свою задачу в каждой серии</small></label>
@@ -271,14 +284,36 @@ export async function openTakeWork(titleId, onDone) {
   });
   sheet.querySelector("[data-crew]").addEventListener("input", crewCheck);
   sheet.querySelector("[data-crew]").addEventListener("change", crewCheck);
+  sheet.querySelector("[data-crew]").addEventListener("change", e => {
+    const select = e.target.closest(".tw-user");
+    if (!select) return;
+    const row = select.closest("[data-crew-row]");
+    row.querySelector(".tw-face").outerHTML = faceOf(select.value);
+    loadAvatars(row);
+  });
+  loadAvatars(sheet);
   summary();
 
   sheet.querySelectorAll("[data-seg]").forEach(seg => seg.addEventListener("click", e => {
     const b = e.target.closest("button[data-v]");
     if (!b) return;
     seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
-    val[seg.dataset.seg] = seg.dataset.seg === "deadline" ? Number(b.dataset.v) : b.dataset.v;
+    val[seg.dataset.seg] = b.dataset.v;
+    seg.style.setProperty("--at", [...seg.querySelectorAll("button")].indexOf(b));
   }));
+  const time = sheet.querySelector("[data-time]");
+  const syncTime = () => {
+    const [minutes, label] = steps[Number(time.value)];
+    val.deadline = minutes;
+    sheet.querySelector("[data-time-now]").textContent = label;
+    time.setAttribute("aria-valuetext", label);
+  };
+  time.addEventListener("input", syncTime);
+  sheet.querySelectorAll("[data-time-to]").forEach(b => b.addEventListener("click", () => {
+    time.value = String(steps.findIndex(([m]) => m === Number(b.dataset.timeTo)));
+    syncTime();
+  }));
+  syncTime();
   const crewBox = sheet.querySelector("[data-crew]");
   crewBox.addEventListener("click", e => {
     if (!e.target.closest("[data-crew-del]")) return;
