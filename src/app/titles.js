@@ -198,7 +198,7 @@ function titlesTableHtml(titles) {
       <table class="tt-table">
         <thead><tr>
           ${th("rank", "#", "tt-rank")}${th("name", "Тайтл")}${th(null, "Формат")}${th(null, "Эп.", "tt-num")}
-          ${th(null, "Студия")}${th(null, "Жанры")}${dubbing ? th("dub", "Озвучка") : ""}${th("roles", "Кто за")}${th("approval", "Одобрение")}${th("votes", "Голос")}
+          ${th(null, "Студия")}${th(null, "Жанры")}${dubbing ? th("dub", "Озвучка") : ""}${th("roles", "Кто голосовал")}${th("approval", "Одобрение")}${th("votes", "Голос")}
         </tr></thead>
         <tbody>${rows.map(t => titleRowHtml(t, rankOf.get(t.id), dubbing)).join("")}</tbody>
       </table>

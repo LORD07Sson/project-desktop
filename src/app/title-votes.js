@@ -25,16 +25,16 @@ export function votersOf(t) {
 }
 
 const plainTip = s => String(s || "").replace(/[|~]/g, " ");
-const tipLine = v => `${plainTip(v.name)}|${plainTip([ROLE_NAME[v.role], v.comment && `«${v.comment}»`].filter(Boolean).join(" · "))}`;
+const tipLine = v => `${plainTip(v.name)}|${plainTip([ROLE_NAME[v.role], v.vote < 0 && "против", v.comment && `«${v.comment}»`].filter(Boolean).join(" · "))}`;
 
 export function faceHtml(v, tip = true) {
-  return `<span class="avatar-bubble"${v.telegram_id ? ` data-avatar-for="${esc(v.telegram_id)}"` : ""}${tip ? ` data-avatar-tip="${esc(tipLine(v))}"` : ""}>${esc(String(v.name || "?").trim().charAt(0).toUpperCase() || "?")}</span>`;
+  return `<span class="avatar-bubble${v.vote < 0 ? " no" : ""}"${v.telegram_id ? ` data-avatar-for="${esc(v.telegram_id)}"` : ""}${tip ? ` data-avatar-tip="${esc(tipLine(v))}"` : ""}>${esc(String(v.name || "?").trim().charAt(0).toUpperCase() || "?")}</span>`;
 }
 
 export function votersHtml(t, max = 5) {
-  const all = votersOf(t), likes = all.filter(v => v.vote === 1).sort((a, b) => !!b.comment - !!a.comment), said = all.filter(v => v.comment);
-  if (!likes.length && !said.length) return `<div class="tv-who none">Пока никто не выбрал</div>`;
-  const shown = likes.length > max ? likes.slice(0, max - 1) : likes, rest = likes.slice(shown.length);
+  const all = votersOf(t), voted = all.filter(v => v.vote).sort((a, b) => b.vote - a.vote || !!b.comment - !!a.comment), said = all.filter(v => v.comment);
+  if (!voted.length) return `<div class="tv-who none">Пока никто не голосовал</div>`;
+  const shown = voted.length > max ? voted.slice(0, max - 1) : voted, rest = voted.slice(shown.length);
   return `<div class="tv-who"><span class="tv-faces">${shown.map(v => faceHtml(v)).join("")}${rest.length ? `<span class="avatar-bubble more" data-avatar-tip="${esc(rest.map(tipLine).join("~~"))}">+${rest.length}</span>` : ""}</span>${said.length ? `<span class="tv-said" data-avatar-tip="${esc(said.map(v => `${plainTip(v.name)}${v.vote < 0 ? ", против" : ""}|${plainTip(`«${v.comment}»`)}`).join("~~"))}">${SAID_ICON}${said.length}</span>` : ""}</div>`;
 }
 
@@ -47,7 +47,7 @@ const isMe = v => String(v.telegram_id || "") === String(state.telegramId || "")
 export const myComment = t => votersOf(t).find(isMe)?.comment || "";
 
 export function opinionsHtml(d) {
-  const all = votersOf(d), said = all.filter(v => v.comment).reverse(), quiet = all.filter(v => !v.comment && v.vote === 1), mine = myComment(d);
+  const all = votersOf(d), said = all.filter(v => v.comment).reverse(), quiet = all.filter(v => !v.comment && v.vote).sort((a, b) => b.vote - a.vote), mine = myComment(d);
   const write = d.my_vote ? `<button type="button" class="tv-write" data-tv-write>${mine ? "Изменить моё мнение" : "Написать, почему"}</button>` : "";
   return `
     <section class="tpg-section" data-tv-opinions>
@@ -57,7 +57,7 @@ export function opinionsHtml(d) {
           ${faceHtml(v, false)}
           <div><b>${esc(v.name)}</b><small>${[ROLE_NAME[v.role], v.vote < 0 ? "против" : "за"].filter(Boolean).join(", ")}</small><p>${esc(v.comment)}</p></div>
         </article>`).join("")}</div>` : ""}
-      ${quiet.length ? `<div class="tv-quiet"><span class="tv-faces">${quiet.map(v => faceHtml(v)).join("")}</span><span>${said.length ? "Ещё за" : "Проголосовали за"}: ${quiet.slice(0, 3).map(v => esc(v.name)).join(", ")}${quiet.length > 3 ? ` и ещё ${quiet.length - 3}` : ""}</span></div>` : ""}
+      ${quiet.length ? `<div class="tv-quiet"><span class="tv-faces">${quiet.map(v => faceHtml(v)).join("")}</span><span>${[[1, said.length ? "Ещё за" : "Проголосовали за"], [-1, "Против"]].map(([side, label]) => { const who = quiet.filter(v => v.vote === side); return who.length ? `${label}: ${who.slice(0, 3).map(v => esc(v.name)).join(", ")}${who.length > 3 ? ` и ещё ${who.length - 3}` : ""}` : ""; }).filter(Boolean).join(" · ")}</span></div>` : ""}
       ${!said.length && !quiet.length ? `<div class="tpg-empty">${d.my_vote ? "Вы первый, кто проголосовал. Можно объяснить, почему." : "Голосов пока нет. Проголосуйте и напишите, почему."}</div>` : ""}
     </section>`;
 }
