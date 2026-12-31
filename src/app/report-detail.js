@@ -445,8 +445,8 @@ export async function openReportDetail(publicId) {
               ${canEdit ? `<div id="pipe-editor"${pipeEdit ? "" : " hidden"}>
                 <div id="pipeline-draft-list"></div>
                 <div class="add-row">
-                  <select id="pipeline-role-pick" class="field-input"><option value="">+ роль…</option>${roles.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join("")}</select>
-                  <select id="pipeline-user-pick" class="field-input people-pick">${userOptionsHtml(assignable, null)}</select>
+                  <select id="pipeline-role-pick" class="field-input"><option value="">+ роль…</option>${roles.map(r => `<option value="${esc(r)}"${pipeEdit?.role === r ? " selected" : ""}>${esc(r)}</option>`).join("")}</select>
+                  <select id="pipeline-user-pick" class="field-input people-pick">${userOptionsHtml(assignable, Number(pipeEdit?.user) || null)}</select>
                   <button class="btn" id="pipeline-add-step">+</button>
                 </div>
                 <label class="bc-feature" style="margin-top:10px;" title="Все этапы открыты сразу: даббер, звукарь, тайминг и остальные работают одновременно, никто никого не ждёт"><input type="checkbox" id="pipeline-parallel" ${pipelineParallel ? "checked" : ""}><span><b>Без очереди:</b> все этапы одновременно, не нужно ждать предыдущего</span></label>
@@ -637,6 +637,8 @@ export async function openReportDetail(publicId) {
       await render();
     });
     else pipeToggle?.remove();
+    sheet.querySelector("#pipeline-role-pick")?.addEventListener("change", e => { if (pipeEdit) pipeEdit.role = e.target.value; });
+    sheet.querySelector("#pipeline-user-pick")?.addEventListener("change", e => { if (pipeEdit) pipeEdit.user = e.target.value; });
     sheet.querySelector("#pipeline-parallel")?.addEventListener("change", e => { if (pipeEdit) pipeEdit.parallel = e.target.checked; });
     sheet.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => overlay.remove()));
     loadAvatars(sheet);
@@ -773,6 +775,7 @@ export async function openReportDetail(publicId) {
       pipelineDraft.push({ role, telegram_id, name });
       roleSel.value = "";
       userSel.value = "";
+      if (pipeEdit) Object.assign(pipeEdit, { role: "", user: "" });
       renderPipelineDraft();
       return true;
     };
