@@ -107,6 +107,16 @@ export function secondsFromTimeInput(value) {
   return c ? Number(a) * 3600 + Number(b) * 60 + Number(c) : Number(a) * 60 + Number(b);
 }
 
+export function epRanges(nums) {
+  const n = [...nums].sort((a, b) => a - b);
+  const out = [];
+  for (const x of n) {
+    const last = out[out.length - 1];
+    if (last && x === last[1] + 1) last[1] = x; else out.push([x, x]);
+  }
+  return out.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(", ");
+}
+
 export function formatRange(start, end) {
   const dur = end - start;
   if (dur < 1) return `${formatTime(start)} (~${Math.round(dur * 1000)} мс)`;

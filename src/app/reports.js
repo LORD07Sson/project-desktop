@@ -1,6 +1,6 @@
 
 import { state, can } from "./state.js";
-import { pipelinePct, plural } from "./utils.js";
+import { epRanges, pipelinePct, plural } from "./utils.js";
 import { personName, loadPeopleNames } from "./people-names.js";
 import { assignDialog } from "./assign.js";
 import { apiGet, apiPost, openSheet, toast, mediaUrl } from "./api.js";
@@ -634,6 +634,13 @@ function toggleSection(sec) {
 
 const CHEVRON = '<svg class="ls-g-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
+function episodesText(items) {
+  const eps = items.map(r => Number(seriesParts(r).ep.replace(/\D/g, "")));
+  if (!eps.every(Boolean)) return "";
+  const nums = [...new Set(eps)];
+  return `${nums.length > 1 ? "серии" : "серия"} ${epRanges(nums)}`;
+}
+
 function sectionHeaderRow(sec) {
   const tr = document.createElement("tr");
   tr.className = sec.kind === "group" ? "ls-group" : "ls-group ls-closed";
@@ -652,7 +659,7 @@ function sectionHeaderRow(sec) {
     const people = next ? waitingFor(next).filter(w => w.telegram_id) : [];
     const ep = next ? seriesParts(next).ep || next.public_id : "";
     const meta = [
-      `<span class="ls-g-stat">${seriesCount(items.length)}</span>`,
+      `<span class="ls-g-stat" title="В списке ${seriesCount(items.length)}">${episodesText(items) || seriesCount(items.length)}</span>`,
       open ? `<span class="ls-g-stat">в работе ${open}</span>` : `<span class="ls-g-stat">все закрыты</span>`,
       late ? `<span class="ls-g-late">просрочено ${late}</span>` : "",
     ].filter(Boolean).join("");
@@ -690,9 +697,7 @@ function doneHeaderRow(sec) {
   const closed = sec.items.filter(isClosed);
   const done = closed.filter(r => r.status === "completed").length;
   const cancelled = closed.length - done;
-  const eps = closed.map(r => Number(seriesParts(r).ep.replace(/\D/g, ""))).filter(Boolean).sort((a, b) => a - b);
-  const solid = eps.length > 1 && eps[eps.length - 1] - eps[0] === eps.length - 1;
-  const which = eps.length !== closed.length ? "" : solid ? `серии ${eps[0]}–${eps[eps.length - 1]}` : `${eps.length > 1 ? "серии" : "серия"} ${eps.join(", ")}`;
+  const which = episodesText(closed);
   const tr = document.createElement("tr");
   tr.className = "ls-done";
   tr.dataset.group = sec.key;

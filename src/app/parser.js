@@ -1,6 +1,6 @@
 import { can, state } from "./state.js";
 import { clientHeaders, API_BASE, toast } from "./api.js";
-import { $ } from "./utils.js";
+import { $, epRanges } from "./utils.js";
 import { invoke, pickOutputDir, pickOutputFile } from "./tauri.js";
 import { downloadFile } from "./transfer.js";
 import { notifyDesktop } from "./desktop-notify.js";
@@ -76,16 +76,6 @@ const sizeGuess = (c, duration) => c.filesize ? `${c.filesize_estimated ? "≈ "
 const PREF_KEY = "project_parser_prefs";
 const readPref = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || "{}") || {}; } catch (_) { return {}; } };
 const savePref = patch => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ ...readPref(), ...patch })); } catch (_) { } };
-
-function epRanges(nums) {
-  const n = [...nums].sort((a, b) => a - b);
-  const out = [];
-  for (const x of n) {
-    const last = out[out.length - 1];
-    if (last && x === last[1] + 1) last[1] = x; else out.push([x, x]);
-  }
-  return out.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(", ");
-}
 
 const ENGINE_KEY = "project_parser_engine";
 const ENGINE_NOTES = {
