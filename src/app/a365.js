@@ -706,6 +706,16 @@ function paint(root) {
   }
 }
 
+const STATE_FIELDS = ["key", "stage", "text", "progress", "start_in", "attempt", "queue_pos", "replaces", "url", "done_at", "error", "check", "newer"];
+function shareState(final, copy) {
+  const busy = kindOf(final) === "queue";
+  if (!busy && (final.stage !== "done" || isOn365(copy))) return true;
+  if (kindOf(copy) === "queue") return true;
+  if (final.series_id != null && copy.series_id != null && final.series_id !== copy.series_id) return !busy;
+  for (const k of STATE_FIELDS) copy[k] = final[k];
+  return true;
+}
+
 function linkTwins(d) {
   posterByTitle = new Map();
   for (const it of [...((d.archive || {}).items || []), ...(d.items || [])]) {
@@ -737,7 +747,7 @@ function linkTwins(d) {
       || archByTitle.get(`${normLoose(it.title)}|${ep}`)
       || (it.series_title ? archByTitle.get(`${normLoose(it.series_title)}|${ep}`) : null)
       || null;
-    it.inArchive = !!twin;
+    it.inArchive = !!twin && shareState(it, twin);
     it.twin = twin && !isOn365(it) && isOn365(twin) ? twin : null;
   }
 }
