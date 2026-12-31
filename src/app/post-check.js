@@ -102,7 +102,7 @@ function bodyHtml() {
       <div><div class="pch-title" role="heading" aria-level="2">Проверка постов</div><p>${lead}</p></div>
       <dl><div><dt>Проверено</dt><dd>${items.length} из ${total}</dd></div><div><dt>В порядке</dt><dd>${fine.length}</dd></div></dl>
     </div>
-    ${data.waiting ? `<div class="pch-wait"><i style="width:${Math.round((items.length / Math.max(1, total)) * 100)}%"></i><span>Бот проходит старые посты, осталось ${data.waiting}</span></div>` : ""}
+    ${data.waiting ? `<div class="pch-wait"><i style="width:${Math.round((items.length / Math.max(1, total)) * 100)}%"></i><span>Ждут проверки: ${data.waiting}. Новый пост бот проверяет через 10–15 минут после публикации</span></div>` : ""}
     ${GROUPS.map(([key, title, hint]) => {
       const list = problems.filter(it => groupOf(it) === key);
       return list.length ? `<section class="pch-group"><div class="pch-gname">${title} <i>${list.length}</i></div><p>${hint}</p>${list.map(cardHtml).join("")}</section>` : "";
