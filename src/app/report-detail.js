@@ -763,19 +763,22 @@ export async function openReportDetail(publicId) {
     if (canEdit) renderPipelineDraft();
     enhanceSelects(sheet, "select.people-pick");
 
-    if (canEdit) sheet.querySelector("#pipeline-add-step").addEventListener("click", () => {
+    const addPickedStep = () => {
       const roleSel = sheet.querySelector("#pipeline-role-pick");
       const userSel = sheet.querySelector("#pipeline-user-pick");
       const role = roleSel.value;
-      if (!role) { toast("Выберите роль.", "error"); return; }
+      if (!role) { toast("Выберите роль.", "error"); return false; }
       const telegram_id = userSel.value ? Number(userSel.value) : null;
       const name = telegram_id ? userSel.options[userSel.selectedIndex].textContent : null;
       pipelineDraft.push({ role, telegram_id, name });
       roleSel.value = "";
       userSel.value = "";
       renderPipelineDraft();
-    });
+      return true;
+    };
+    if (canEdit) sheet.querySelector("#pipeline-add-step").addEventListener("click", addPickedStep);
     if (canEdit) sheet.querySelector("#btn-pipeline-save").addEventListener("click", async () => {
+      if ((sheet.querySelector("#pipeline-role-pick").value || sheet.querySelector("#pipeline-user-pick").value) && !addPickedStep()) return;
       try {
         await apiPost(`/report/${publicId}/pipeline`, { steps: pipelineDraft.map(s => ({ role: s.role, telegram_id: s.telegram_id })), parallel: !!sheet.querySelector("#pipeline-parallel")?.checked });
         toast(pipelineDraft.length ? "Пайплайн сохранён." : "Пайплайн снят.");
