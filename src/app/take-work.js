@@ -94,7 +94,9 @@ export async function openTakeWork(titleId, onDone) {
   const work = plan.work && plan.work.active ? plan.work : null;
   let nyaaCandidates = [];
   let selectedSource = null;
-  let pattern = work && work.nyaa_group ? { group: work.nyaa_group, tags: (work.nyaa_tags || "").split(" ").filter(Boolean), ref: work.nyaa_ref || "" } : null;
+  let pattern = work && (work.nyaa_group || work.nyaa_tags) ? { group: work.nyaa_group || "", tags: (work.nyaa_tags || "").split(" ").filter(Boolean), ref: work.nyaa_ref || "" } : null;
+  const fromReports = work ? null : plan.nyaa_from_reports;
+  if (fromReports) pattern = { group: fromReports.group, tags: fromReports.tags || [], ref: fromReports.ref || "" };
   let browseItems = [];
   const crew = plan.crew.length ? plan.crew : DEFAULT_ROLES.map(role => ({ role, telegram_id: null }));
   const deadlineMinutes = work
@@ -157,7 +159,7 @@ export async function openTakeWork(titleId, onDone) {
           <div class="tw-pattern" data-pattern></div>
         </div>
         <div class="tw-nyaa-q">
-          <input data-nyaa-q autocomplete="off" value="${esc((work && work.nyaa_query) || plan.nyaa_query_default || "")}" placeholder="Название или ссылка Nyaa" maxlength="240">
+          <input data-nyaa-q autocomplete="off" value="${esc((work && work.nyaa_query) || fromReports?.query || plan.nyaa_query_default || "")}" placeholder="Название или ссылка Nyaa" maxlength="240">
           <label class="tw-nyaa-episode"><span>Серия</span><input data-nyaa-episode type="number" min="1" max="9999" step="1" value="${plan.episodes_aired || plan.next_episode || 1}"></label>
           <button type="button" class="btn" data-nyaa-test>Найти варианты</button>
         </div>
@@ -343,8 +345,16 @@ export async function openTakeWork(titleId, onDone) {
     const index = Number(choice.dataset.nyaaPick);
     selectedSource = nyaaCandidates[index] || null;
     nyaaRes.querySelectorAll("[data-nyaa-pick]").forEach(b => { const active = b === choice; b.classList.toggle("selected", active); b.setAttribute("aria-pressed", String(active)); });
-    nyaaSendNote.textContent = selectedSource ? `Раздача для серии ${sheet.querySelector("[data-nyaa-episode]").value} уйдёт назначенному составу при сохранении.` : "";
+    if (selectedSource?.tags && !selectedSource.manual) {
+      pattern = { group: selectedSource.group || "", tags: selectedSource.tags, ref: selectedSource.title };
+      paintPattern();
+    }
+    paintSendNote();
   });
+  const paintSendNote = () => {
+    const next = pattern ? `; следующие серии — такие же (${pattern.group || "тот же формат"})` : "";
+    nyaaSendNote.textContent = selectedSource ? `Раздача серии ${sheet.querySelector("[data-nyaa-episode]").value} уйдёт назначенному составу при сохранении${next}.` : "";
+  };
   const patternBox = sheet.querySelector("[data-pattern]");
   const paintPattern = () => {
     patternBox.innerHTML = pattern
@@ -352,7 +362,7 @@ export async function openTakeWork(titleId, onDone) {
       : `<small>Раздача не выбрана: следующие серии подбираются по названию и качеству.</small>`;
   };
   paintPattern();
-  patternBox.addEventListener("click", e => { if (e.target.closest("[data-pattern-clear]")) { pattern = null; paintPattern(); } });
+  patternBox.addEventListener("click", e => { if (e.target.closest("[data-pattern-clear]")) { pattern = null; paintPattern(); paintSendNote(); } });
   sheet.querySelector("[data-nyaa-browse]").addEventListener("click", async e => {
     const btn = e.target.closest("button");
     btn.disabled = true;
@@ -387,7 +397,7 @@ export async function openTakeWork(titleId, onDone) {
     const latest = Math.max(plan.episodes_aired || 0, 1);
     if (it.episode != null && it.episode >= latest) {
       selectedSource = { url: it.url, title: it.title };
-      nyaaSendNote.textContent = `Раздача серии ${it.episode} уйдёт назначенному составу при сохранении; следующие серии — такие же (${it.group || "та же раздача"}).`;
+      paintSendNote();
     } else {
       selectedSource = null;
       nyaaSendNote.textContent = `Запомнил формат: ${it.group || "без группы"}. Эту серию отправлять не буду, следующие подберу такими же.`;
